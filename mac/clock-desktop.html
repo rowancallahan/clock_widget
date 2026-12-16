@@ -114,6 +114,14 @@ section{background:var(--paper);border-radius:22px;padding:clamp(16px,2.4vw,28px
        curl -s "$ICAL" | python3 -c 'import json,sys;print("window.ICS="+json.dumps(sys.stdin.read())+";")' > events.js -->
 <script>window.claude={use:async()=>null};</script>
 <style>.tabs,#prev,#next{display:none!important}.next{display:none!important}body.hascal .next{display:block!important}.pager{overflow:hidden!important}
+/* wallpaper: calm tan room, the clock kept clear of the menu bar (--top) and Dock (--bot), which the Mac app sets */
+:root{--wall:#bfa685!important}
+body{background:radial-gradient(ellipse 70% 85% at 50% 45%,#d3bf9f,#bfa685 60%,#a58c6b)!important}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;background:repeating-linear-gradient(90deg,rgb(255 255 255/.05) 0 2px,transparent 2px 34px)}
+.view{padding:calc(var(--top,0px) + 3vh) 12px calc(var(--bot,0px) + 3vh)!important}
+.solo{min-height:0!important;height:100%}
+.solo .clock.tower{height:calc(100dvh - var(--top,0px) - var(--bot,0px) - 6vh)!important}
+.solo .clock:not(.tower){height:calc(100dvh - var(--top,0px) - var(--bot,0px) - 6vh)!important}
 .setup{position:fixed;inset:auto 20px 20px 20px;max-width:680px;margin:auto;background:#f6eedd;color:#2a1d10;border-radius:14px;padding:16px 18px;font:15px Georgia,serif;box-shadow:0 10px 30px rgba(0,0,0,.4);z-index:9}
 .setup input{width:100%;box-sizing:border-box;font:14px ui-monospace,monospace;padding:8px;margin:6px 0}.setup button{font:700 15px Georgia,serif;padding:8px 16px;border-radius:999px;border:0;background:#3a1709;color:#f6eedd}.setup code{word-break:break-all;font-size:12px}</style>
 <script>

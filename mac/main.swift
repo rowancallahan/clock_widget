@@ -39,9 +39,12 @@ final class App: NSObject, NSApplicationDelegate {
             w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
             w.ignoresMouseEvents = true
             w.isReleasedWhenClosed = false
-            w.backgroundColor = .black
+            w.backgroundColor = NSColor(srgbRed: 0.75, green: 0.65, blue: 0.52, alpha: 1)
             let cfg = WKWebViewConfiguration()
+            let top = screen.frame.maxY - screen.visibleFrame.maxY, bot = screen.visibleFrame.minY - screen.frame.minY   // menu bar and Dock
             cfg.userContentController.addUserScript(WKUserScript(source: "window.NATIVE_CLOCK=true", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            let insets = "document.documentElement.style.setProperty('--top','\(Int(top))px');document.documentElement.style.setProperty('--bot','\(Int(bot))px')"
+            cfg.userContentController.addUserScript(WKUserScript(source: insets, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
             let web = WKWebView(frame: w.contentView!.bounds, configuration: cfg)
             web.autoresizingMask = [.width, .height]
             w.contentView!.addSubview(web)
