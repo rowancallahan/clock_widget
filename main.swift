@@ -1,0 +1,90 @@
+// Clock: the grandfather clock as a live desktop wallpaper.
+// One borderless window per screen at wallpaper level (desktop icons stay on top, clicks go to the desktop).
+// Calendar (optional): put your secret iCal address in ~/Clock/ical.txt. No file, no calendar.
+import Cocoa
+import WebKit
+import ServiceManagement
+
+final class App: NSObject, NSApplicationDelegate {
+    var windows: [NSWindow] = []
+    var webs: [WKWebView] = []
+    var item: NSStatusItem!
+    var view = UserDefaults.standard.string(forKey: "view") ?? "tower"
+    let page = Bundle.main.url(forResource: "clock-desktop", withExtension: "html")!
+    let icalFile = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Clock/ical.txt")
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button!.title = "🕰"
+        let menu = NSMenu()
+        for v in ["tower", "clock", "movement"] {
+            let m = NSMenuItem(title: v.capitalized, action: #selector(pick(_:)), keyEquivalent: "")
+            m.representedObject = v; m.target = self; menu.addItem(m)
+        }
+        menu.addItem(.separator())
+        let login = NSMenuItem(title: "Start at login", action: #selector(toggleLogin(_:)), keyEquivalent: "")
+        login.target = self; login.state = SMAppService.mainApp.status == .enabled ? .on : .off; menu.addItem(login)
+        menu.addItem(NSMenuItem(title: "Quit Clock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        item.menu = menu
+        build()
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.build() }
+        Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.calendar() }
+    }
+
+    func build() {
+        windows.forEach { $0.close() }; windows = []; webs = []
+        for screen in NSScreen.screens {
+            let w = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            w.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)))
+            w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+            w.ignoresMouseEvents = true
+            w.isReleasedWhenClosed = false
+            w.backgroundColor = .black
+            let cfg = WKWebViewConfiguration()
+            cfg.userContentController.addUserScript(WKUserScript(source: "window.NATIVE_CLOCK=true", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            let web = WKWebView(frame: w.contentView!.bounds, configuration: cfg)
+            web.autoresizingMask = [.width, .height]
+            w.contentView!.addSubview(web)
+            w.setFrame(screen.frame, display: true)
+            w.orderBack(nil)
+            windows.append(w); webs.append(web)
+        }
+        load()
+    }
+
+    func load() {
+        var c = URLComponents(url: page, resolvingAgainstBaseURL: false)!
+        c.fragment = view
+        for web in webs { web.loadFileURL(c.url!, allowingReadAccessTo: page.deletingLastPathComponent()) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.calendar() }
+    }
+
+    // The app downloads the .ics itself and hands the text to the page.
+    func calendar() {
+        guard let s = try? String(contentsOf: icalFile, encoding: .utf8) else { return }   // no file: no calendar
+        let link = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        precondition(!link.isEmpty, "~/Clock/ical.txt is empty")
+        let url = URL(string: link)!
+        URLSession.shared.dataTask(with: url) { data, resp, err in
+            precondition(err == nil, "iCal download failed: \(err!)")
+            precondition((resp as! HTTPURLResponse).statusCode == 200, "iCal link answered \((resp as! HTTPURLResponse).statusCode)")
+            let text = String(data: data!, encoding: .utf8)!
+            let js = try! JSONSerialization.data(withJSONObject: [text], options: [])
+            let arg = String(data: js, encoding: .utf8)!.dropFirst().dropLast()
+            DispatchQueue.main.async { self.webs.forEach { $0.evaluateJavaScript("icsUse(\(arg),'From your iCal link')") } }
+        }.resume()
+    }
+
+    @objc func pick(_ m: NSMenuItem) { view = m.representedObject as! String; UserDefaults.standard.set(view, forKey: "view"); load() }
+
+    @objc func toggleLogin(_ m: NSMenuItem) {
+        if SMAppService.mainApp.status == .enabled { try! SMAppService.mainApp.unregister(); m.state = .off }
+        else { try! SMAppService.mainApp.register(); m.state = .on }
+    }
+}
+
+let app = NSApplication.shared
+let delegate = App()
+app.delegate = delegate
+app.setActivationPolicy(.accessory)
+app.run()

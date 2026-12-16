@@ -1,0 +1,1629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Today</title>
+<meta name="claude:search" content="A full-screen mahogany and brass grandfather clock with a huge, easy-to-read dial: bold numerals, ticking seconds hand, day, date and AM/PM windows, a sun and moon disc, and coloured arcs around the face marking the next twelve hours of calendar events. A swinging pendulum, a little bird that pops out on the hour, a big next-event card and an hourly schedule timeline. A skeuomorphic wall clock and day planner.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;800;900&family=Cormorant+Garamond:wght@600;700&family=Lora:wght@400;600&display=swap" rel="stylesheet">
+<style>
+
+:root{color-scheme:light dark;--wall:light-dark(#23413a,#11201c);--paper:light-dark(#fbf5e9,#231f19);--ink:light-dark(#2b1d12,#f3e8d6);--mute:light-dark(#7b6550,#bba78e);--line:light-dark(#e6d9c2,#3a3227);--cream:#f3e8d6;--brass:#c8962f;--hr:58px}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;overflow:hidden;color:var(--ink);font:17px/1.5 Lora,Georgia,serif;background:repeating-linear-gradient(90deg,rgb(255 255 255/.035) 0 2px,transparent 2px 30px),var(--wall)}
+h2{font:700 30px/1.05 "Cormorant Garamond",Georgia,serif;margin:0 0 14px}
+.pager{display:flex;height:100dvh;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none}
+.pager::-webkit-scrollbar{display:none}
+.view{flex:0 0 100%;height:100dvh;overflow-y:auto;scroll-snap-align:start;scroll-snap-stop:always;padding:12px 12px 86px}
+.solo{min-height:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:18px}
+.clock{position:relative;aspect-ratio:300/476;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.solo .clock{height:min(calc(100dvh - 300px),calc((100vw - 24px)*476/300))}
+@media(min-aspect-ratio:1/1){.solo .clock{height:calc(100dvh - 110px)}}
+.clock>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.solo .clock.tower{aspect-ratio:300/900;height:calc(100dvh - 104px)}
+.pendT{transform-origin:50% 48.444%;will-change:transform}
+.clock:focus-visible{outline:3px solid var(--brass);outline-offset:6px;border-radius:12px}
+.win{position:absolute;left:33.333%;top:78.57%;width:33.333%;height:13.03%;overflow:hidden;border-radius:50% 50% 8% 8%/32.3% 32.3% 12.9% 12.9%}
+.pend{position:absolute;inset:0;width:100%;height:100%;overflow:visible;transform-origin:50% -119.35%;will-change:transform}
+[data-k=sec]{transform-box:view-box;transform-origin:150px 218px}
+.next{width:min(100%,520px);background:var(--paper);border-radius:24px;padding:20px 24px;box-shadow:0 12px 34px rgb(0 0 0/.3)}
+.next small{display:block;font:700 18px "Cormorant Garamond",serif;color:var(--mute)}
+.next .t{font:700 clamp(26px,4.4vw,40px)/1.1 "Playfair Display",Georgia,serif;margin:4px 0 6px;display:flex;align-items:center;gap:12px}
+.next .t i{flex:none;width:16px;height:16px;border-radius:50%}
+.next .w{font-size:clamp(18px,2.4vw,24px);font-weight:600}
+.next .then{color:var(--mute);margin-top:8px;font-size:16px}
+.next .know{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;font-size:16px}
+.next .know:empty{display:none}
+.both{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;max-width:1400px;margin:0 auto}
+@media(min-width:900px){.both{grid-template-columns:minmax(300px,40%) minmax(0,1fr);align-items:start}}
+.both aside{display:flex;flex-direction:column;align-items:center;gap:16px}
+.both .clock{width:100%;max-height:78dvh;max-width:calc(78dvh*300/476)}
+.wide{max-width:1000px;margin:0 auto}
+.mvwrap{max-width:1120px;margin:0 auto;display:flex;flex-wrap:wrap;gap:18px;justify-content:center;align-items:flex-start}
+.mvbox{max-width:min(100%,calc((100dvh - 110px)*300/704))}.mvsvg{display:block;width:100%;height:auto;border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.mvcol{flex:0 1 min(460px,calc((100dvh - 110px)*300/704));min-width:min(100%,300px);display:grid;gap:14px}.mvcol .mvbox{max-width:none}.calbox .mvsvg{aspect-ratio:240/216}
+.mvbtn{margin-top:10px;font:700 17px "Cormorant Garamond",serif;padding:10px 18px;border-radius:999px;border:0;background:#3a1709;color:#f6eedd;cursor:pointer}
+.mvinfo{flex:1 1 320px;max-width:460px}.mvlist{padding-left:1.4em;display:grid;gap:.55em;line-height:1.4}.mvlist b{font-weight:700}
+section{background:var(--paper);border-radius:22px;padding:clamp(16px,2.4vw,28px);box-shadow:0 10px 30px rgb(0 0 0/.25)}
+.allday{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.allday span{background:var(--line);border-radius:8px;padding:4px 10px;font-size:15px;font-weight:600}
+.tl{position:relative;margin-top:8px}
+.hr{position:absolute;left:0;right:0;height:var(--hr);border-top:1px solid var(--line)}
+.hr span{position:absolute;top:-11px;left:0;font:700 16px/1 "Cormorant Garamond",serif;color:var(--mute);background:var(--paper);padding-right:6px}
+.ev{position:absolute;border-radius:10px;padding:4px 10px;overflow:hidden;line-height:1.25;color:#fff;box-shadow:inset 0 0 0 1px rgb(255 255 255/.15)}
+.ev .t{font-weight:600;font-size:15px}.ev .s{font-size:13px;opacity:.85}
+.ev.past{opacity:.45}.ev.now{box-shadow:0 0 0 3px var(--brass)}
+.nowl{position:absolute;left:52px;right:0;border-top:2px solid #c0392b;z-index:2}
+.nowl::before{content:"";position:absolute;left:-6px;top:-6px;width:10px;height:10px;border-radius:50%;background:#c0392b}
+.note{color:var(--mute);font-size:13px;padding-top:12px}
+.tabs{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:6px;border-radius:999px;background:rgb(20 12 6/.72);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);z-index:10}
+.tabs a{color:var(--cream);text-decoration:none;font:700 18px "Cormorant Garamond",serif;padding:0 12px;height:44px;display:flex;align-items:center;border-radius:999px}
+.tabs a[aria-current]{background:var(--cream);color:#3a1709}
+@media(max-width:520px){.tabs{max-width:calc(100vw - 16px)}.tabs .arrow{display:none}.tabs a{font-size:16px;padding:0 9px;height:40px}}
+.arrow{border:0;background:none;color:var(--cream);font-size:26px;width:44px;height:44px;border-radius:999px;cursor:pointer}
+:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
+</style>
+</head>
+<body>
+<svg id="defs" width="0" height="0" style="position:absolute" aria-hidden="true"></svg>
+<main class="pager" id="pager">
+  <div class="view" data-name="tower"><div class="solo">
+    <div class="clock tower" data-clock data-tower role="button" tabindex="0" aria-label="Grandfather clock, full case"></div>
+  </div></div>
+  <div class="view" data-name="clock"><div class="solo">
+    <div class="clock" data-clock role="button" tabindex="0" aria-label="Grandfather clock"></div>
+    <div class="next"><small class="nl">Next up</small><div class="t"><i class="nd"></i><span class="nt">Loading your calendar…</span></div><div class="w nw"></div><div class="then nthen"></div><div class="know nk"></div></div>
+  </div></div>
+  <div class="view" data-name="movement"><div class="mvwrap"><div class="mvcol"><div class="mvbox"></div><div class="dialbox"></div><div class="calbox" id="calwork"></div><div class="cukbox" id="cukwork"></div></div>
+    <section class="mvinfo"><h2>Inside the clock</h2><p class="mvbeat note"></p>
+    <p>The front plate is taken off. This is a standard eight-day weight-driven movement; every wheel turns at the speed its teeth give it, from the real time.</p>
+    <ol class="mvlist">
+      <li><b>Weight and barrel.</b> The weight's cord unwinds the barrel; it falls slowly over eight days between windings.</li>
+      <li><b>Great wheel</b> · 96 teeth · one turn in 12 hours. Drives the centre pinion (8 leaves).</li>
+      <li><b>Centre wheel</b> · 64 teeth · one turn an hour. Its arbor carries the <b>minute hand</b>.</li>
+      <li><b>Third wheel</b> · 60 teeth · 7½ turns an hour. Drives the escape pinion (8 leaves).</li>
+      <li><b>Escape wheel</b> · 30 teeth · one turn a minute. Its arbor carries the <b>second hand</b>: 64/8 × 60/8 = 60 turns for each turn of the centre wheel.</li>
+      <li><b>Anchor</b> (deadbeat). Its pallets lock the escape wheel and let it move half a tooth, 6°, at each beat. That step is the tick.</li>
+      <li><b>Pendulum</b> · one second a swing, about 99.4 cm long. The crutch ties it to the anchor and gives it a small push each beat.</li>
+      <li><b>Motion work</b> · cannon pinion 12 → minute wheel 36, minute pinion 10 → hour wheel 40: 3 × 4 = 12, so the <b>hour hand</b> turns once in 12 hours.</li>
+    </ol>
+    <h2 style="margin-top:18px">Under the dial</h2>
+    <p>The second drawing has the dial taken off. The centre arbor comes through the front plate carrying the cannon pinion (A) and the minute hand, so the minute hand turns once an hour. The cannon pinion drives the minute wheel (B, 36 teeth), whose 10-leaf pinion drives the hour wheel (C, 40). The hour wheel rides loose on a pipe around the centre arbor and carries the hour hand: 36/12 × 40/10 = 12, once in 12 hours. The escape arbor (D) comes through above and carries the second hand, which steps 6° each beat.</p>
+    <h2 style="margin-top:18px">Calendar work</h2>
+    <p>Behind the dial, a 24-tooth pinion on the hour pipe turns a 48-tooth wheel once a day. Two steel pins on it reach the day star (7 teeth) and the date star (31) at midnight. From 23:30 each pin pushes its star half a tooth while a sprung jumper rides up the tooth; at midnight the jumper drops into the next gap and snaps the star over. That snap is the quick click you see in the windows. A finger on the date star moves the month star after the last day. The AM/PM disc is fixed to the 24-hour wheel.</p>
+    <button class="mvbtn" type="button">Show the midnight click</button>
+    <h2 style="margin-top:18px">The cuckoo</h2>
+    <p>The last drawing is the cuckoo work with the case side cut away. It plays one call every few seconds. The bird is carved and painted wood, with brass pins at the shoulders, the beak and the bow pivot; a steel wire under the body lifts the wings.</p>
+    <ol class="mvlist"><li><b>Lifting wheel.</b> Strike-train wheel (driven from the great wheel) carrying eight steel lifting pins; each pin raises the cuckoo lever once per call.</li><li><b>Count wheel.</b> Notched count wheel that stops the strike train after the right number of calls.</li><li><b>Strike pinion.</b> Pinion of the strike train meshing with the lifting wheel.</li><li><b>Cuckoo lever.</b> Long steel bird lever pivoted on the frame; a pin lifts its hooked finger, its far arms carry the wires.</li><li><b>Lifting wire &quot;cu&quot;.</b> Steel wire from the lever arm that pushes up the small bellows by its lug.</li><li><b>Lifting wire &quot;ckoo&quot;.</b> Steel wire from the lever arm to the large bellows; passes the second pipe.</li><li><b>Bellows &quot;cu&quot;.</b> Small wooden bellows with pleated paper sides and leather hinge; falls under its own weight and blows the high pipe.</li><li><b>Bellows &quot;ckoo&quot;.</b> Larger bellows over the low pipe; released a moment later, a falling second.</li><li><b>Pipe &quot;cu&quot;.</b> Short stopped wooden whistle pipe, high note, with mouth and lower lip.</li><li><b>Pipe &quot;ckoo&quot;.</b> Longer stopped pipe a minor third lower.</li><li><b>Rocking lever.</b> L-shaped bell crank: one arm lifted by the lever, the other pushes the slide forward through a slotted yoke.</li><li><b>Bird slide.</b> Walnut carriage running on two brass rails, carrying the bird out through the door.</li><li><b>Door wire.</b> Wire from the rocking lever to the door crank; lost motion opens the door before the bird moves.</li><li><b>Wing and beak wire.</b> Wire rising through the slide to the bird: lifts wings and tail and opens the beak.</li></ol>
+    </section></div></div>
+  <div class="view" data-name="schedule"><div class="wide"><section><h2>Schedule</h2><div class="allday"></div><div class="tl"></div><div class="note calnote">Loading your calendar…</div></section></div></div>
+  <div class="view" data-name="both"><div class="both">
+    <aside><div class="clock" data-clock role="button" tabindex="0" aria-label="Grandfather clock"></div>
+      <div class="next"><small class="nl">Next up</small><div class="t"><i class="nd"></i><span class="nt">Loading your calendar…</span></div><div class="w nw"></div><div class="then nthen"></div><div class="know nk"></div></div></aside>
+    <section><h2>Schedule</h2><div class="allday"></div><div class="tl"></div><div class="note calnote">Loading your calendar…</div></section>
+  </div></div>
+</main>
+<nav class="tabs" aria-label="Screens"><button class="arrow" id="prev" aria-label="Previous screen">‹</button>
+<a href="#tower" data-go="0">Tower</a><a href="#clock" data-go="1">Clock</a><a href="#movement" data-go="2">Movement</a><a href="#schedule" data-go="3">Schedule</a><a href="#both" data-go="4">Both</a>
+<button class="arrow" id="next" aria-label="Next screen">›</button></nav>
+<!-- Standalone desktop clock (no Claude). Views: #tower, #clock, #movement. Calendar: open with #setup once, or add ?ical=<encoded iCal link>.
+     If the browser blocks the iCal download, put events.js beside this file, refreshed by a scheduled job on the Mac, e.g. every 10 min:
+       curl -s "$ICAL" | python3 -c 'import json,sys;print("window.ICS="+json.dumps(sys.stdin.read())+";")' > events.js -->
+<script>window.claude={use:async()=>null};</script>
+<style>.tabs,#prev,#next{display:none!important}.next{display:none!important}body.hascal .next{display:block!important}.pager{overflow:hidden!important}
+.setup{position:fixed;inset:auto 20px 20px 20px;max-width:680px;margin:auto;background:#f6eedd;color:#2a1d10;border-radius:14px;padding:16px 18px;font:15px Georgia,serif;box-shadow:0 10px 30px rgba(0,0,0,.4);z-index:9}
+.setup input{width:100%;box-sizing:border-box;font:14px ui-monospace,monospace;padding:8px;margin:6px 0}.setup button{font:700 15px Georgia,serif;padding:8px 16px;border-radius:999px;border:0;background:#3a1709;color:#f6eedd}.setup code{word-break:break-all;font-size:12px}</style>
+<script>
+// mech.js - the machine behind a cuckoo clock bird: 3D -> flat SVG polygon renderer (painter's sort, Lambert).
+// API: const M=cuckooMech(svgGroup,{scale}); M.render({lift,slide,bellowsL,bellowsR,door,wings,beak}); M.labels; cuckooTimeline(t)
+(function(root){
+const PI=Math.PI,D=PI/180,sin=Math.sin,cos=Math.cos,NS='http://www.w3.org/2000/svg';
+const clamp=(x,a,b)=>x<a?a:x>b?b:x, nrm=v=>{const l=Math.hypot(v[0],v[1],v[2])||1;return[v[0]/l,v[1]/l,v[2]/l]};
+const C={brass:[201,166,64],brassD:[150,118,40],steel:[138,146,156],steelD:[92,100,112],walnut:[92,54,26],walnutD:[62,34,14],walnutL:[124,78,40],
+ beech:[190,142,86],beechD:[150,104,58],paper:[233,220,192],pleat:[96,72,44],leather:[112,66,36],dark:[22,10,5],
+ br:[140,58,26],mid:[192,124,70],cr:[228,198,142],oc:[216,156,34],mo:[118,30,20],bk:[20,12,10],wh:[252,250,242],wg:[152,70,32],cov:[226,184,120],gr:[52,18,8]};
+// ---- matrices (3x4 row-major) ----
+const I3=[1,0,0,0,0,1,0,0,0,0,1,0];
+const mm=(a,b)=>{const r=new Array(12);for(let i=0;i<3;i++)for(let j=0;j<4;j++)r[i*4+j]=a[i*4]*b[j]+a[i*4+1]*b[4+j]+a[i*4+2]*b[8+j]+(j==3?a[i*4+3]:0);return r};
+const Tr=(x,y,z)=>[1,0,0,x,0,1,0,y,0,0,1,z];
+const Rz=(a,cx,cy)=>{const c=cos(a),s=sin(a);return[c,-s,0,cx-c*cx+s*cy,s,c,0,cy-s*cx-c*cy,0,0,1,0]};
+const Ry=(a,cx,cz)=>{const c=cos(a),s=sin(a);return[c,0,s,cx-c*cx-s*cz,0,1,0,0,-s,0,c,cz+s*cx-c*cz]};
+const Rx=(a,cy,cz)=>{const c=cos(a),s=sin(a);return[1,0,0,0,0,c,-s,cy-c*cy+s*cz,0,s,c,cz-s*cy-c*cz]};
+const ap=(M,x,y,z)=>[M[0]*x+M[1]*y+M[2]*z+M[3],M[4]*x+M[5]*y+M[6]*z+M[7],M[8]*x+M[9]*y+M[10]*z+M[11]];
+
+function cuckooMech(g,opt){
+opt=opt||{};const S=opt.scale||1.6;
+const el=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e};
+// ---- camera: three-quarter, orthographic ----
+const psi=31*D,ph=20*D,cps=cos(psi),sps=sin(psi),cph=cos(ph),sph=sin(ph);
+const RXv=cps,RZv=-sps,UX=-sph*sps,UY=cph,UZ=-sph*cps,CX=cph*sps,CY=sph,CZ=cph*cps,X0=138,Y0=62,Z0=0;
+const LV=nrm([-.5,.85,.5]),HV=nrm([LV[0]+CX,LV[1]+CY,LV[2]+CZ]);
+// ---- item lists ----
+const mk=()=>({a:[],n:0});let cur;
+const f1=v=>Math.round(v*10)/10;
+function emit(k,d,fill,stroke,sw,cap){const L=cur;let it=L.a[L.n];if(!it)it=L.a[L.n]={};L.n++;it.k=k;it.d=d;it.f=fill;it.s=stroke;it.w=sw;it.c=cap||0}
+const STK='rgba(28,12,4,.5)';
+function shade(c,nx,ny,nz,sp,dk){let l=nx*LV[0]+ny*LV[1]+nz*LV[2];if(l<0)l=0;const I=.5+.62*l;let s=0;
+ if(sp){const h=nx*HV[0]+ny*HV[1]+nz*HV[2];if(h>0)s=Math.pow(h,22)*sp*255}
+ return'rgb('+(clamp(c[0]*I+s,0,255)|0)+','+(clamp(c[1]*I+s,0,255)|0)+','+(clamp(c[2]*I+s,0,255)|0)+')'}
+// flat poly from world loops (arrays of x,y,z,...). two-sided unless o.n given
+const E={};
+function poly(loops,c,o){o=o||E;const a=loops[0],n=a.length/3;let nx=0,ny=0,nz=0,cx=0,cy=0,cz=0;
+ for(let i=0;i<n;i++){const j=(i+1)%n,ax=a[i*3],ay=a[i*3+1],az=a[i*3+2],bx=a[j*3],by=a[j*3+1],bz=a[j*3+2];nx+=(ay-by)*(az+bz);ny+=(az-bz)*(ax+bx);nz+=(ax-bx)*(ay+by);cx+=ax;cy+=ay;cz+=az}
+ const l=Math.hypot(nx,ny,nz)||1;nx/=l;ny/=l;nz/=l;
+ if(o.n){nx=o.n[0];ny=o.n[1];nz=o.n[2];if(nx*CX+ny*CY+nz*CZ<=0)return}else if(nx*CX+ny*CY+nz*CZ<0){nx=-nx;ny=-ny;nz=-nz}
+ let d='';for(const lp of loops){const m=lp.length/3;for(let i=0;i<m;i++)d+=(i?'L':'M')+f1(S*(RXv*(lp[i*3]-X0)+RZv*(lp[i*3+2]-Z0)))+' '+f1(-S*(UX*(lp[i*3]-X0)+UY*(lp[i*3+1]-Y0)+UZ*(lp[i*3+2]-Z0)));d+='Z'}
+ emit((cx*CX+cy*CY+cz*CZ)/n+(o.b||0),d,o.fill||shade(c,nx,ny,nz,o.sp),o.st||STK,o.sw==null?.5:o.sw)}
+// polyline / rod (world pts), stroke only
+function pline(p,stroke,w,b,cap,fillnone){const n=p.length/3;let d='',k=0;
+ for(let i=0;i<n;i++){d+=(i?'L':'M')+f1(S*(RXv*(p[i*3]-X0)+RZv*(p[i*3+2]-Z0)))+' '+f1(-S*(UX*(p[i*3]-X0)+UY*(p[i*3+1]-Y0)+UZ*(p[i*3+2]-Z0)));k+=p[i*3]*CX+p[i*3+1]*CY+p[i*3+2]*CZ}
+ emit(k/n+(b||0),d,'none',stroke,w*S,cap||1)}
+function rod(a,b,w,c,b0){pline(a.concat(b),'rgb(34,22,14)',w+.9,(b0||0)-.1);const sh=shade(c,.3,.8,.5,.6);pline(a.concat(b),sh,w,b0||0);
+ pline([a[0]-w*.18,a[1]+w*.25,a[2],b[0]-w*.18,b[1]+w*.25,b[2]],'rgba(255,255,255,.35)',w*.28,(b0||0)+.05)}
+// ---- meshes ----
+const newMesh=()=>({v:[],f:[]});
+const vv=(m,x,y,z)=>{m.v.push(x,y,z);return m.v.length/3-1};
+function ff(m,ids,c,o){o=o||E;const v=m.v;let nx=0,ny=0,nz=0,cx=0,cy=0,cz=0;const n=ids.length;
+ for(let i=0;i<n;i++){const a=ids[i]*3,b=ids[(i+1)%n]*3;nx+=(v[a+1]-v[b+1])*(v[a+2]+v[b+2]);ny+=(v[a+2]-v[b+2])*(v[a]+v[b]);nz+=(v[a]-v[b])*(v[a+1]+v[b+1]);cx+=v[a];cy+=v[a+1];cz+=v[a+2]}
+ const l=Math.hypot(nx,ny,nz)||1;nx/=l;ny/=l;nz/=l;let out=o.out;if(!out){const q=o.cen||m.cen||[0,0,0];out=[cx/n-q[0],cy/n-q[1],cz/n-q[2]]}
+ if(nx*out[0]+ny*out[1]+nz*out[2]<0){nx=-nx;ny=-ny;nz=-nz}
+ m.f.push({i:ids,n:[nx,ny,nz],c,sp:o.sp==null?.12:o.sp,b:o.b||0,st:o.st,sw:o.sw,two:o.two,j:1+.07*(((m.f.length*37)%11)/11-.5)})}
+function boxM(x0,x1,y0,y1,z0,z1,c,o){const m=newMesh();m.cen=[(x0+x1)/2,(y0+y1)/2,(z0+z1)/2];const V=[];
+ for(let i=0;i<8;i++)V.push(vv(m,i&1?x1:x0,i&2?y1:y0,i&4?z1:z0));
+ [[0,1,3,2],[4,5,7,6],[0,1,5,4],[2,3,7,6],[0,2,6,4],[1,3,7,5]].forEach(f=>ff(m,f.map(i=>V[i]),c,o));return m}
+function extrude(pts,z0,z1,c,o){const m=newMesh(),n=pts.length/2,A=[],B=[];o=o||E;
+ for(let i=0;i<n;i++){A.push(vv(m,pts[i*2],pts[i*2+1],z1));B.push(vv(m,pts[i*2],pts[i*2+1],z0))}
+ for(let i=0;i<n;i++){const j=(i+1)%n,dx=pts[j*2]-pts[i*2],dy=pts[j*2+1]-pts[i*2+1];ff(m,[A[i],B[i],B[j],A[j]],c,Object.assign({},o,{out:[dy,-dx,0]}))}
+ ff(m,A,c,Object.assign({},o,{out:[0,0,1]}));ff(m,B.slice().reverse(),c,Object.assign({},o,{out:[0,0,-1]}));return m}
+function cylZ(cx,cy,z0,z1,r,n,c,o){const m=newMesh(),A=[],B=[];m.cen=[cx,cy,(z0+z1)/2];o=o||E;
+ for(let i=0;i<n;i++){const q=i/n*2*PI;A.push(vv(m,cx+r*cos(q),cy+r*sin(q),z1));B.push(vv(m,cx+r*cos(q),cy+r*sin(q),z0))}
+ for(let i=0;i<n;i++){const j=(i+1)%n;ff(m,[A[i],B[i],B[j],A[j]],c,o)}ff(m,A,c,o);ff(m,B.slice().reverse(),c,o);return m}
+function ellip(c,r,nu,nv,cf,sp){const m=newMesh(),R=[];m.cen=c;
+ for(let k=0;k<=nv;k++){const a=k/nv*PI,rr=sin(a),x=c[0]+r[0]*cos(a);R.push([]);
+  if(k==0||k==nv)R[k].push(vv(m,x,c[1],c[2]));else for(let j=0;j<nu;j++){const t=j/nu*2*PI;R[k].push(vv(m,x,c[1]+r[1]*rr*cos(t),c[2]+r[2]*rr*sin(t)))}}
+ for(let k=0;k<nv;k++)for(let j=0;j<nu;j++){const j2=(j+1)%nu;let ids;
+  if(k==0)ids=[R[0][0],R[1][j],R[1][j2]];else if(k==nv-1)ids=[R[k][j],R[nv][0],R[k][j2]];else ids=[R[k][j],R[k+1][j],R[k+1][j2],R[k][j2]];
+  let cy=0,cz=0;ids.forEach(i=>{cy+=m.v[i*3+1];cz+=m.v[i*3+2]});cy/=ids.length;cz/=ids.length;
+  ff(m,ids,cf((cy-c[1])/r[1],(cz-c[2])/r[2]),{sp});}
+ return m}
+const tv=[],sx=[],sy=[],dp=[];
+function drawMesh(m,M,o){M=M||I3;o=o||E;const v=m.v,n=v.length/3;
+ for(let i=0;i<n;i++){const x=v[i*3],y=v[i*3+1],z=v[i*3+2],X=M[0]*x+M[1]*y+M[2]*z+M[3],Y=M[4]*x+M[5]*y+M[6]*z+M[7],Z=M[8]*x+M[9]*y+M[10]*z+M[11];
+  sx[i]=f1(S*(RXv*(X-X0)+RZv*(Z-Z0)));sy[i]=f1(-S*(UX*(X-X0)+UY*(Y-Y0)+UZ*(Z-Z0)));dp[i]=X*CX+Y*CY+Z*CZ}
+ for(const f of m.f){const nl=f.n;let nx=M[0]*nl[0]+M[1]*nl[1]+M[2]*nl[2],ny=M[4]*nl[0]+M[5]*nl[1]+M[6]*nl[2],nz=M[8]*nl[0]+M[9]*nl[1]+M[10]*nl[2];
+  let d0=nx*CX+ny*CY+nz*CZ;if(d0<=0){if(!f.two)continue;nx=-nx;ny=-ny;nz=-nz}
+  let d='',k=0;const ids=f.i,q=ids.length;for(let i=0;i<q;i++){const id=ids[i];d+=(i?'L':'M')+sx[id]+' '+sy[id];k+=dp[id]}
+  const c=f.c,j=f.j;let fill=shade(o.tint?[c[0]*o.tint[0],c[1]*o.tint[1],c[2]*o.tint[2]]:[c[0]*j,c[1]*j,c[2]*j],nx,ny,nz,f.sp);
+  emit(k/q+f.b+(o.b||0),d+'Z',fill,f.st||STK,f.sw==null?.5:f.sw)}}
+// disc in xy plane (world), optional rotation
+function ringPts(cx,cy,z,r,n,a0){const p=[];for(let i=0;i<n;i++){const q=a0+i/n*2*PI;p.push(cx+r*cos(q),cy+r*sin(q),z)}return p}
+function gearPts(cx,cy,z,rt,rr,nt,a0,duty){const p=[];for(let i=0;i<nt;i++){const q=a0+i/nt*2*PI,w=2*PI/nt,d=duty||.28;
+ [[0,rr],[d*.6,rt],[1-d*1.6,rt],[1-d,rr]].forEach(([t,r])=>{const a=q+t*w*(t==0?1:1);p.push(cx+r*cos(a),cy+r*sin(a),z)})}return p}
+// ======================= build static geometry =======================
+const BACK=mk(),FRONT=mk(),DYN=mk();
+const meshes={};
+// --- layout constants ---
+const PIV=[2,5],QP=[232,14],YB=36.5,SH=34,ZL=11.5,BARZ=[10,13];
+const WC=[30,52],WR=24,PINR=19.5,P2=[4,67];
+const A_MAX=7*D;
+const BEL=[{n:'R',x0:92,len:40,w:18,xa:126,hi:0},{n:'L',x0:140,len:48,w:22,xa:182,hi:1}];
+function buildStatic(){
+ // baseboard, back board
+ drawMesh(boxM(-14,276,-8,0,-34,34,C.walnut,{sp:.05}));
+ drawMesh(boxM(-14,276,0,112,-40,-34,[104,62,30],{sp:.04}));
+ // grain on base top and back board
+ for(let i=0;i<9;i++){const z=-30+i*7.3;pline([-12,.05,z,276*.3+ (i%3)*40,.05,z+ (i%2?.6:-.6),274,.05,z],'rgba(40,20,8,.28)',.4,.2)}
+ for(let i=0;i<10;i++){const y=8+i*14;pline([-12,y,-33.9,100+(i%4)*30,y+(i%2?1.2:-1),-33.9,274,y,-33.9],'rgba(20,8,2,.35)',.5,.2)}
+ // movement: back plate, pillars
+ drawMesh(boxM(-6,68,12,126,-10,-8,C.brassD,{sp:.5}));
+ [[-3.5,16],[64.5,16],[-3.5,122],[64.5,122]].forEach(p=>drawMesh(cylZ(p[0],p[1],-8,16,2.3,8,C.brass,{sp:.6})));
+ // brass arbor shoulders + steel pivot bracket rear cheek
+ drawMesh(boxM(-1,6,0,11,7,9,C.brassD,{sp:.4}));
+ // shelf for bellows, hinge strips
+ drawMesh(boxM(84,190,31,34,-34,14,C.walnutL,{sp:.06}));
+ drawMesh(boxM(84,190,24,31,-34,-24,C.walnutD,{}));
+ BEL.forEach(b=>{drawMesh(boxM(b.x0-1,b.x0+b.len+1,SH,YB,-b.w/2-1,b.w/2+1,C.beechD,{sp:.1}));drawMesh(boxM(b.x0-2.4,b.x0+.6,YB-1,YB+.2,-b.w/2+1,b.w/2-1,C.brass,{sp:.6}));
+  const hp=cylZ(b.x0-.8,YB+.4,-b.w/2-1.6,b.w/2+1.6,.9,6,C.steel,{sp:.8});drawMesh(hp)});
+ // whistle pipes (hang under shelf)
+ const PIPES=[{x0:99,x1:125,y0:11,nm:'cu'},{x0:149,x1:179,y0:5.8,nm:'ckoo'}];
+ PIPES.forEach(p=>{const z0=-8,z1=8;drawMesh(boxM(p.x0,p.x1,p.y0,31,z0,z1,C.beech,{sp:.1}));drawMesh(boxM(p.x0-.8,p.x1+.8,p.y0-2.2,p.y0+.4,z0-.8,z1+.8,C.beechD,{}));
+  const my=p.y0+7,w=p.x1-p.x0,xa=p.x0+3.5,xb=p.x1-3.5;
+  // mouth opening, lower lip (labium) wedge, flue slit
+  poly([[xa,my,z1+.04,xb,my,z1+.04,xb,my+7.5,z1+.04,xa,my+7.5,z1+.04]][0]?[[xa,my,z1+.04,xb,my,z1+.04,xb,my+7.5,z1+.04,xa,my+7.5,z1+.04]]:null,C.dark,{n:[0,0,1],b:4,fill:'#160a04'});
+  poly([[xa,my,z1+.05,xb,my,z1+.05,xb,my+2.6,z1+.05,xa,my+2.6,z1+.05]],C.beech,{n:[0,0,1],b:4.5,fill:'#a87a48'});
+  poly([[xa,my+2.6,z1+.05,xb,my+2.6,z1+.05,xb-.5,my+4.2,z1-1.6,xa+.5,my+4.2,z1-1.6]],[230,186,120],{b:5,fill:'#c89658'});
+  poly([[xa+1,my+8.6,z1+.05,xb-1,my+8.6,z1+.05,xb-1,my+9.6,z1+.05,xa+1,my+9.6,z1+.05]],C.dark,{n:[0,0,1],b:4,fill:'#2a1608'});
+  // windway block + pipe grain
+  for(let k=1;k<4;k++)pline([p.x0+k*w/4.2,p.y0+.5,z1+.03,p.x0+k*w/4.2+.4,29.5,z1+.03],'rgba(90,50,16,.35)',.35,.3)});
+ // chamber: far side wall, rear wall, rails
+ drawMesh(boxM(190,254,0,98,-16,-13.4,[112,68,34],{sp:.05}));
+ drawMesh(boxM(190,193,0,98,-16,15,[100,60,30],{sp:.05}));
+ [[-10,0],[10,0]].forEach(r=>drawMesh(boxM(193,252,43.2,45.4,r[0]-1.1,r[0]+1.1,C.brass,{sp:.7})));
+ // rail posts on rear wall: brass pads
+ // rocking-lever & wing-rocker brackets
+ drawMesh(boxM(226,238,0,7,8,10,C.brassD,{sp:.4}));
+ drawMesh(boxM(244,256,0,6,8,10,C.brassD,{sp:.4}));
+ // door front-wall segments built dynamic (door) ; static jamb and sill
+ // ---- front layer ----
+ cur=FRONT;
+ drawMesh(boxM(-6,-1,12,126,16,18,C.brass,{sp:.7}));drawMesh(boxM(64,68,12,126,16,18,C.brass,{sp:.7}));
+ drawMesh(boxM(-6,68,12,21,16,18,C.brass,{sp:.7}));drawMesh(boxM(-6,68,117,126,16,18,C.brass,{sp:.7}));
+ [[-3.5,16],[64.5,16],[-3.5,122],[64.5,122]].forEach(p=>{drawMesh(cylZ(p[0],p[1],18,18.8,2.6,8,C.brassD,{sp:.8}));pline([p[0]-1.8,p[1]+.3,18.9,p[0]+1.8,p[1]-.3,18.9],'#3a2a10',.5,1)});
+ // engraved arch decoration on plate top bar
+ for(let i=0;i<7;i++){const x=6+i*8;pline([x,121.5,18.05,x+3,121.5,18.05],'rgba(70,45,10,.6)',.5,.5)}
+ // front pivot cheek and pin head
+ drawMesh(boxM(-1,6,0,11,14,16,C.brassD,{sp:.4}));drawMesh(cylZ(PIV[0],PIV[1],16,17.4,1.9,8,C.steel,{sp:.8}));
+ // arbor head for wheel
+ drawMesh(cylZ(WC[0],WC[1],16,18.6,3,10,C.brassD,{sp:.9}));
+ drawMesh(cylZ(P2[0],P2[1],16,18.2,2.2,8,C.brassD,{sp:.9}));
+ // chamber front wall pieces w/ arch (upper), front sill
+ cur=BACK;
+}
+// ======================= dynamic meshes =======================
+const MB={};
+function buildDyn(){
+ // main lever (steel) : outline relative to pivot
+ const lo=[-4,-2.4, 212,-1.4, 216,0, 212,1.4, 62,2.6, 62,42.7, 47.7,42.7, 46.3,42.0, 46.2,41.2, 46.5,40.4, 47.7,39.7, 58,39.7, 58,2.6, 8,2.8, -4,2.4, -6,0];
+ MB.lever=extrude(lo,BARZ[0],BARZ[1],C.steel,{sp:.9});
+ MB.leverBoss=cylZ(0,0,BARZ[1],BARZ[1]+.6,4.2,10,C.brass,{sp:.8});
+ // rocking lever (L plate) relative to Q
+ MB.rock=extrude([-20.4,-1.6, 1.6,-1.6, 1.6,28, -1.6,28, -1.6,1.6, -20.4,1.6],BARZ[0],BARZ[1],C.steel,{sp:.9});
+ MB.rockBoss=cylZ(0,0,BARZ[1],BARZ[1]+.6,3.4,10,C.brass,{sp:.8});
+ // slide platform & yoke
+ MB.plat=boxM(0,34,0,2.6,-13,13,C.walnutL,{sp:.08});
+ MB.yoke=extrude([0,0, 6,0, 6,-20, 0,-20],11.8,13.4,C.steel,{sp:.8});
+ // top boards for bellows
+ BEL.forEach((b,i)=>{MB['top'+b.n]=boxM(0,b.len,0,2.6,-b.w/2,b.w/2,C.beech,{sp:.12});
+  MB['hp'+b.n]=boxM(1,5,2.6,3.1,-b.w/2+1.5,-b.w/2+5,C.brass,{sp:.7});
+  MB['hq'+b.n]=boxM(1,5,2.6,3.1,b.w/2-5,b.w/2-1.5,C.brass,{sp:.7});
+  MB['lug'+b.n]=boxM(b.xa-b.x0-2.5,b.xa-b.x0+2.5,-.2,1.1,b.w/2-.4,BARZ[1]+1.4,C.steel,{sp:.8})});
+ // wheel parts
+ MB.pin=cylZ(0,0,9,15.4,1.5,6,C.steel,{sp:.9});
+ MB.hub=cylZ(0,0,9,10.4,5,12,C.brass,{sp:.8});
+ // catches
+ MB.pawl=extrude([0,-1, 9,-1, 10,.4, 7.4,1.6, 3,1.6, 0,1],11,13.6,C.steel,{sp:.8});
+ // door leaf (arched) hinge at z=0 local, spans +z 0..18, built in xz: outline in (z,y): extrude along x
+ {const pts=[];const w=18,y0=0,hh=22,r=9;pts.push(0,0,w,0,w,hh);for(let i=0;i<=8;i++){const q=i/8*PI;pts.push(w/2+ r*cos(q), hh+ r*sin(q)) }pts.push(0,hh);
+  // pts are (z,y): build mesh with x thickness
+  const m=newMesh(),n=pts.length/2,A=[],B=[];m.cen=[1,15,w/2];for(let i=0;i<n;i++){A.push(vv(m,2,pts[i*2+1],pts[i*2]));B.push(vv(m,0,pts[i*2+1],pts[i*2]))}
+  for(let i=0;i<n;i++){const j=(i+1)%n;ff(m,[A[i],B[i],B[j],A[j]],C.walnutL,{out:[0,pts[j*2]-pts[i*2],-(pts[j*2+1]-pts[i*2+1])],sp:.12})}
+  ff(m,A,C.walnutL,{out:[1,0,0],sp:.14});ff(m,B.slice().reverse(),C.walnutL,{out:[-1,0,0]});MB.door=m;MB.doorW=w;MB.doorH=hh}
+ // bird
+ buildBird();
+}
+function buildBird(){
+ const col=(yy,zz)=>yy<-.3?C.cr:yy<.28?C.mid:C.br;
+ MB.body=ellip([0,11,0],[12,8.4,7.4],9,6,col,.18);
+ MB.head=ellip([12.6,19.2,0],[5.2,5,4.7],8,5,(yy)=>yy<-.2?C.cr:yy<.4?C.mid:C.br,.2);
+ MB.beakU=(()=>{const m=newMesh(),c=[17.3,19.4,0];m.cen=[20,19.6,0];const a=vv(m,17.2,20.7,0),b=[vv(m,17.4,20.2,2.2),vv(m,17.4,18.8,1.9),vv(m,17.4,18.8,-1.9),vv(m,17.4,20.2,-2.2)],t=vv(m,26.2,19.2,0);
+  for(let i=0;i<4;i++)ff(m,[b[i],b[(i+1)%4],t],i==0?[228,170,40]:C.oc,{sp:.5});ff(m,b,C.mo,{});return m})();
+ MB.beakL=(()=>{const m=newMesh();m.cen=[21,18.2,0];const b=[vv(m,17.4,18.8,1.7),vv(m,17.4,17.6,1.4),vv(m,17.4,17.6,-1.4),vv(m,17.4,18.8,-1.7)],t=vv(m,24.2,18.6,0);
+  for(let i=0;i<4;i++)ff(m,[b[i],b[(i+1)%4],t],i==2?C.mo:C.oc,{sp:.5});ff(m,b,C.mo,{});return m})();
+ // eyes (decals)
+ MB.eye=(()=>{const m=newMesh();[1,-1].forEach(s=>{const z=s*4.55,ring=[],pup=[];for(let i=0;i<8;i++){const q=i/8*2*PI;ring.push(vv(m,15.2+1.3*cos(q),20.4+1.3*sin(q),z));}
+   ff(m,ring,C.wh,{out:[0,0,s],b:.5,sp:.8});const z2=s*4.6;for(let i=0;i<8;i++){const q=i/8*2*PI;pup.push(vv(m,15.4+.8*cos(q),20.3+.8*sin(q),z2))}ff(m,pup,C.bk,{out:[0,0,s],b:.7,sp:1})});return m})();
+ // tail feathers
+ MB.tail=(()=>{const m=newMesh();for(let k=-2;k<=2;k++){const a=k*7*D,z=k*.9,pts=[0,-1.6,10,-2.6,19,-1.5,22,0,19,1.7,10,2.5,0,1.6];const c=Math.cos(a),s=Math.sin(a);
+  const A=[],B=[],n=pts.length/2;for(let i=0;i<n;i++){const x=-(pts[i*2]*c-pts[i*2+1]*s)-0,y=pts[i*2]*s*-1*0+pts[i*2+1]*c+(-pts[i*2])*Math.sin(a)*.0;
+   const xx=-(pts[i*2]*c-pts[i*2+1]*s),yy=-(pts[i*2]*s+pts[i*2+1]*c)*-1*-1*0+(pts[i*2]*s+pts[i*2+1]*c)*0+ (pts[i*2+1]*c+pts[i*2]*s);
+   A.push(vv(m,xx,yy,z+.5));B.push(vv(m,xx,yy,z-.5))}
+  const col=k%2?C.wg:C.br;
+  for(let i=0;i<n;i++){const j=(i+1)%n;ff(m,[A[i],B[i],B[j],A[j]],col,{out:[(m.v[A[i]*3]+m.v[A[j]*3])/2,(m.v[A[i]*3+1]+m.v[A[j]*3+1])/2,0],sp:.15})}
+  ff(m,A,col,{out:[0,0,1],sp:.2});ff(m,B.slice().reverse(),col,{out:[0,0,-1],sp:.2});
+  // shaft line
+ }return m})();
+ // wings
+ const wp=[2,-1, -2,-4.5, -9,-6, -15,-5.2, -17,-2.4, -13,.6, -7,2.6, -2,4.4, 2,3];
+ MB.wing=[1,-1].map(s=>{const m=extrude(wp,s*7.2-.5,s*7.2+.5,C.wg,{sp:.2});
+  // covert patch + feather lines as decals on outer face
+  const z=s*7.75;const dm=newMesh();ff(dm,[vv(dm,1,2.2,z),vv(dm,-6,3.4,z),vv(dm,-7,-.4,z),vv(dm,.5,-.4,z)],C.cov,{out:[0,0,s],b:.4,sp:.1});
+  for(let k=0;k<5;k++){const t=k/4;const a=vv(dm,-3,-1,z),b=vv(dm,-8-6*t,-4.6+4.4*t-0.2,z),c=vv(dm,-8-6*t+.5,-4.6+4.4*t+.3,z);ff(dm,[a,b,c],C.gr,{out:[0,0,s],b:.5,two:1,sw:.3})}
+  return[m,dm]});
+ MB.leg=null;
+}
+// ======================= state & render =======================
+let st={base:0,mode:1,last:0,phase:0};
+const lg=[];let dynG,staticBack,staticFront,labG,pool=[];
+function flushStatic(L,parent){const arr=L.a.slice(0,L.n).sort((a,b)=>a.k-b.k);const g2=el('g',{'stroke-linejoin':'round','stroke-linecap':'round'},parent);
+ arr.forEach(it=>{const p=el('path',{d:it.d,fill:it.f,stroke:it.s,'stroke-width':it.w},g2);if(it.c==1)p.setAttribute('stroke-linecap','round')});return g2}
+const labels=[
+ {n:1,name:'Lifting wheel',desc:'Strike-train wheel (driven from the great wheel) carrying eight steel lifting pins; each pin raises the cuckoo lever once per call.',a:[30,76,12],o:[-46,-34]},
+ {n:2,name:'Count wheel',desc:'Notched count wheel that stops the strike train after the right number of calls.',a:[36,112,10],o:[-40,-6]},
+ {n:3,name:'Strike pinion',desc:'Pinion of the strike train meshing with the lifting wheel.',a:[-3,70,10],o:[-30,-22]},
+ {n:4,name:'Cuckoo lever',desc:'Long steel bird lever pivoted on the frame; a pin lifts its hooked finger, its far arms carry the wires.',a:[100,6.5,11.5],o:[-6,34]},
+ {n:5,name:'Lifting wire "cu"',desc:'Steel wire from the lever arm that pushes up the small bellows by its lug.',a:[126,22,11.5],o:[-18,26]},
+ {n:6,name:'Lifting wire "ckoo"',desc:'Steel wire from the lever arm to the large bellows; passes the second pipe.',a:[182,20,11.5],o:[12,32]},
+ {n:7,name:'Bellows "cu"',desc:'Small wooden bellows with pleated paper sides and leather hinge; falls under its own weight and blows the high pipe.',a:[116,42,9],o:[-18,-40]},
+ {n:8,name:'Bellows "ckoo"',desc:'Larger bellows over the low pipe; released a moment later, a falling second.',a:[166,44,11],o:[8,-46]},
+ {n:9,name:'Pipe "cu"',desc:'Short stopped wooden whistle pipe, high note, with mouth and lower lip.',a:[112,20,8],o:[-26,10]},
+ {n:10,name:'Pipe "ckoo"',desc:'Longer stopped pipe a minor third lower.',a:[164,17,8],o:[16,18]},
+ {n:11,name:'Rocking lever',desc:'L-shaped bell crank: one arm lifted by the lever, the other pushes the slide forward through a slotted yoke.',a:[232,28,11.5],o:[-20,22]},
+ {n:12,name:'Bird slide',desc:'Walnut carriage running on two brass rails, carrying the bird out through the door.',a:[222,46,10],o:[-40,-6]},
+ {n:13,name:'Door wire',desc:'Wire from the rocking lever to the door crank; lost motion opens the door before the bird moves.',a:[243,36,3],o:[30,26]},
+ {n:14,name:'Wing and beak wire',desc:'Wire rising through the slide to the bird: lifts wings and tail and opens the beak.',a:[234,24,11],o:[30,12]}
+];
+// ---- label badges ----
+function makeLabels(parent){labG=el('g',{'font-family':'Helvetica,Arial,sans-serif','font-weight':'700','font-size':'10','text-anchor':'middle'},parent);
+ labels.forEach(l=>{l.g=el('g',{},labG);l.ln=el('line',{stroke:'#f3e4b8','stroke-width':'.9',opacity:.9},l.g);l.dot=el('circle',{r:'1.8',fill:'#f3e4b8',stroke:'#2a160a','stroke-width':'.6'},l.g);
+  l.c=el('circle',{r:8,fill:'#1d1008',stroke:'#e8c868','stroke-width':'1.3'},l.g);const t=el('text',{fill:'#f6e6b4','dominant-baseline':'alphabetic'},l.g);t.textContent=l.n;l.t=t})}
+function place(l){const w=l.a,px=S*(RXv*(w[0]-X0)+RZv*(w[2]-Z0)),py=-S*(UX*(w[0]-X0)+UY*(w[1]-Y0)+UZ*(w[2]-Z0));
+ const cx=px+l.o[0],cy=py+l.o[1],dx=px-cx,dy=py-cy,d=Math.hypot(dx,dy)||1,e=8/d;
+ l.ln.setAttribute('x1',f1(cx+dx*e));l.ln.setAttribute('y1',f1(cy+dy*e));l.ln.setAttribute('x2',f1(px));l.ln.setAttribute('y2',f1(py));
+ l.dot.setAttribute('cx',f1(px));l.dot.setAttribute('cy',f1(py));l.c.setAttribute('cx',f1(cx));l.c.setAttribute('cy',f1(cy));
+ l.t.setAttribute('x',f1(cx));l.t.setAttribute('y',f1(cy+.35*10))}
+// ---- init ----
+function init(){
+ cur=BACK;buildStatic();cur=BACK;buildDyn();
+ staticBack=flushStatic(BACK,g);
+ dynG=el('g',{'stroke-linejoin':'round','stroke-linecap':'round'},g);
+ staticFront=flushStatic(FRONT,g);
+ makeLabels(g)}
+let inited=false;
+// helpers for geometry
+const wire=(a,b,w,c,b0)=>rod(a,b,w,c||C.steel,b0);
+function spring(a,b,n,r,b0){const p=[];for(let i=0;i<=n;i++){const t=i/n;p.push(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t+(i%2?r:-r)*(i>0&&i<n?1:0),a[2]+(b[2]-a[2])*t)}pline(p,'#3a342c',.55,b0||0)}
+function render(p){
+ if(!inited){inited=true;init()}
+ p=p||{};
+ const lift=clamp(p.lift||0,0,1.02),slide=clamp(p.slide||0,0,1.05),bR=clamp(p.bellowsR||0,0,1),bL=clamp(p.bellowsL||0,0,1),door=clamp(p.door||0,0,1.04),wings=clamp(p.wings||0,0,1),beak=clamp(p.beak||0,0,1);
+ cur=DYN;cur.n=0;
+ // ---- wheel phase (pin advances 45 deg per call: 38% while lifting, rest while lever falls) ----
+ const FR=.38;
+ if(lift>st.last+1e-4)st.mode=1;else if(lift<st.last-1e-4){if(st.mode==1&&lift<st.last)st.mode=0}
+ st.phase=st.mode?lift*FR:FR+(1-lift)*(1-FR);
+ if(!st.mode&&lift<=0.0005){st.base=(st.base+1)%8;st.mode=1;st.phase=0}
+ st.last=lift;
+ const wa=p.wheel!=null?p.wheel:(-24*D+ (st.base+st.phase)*PI/4);
+ // gears (flat polygons with back copy for thickness)
+ const wz=6,wzf=9;
+ {const rot=wa,outerF=gearPts(WC[0],WC[1],wzf,WR,WR-2.2,40,rot,.3),outerB=gearPts(WC[0],WC[1],wz,WR,WR-2.2,40,rot,.3);
+  poly([outerB],[110,86,30],{n:[0,0,-1],fill:'rgb(112,88,32)'});
+  // rim edge strip approximated by offsetting
+  const holes=[];for(let k=0;k<5;k++){const a0=rot+k*2*PI/5+.18,a1=rot+(k+1)*2*PI/5-.18,h=[],hf=[];const r0=7.5,r1=17;
+   for(let i=0;i<=6;i++){const a=a0+(a1-a0)*i/6;hf.push(WC[0]+r1*cos(a),WC[1]+r1*sin(a),wzf)}for(let i=6;i>=0;i--){const a=a0+(a1-a0)*i/6;hf.push(WC[0]+r0*cos(a),WC[1]+r0*sin(a),wzf)}holes.push(hf)}
+  // side wall of wheel: quads on visible half
+  const nS=40;for(let i=0;i<nS;i++){const a=rot+i/nS*2*PI,b=rot+(i+1)/nS*2*PI,mx=cos((a+b)/2),my=sin((a+b)/2);
+   if(mx*CX+my*CY<=-0.05&&0)continue;poly([[WC[0]+WR*cos(a),WC[1]+WR*sin(a),wz,WC[0]+WR*cos(b),WC[1]+WR*sin(b),wz,WC[0]+WR*cos(b),WC[1]+WR*sin(b),wzf,WC[0]+WR*cos(a),WC[1]+WR*sin(a),wzf]],C.brassD,{n:[mx,my,0],sp:.6,sw:.2})}
+  poly([outerF].concat(holes),C.brass,{n:[0,0,1],sp:.7});
+  // hub screw
+  const hb=Tr(WC[0],WC[1],0);drawMesh(MB.hub,hb);
+  pline([WC[0]+4*cos(wa*2),WC[1]+4*sin(wa*2),10.6,WC[0]-4*cos(wa*2),WC[1]-4*sin(wa*2),10.6],'#2a1c0a',.8,1)}
+ // pins
+ for(let k=0;k<8;k++){const a=wa+k*PI/4;drawMesh(MB.pin,Tr(WC[0]+PINR*cos(a),WC[1]+PINR*sin(a),0))}
+ // count wheel (notched)
+ {const cw=[30,100],a0=-wa*.12,pts=[],pf=[];const r=15;for(let i=0;i<14;i++){const q=a0+i/14*2*PI,w=2*PI/14;[[0,r],[.15,r-3],[.5,r-3],[.65,r]].forEach(([t,rr])=>{pts.push(cw[0]+rr*cos(q+t*w),cw[1]+rr*sin(q+t*w),wz+.6)})}
+  poly([pts],[120,100,70],{n:[0,0,-1],fill:'rgb(82,66,32)',b:-3});
+  const ptf=pts.slice();for(let i=2;i<ptf.length;i+=3)ptf[i]=wzf+.5;
+  poly([ptf,ringPts(cw[0],cw[1],wzf+.5,3.2,8,0)],C.steel,{n:[0,0,1],sp:.8,b:.3});
+  pline([cw[0],cw[1],wzf+.6,cw[0]+9*cos(a0+.5),cw[1]+9*sin(a0+.5),wzf+.6],'#555',.7,.5)}
+ // pinion
+ {const rot=-wa*4+.2,pf=gearPts(P2[0],P2[1],wzf,9,6.6,10,rot,.3),pb=gearPts(P2[0],P2[1],wz,9,6.6,10,rot,.3);
+  poly([pb],[90,70,28],{n:[0,0,-1],fill:'rgb(92,72,28)'});
+  for(let i=0;i<10;i++){const a=rot+i/10*2*PI,b=rot+(i+1)/10*2*PI;poly([[P2[0]+8*cos(a),P2[1]+8*sin(a),wz,P2[0]+8*cos(b),P2[1]+8*sin(b),wz,P2[0]+8*cos(b),P2[1]+8*sin(b),wzf,P2[0]+8*cos(a),P2[1]+8*sin(a),wzf]],C.brassD,{n:[cos(a),sin(a),0],sw:.2})}
+  poly([pf,ringPts(P2[0],P2[1],wzf,2.2,8,0)],C.brass,{n:[0,0,1],sp:.7})}
+ // ---- main lever ----
+ const al=lift*A_MAX,ML=Rz(al,PIV[0],PIV[1]),MLw=mm(ML,Tr(PIV[0],PIV[1],0));
+ drawMesh(MB.lever,MLw);
+ const tipO=ap(MLw,0,0,0);drawMesh(MB.leverBoss,Tr(PIV[0],PIV[1],0));
+ // stripe engraving on lever
+ pline([].concat(ap(MLw,70,0,BARZ[1]+.05),ap(MLw,205,0,BARZ[1]+.05)),'rgba(40,40,50,.55)',.35,2);
+ // lever arm attach points (top face)
+ const aR=ap(MLw,BEL[0].xa-PIV[0],2.8,ZL),aL=ap(MLw,BEL[1].xa-PIV[0],2.8,ZL),aB=ap(MLw,210,2.8,ZL);
+ // ---- bellows ----
+ const bel=[bR,bL];
+ const THMAX=[0,0];
+ BEL.forEach((b,i)=>{
+  // theta max solves lug contact at lift 1
+  if(!b.th){const lugX=b.xa-b.x0;let lo=0,hi=70*D;const target=(()=>{const M1=Rz(A_MAX,PIV[0],PIV[1]);return ap(mm(M1,Tr(PIV[0],PIV[1],0)),b.xa-PIV[0],2.8,ZL)[1]+27.5})();
+   for(let k=0;k<30;k++){const m=(lo+hi)/2,y=YB+lugX*Math.sin(m);if(y<target)lo=m;else hi=m}b.th=lo}
+  const th=bel[i]*b.th,H=[b.x0,YB,0],Mb=Rz(th,b.x0,YB);
+  drawMesh(MB['top'+b.n],mm(Mb,Tr(b.x0,YB,0)));
+  drawMesh(MB['hp'+b.n],mm(Mb,Tr(b.x0,YB,0)));drawMesh(MB['hq'+b.n],mm(Mb,Tr(b.x0,YB,0)));
+  const lugM=mm(Mb,Tr(b.x0,YB,0));drawMesh(MB['lug'+b.n],lugM);
+  // gusset
+  const hw=b.w/2,len=b.len,cs=cos(th),sn=sin(th);
+  const Bf=[b.x0+len,YB],Tf=[b.x0+len*cs,YB+len*sn],Hh=[b.x0,YB];
+  const fold=.58,mx=Hh[0]+((Bf[0]+Tf[0])/2-Hh[0])*fold,my=Hh[1]+((Bf[1]+Tf[1])/2-Hh[1])*fold,zi=hw-3;
+  const zs=hw+.1;
+  // side panel
+  poly([[Hh[0],Hh[1],zs,Bf[0],Bf[1],zs,mx,my,zi,]],C.paper,{sw:.6,st:'rgb(96,72,44)',b:-.2});
+  poly([[Hh[0],Hh[1],zs,mx,my,zi,Tf[0],Tf[1],zs]],C.paper,{sw:.6,st:'rgb(96,72,44)',b:-.2});
+  for(const f of [.35,.7]){pline([Hh[0]+1,Hh[1]+.4,zs+.02,Bf[0]*f+mx*(1-f)+0,Bf[1]*f+my*(1-f),zi+(zs-zi)*f],'rgba(80,58,30,.45)',.4,.4);pline([Hh[0]+1,Hh[1]+.4,zs+.02,Tf[0]*f+mx*(1-f),Tf[1]*f+my*(1-f),zi+(zs-zi)*f],'rgba(80,58,30,.45)',.4,.4)}
+  // pleat lines on side
+  pline([Hh[0]+1,Hh[1]+.4,zs+.02,mx,my,zi],'rgba(80,58,30,.7)',.5,.4);
+  // front panel pair (two quads)
+  poly([[Bf[0],Bf[1],-hw,Bf[0],Bf[1],hw,mx,my,zi,mx,my,-zi]],[222,206,172],{sw:.6,st:'rgb(96,72,44)',b:.4});
+  poly([[mx,my,-zi,mx,my,zi,Tf[0],Tf[1],hw,Tf[0],Tf[1],-hw]],[226,212,180],{sw:.6,st:'rgb(96,72,44)',b:.4});
+  for(let k=-3;k<=3;k++){const zz=k*hw/3.6;pline([Bf[0],Bf[1],zz,mx,my,zz*(zi/hw)],'rgba(80,58,30,.5)',.4,.9);pline([mx,my,zz*(zi/hw),Tf[0],Tf[1],zz],'rgba(80,58,30,.5)',.4,.9)}
+  // leather binding along hinge+front edges
+  poly([[Tf[0],Tf[1],zs,Bf[0],Bf[1],zs,Bf[0],Bf[1]-.8,zs,Tf[0],Tf[1]-.8,zs]],C.leather,{b:.5,sw:.2});
+  // rod
+  const a=i?aL:aR,top=[a[0],a[1]+27.6,a[2]];
+  // collar + rod
+  wire([a[0],a[1]-.5,a[2]],top.slice(),1.0,C.steel,.8);
+  drawMesh(MB['cup'+b.n]||(MB['cup'+b.n]=boxM(-2.4,2.4,0,1.3,-1.3,1.3,C.brass,{sp:.7})),Tr(top[0],top[1]-1.2,top[2]),{b:1})});
+ // ---- catches ----
+ {const hold=clamp((bL-lift)*8,0,1)*clamp(bR*12,0,1);const a=-hold*0+(1-hold)*-42*D; // closed over L lug when hold
+  drawMesh(MB.pawl,mm(Rz(a,152,34.5),Tr(152,34.5,0)));rod([152,34.5,12.2],[152,31,12.2],2,C.brassD,.5);drawMesh(cylZ(152,34.5,13.6,14.6,1.4,6,C.brass,{sp:.8}))}
+ // ---- rocking lever & slide ----
+ const s=slide*24,th2=Math.asin(clamp(s/28,0,1));
+ const MR=mm(Rz(-th2,QP[0],QP[1]),Tr(QP[0],QP[1],0));drawMesh(MB.rock,MR);drawMesh(MB.rockBoss,Tr(QP[0],QP[1],0));
+ const Aend=ap(MR,-19,0,ZL),pin=ap(MR,0,28,ZL);
+ // telescopic link from lever end to A arm
+ {const d=[Aend[0]-aB[0],Aend[1]-aB[1]],L=Math.hypot(d[0],d[1]),u=[d[0]/L,d[1]/L];
+  const mid=[aB[0]+u[0]*Math.min(9,L*.5),aB[1]+u[1]*Math.min(9,L*.5),ZL];
+  wire(aB,Aend,1.1,C.steel,.8);pline(aB.concat(mid),'rgb(70,60,40)',2.4,.9);pline(aB.concat(mid),C.brass.map(v=>v|0).join(',').replace(/^/,'rgb(').concat(')'),1.6,1)}
+ drawMesh(cylZ(Aend[0],Aend[1],BARZ[1],BARZ[1]+1,1.2,6,C.brass,{sp:.8}));
+ // slide platform
+ const px=204+s;drawMesh(MB.plat,Tr(px,45.4,0));
+ // slot window in platform for wing wire
+ poly([[231.5,48.1,-1.6,232.7,48.1,-1.6,232.7,48.1,1.6,231.5,48.1,1.6]],C.dark,{n:[0,1,0],fill:'#120804',b:.3});
+ // yoke with slot, pin in slot
+ drawMesh(MB.yoke,Tr(pin[0]-3,45.4,0));
+ poly([[pin[0]-.9,28,13.5,pin[0]+.9,28,13.5,pin[0]+.9,44,13.5,pin[0]-.9,44,13.5]],C.dark,{n:[0,0,1],fill:'#1a1a1c',b:.2});
+ drawMesh(cylZ(pin[0],pin[1],BARZ[0],BARZ[1]+1.6,1.1,6,C.brass,{sp:.8}));
+ // return spring on rocking lever
+ {const a=ap(MR,-14,0,ZL+1.6);spring([a[0],a[1],ZL+1.6],[a[0]+0,2,ZL+1.6],10,1.1,.7);drawMesh(cylZ(a[0],2,BARZ[1],BARZ[1]+1,1,6,C.steelD,{}))}
+ // bird latch pawl
+ {const lat=clamp((slide-.5)*3,0,1)*clamp((.7-lift)*6,0,1);const ang=-18*D+(1-lat)*-50*D;const lx=Aend[0]+14,ly=Aend[1]+9;drawMesh(MB.pawl,mm(Rz(ang,lx,ly),Tr(lx,ly,0)),{tint:[.85,.9,.95]});rod([lx,ly,12.2],[lx,0,12.2],2.2,C.brassD,.5);drawMesh(cylZ(lx,ly,13.6,14.6,1.4,6,C.brass,{sp:.8}))}
+ // ---- door (front wall with arch, hinge z=-9.5) ----
+ {const xw=250,zh=-9.5,dr=door*100*D;
+  // fixed jamb/wall: left & right of arch, above, as polygons in front face (+x face)
+  const wallx=xw+3;
+  drawMesh(boxM(xw,xw+3,44,98,-16,zh-.2,[164,108,60],{sp:.1}));drawMesh(boxM(xw,xw+3,44,46,zh,10,[164,108,60],{sp:.1}));
+  
+  // arch top block
+  {const pts=[];const zc=0.5,r=9.8;pts.push(-14,0);}
+  drawMesh(boxM(xw,xw+3,78,98,-16,10,[164,108,60],{sp:.1}));
+  // arch infill corners (dark cutout look): decal behind door = dark interior
+  poly([[xw+3.05,46,zh,xw+3.05,46,zh+19,xw+3.05,68,zh+19,xw+3.05,68,zh]],C.dark,{n:[1,0,0],fill:'#140a05',b:-.5});
+  {const tr=[];tr.push(xw+3.1,46,-9.6);tr.push(xw+3.1,68,-9.6);for(let i=1;i<=8;i++){const q=i/8*PI;tr.push(xw+3.1,68+9.6*sin(q),-9.6*cos(q))}tr.push(xw+3.1,46,9.6);pline(tr,'#c9a640',1.1,-2)}
+  drawMesh(MB.door,mm(Ry(dr,xw+3,zh),Tr(xw+3,46,zh)),{b:.3});
+  // door crank arm (below leaf, rotating with it)
+  const Mg=mm(Ry(dr,xw+3,zh),Tr(xw+3,0,zh));const c0=ap(Mg,0,44.6,0),c1=ap(Mg,-12,44.6,0);
+  wire(c0,c1,1.5,C.steel,.4);
+  // door wire to rocking lever mid-arm
+  const bm=ap(MR,0,22,ZL);const mid=[(c1[0]+bm[0])/2,(c1[1]+bm[1])/2-3,(c1[2]+bm[2])/2];
+  pline(c1.concat(mid,bm),'rgb(150,120,40)',.9,.6);drawMesh(cylZ(bm[0],bm[1],BARZ[0],BARZ[1]+1.8,1,6,C.brass,{sp:.8}))}
+ // ---- bird ----
+ {const bx=222+s,by=48+.6;const Mbd=Tr(bx,by,0);
+  // legs
+  [[-1],[1]].forEach(([sg])=>{const z=sg*3.2;rod([bx+1,by+3.6,z],[bx+1.5,by,z],1.3,C.bk,.5);rod([bx+1.5,by+.4,z],[bx+5.5,by+.4,z],.9,C.bk,.5);rod([bx+1.5,by+.4,z],[bx-1.5,by+.4,z],.9,C.bk,.5)});
+  // rocker / wing wire up into belly
+  const wr=wings>beak?wings:beak;
+  const wroc=Rz(wr*22*D,250,8.5);drawMesh(MB.pawl,mm(wroc,Tr(235,8.5,0)).map((v,i)=>v),{tint:[.9,.95,1]});
+  const tip=ap(wroc,235+0,8.5,ZL);
+  const wt=[234,48.4+wr*5.5,ZL];
+  const ws=ap(mm(wroc,Tr(0,0,0)),234,8.5,ZL);
+  wire([ws[0],ws[1]+.5,ZL],[234,by+9+wr*5.5,ZL-9],1.0,C.brass,.6);
+  // bird parts
+  drawMesh(MB.body,Mbd);
+  const jawM=mm(Mbd,Rz(-beak*30*D,17.3,18.7)),tl=mm(Mbd,Rz(wings*20*D,-10,12));
+  drawMesh(MB.head,Mbd);drawMesh(MB.eye,Mbd);drawMesh(MB.beakU,Mbd);drawMesh(MB.beakL,jawM);
+  drawMesh(MB.tail,mm(tl,Tr(-10.5,12.5,0)),{});
+  [0,1].forEach(k=>{const sg=k?-1:1,w=wings;const WM=mm(Mbd,mm(Rx(-sg*w*38*D,14,0),Rz(w*26*D,3,15)));
+   drawMesh(MB.wing[k][0],mm(WM,Tr(3,15,0)));drawMesh(MB.wing[k][1],mm(WM,Tr(3,15,0)),{b:.2})})}
+ // ---- sort & write ----
+ const L=DYN,arr=L.a;const ord=arr.slice(0,L.n);ord.sort((a,b)=>a.k-b.k);
+ for(let i=0;i<ord.length;i++){const it=ord[i];let pe=pool[i];if(!pe){pe=pool[i]=el('path',{},dynG);pe._d=pe._f=pe._s=pe._w=null;pe._v=1}
+  if(pe._d!==it.d)pe.setAttribute('d',pe._d=it.d);if(pe._f!==it.f)pe.setAttribute('fill',pe._f=it.f);if(pe._s!==it.s)pe.setAttribute('stroke',pe._s=it.s);if(pe._w!==it.w)pe.setAttribute('stroke-width',pe._w=it.w);
+  if(!pe._v){pe.removeAttribute('display');pe._v=1}}
+ for(let i=ord.length;i<pool.length;i++)if(pool[i]._v){pool[i].setAttribute('display','none');pool[i]._v=0}
+ labels.forEach(place);
+}
+return{render,labels:labels.map(l=>({n:l.n,name:l.name,desc:l.desc})),count:()=>DYN.n};
+}
+// ======================= timeline =======================
+const ease=x=>x<=0?0:x>=1?1:x*x*(3-2*x),eio=x=>x<=0?0:x>=1?1:.5-.5*Math.cos(PI*x);
+const seg=(t,a,b)=>eio((t-a)/(b-a));
+function bounce(u,amp,w,k){return u<=0?0:amp*Math.exp(-k*u)*Math.sin(w*u)}
+function cuckooTimeline(t){
+ // door: cam opens 0.00-0.20, spring-closes 1.50-1.60 with a tiny rebound
+ let door=seg(t,0,.2)*(1-seg(t,1.5,1.58));door+=Math.max(0,bounce(t-1.58,.05,38,22))*(t>1.58?1:0);
+ // lever: cam rise 0.04-0.36, hold, drops (accelerating) 0.62-0.69
+ let lift=seg(t,.04,.36);{const u=(t-.62)/.07;if(u>0)lift=u>=1?0:1-u*u}
+ lift=Math.max(0,lift+(t>.69?Math.max(0,bounce(t-.69,.03,60,30)):0));
+ // slide: cam out 0.20-0.52 (overshoot at stop), in 1.34-1.50 (settles with small rebound)
+ let slide=seg(t,.2,.52)*(1-seg(t,1.34,1.5));if(t>.52&&t<1.3)slide=1+bounce(t-.52,.035,40,16);if(t>1.5)slide=Math.max(0,bounce(t-1.5,.04,45,24));
+ // bellows: pushed up with the lever, then falling under own weight
+ const rise=Math.min(1,seg(t,.04,.36));
+ const fall=(t0,d)=>{const u=(t-t0)/d;return u<=0?1:u>=1?0:1-u*u};
+ let bR=t<.62?rise:fall(.64,.30),bL=t<.96?rise:fall(.96,.42);
+ bR=Math.max(0,bR+(t>.94?Math.max(0,bounce(t-.94,.04,50,28)):0));bL=Math.max(0,bL+(t>1.38?Math.max(0,bounce(t-1.38,.05,40,24)):0));
+ // wings & beak: snap open at "cu", dip, again for "ckoo"
+ const call1=seg(t,.64,.70)*(1-seg(t,.90,.95)),call2=seg(t,.98,1.03)*(1-seg(t,1.36,1.41));
+ const beak=Math.max(call1,call2),wings=Math.max(call1,call2*.9);
+ return{lift:clamp(lift,0,1),slide:clamp(slide,0,1.05),bellowsL:clamp(bL,0,1),bellowsR:clamp(bR,0,1),door:clamp(door,0,1.04),wings,beak};
+}
+root.cuckooMech=cuckooMech;root.cuckooTimeline=cuckooTimeline;
+if(typeof module!=='undefined')module.exports={cuckooMech,cuckooTimeline};
+})(typeof window!=='undefined'?window:globalThis);
+
+</script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const each=(c,f)=>document.querySelectorAll('.'+c).forEach(f);
+const txt=(c,t)=>each(c,e=>e.textContent=t),htm=(c,h)=>each(c,e=>e.innerHTML=h);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const dayKey=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const hm=d=>new Date(d).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+const PAL=['#2f6f73','#9a3340','#3f5a99','#a8761c','#5d4a8f','#3d7a4f'];
+let events=[],info=null,shownDay=dayKey(new Date());
+
+/* ================= the clock ================= */
+const CX=150,CY=218;
+const P=(a,r)=>[CX+r*Math.sin(a*Math.PI/180),CY-r*Math.cos(a*Math.PI/180)];
+const f2=v=>v.toFixed(2);
+const stops=(...s)=>s.map(([o,c])=>`<stop offset="${o}" stop-color="${c}"/>`).join('');
+const lin=(id,a,s)=>`<linearGradient id="${id}" ${a}>${stops(...s)}</linearGradient>`;
+const rad=(id,a,s)=>`<radialGradient id="${id}" ${a}>${stops(...s)}</radialGradient>`;
+const WIN='M100 394 A50 20 0 0 1 200 394 V428 Q200 436 192 436 H108 Q100 436 100 428 Z';
+const TYMP='M8 58 C40 58 52 36 80 30 C96 27 106 26 118 26 L118 50 L182 50 L182 26 C194 26 204 27 220 30 C248 36 260 58 292 58 Z';
+const DOOR='M138 57 V36 A12 12 0 0 1 162 36 V57 Z';
+$('defs').innerHTML=`<defs>
+${lin('wood','x1="0" x2="1"',[[0,'#2a0f05'],[.06,'#4a1d0d'],[.14,'#6e2f16'],[.32,'#8c4120'],[.45,'#9c4b25'],[.6,'#8a3f1e'],[.78,'#74331a'],[.92,'#4a1d0d'],[1,'#2a0f05']])}
+${lin('woodH','x1="0" y1="0" x2="0" y2="1"',[[0,'#e69a5a'],[.08,'#c4703a'],[.3,'#9a4a24'],[.55,'#7a3519'],[.8,'#521f0e'],[.94,'#331208'],[1,'#1e0a04']])}
+${lin('woodF','x1="0" y1="0" x2="1" y2="1"',[[0,'#ad5a2c'],[.35,'#823a1c'],[.65,'#6a2d16'],[1,'#8c401f']])}
+${lin('col','x1="0" x2="1"',[[0,'#2a0f05'],[.12,'#6a2d16'],[.3,'#a85a2c'],[.42,'#f0aa70'],[.5,'#c87a44'],[.7,'#8f4421'],[.88,'#4a1d0d'],[1,'#1e0a04']])}
+${lin('polish','x1="0" y1="0" x2="1" y2="0"',[[0,'rgba(255,196,130,0)'],[.18,'rgba(255,196,130,.16)'],[.3,'rgba(255,196,130,0)'],[.7,'rgba(255,170,110,0)'],[.82,'rgba(255,170,110,.1)'],[1,'rgba(255,170,110,0)']])}
+${lin('woodShd','x1="0" y1="0" x2="0" y2="1"',[[0,'rgba(20,6,2,.4)'],[.07,'rgba(20,6,2,0)'],[.9,'rgba(20,6,2,0)'],[1,'rgba(20,6,2,.35)']])}
+<pattern id="fleck" width="46" height="38" patternUnits="userSpaceOnUse"><g stroke-linecap="round"><path d="M2 5h7M20 3h5M33 9h9M10 14h6M26 17h8M3 24h10M38 25h6M18 29h7M30 34h9M8 35h5" stroke="rgba(255,205,150,.34)" stroke-width="1.1"/><path d="M14 8h5M40 14h4M5 19h6M22 23h7M31 28h5M12 31h5M26 6h4" stroke="rgba(30,8,2,.3)" stroke-width=".9"/></g></pattern>
+<pattern id="ribbon" width="9" height="40" patternUnits="userSpaceOnUse"><rect width="9" height="40" fill="none"/><path d="M1.2 0V40" stroke="rgba(255,200,140,.28)" stroke-width="1.6"/><path d="M3.4 0V40" stroke="rgba(25,6,2,.3)" stroke-width="1"/><path d="M6 0V40" stroke="rgba(255,190,130,.14)" stroke-width="2.4"/><path d="M8 0V40" stroke="rgba(25,6,2,.2)" stroke-width=".6"/></pattern>
+<pattern id="burlDot" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="3" cy="4" r=".8" fill="rgba(20,5,1,.55)"/><circle cx="10" cy="9" r=".6" fill="rgba(20,5,1,.45)"/><circle cx="6" cy="12" r=".5" fill="rgba(255,200,140,.35)"/></pattern>
+${lin('brass','x1="0" y1="0" x2="1" y2="1"',[[0,'#fff3b8'],[.25,'#e8c45a'],[.55,'#a87a22'],[.78,'#f3d77a'],[1,'#7e5512']])}
+${lin('brassE','x1="0" y1="0" x2="0" y2="1"',[[0,'#fff6c4'],[.28,'#ebc95e'],[.6,'#a87a22'],[1,'#6a470c']])}
+${rad('spG','cx="0" cy="1" r="1.15"',[[0,'#4a2c06'],[.45,'#8a5f15'],[.8,'#c9982f'],[1,'#e8c45a']])}
+${lin('carve','x1="0" y1="0" x2="1" y2="1"',[[0,'#e0a064'],[.45,'#a8582a'],[1,'#4a1e0c']])}
+${lin('brassV','x1="0" x2="1"',[[0,'#6e4a10'],[.28,'#e2bb55'],[.42,'#fff1b8'],[.68,'#c8962f'],[1,'#5e3e0c']])}
+${rad('bob','cx=".36" cy=".32" r=".8"',[[0,'#fff8d0'],[.22,'#f2d270'],[.6,'#b88a2a'],[1,'#5e3e0c']])}
+${rad('dialG','cx=".5" cy=".45" r=".72"',[[0,'#fffbf2'],[.7,'#f6eedd'],[1,'#e3d4b6']])}
+${rad('shadow','cx=".5" cy=".5" r=".5"',[[0,'rgba(0,0,0,.6)'],[1,'rgba(0,0,0,0)']])}
+${lin('interior','x1="0" x2="1"',[[0,'#120603'],[.5,'#2c1309'],[1,'#120603']])}
+${lin('glare','x1="0" y1="0" x2="1" y2="1"',[[0,'rgba(255,255,255,.30)'],[.3,'rgba(255,255,255,.05)'],[.5,'rgba(255,255,255,0)'],[.85,'rgba(255,255,255,.07)'],[1,'rgba(255,255,255,0)']])}
+${lin('streak','x1="0" x2="1"',[[0,'rgba(255,255,255,0)'],[.5,'rgba(255,255,255,.35)'],[1,'rgba(255,255,255,0)']])}
+${lin('winShade','x1="0" y1="0" x2="0" y2="1"',[[0,'rgba(0,0,0,.7)'],[.35,'rgba(0,0,0,0)'],[1,'rgba(0,0,0,.3)']])}
+${lin('slot','x1="0" y1="0" x2="0" y2="1"',[[0,'#e9dfc9'],[.25,'#fffdf6'],[1,'#f4ecda']])}
+<filter id="flame" x="0" y="0" width="300" height="900" filterUnits="userSpaceOnUse"><feTurbulence type="fractalNoise" baseFrequency="0.006 0.16" numOctaves="3" seed="7"/>
+  <feColorMatrix values="0 0 0 0 .09  0 0 0 0 .02  0 0 0 0 .005  2.6 0 0 0 -1.15"/></filter>
+<filter id="sheen" x="0" y="0" width="300" height="900" filterUnits="userSpaceOnUse"><feTurbulence type="fractalNoise" baseFrequency="0.018 0.006" numOctaves="2" seed="3"/>
+  <feColorMatrix values="0 0 0 0 1  0 0 0 0 .62  0 0 0 0 .36  0 2.4 0 0 -1.25"/></filter>
+<filter id="burl" x="0" y="0" width="1" height="1"><feTurbulence type="turbulence" baseFrequency="0.05 0.06" numOctaves="3" seed="11"/>
+  <feColorMatrix values="0 0 0 0 .12  0 0 0 0 .03  0 0 0 0 .008  3.2 0 0 0 -.85"/></filter>
+${rad('ring','cx=".5" cy=".5" r=".5"',[[0,'#f6eedd'],[.55,'#f6eedd'],[.56,'#ece4d2'],[.83,'#f3ecdd'],[.84,'#f6eedd'],[1,'#f6eedd']])}
+${lin('glass','x1="0" y1="0" x2="1" y2="1"',[[0,'rgba(255,255,255,.18)'],[.25,'rgba(255,255,255,.03)'],[.5,'rgba(255,255,255,0)'],[.62,'rgba(255,255,255,.1)'],[.7,'rgba(255,255,255,0)']])}
+${lin('tube','x1="0" x2="1"',[[0,'#5e3e0c'],[.25,'#d9b04c'],[.42,'#fff1b8'],[.62,'#c8962f'],[1,'#4a3008']])}
+${lin('back','x1="0" x2="1"',[[0,'#0c0402'],[.5,'#2a1209'],[1,'#0c0402']])}
+<clipPath id="woodClipT"><rect x="6" y="88" width="288" height="262"/><rect x="36" y="366" width="228" height="380"/><rect x="30" y="760" width="240" height="104"/><path d="${TYMP}"/></clipPath>
+<clipPath id="tympFretClip"><path d="${TYMP}"/></clipPath>
+<clipPath id="woodClip"><rect x="6" y="88" width="288" height="262"/><rect x="40" y="366" width="220" height="74"/><path d="${TYMP}"/></clipPath>
+<clipPath id="burlClip"><rect x="56" y="776" width="188" height="72" rx="3"/></clipPath>
+<clipPath id="doorClip"><rect x="62" y="398" width="176" height="330" rx="3"/></clipPath>
+<clipPath id="dialClip"><rect x="32" y="100" width="236" height="236"/></clipPath>
+<clipPath id="lunClip"><path d="M130 184 A20 20 0 0 1 170 184 Z"/></clipPath>
+</defs>`;
+
+let seed=11;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+const mkGrain=(yEnd,step,sd)=>{seed=sd;let g='';
+for(let i=0;i<170;i++){const x0=1+i*1.75+rnd()*1.4,amp=.5+rnd()*2.4,f=.004+rnd()*.014,ph=rnd()*6,light=i%5===0,w=light?.5+rnd()*.7:.25+rnd()*.7;
+  let d=`M${x0.toFixed(1)} 20`;for(let y=36;y<=yEnd;y+=step)d+=` L${(x0+Math.sin(y*f+ph)*amp+(rnd()-.5)*.5).toFixed(1)} ${y}`;
+  g+=`<path d="${d}" fill="none" stroke="${light?`rgba(255,196,140,${(.03+rnd()*.05).toFixed(2)})`:`rgba(28,8,2,${(.05+rnd()*.15).toFixed(2)})`}" stroke-width="${w.toFixed(2)}"/>`}
+return g};
+let grain=mkGrain(460,16,11),grainT=mkGrain(880,20,29);
+/* feathered crotch-mahogany plumes: chevrons fanning from a centre seam, dark bands with amber highlight edges */
+const plumes=(cx,y0,y1,hw,step,sd)=>{seed=sd;let s='';
+ for(let y=y0;y<=y1;y+=step){const j=(rnd()-.5)*step*.5,yy=y+j,r=.78+rnd()*.4;
+  for(const sg of [-1,1]){const ex=cx+sg*hw*r,ey=yy-hw*.55*r,c1x=cx+sg*hw*.35,c1y=yy+step*.12,c2x=cx+sg*hw*.7,c2y=yy-hw*.18*r;
+   const d=`M${cx} ${yy.toFixed(1)} C${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+   const dk=(.1+rnd()*.2).toFixed(2),w=(step*(.14+rnd()*.28)).toFixed(1);
+   s+=`<path d="${d}" fill="none" stroke="rgba(30,8,3,${dk})" stroke-width="${w}" stroke-linecap="round"/><path d="${d}" transform="translate(0 ${(step*.34).toFixed(1)})" fill="none" stroke="rgba(255,176,110,${(.05+rnd()*.1).toFixed(2)})" stroke-width="${(step*.12).toFixed(1)}" stroke-linecap="round"/>`}}
+ return s};
+$('defs').firstElementChild.insertAdjacentHTML('beforeend',`<g id="plH">${plumes(150,92,372,150,7,5)}</g><g id="plT">${plumes(150,372,760,128,7.5,13)}</g><g id="plB">${plumes(150,764,880,126,6,23)}</g>`);
+const rail=(x,y,w,h)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#fleck)" opacity=".45"/><rect x="${x}" y="${y}" width="${w}" height="${Math.min(2.2,h/4)}" fill="rgba(255,214,160,.38)"/><rect x="${x}" y="${y+h-1.6}" width="${w}" height="1.6" fill="rgba(18,5,2,.5)"/><rect x="${x}" y="${y}" width="2.4" height="${h}" fill="rgba(25,7,2,.5)"/><rect x="${x+w-2.4}" y="${y}" width="2.4" height="${h}" fill="rgba(25,7,2,.5)"/>`;
+const column=(x,y,h,w)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#col)"/>
+  <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#ribbon)" opacity=".85"/><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#fleck)" opacity=".5"/>
+  ${[.2,.4,.6,.8].map(f=>`<rect x="${x+w*f-.9}" y="${y+9}" width="1.8" height="${h-18}" rx=".9" fill="rgba(14,4,1,.45)"/><line x1="${x+w*f}" y1="${y+8}" x2="${x+w*f}" y2="${y+h-8}" stroke="rgba(20,6,2,.4)" stroke-width=".7"/><line x1="${x+w*f+.8}" y1="${y+8}" x2="${x+w*f+.8}" y2="${y+h-8}" stroke="rgba(255,200,150,.22)" stroke-width=".5"/>`).join('')}
+  <rect x="${x+w*.32}" y="${y+6}" width="${Math.max(1.2,w*.12)}" height="${h-12}" fill="rgba(255,222,180,.22)"/>
+  <rect x="${x-3}" y="${y-6}" width="${w+6}" height="8" rx="1.5" fill="url(#brass)"/><rect x="${x-3}" y="${y-6}" width="${w+6}" height="1.2" rx=".6" fill="rgba(255,250,210,.75)"/><rect x="${x-3}" y="${y+.8}" width="${w+6}" height="1.2" fill="rgba(70,40,5,.45)"/>
+  <rect x="${x-2}" y="${y+h-2.6}" width="${w+4}" height="2" rx=".8" fill="url(#brassE)"/><rect x="${x-.6}" y="${y+h-.8}" width="${w+1.2}" height="1.4" fill="#4a2c06"/>
+  <rect x="${x-3}" y="${y+h+.4}" width="${w+6}" height="3.4" rx="1.6" fill="url(#brassE)" stroke="#6e4a10" stroke-width=".3"/>
+  <rect x="${x-3.8}" y="${y+h+3.8}" width="${w+7.6}" height="2.6" rx=".6" fill="url(#brass)" stroke="#6e4a10" stroke-width=".3"/><rect x="${x-3.8}" y="${y+h+3.8}" width="${w+7.6}" height=".8" fill="rgba(255,250,210,.7)"/>`;
+const SPL='M-1 -3 C8 -3 15 -2 21 -4 C28 -7 33 -12 32 -18 C31 -23 26 -24 24 -21 C23 -18 25 -16 27 -17.5',SPB='M9 -9 C15 -9 19 -12 20 -17 C21 -23 18 -27 14 -26 C11 -25 11 -21 13.5 -21',SPD='M11 -11 C17 -12 22 -17 21.5 -22';
+const spLeaf=(x,y,a,s)=>`<path transform="translate(${x} ${y}) rotate(${a}) scale(${s})" d="M0 0 C1.2 -2.6 4 -3.4 6.4 -2.6 C5.6 -1.8 5.8 -1.2 6.8 -.9 C5.6 -.3 5.8 .5 6.6 1 C4.6 1.4 2.6 1.1 0 0 Z" fill="#c9982f" stroke="#3e2504" stroke-width=".3"/><path d="M0 0 C1.2 -2.6 4 -3.4 6.4 -2.6" fill="none" stroke="#fff3b8" stroke-width=".35"/>`;
+const spHalf=m=>{const g=(c,w,o='')=>[SPL,SPB,SPD].map(d=>`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" ${o}/>`).join('');
+  return `<g ${m}>${g('rgba(40,20,0,.45)',3.6,'transform="translate(.5 .8)"')}${g('#3e2504',3.6)}${g('#c08a22',2.6)}${g('#fbe9a0',.7,'transform="translate(-.35 -.45)"')}
+  ${spLeaf(22,-4,-60,1)}${spLeaf(27,-9.5,-95,1)}${spLeaf(30.5,-15,-120,.9)}${spLeaf(18,-3.4,-25,.9)}${spLeaf(14.5,-11,-70,.85)}${spLeaf(19,-14.5,-110,.85)}
+  <circle cx="26.6" cy="-18" r="1.15" fill="#2a1604"/><circle cx="13.4" cy="-21.4" r=".9" fill="#2a1604"/><circle cx="21.4" cy="-22" r=".7" fill="#2a1604"/></g>`};
+const spandrel=t=>`<g transform="${t}" stroke="#6e4a10" stroke-width=".3">
+  <path d="M.6 .6 H17.5 A17.5 17.5 0 0 0 .6 -17.5 Z" fill="rgba(40,20,0,.4)" stroke="none" transform="translate(.5 .8)"/>
+  <path d="M0 0 H17 A17 17 0 0 0 0 -17 Z" fill="url(#spG)" stroke="#3a2406" stroke-width=".6"/>
+  <path d="M0 0 H15 A15 15 0 0 0 0 -15 Z" fill="none" stroke="#7e5512" stroke-width=".5"/><path d="M0 0 H12 A12 12 0 0 0 0 -12 Z" fill="none" stroke="rgba(255,240,170,.6)" stroke-width=".35"/>
+  ${Array.from({length:9},(_,i)=>{const a=(i+.5)*10*Math.PI/180;return `<line x1="${(5*Math.cos(a)).toFixed(2)}" y1="${(-5*Math.sin(a)).toFixed(2)}" x2="${(14.6*Math.cos(a)).toFixed(2)}" y2="${(-14.6*Math.sin(a)).toFixed(2)}" stroke="rgba(255,236,150,.45)" stroke-width=".4"/>`}).join('')}
+  ${spHalf('')}${spHalf('transform="matrix(0 -1 -1 0 0 0)"')}
+  <g transform="translate(19.5 -19.5)"><path d="M0 0 C-5 -1 -7 -5 -5 -8 C-3 -6 -2 -3 0 0 C-1 -5 1 -8 5 -9 C4 -5 2 -2 0 0 C4 -2 8 -1 9 3 C5 3 2 2 0 0 Z" transform="rotate(-45) translate(-3 -3)" fill="#e9c75c" stroke="#5e3e0c" stroke-width=".3"/></g>
+  <circle cx="9" cy="-9" r="4.2" fill="url(#brassE)" stroke="#5e3e0c" stroke-width=".4"/><circle cx="9" cy="-9" r="2.8" fill="none" stroke="#8a5f15" stroke-width=".5"/><circle cx="9" cy="-9" r="1.4" fill="#5a3a0a"/><circle cx="8.5" cy="-9.5" r=".5" fill="#fff6c4"/></g>`;
+const PET='M0 -3.2 C-2.8 -5 -2.6 -8.8 0 -10 C2.6 -8.8 2.8 -5 0 -3.2 Z';
+const rosette=x=>`<g transform="translate(${x} 26)"><circle cx=".5" cy=".9" r="11" fill="rgba(20,6,2,.6)"/><circle r="10.7" fill="#2a1006"/><circle r="9.9" fill="url(#carve)"/><circle r="9.6" fill="none" stroke="rgba(255,200,140,.5)" stroke-width=".35"/>
+  ${Array.from({length:12},(_,i)=>`<g transform="rotate(${i*30})"><path d="${PET}" transform="translate(.35 .5)" fill="rgba(25,6,2,.6)"/><path d="${PET}" fill="#b0602e" stroke="#3a1608" stroke-width=".3"/><path d="M0 -3.4 C-2.3 -5 -2.1 -8.4 0 -9.5" fill="none" stroke="#f0b078" stroke-width=".45"/><path d="M0 -4 V-8.6" stroke="#4a200c" stroke-width=".3"/></g>`).join('')}
+  ${Array.from({length:8},(_,i)=>`<g transform="rotate(${i*45+22.5}) scale(.62)"><path d="${PET}" transform="translate(.5 .7)" fill="rgba(25,6,2,.55)"/><path d="${PET}" fill="#d58a52" stroke="#3a1608" stroke-width=".4"/><path d="M0 -3.4 C-2.3 -5 -2.1 -8.4 0 -9.5" fill="none" stroke="#ffd2a0" stroke-width=".6"/></g>`).join('')}
+  <circle r="4.1" fill="#3a1608"/><circle r="3.3" fill="url(#bob)" stroke="#6e4a10" stroke-width=".3"/><circle cx="-.9" cy="-1" r=".9" fill="#fff8d0"/></g>`;
+const urn=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})" stroke="#6e4a10" stroke-width=".3">
+  <path d="M-5.4 0 H5.4 V-1.8 H-5.4 Z" fill="url(#brassE)"/><path d="M-3.6 -1.8 L-2.8 -4.6 H2.8 L3.6 -1.8 Z" fill="url(#brass)"/><rect x="-4" y="-5.8" width="8" height="1.4" rx=".6" fill="url(#brassE)"/>
+  <path d="M-2.8 -5.8 C-9 -7 -9.4 -13.6 -4.6 -16 H4.6 C9.4 -13.6 9 -7 2.8 -5.8 Z" fill="url(#bob)"/>
+  ${[-5.2,-2.6,0,2.6,5.2].map(d=>`<path d="M${d*.5} -6 C${d*1.5} -8.4 ${d*1.5} -13 ${d*.9} -15.6" fill="none" stroke="rgba(94,62,12,.6)" stroke-width=".35"/>`).join('')}
+  <path d="M-6.8 -9.6 H6.8" stroke="rgba(94,62,12,.7)" stroke-width=".4" fill="none"/>
+  <rect x="-5.2" y="-17.6" width="10.4" height="1.8" rx=".8" fill="url(#brassE)"/><path d="M-1.8 -17.6 C-2.6 -19.4 -1.4 -20.4 0 -20.4 C1.4 -20.4 2.6 -19.4 1.8 -17.6 Z" fill="url(#brass)"/>
+  <path d="M0 -20 C-3.4 -23.4 -2.8 -26.6 -.6 -30 C-.4 -28 .8 -27.6 1 -26 C2.6 -24 2.2 -21.8 0 -20 Z" fill="url(#brass)"/><path d="M0 -21 C-1.4 -23 -1 -25.4 .2 -27 C1.2 -25.6 1.2 -23 0 -21 Z" fill="#fff3b8" stroke="none"/>
+  <ellipse cx="-2.6" cy="-12.4" rx="1.3" ry="2.6" fill="rgba(255,255,230,.55)" stroke="none" transform="rotate(12 -2.6 -12.4)"/></g>`;
+const finial=x=>`<rect x="${x-10}" y="46" width="20" height="12" fill="url(#woodH)"/><rect x="${x-8}" y="48.5" width="16" height="7.5" fill="#3a1608"/><rect x="${x-7.4}" y="49" width="14.8" height="6.5" fill="url(#carve)"/>
+  ${[-4.4,-1.5,1.5,4.4].map(d=>`<path d="M${x+d-1} 55 V50.4 q1 -1.2 2 0 V55 Z" fill="#6b2d14" stroke="#2a1006" stroke-width=".3"/>`).join('')}
+  <rect x="${x-11}" y="44" width="22" height="3.5" fill="url(#brassE)" stroke="#6e4a10" stroke-width=".3"/><rect x="${x-11}" y="44" width="22" height=".9" fill="rgba(255,250,210,.8)"/>${urn(x,44,.95)}`;
+const slot=(x,y,w,k)=>`<rect x="${x-w/2-2.5}" y="${y-12.5}" width="${w+5}" height="25" rx="3" fill="url(#brass)" stroke="#6e4a10" stroke-width=".5"/>
+  <rect x="${x-w/2}" y="${y-10}" width="${w}" height="20" rx="1.5" fill="url(#slot)" stroke="#3a2a18" stroke-width=".6"/>
+  <text data-k="${k}" x="${x}" y="${y+.5}" text-anchor="middle" dominant-baseline="central" font-family="Playfair Display,Georgia,serif" font-weight="800" font-size="13" fill="#17110b"></text>`;
+const ticks=Array.from({length:60},(_,i)=>{const big=i%5===0,[x1,y1]=P(i*6,big?104.5:107.5),[x2,y2]=P(i*6,112.5);
+  return `<line x1="${f2(x1)}" y1="${f2(y1)}" x2="${f2(x2)}" y2="${f2(y2)}" stroke="#1d150e" stroke-width="${big?2.8:1}" stroke-linecap="${big?'butt':'round'}"/>`}).join('');
+/* ---- the movement: a real eight-day longcase going train, drawn from tooth counts and driven by the time ----
+   great wheel 96 -> centre pinion 8: the centre arbor turns once an hour and carries the minute hand
+   centre wheel 64 -> third pinion 8; third wheel 60 -> escape pinion 8: the escape wheel turns 64/8*60/8 = 60x the centre, once a minute
+   escape wheel 30 teeth with a seconds pendulum: half a tooth (6 deg) a beat, moved as the pendulum crosses the middle
+   motion work: cannon pinion 12 -> minute wheel 36; minute pinion 10 -> hour wheel 40: 36/12*40/10 = 12, the hour wheel turns once in 12 h
+   meshed gears sit m*(z1+z2)/2 apart; the driven angle is a2 = th+pi-pi/z2+(th-a1)*z1/z2, so a tooth always meets a gap */
+const M1=.75,M2=.72,C0=[150,218];
+const at=(p,d,dg)=>[p[0]+d*Math.cos(dg*Math.PI/180),p[1]+d*Math.sin(dg*Math.PI/180)];
+const AR={c:C0};AR.t=at(AR.c,M1*(64+8)/2,-60);AR.e=at(AR.t,M1*(60+8)/2,-150);AR.g=at(AR.c,M1*(96+8)/2,50);AR.m=at(AR.c,M1*(12+36)/2,150);
+console.assert(Math.abs(M1*(12+36)/2-M2*(10+40)/2)<.01,'motion work must share one centre distance');
+console.assert(64/8*60/8===60&&36/12*40/10===12&&96/8===12,'train ratios');
+/* id: [arbor, teeth, module, look] */
+const G={great:['g',96,M1,'back'],cpin:['c',8,M1],centre:['c',64,M1,'wheel'],tpin:['t',8,M1],third:['t',60,M1,'wheel'],epin:['e',8,M1],
+  cannon:['c',12,M1],minute:['m',36,M1,'front'],mpin:['m',10,M2],hour:['c',40,M2,'front']};
+/* gears on one arbor share an angle (the hour wheel rides loose on the centre arbor, so it has its own) */
+const SAME={great:'g',cpin:'c',centre:'c',cannon:'c',tpin:'t',third:'t',epin:'e',minute:'m',mpin:'m',hour:'h'};
+const MESH=[['cpin','great'],['centre','tpin'],['third','epin'],['cannon','minute'],['mpin','hour']];
+for(const[a,b]of MESH){const d=Math.hypot(AR[G[a][0]][0]-AR[G[b][0]][0],AR[G[a][0]][1]-AR[G[b][0]][1]);console.assert(Math.abs(d-G[a][2]*(G[a][1]+G[b][1])/2)<.01,'centre distance '+a+'-'+b)}
+const toothPath=(cx,cy,z,m)=>{const r=m*z/2,ra=r+m,rr=r-1.25*m,pa=2*Math.PI/z,pin=z<=12,wr=(pin?.27:.3)*pa,wt=(pin?.2:.15)*pa,P=[];
+  for(let i=0;i<z;i++){const a=i*pa;[[-wr,rr],[-wt,ra],[wt,ra],[wr,rr]].forEach(([d,R])=>P.push(f2(cx+R*Math.cos(a+d))+' '+f2(cy+R*Math.sin(a+d))))}
+  return 'M'+P.join(' L')+' Z'};
+const spokes=(cx,cy,ri,rh,n)=>Array.from({length:n},(_,i)=>{const a0=i/n*2*Math.PI+.2,a1=(i+1)/n*2*Math.PI-.2,P=(R,a)=>`${f2(cx+R*Math.cos(a))} ${f2(cy+R*Math.sin(a))}`;
+  return `M${P(rh,a0)} L${P(ri,a0)} A${f2(ri)} ${f2(ri)} 0 0 1 ${P(ri,a1)} L${P(rh,a1)} A${f2(rh)} ${f2(rh)} 0 0 0 ${P(rh,a0)} Z`}).join('');
+const wheelSvg=(id,[cx,cy],z,m,look)=>{const r=m*z/2,pin=z<=12,fill=pin?'url(#steelG)':look==='back'?'url(#gearD)':'url(#gearG)',hub=Math.max(2.4,r*.22);
+  return `<g data-k="w_${id}"><path d="${toothPath(cx,cy,z,m)} ${pin?'':spokes(cx,cy,r-2.2*m,hub*1.5,z>=60?5:4)}" fill="${fill}" fill-rule="evenodd" stroke="#3a2606" stroke-width=".3"/>
+  ${pin?'':`<circle cx="${f2(cx)}" cy="${f2(cy)}" r="${f2(r-1.6*m)}" fill="none" stroke="rgba(255,244,200,.45)" stroke-width=".35"/><circle cx="${f2(cx)}" cy="${f2(cy)}" r="${f2(hub)}" fill="url(#gearG)" stroke="#3a2606" stroke-width=".3"/>`}</g>`};
+const ESC_R=10.5;
+const escapeSvg=([cx,cy])=>{const P=[];for(let i=0;i<30;i++){const a=i/30*2*Math.PI,b=a+2*Math.PI/30;P.push([cx+ESC_R*.8*Math.cos(a),cy+ESC_R*.8*Math.sin(a)],[cx+ESC_R*Math.cos(a+.06),cy+ESC_R*Math.sin(a+.06)],[cx+ESC_R*.8*Math.cos(b-.035),cy+ESC_R*.8*Math.sin(b-.035)])}
+  return `<g data-k="w_esc"><path d="M${P.map(([x,y])=>f2(x)+' '+f2(y)).join(' L')} Z ${spokes(cx,cy,ESC_R*.7,2.6,4)}" fill="url(#gearG)" fill-rule="evenodd" stroke="#3a2606" stroke-width=".25"/><circle cx="${f2(cx)}" cy="${f2(cy)}" r="2" fill="url(#gearG)" stroke="#3a2606" stroke-width=".3"/></g>`};
+/* deadbeat anchor: pivot above the escape wheel, its pallets span 7.5 teeth */
+const AP=[AR.e[0],AR.e[1]-17];
+const anchorSvg=()=>{const[x,y]=AP,ex=AR.e[0],ey=AR.e[1],q=ESC_R*Math.SQRT1_2;
+  return `<g data-k="anchor"><path d="M${f2(x)} ${f2(y)} L${f2(ex-q-1.2)} ${f2(ey-q+1.4)} L${f2(ex-q+.6)} ${f2(ey-q+.4)} L${f2(x)} ${f2(y+4)} L${f2(ex+q-.6)} ${f2(ey-q+.4)} L${f2(ex+q+1.2)} ${f2(ey-q+1.4)} Z" fill="url(#steelG)" stroke="#2c3138" stroke-width=".35"/>
+  <path d="M${f2(ex-q-1.2)} ${f2(ey-q+1.4)} l1.6 1.4 M${f2(ex+q+1.2)} ${f2(ey-q+1.4)} l-1.6 1.4" stroke="#b0102a" stroke-width="1.3"/><circle cx="${f2(x)}" cy="${f2(y)}" r="1.7" fill="#c21a3a" stroke="#2c3138" stroke-width=".3"/></g>`};
+const GDEFS=`<defs><radialGradient id="gearG" cx=".4" cy=".35" r=".85"><stop offset="0" stop-color="#ffe7a0"/><stop offset=".5" stop-color="#d3a23c"/><stop offset="1" stop-color="#7d5612"/></radialGradient>
+<radialGradient id="gearD" cx=".4" cy=".35" r=".85"><stop offset="0" stop-color="#e0bf74"/><stop offset=".55" stop-color="#a77d2c"/><stop offset="1" stop-color="#5b3d0b"/></radialGradient>
+<linearGradient id="steelG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f2f5f8"/><stop offset=".5" stop-color="#a9b0b9"/><stop offset="1" stop-color="#5d646d"/></linearGradient>
+<radialGradient id="plateG" cx=".45" cy=".4" r=".75"><stop offset="0" stop-color="#6a5232"/><stop offset=".7" stop-color="#4a3820"/><stop offset="1" stop-color="#2a1f12"/></radialGradient><radialGradient id="recess" cx=".5" cy=".5" r=".5"><stop offset=".82" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".55"/></radialGradient>
+<clipPath id="openClip"><circle cx="150" cy="218" r="64.5"/></clipPath></defs>`;
+/* back plate with perlage and pillars, the going train, the motion work in front, then a faint glass */
+const MOVEMENT=`<g clip-path="url(#openClip)"><circle cx="150" cy="218" r="65" fill="url(#plateG)"/>
+<g fill="none" stroke="rgba(230,190,120,.13)" stroke-width=".4">${Array.from({length:8},(_,j)=>Array.from({length:8},(_,i)=>`<circle cx="${88+i*18+(j%2)*9}" cy="${156+j*17}" r="10"/>`).join('')).join('')}</g>
+${[[104,180],[196,180],[104,258],[196,258]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="4.4" fill="url(#gearG)" stroke="#5b3d0b" stroke-width=".5"/><circle cx="${x}" cy="${y}" r="1.6" fill="#6b4a12"/>`).join('')}
+${wheelSvg('great',AR.g,96,M1,'back')}${wheelSvg('cpin',AR.c,8,M1)}${wheelSvg('centre',AR.c,64,M1,'wheel')}${wheelSvg('tpin',AR.t,8,M1)}${wheelSvg('third',AR.t,60,M1,'wheel')}
+${wheelSvg('epin',AR.e,8,M1)}${escapeSvg(AR.e)}<path d="M${f2(AP[0]-5)} ${f2(AP[1]-6)} h10 v3.4 h-10 Z" fill="url(#brass)" stroke="#5b3d0b" stroke-width=".3"/>${anchorSvg()}
+${wheelSvg('cannon',AR.c,12,M1)}${wheelSvg('minute',AR.m,36,M1,'front')}${wheelSvg('mpin',AR.m,10,M2)}${wheelSvg('hour',AR.c,40,M2,'front')}
+${[AR.t,AR.e,AR.m,AR.g].map(([x,y])=>`<circle cx="${f2(x)}" cy="${f2(y)}" r="1.1" fill="#ff3b5c" stroke="#5a0b18" stroke-width=".3"/>`).join('')}
+<circle cx="150" cy="218" r="65" fill="url(#recess)"/><circle cx="150" cy="218" r="65" fill="rgba(250,244,228,.06)"/></g>
+<circle cx="150" cy="218" r="64.5" fill="none" stroke="url(#brass)" stroke-width="1.4"/>`;
+/* chime train in the trunk: still between chimes, it runs while the clock chimes, and its fly (air brake) spins fastest */
+const CM=1.1,CA={a:[112,486]};CA.b=at(CA.a,CM*(60+8)/2,20);CA.c=at(CA.b,CM*(48+8)/2,-40);CA.f=at(CA.c,CM*(40+6)/2,-110);
+const CG={ca:['a',60,CM],cbp:['b',8,CM],cb:['b',48,CM],ccp:['c',8,CM],cc:['c',40,CM],cfp:['f',6,CM]};
+const CSAME={ca:'a',cbp:'b',cb:'b',ccp:'c',cc:'c',cfp:'f'},CMESH=[['ca','cbp'],['cb','ccp'],['cc','cfp']];
+const CHIME=`${Object.entries(CG).map(([id,[a,z,m]])=>wheelSvg(id,CA[a],z,m,'back')).join('')}
+<g data-k="w_fly"><rect x="${f2(CA.f[0]-1)}" y="${f2(CA.f[1]-14)}" width="2" height="28" fill="url(#steelG)"/><rect x="${f2(CA.f[0]-6)}" y="${f2(CA.f[1]-14)}" width="12" height="6" fill="url(#steelG)" stroke="#2c3138" stroke-width=".3"/><rect x="${f2(CA.f[0]-6)}" y="${f2(CA.f[1]+8)}" width="12" height="6" fill="url(#steelG)" stroke="#2c3138" stroke-width=".3"/></g>`;
+const meshA=(p1,p2,z1,z2,a1)=>{const th=Math.atan2(p2[1]-p1[1],p2[0]-p1[0]);return th+Math.PI-Math.PI/z2+(th-a1)*z1/z2};
+function solve(gs,arb,meshes,same,driver,a0){const A={[same[driver]]:a0};
+  for(const[d,n]of meshes){console.assert(A[same[d]]!==undefined,'driver not solved: '+d);A[same[n]]=meshA(arb[gs[d][0]],arb[gs[n][0]],gs[d][1],gs[n][1],A[same[d]])}
+  return A}
+let chimeA=0,chimeUntil=0,lastF=Date.now();
+const dg=a=>f2(a*180/Math.PI);
+/* every hand is a gear arbor: seconds = escape wheel (q*6), minutes = centre wheel (q/10), hours = hour wheel (q/120) */
+/* Playfair ExtraBold lining digits as outlines, each centred on its own ink bounds (font size 100) */
+const DIG={"0":"M0 -36.8Q8.7 -36.8 15.1 -32.5Q21.6 -28.2 25.2 -20.2Q28.7 -12.1 28.7 -0.6Q28.7 10.6 25.1 19Q21.4 27.4 14.9 32.1Q8.3 36.8 -0 36.8Q-8.7 36.8 -15.1 32.5Q-21.6 28.2 -25.2 20.1Q-28.7 12 -28.7 0.6Q-28.7 -10.6 -25.1 -19Q-21.4 -27.4 -14.9 -32.1Q-8.3 -36.8 0 -36.8ZM-0.4 -35Q-6 -35 -8.8 -25.9Q-11.6 -16.8 -11.6 0.2Q-11.6 17.7 -8.4 26.4Q-5.2 35 0.4 35Q6.1 35 8.8 25.9Q11.6 16.8 11.6 -0.2Q11.6 -17.7 8.4 -26.4Q5.2 -35 -0.4 -35Z","1":"M10 -35.9V26.3Q10 29.3 10.7 30.9Q11.3 32.5 12.8 33.1Q14.3 33.8 16.9 33.8V35.9Q14.8 35.8 10.7 35.6Q6.6 35.5 2.3 35.5Q-2.9 35.5 -8 35.6Q-13.1 35.8 -15.8 35.9V33.8Q-12.2 33.8 -10.1 32.9Q-8 32.1 -7.1 30Q-6.1 27.9 -6.1 23.9V-19.9Q-6.1 -23.4 -7.1 -25.1Q-8.1 -26.7 -10.4 -27.2Q-12.8 -27.7 -16.9 -27.7V-29.8Q-6.5 -31 -0.3 -32.7Q6 -34.3 10 -35.9Z","2":"M-0.4 -36.1Q6.1 -36.1 11.3 -34.1Q16.4 -32.1 19.4 -28.2Q22.4 -24.3 22.4 -18.6Q22.4 -13.3 19.7 -8.5Q17.1 -3.8 12.5 1Q7.9 5.8 2 11.2Q-3.8 16.6 -10.2 23.4H14.8Q17.3 23.4 19.1 22.1Q21 20.7 21.4 17.3H23.7Q23.6 18.4 23.5 20Q23.4 21.6 23.4 23Q23.4 25.2 23.5 28.8Q23.7 32.4 24.1 36.1H-5.4Q-12 36.1 -16.1 36Q-20.2 35.9 -24.1 36.1V34.1Q-19.5 30.3 -15.1 25.9Q-10.8 21.5 -7 16.5Q-3.2 11.5 -0.4 6.1Q2.4 0.6 3.9 -5.2Q5.5 -11.1 5.5 -17.3Q5.5 -23.9 3.9 -27.4Q2.2 -31 -0.3 -32.4Q-2.8 -33.7 -5.5 -33.7Q-7.7 -33.7 -9.7 -33Q-11.7 -32.3 -12.8 -30.9Q-9.5 -30 -7.8 -27.6Q-6.1 -25.2 -6.1 -22.4Q-6.1 -18.6 -8.7 -16.6Q-11.3 -14.5 -14.7 -14.5Q-18.4 -14.5 -20.4 -16.9Q-22.5 -19.2 -22.5 -22.3Q-22.5 -25.4 -20.7 -27.7Q-19 -29.9 -16.9 -31.5Q-13.9 -33.6 -9.8 -34.8Q-5.6 -36.1 -0.4 -36.1Z","3":"M-0.8 -36.8Q9 -36.8 15.1 -33Q21.2 -29.2 21.2 -22.4Q21.2 -17.7 18.1 -13.9Q15.1 -10.1 9.9 -7.4Q4.7 -4.8 -1.8 -3.4Q5.6 -3.1 11.6 -0.8Q17.7 1.4 21.3 5.6Q25 9.8 25 15.9Q25 20.9 22.5 24.7Q20 28.6 15.7 31.3Q11.4 34 6.1 35.4Q0.7 36.8 -5.1 36.8Q-9.8 36.8 -13.5 36Q-17.2 35.1 -19.9 33.6Q-22.5 32 -23.7 29.9Q-25 27.9 -25 25.7Q-25 22.4 -22.7 20.3Q-20.5 18.1 -16.5 18.1Q-12.7 18.1 -10.2 20.1Q-7.8 22.2 -7.8 25.6Q-7.8 28.7 -9.7 30.7Q-11.7 32.7 -14.4 33.4Q-13.5 33.8 -11.8 34.3Q-10.2 34.7 -7.7 34.7Q-2.4 34.7 1.1 32.2Q4.6 29.6 6.5 25.3Q8.3 20.9 8.3 15.4Q8.3 7.9 5.1 3.1Q2 -1.7 -3.5 -2.2Q-4.6 -1.5 -5.6 -0.9Q-6.7 -0.3 -7.9 -0.3Q-8.6 -0.3 -9.2 -0.6Q-9.9 -1 -9.9 -1.8Q-9.9 -2.8 -9 -3.2Q-8.1 -3.6 -6.7 -3.6Q-6.1 -3.6 -5.6 -3.6Q-5 -3.5 -4.4 -3.4Q0.1 -6.2 2.2 -10.3Q4.3 -14.4 4.3 -20.3Q4.3 -27.3 1.6 -31Q-1.1 -34.7 -5.6 -34.7Q-7.6 -34.7 -9.6 -34.2Q-11.5 -33.7 -12.7 -32.4Q-9.4 -31.2 -7.7 -28.9Q-6 -26.7 -6 -23.9Q-6 -20.2 -8.6 -18.1Q-11.2 -16 -14.5 -16Q-18.3 -16 -20.3 -18.4Q-22.4 -20.7 -22.4 -24Q-22.4 -27 -20.8 -29.2Q-19.2 -31.5 -16.7 -33Q-14.1 -34.7 -9.9 -35.8Q-5.8 -36.8 -0.8 -36.8Z","4":"M14.3 -36.1 14.1 -32.9 -23.9 19.6 -18.8 10.9H26.1V21.6H-26.1V19.5ZM15.9 -36.1V25.5Q15.9 29.1 16.4 30.9Q16.9 32.7 18.3 33.3Q19.7 33.9 22.4 34.1V36.1Q20 35.9 16 35.9Q11.9 35.8 7.2 35.8Q3.5 35.8 -0.2 35.9Q-3.8 35.9 -6.4 36.1V34.1Q-2.8 33.9 -1 33.3Q0.9 32.7 1.5 30.9Q2.2 29.1 2.2 25.5V-17.5L14.3 -36.1Z","5":"M18.2 -38.6Q18.1 -37.3 18 -35.2Q17.9 -33.1 17.9 -31.2Q17.9 -28.7 18 -26.3Q18.2 -23.8 18.6 -20.9H-15.5L-17.3 -1.1Q-13.8 -4.1 -9.5 -5.3Q-5.1 -6.6 -0.1 -6.6Q7.1 -6.6 12.4 -3.9Q17.7 -1.3 20.6 3.5Q23.5 8.3 23.5 15Q23.5 22.2 19.9 27.5Q16.3 32.8 10.1 35.7Q3.9 38.6 -3.9 38.6Q-7.4 38.6 -11.3 37.9Q-15.2 37.1 -18.3 35Q-20.7 33.3 -22.1 30.9Q-23.5 28.6 -23.5 25.9Q-23.5 22.4 -21.2 20Q-18.9 17.6 -15 17.6Q-11.5 17.6 -9.3 19.5Q-7.1 21.4 -7.1 25.2Q-7.1 28.7 -9.1 31Q-11.1 33.3 -14.4 34.5Q-13.1 35.5 -11.1 36.1Q-9.1 36.7 -6.5 36.7Q-4 36.7 -1.6 35.8Q0.9 35 2.7 32.8Q4.5 30.6 5.6 26.4Q6.6 22.3 6.6 15.9Q6.6 9.9 5.2 5.5Q3.8 1.1 1.1 -1.3Q-1.6 -3.8 -5.5 -3.8Q-7.6 -3.8 -10.8 -2.9Q-14 -2.1 -17.5 1.2L-19.3 0.9L-16.1 -34Q-14.1 -33.6 -11.6 -33.6H8.6Q12.1 -33.6 13.8 -34.7Q15.5 -35.8 16 -38.6Z","6":"M5.7 -36.8Q7 -36.8 9.2 -36.6Q11.4 -36.4 13.9 -35.7Q16.5 -35.1 18.7 -33.7Q21.2 -32.2 22.7 -30Q24.2 -27.8 24.2 -25.1Q24.2 -21.7 21.7 -19.3Q19.2 -16.9 15.2 -16.9Q11.4 -16.9 9.2 -19.1Q7 -21.3 7 -24.6Q7 -27.5 8.7 -29.8Q10.5 -32.1 13.9 -33.2Q12.3 -34.2 10.3 -34.6Q8.2 -34.9 6.6 -34.9Q3.3 -34.9 0.4 -33.2Q-2.6 -31.5 -4.9 -27.3Q-7.2 -23 -8.5 -15.6Q-9.8 -8.2 -9.8 3.2Q-9.8 12.6 -8.9 18.7Q-8.1 24.9 -6.6 28.4Q-5 31.9 -3.2 33.4Q-1.3 34.8 0.6 34.8Q3 34.8 5.1 32.7Q7.2 30.6 8.5 25.8Q9.8 21.1 9.8 13.1Q9.8 2.6 7.5 -2Q5.3 -6.6 1.6 -6.6Q0.2 -6.6 -1.4 -6Q-3.1 -5.3 -4.8 -3.8Q-6.5 -2.2 -7.8 0.4Q-9.2 3 -9.8 6.9L-11 7.3Q-10.4 0.9 -7.9 -2.7Q-5.4 -6.3 -1.8 -7.9Q1.8 -9.4 5.6 -9.4Q11.1 -9.4 15.9 -7Q20.7 -4.5 23.7 0.4Q26.7 5.3 26.7 12.7Q26.7 20.7 23.1 26.1Q19.6 31.4 13.6 34.1Q7.7 36.8 0.4 36.8Q-13.2 36.8 -19.9 28.3Q-26.7 19.9 -26.7 3.6Q-26.7 -8.8 -22.7 -17.9Q-18.7 -26.9 -11.4 -31.9Q-4.1 -36.8 5.7 -36.8Z","7":"M24.8 -36.1V-34Q20.2 -27.5 16.7 -22.1Q13.2 -16.6 10.7 -11.7Q8.3 -6.7 6.7 -1.8Q5.2 3.2 4.5 8.7Q3.8 14.1 3.9 20.7Q3.9 22.9 4.1 24.7Q4.3 26.6 4.3 28.5Q4.3 31.7 2.4 33.9Q0.5 36.1 -3.9 36.1Q-8.3 36.1 -10.2 33.6Q-12 31.2 -12 28.1Q-12 22.4 -10.2 16.7Q-8.4 10.9 -5.2 5.2Q-2 -0.6 1.9 -6.2Q5.9 -11.7 10.2 -17Q14.5 -22.2 18.5 -27L16.8 -23.4H-14.2Q-17.9 -23.4 -19.8 -21.7Q-21.6 -20.1 -22.1 -16H-24.4Q-24.1 -19.2 -24.1 -24.1Q-24.1 -25.9 -24.3 -29.2Q-24.4 -32.5 -24.8 -36.1Q-21.2 -36 -16.7 -35.9Q-12.2 -35.8 -7.8 -35.8Q-3.4 -35.8 -0 -35.8Q8.5 -35.8 14.2 -35.9Q19.8 -36 24.8 -36.1Z","8":"M0.6 -36.8Q7.1 -36.8 12 -35Q16.9 -33.2 19.7 -30.1Q22.4 -26.9 22.4 -22.7Q22.4 -17.6 18.2 -13.9Q13.9 -10.2 6.1 -6.8L5.3 -8.2Q7 -10.1 8 -12.6Q8.9 -15.1 9.3 -17.6Q9.7 -20.2 9.7 -22Q9.7 -28.2 7.1 -31.6Q4.5 -35 -0.1 -35Q-3.8 -35 -5.8 -32.9Q-7.8 -30.8 -7.8 -27.5Q-7.8 -23.4 -5.3 -19.6Q-2.8 -15.9 1 -12.4Q4.8 -8.9 9.2 -5.5Q13.5 -2 17.3 1.7Q21.2 5.3 23.6 9.3Q26.1 13.3 26.1 18Q26.1 23.5 22.6 27.7Q19.2 31.9 13.1 34.4Q7.1 36.8 -0.7 36.8Q-7.3 36.8 -13.2 34.9Q-19 32.9 -22.5 29.1Q-26.1 25.2 -26.1 19.6Q-26.1 14.9 -23.6 11.3Q-21.1 7.7 -16.9 5Q-12.7 2.4 -7.4 0.4L-6.6 1.8Q-10 5 -11.2 9.2Q-12.5 13.5 -12.5 17.7Q-12.5 22.4 -11.3 26.4Q-10.2 30.3 -7.5 32.6Q-4.8 35 -0.1 35Q3.4 35 5.7 33.7Q8.1 32.4 9.2 30.1Q10.4 27.9 10.4 25Q10.4 20.4 8 16.7Q5.6 12.9 1.9 9.5Q-1.9 6.1 -6.2 2.8Q-10.4 -0.5 -14.2 -4Q-17.9 -7.4 -20.3 -11.4Q-22.7 -15.4 -22.7 -20.3Q-22.7 -26 -19.4 -29.6Q-16.1 -33.3 -10.8 -35Q-5.4 -36.8 0.6 -36.8Z","9":"M0.1 -36.8Q12.6 -36.8 19.7 -28.3Q26.7 -19.8 26.7 -3.2Q26.7 8.9 22.6 17.9Q18.5 26.9 11.4 31.9Q4.3 36.8 -5 36.8Q-8.3 36.8 -11.8 36.2Q-15.3 35.6 -18.7 33.7Q-21 32.3 -22.6 30.1Q-24.2 27.9 -24.2 25.2Q-24.2 21.6 -21.7 19.3Q-19.2 16.9 -15.2 16.9Q-11.5 16.9 -9.2 19Q-7 21.1 -7 24.9Q-7 27.3 -8.7 29.7Q-10.4 32.1 -13.9 33.2Q-12.3 34.1 -10.2 34.5Q-8.2 34.9 -6.6 34.9Q-3.4 34.9 -0.5 33.3Q2.4 31.6 4.8 27.5Q7.1 23.3 8.4 16.3Q9.8 9.2 9.8 -1.5Q9.8 -11.8 8.9 -18.3Q8.1 -24.8 6.6 -28.4Q5.1 -32 3.3 -33.4Q1.5 -34.8 -0.4 -34.8Q-3 -34.8 -5.1 -32.7Q-7.3 -30.6 -8.5 -25.8Q-9.8 -21 -9.8 -12.9Q-9.8 -2.6 -7.5 2Q-5.3 6.6 -1.6 6.6Q-0.2 6.6 1.4 5.9Q3.1 5.2 4.8 3.5Q6.5 1.8 7.8 -1.2Q9.2 -4.1 9.8 -8.5L11 -8.9Q10.4 -1.9 8 2Q5.7 6 2.1 7.7Q-1.6 9.4 -6.1 9.4Q-11.2 9.4 -15.9 6.9Q-20.7 4.5 -23.7 -0.5Q-26.7 -5.4 -26.7 -12.8Q-26.7 -20.8 -23.2 -26.1Q-19.6 -31.4 -13.5 -34.1Q-7.4 -36.8 0.1 -36.8Z"};
+const digit=(n,x,y,fs,fill='#2a1d10')=>String(n).length===1?`<path d="${DIG[n]}" fill="${fill}" transform="translate(${f2(x)} ${f2(y)}) scale(${fs/100})"/>`:(()=>{throw Error('digit: one digit only')})();
+function faceHands(q){const sd=q%60*6,ma=q/10%360,ha=q/120%360;
+  rot('hh',ha);rot('hhS',ha,1.8,2.6);rot('mh',ma);rot('mhS',ma,2.4,3.4);
+  clocks.forEach(c=>{c.k.sec.style.transform=`rotate(${f2(sd)}deg)`;c.k.secSr.style.transform=`rotate(${f2(sd)}deg)`})}
+function movement(){
+  const nowMs=Date.now(),d=new Date(nowMs),secs=(d.getHours()%12)*3600+d.getMinutes()*60+d.getSeconds()+d.getMilliseconds()/1000;
+  /* the train is locked between beats and moves only for the 0.14 s of impulse around each whole second */
+  const n=Math.floor(secs),f=secs-n,w=.07,ease=x=>x*x*(3-2*x),q=n+(f<w?ease(.5+f/(2*w))-1:f>1-w?ease((f-(1-w))/(2*w)):0);
+  const A=solve(G,AR,MESH,SAME,'centre',q/3600*2*Math.PI-Math.PI/2);
+  const pend=Math.sin(Math.PI*secs);   /* crosses the middle on each whole second, one swing a second */
+  const dt=Math.min(.1,(nowMs-lastF)/1000);lastF=nowMs;if(nowMs<chimeUntil)chimeA+=dt*.9;
+  const C=solve(CG,CA,CMESH,CSAME,'ca',chimeA);
+  faceHands(q);bigMovement(secs,q,A);dialWork(q);cuckooWork(nowMs);calendar(nowMs);
+  for(const c of clocks){const k=c.k;
+    for(const[id,[a]]of Object.entries(G))k['w_'+id].setAttribute('transform',`rotate(${dg(A[SAME[id]])} ${f2(AR[a][0])} ${f2(AR[a][1])})`);
+    k.w_esc.setAttribute('transform',`rotate(${dg(A.e)} ${f2(AR.e[0])} ${f2(AR.e[1])})`);
+    k.anchor.setAttribute('transform',`rotate(${f2(pend*6)} ${f2(AP[0])} ${f2(AP[1])})`);
+    c.pend.style.transform=`rotate(${f2(pend*c.amp)}deg)`;
+    if(k.w_ca){for(const[id,[a]]of Object.entries(CG))k['w_'+id].setAttribute('transform',`rotate(${dg(C[CSAME[id]])} ${f2(CA[a][0])} ${f2(CA[a][1])})`);
+      k.w_fly.setAttribute('transform',`rotate(${dg(C.f)} ${f2(CA.f[0])} ${f2(CA.f[1])})`)}}
+  requestAnimationFrame(movement)}
+/* two windows across the inner face: day with AM/PM on the left, month with date on the right */
+const PAIRS=[[150,190,[['dM',22],['dN',17]]],[150,246,[['dD',22],['dA',19]]]],GAP=2.4;
+/* ---- the opened clock: the same going train, laid out as in a real longcase movement (arbors stacked up the plates) ----
+   numbers 1..8 match the legend under the drawing */
+const MB=1.7,MB2=MB*M2/M1,BC=[300,330];
+const BA={c:BC};BA.t=at(BA.c,MB*(64+8)/2,-75);BA.e=at(BA.t,MB*(60+8)/2,-110);BA.g=at(BA.c,MB*(96+8)/2,100);BA.m=at(BA.c,MB*(12+36)/2,200);
+const GB=Object.fromEntries(Object.entries(G).map(([id,[a,z,m,l]])=>[id,[a,z,m===M2?MB2:MB,l]]));
+for(const[a,b]of MESH){const d=Math.hypot(BA[GB[a][0]][0]-BA[GB[b][0]][0],BA[GB[a][0]][1]-BA[GB[b][0]][1]);console.assert(Math.abs(d-GB[a][2]*(GB[a][1]+GB[b][1])/2)<.01,'big centre distance '+a+'-'+b)}
+const BESC=24,BAP=[BA.e[0],BA.e[1]-40],BOB=[BAP[0],752],BARREL=38;
+const bigEscape=([cx,cy])=>{const P=[];for(let i=0;i<30;i++){const a=i/30*2*Math.PI,b=a+2*Math.PI/30;P.push([cx+BESC*.8*Math.cos(a),cy+BESC*.8*Math.sin(a)],[cx+BESC*Math.cos(a+.06),cy+BESC*Math.sin(a+.06)],[cx+BESC*.8*Math.cos(b-.035),cy+BESC*.8*Math.sin(b-.035)])}
+  return `<g data-b="esc"><path d="M${P.map(([x,y])=>f2(x)+' '+f2(y)).join(' L')} Z ${spokes(cx,cy,BESC*.72,5,4)}" fill="url(#gearG)" fill-rule="evenodd" stroke="#3a2606" stroke-width=".5"/><circle cx="${f2(cx)}" cy="${f2(cy)}" r="4.5" fill="url(#gearG)" stroke="#3a2606" stroke-width=".5"/></g>`};
+/* the anchor, crutch and pendulum turn together about the suspension, so they are one group */
+const bigAnchor=()=>{const[x,y]=BAP,ex=BA.e[0],ey=BA.e[1],q=BESC*Math.SQRT1_2;
+  return `<path d="M${f2(ex-q-2.6)} ${f2(ey-q+3)} L${f2(ex-q+1.3)} ${f2(ey-q+.9)} L${f2(x)} ${f2(y+9)} L${f2(ex+q-1.3)} ${f2(ey-q+.9)} L${f2(ex+q+2.6)} ${f2(ey-q+3)} L${f2(x)} ${f2(y-2)} Z" fill="url(#steelG)" stroke="#2c3138" stroke-width=".7"/>
+  <path d="M${f2(ex-q-2.6)} ${f2(ey-q+3)} l3.4 3 M${f2(ex+q+2.6)} ${f2(ey-q+3)} l-3.4 3" stroke="#b0102a" stroke-width="2.6"/><circle cx="${f2(x)}" cy="${f2(y)}" r="3.4" fill="#c21a3a" stroke="#2c3138" stroke-width=".6"/>`};
+/* engraved bob: beaded rim, guilloché rosette, bright-cut leaves, centre boss; dark cut lines with a light edge beside each */
+const engrave=(cx,cy,r)=>{console.assert(typeof cx==="number"&&typeof cy==="number","engrave needs numbers");cx=+f2(cx);const w=r/31,P=(a,q)=>[cx+q*Math.sin(a),cy-q*Math.cos(a)];
+  let g='';for(let i=0;i<=360;i++){const t=i/360*2*Math.PI,q=r*(.56+.09*Math.sin(12*t));const[x,y]=P(t,q);g+=(i?'L':'M')+f2(x)+' '+f2(y)}
+  let g2='';for(let i=0;i<=360;i++){const t=i/360*2*Math.PI,q=r*(.56+.09*Math.sin(12*t+Math.PI));const[x,y]=P(t,q);g2+=(i?'L':'M')+f2(x)+' '+f2(y)}
+  const leaves=Array.from({length:12},(_,i)=>{const a=i/12*2*Math.PI+Math.PI/12,[x1,y1]=P(a,r*.36),[x2,y2]=P(a,r*.74),[c1,d1]=P(a-.16,r*.56),[c2,d2]=P(a+.16,r*.56);
+    return `M${f2(x1)} ${f2(y1)} Q${f2(c1)} ${f2(d1)} ${f2(x2)} ${f2(y2)} Q${f2(c2)} ${f2(d2)} ${f2(x1)} ${f2(y1)} Z`}).join('');
+  const NB=r>20?48:24,beads=Array.from({length:NB},(_,i)=>{const[x,y]=P(i/NB*2*Math.PI,r*.86);return `<circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(r*.035)}"/>`}).join('');
+  return `<g fill="none" stroke-linejoin="round">
+  <circle cx="${cx}" cy="${cy}" r="${f2(r*.93)}" stroke="rgba(70,42,6,.75)" stroke-width="${f2(.8*w)}"/><circle cx="${cx}" cy="${cy}" r="${f2(r*.79)}" stroke="rgba(70,42,6,.75)" stroke-width="${f2(.6*w)}"/>
+  <g fill="rgba(255,236,170,.85)" stroke="rgba(70,42,6,.6)" stroke-width="${f2(.25*w)}">${beads}</g>
+  <path d="${g}" stroke="rgba(70,42,6,.55)" stroke-width="${f2(.45*w)}"/><path d="${g2}" stroke="rgba(70,42,6,.55)" stroke-width="${f2(.45*w)}"/>
+  <path d="${leaves}" fill="rgba(255,240,190,.35)" stroke="rgba(70,42,6,.8)" stroke-width="${f2(.55*w)}" transform="translate(${f2(.25*w)} ${f2(.3*w)})"/>
+  <path d="${leaves}" fill="rgba(120,80,15,.25)" stroke="rgba(255,244,200,.7)" stroke-width="${f2(.35*w)}"/>
+  <circle cx="${cx}" cy="${cy}" r="${f2(r*.3)}" stroke="rgba(70,42,6,.8)" stroke-width="${f2(.6*w)}"/>
+  ${Array.from({length:24},(_,i)=>{const a=i/24*2*Math.PI,[x1,y1]=P(a,r*.12),[x2,y2]=P(a,r*.28);return `<line x1="${f2(x1)}" y1="${f2(y1)}" x2="${f2(x2)}" y2="${f2(y2)}" stroke="rgba(70,42,6,.6)" stroke-width="${f2(.35*w)}"/>`}).join('')}
+  <circle cx="${cx}" cy="${cy}" r="${f2(r*.11)}" fill="url(#bob)" stroke="rgba(70,42,6,.85)" stroke-width="${f2(.5*w)}"/></g>`};
+const bigPend=()=>{const[x,y]=BAP;return `<rect x="${f2(x-1.6)}" y="${f2(y)}" width="3.2" height="${f2(BOB[1]-y-30)}" fill="url(#brassV)"/>
+  <circle cx="${f2(BOB[0])}" cy="${BOB[1]}" r="32" fill="url(#bobG)" stroke="#6e4a10" stroke-width="1"/>${engrave(BOB[0],BOB[1],32)}
+  <path d="M${f2(x-5)} ${f2(y+62)} h10 M${f2(x)} ${f2(y+8)} V${f2(y+62)}" stroke="url(#steelG)" stroke-width="2.4"/>`};
+const BADGES=[[1,[BA.g[0]-BARREL-44,600]],[2,[BA.g[0]-40,BA.g[1]+58]],[3,[BA.c[0]+40,BA.c[1]+34]],[4,[BA.t[0]+38,BA.t[1]-8]],[5,[BA.e[0]-34,BA.e[1]+2]],[6,[BAP[0]+26,BAP[1]-6]],[7,[BOB[0]+70,BOB[1]-30]],[8,[BA.m[0]-36,BA.m[1]+10]]];
+const MOVE_BIG=`<svg viewBox="150 96 300 704" class="mvsvg" aria-hidden="true"><defs>${GDEFS.slice(6,-7)}
+<radialGradient id="bobG" cx=".38" cy=".35" r=".8"><stop offset="0" stop-color="#fff2bf"/><stop offset=".5" stop-color="#d1a03b"/><stop offset="1" stop-color="#6e4a10"/></radialGradient>
+<clipPath id="plateClip"><path d="M170 140 H430 V530 H170 Z"/></clipPath><linearGradient id="board" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2a1a10"/><stop offset="1" stop-color="#120a06"/></linearGradient></defs>
+<rect width="600" height="800" fill="url(#board)"/>
+${Array.from({length:40},(_,i)=>`<path d="M0 ${i*21+5} C150 ${i*21+(i%3)*4} 450 ${i*21+10-(i%4)*3} 600 ${i*21+3}" fill="none" stroke="rgba(255,210,160,.035)" stroke-width="1.2"/>`).join('')}
+<g data-b="pend">${bigPend()}</g>
+<path d="M170 140 H430 V530 H170 Z" fill="url(#plateG)" stroke="#3a2606" stroke-width="1"/>
+<g clip-path="url(#plateClip)" fill="none" stroke="rgba(230,190,120,.12)" stroke-width=".6">${Array.from({length:12},(_,j)=>Array.from({length:8},(_,i)=>`<circle cx="${180+i*34+(j%2)*17}" cy="${152+j*33}" r="19"/>`).join('')).join('')}</g>
+${[[184,154],[416,154],[184,516],[416,516]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="9" fill="url(#gearG)" stroke="#5b3d0b"/><circle cx="${x}" cy="${y}" r="3" fill="#5b3d0b"/>`).join('')}
+${Object.entries(GB).filter(([id])=>!['cannon','minute','mpin','hour'].includes(id)).map(([id,[a,z,m]])=>`<circle cx="${f2(BA[a][0]+3)}" cy="${f2(BA[a][1]+5)}" r="${f2(m*z/2+m)}" fill="rgba(0,0,0,.22)"/>`).join('')}
+${Object.values(BA).map(([x,y])=>`<circle cx="${f2(x)}" cy="${f2(y)}" r="7" fill="#3a2a14" stroke="rgba(255,230,170,.35)" stroke-width="1"/>`).join('')}
+${Object.entries(GB).filter(([id])=>!['cannon','minute','mpin','hour'].includes(id)).map(([id,[a,z,m,l]])=>wheelSvg('B_'+id,BA[a],z,m,l)).join('')}
+<g data-b="barrel"><circle cx="${f2(BA.g[0])}" cy="${f2(BA.g[1])}" r="${BARREL}" fill="url(#brassV)" stroke="#5b3d0b"/>${Array.from({length:9},(_,i)=>`<line x1="${f2(BA.g[0]-BARREL+2)}" y1="${f2(BA.g[1]-24+i*6)}" x2="${f2(BA.g[0]+BARREL-2)}" y2="${f2(BA.g[1]-22+i*6)}" stroke="rgba(80,50,10,.5)" stroke-width="1"/>`).join('')}</g>
+${bigEscape(BA.e)}
+<g data-b="anchor">${bigAnchor()}</g>
+<path d="M${f2(BAP[0]-14)} ${f2(BAP[1]-16)} h28 v8 h-28 Z" fill="url(#brass)" stroke="#5b3d0b"/>
+<line x1="${f2(BA.g[0]-BARREL)}" y1="${f2(BA.g[1])}" x2="${f2(BA.g[0]-BARREL)}" y2="556" data-b="cord" stroke="#d8c9a6" stroke-width="2"/>
+<line x1="${f2(BA.g[0]-BARREL+16)}" y1="532" x2="${f2(BA.g[0]-BARREL+16)}" y2="556" data-b="cord2" stroke="#d8c9a6" stroke-width="2"/>
+<path d="M${f2(BA.g[0]-BARREL+12)} 530 h8 v4 q-4 4 -8 0 Z" fill="url(#steelG)" stroke="#2c3138" stroke-width=".5"/>
+<g data-b="weight"><path d="M${f2(BA.g[0]-BARREL+8)} 556 v10" stroke="url(#steelG)" stroke-width="3"/><circle cx="${f2(BA.g[0]-BARREL+8)}" cy="556" r="8.6" fill="url(#gearG)" stroke="#5b3d0b"/><circle cx="${f2(BA.g[0]-BARREL+8)}" cy="556" r="6.2" fill="none" stroke="rgba(80,50,10,.6)" stroke-width="1.2"/><circle cx="${f2(BA.g[0]-BARREL+8)}" cy="556" r="1.8" fill="#5b3d0b"/>
+<rect x="${f2(BA.g[0]-BARREL-8)}" y="566" width="32" height="96" rx="4" fill="url(#brassV)" stroke="#5b3d0b"/><rect x="${f2(BA.g[0]-BARREL-8)}" y="576" width="32" height="4" fill="rgba(80,50,10,.4)"/></g>
+${['cannon','minute','mpin','hour'].map(id=>{const[a,z,m,l]=GB[id];return wheelSvg('B_'+id,BA[a],z,m,l)}).join('')}
+<path d="M170 140 H430 V530 H170 Z" fill="none" stroke="rgba(255,236,190,.5)" stroke-width="1.2" stroke-dasharray="7 5"/>
+<text x="176" y="134" fill="rgba(255,236,190,.6)" font-size="11" font-family="Georgia,serif" font-style="italic">front plate (taken off)</text>
+<circle cx="${f2(BA.e[0])}" cy="${f2(BA.e[1])}" r="66" fill="none" stroke="rgba(255,244,215,.35)" stroke-width="1"/>
+${Array.from({length:60},(_,i)=>{const a=i/60*2*Math.PI;return `<line x1="${f2(BA.e[0]+(i%5?62:58)*Math.sin(a))}" y1="${f2(BA.e[1]-(i%5?62:58)*Math.cos(a))}" x2="${f2(BA.e[0]+66*Math.sin(a))}" y2="${f2(BA.e[1]-66*Math.cos(a))}" stroke="rgba(255,244,215,.5)" stroke-width="${i%5?.8:1.6}"/>`}).join('')}
+<g data-b="hh"><path d="M300 330 L292 322 L300 262 L308 322 Z" fill="#14100c" stroke="#f3e6c8" stroke-width="1"/></g>
+<g data-b="mh"><path d="M300 330 L295 325 L300 196 L305 325 Z" fill="#14100c" stroke="#f3e6c8" stroke-width="1"/></g>
+<circle cx="300" cy="330" r="6" fill="url(#gearG)" stroke="#3a2606"/>
+<g data-b="sh"><path d="M${f2(BA.e[0])} ${f2(BA.e[1]+14)} V${f2(BA.e[1]-60)}" stroke="#c2261c" stroke-width="2.2" stroke-linecap="round"/></g><circle cx="${f2(BA.e[0])}" cy="${f2(BA.e[1])}" r="3.6" fill="#c2261c"/>
+${BADGES.map(([n,[x,y]])=>`<g><circle cx="${f2(x)}" cy="${f2(y)}" r="11" fill="#f6eedd" stroke="#8a6a24" stroke-width="1.6"/>${digit(n,x,y,13)}</g>`).join('')}
+</svg>`;
+let KB=null;
+/* off-screen drawings (other views sit beside this one in the scroller) are not redrawn */
+const onScreen=el=>{const r=el.getBoundingClientRect();return r.width>0&&r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight};
+function bigMovement(secs,q,A){
+  if(!KB){const el=document.querySelector('.mvbox');if(!el)return;el.innerHTML=MOVE_BIG;KB={};el.querySelectorAll('[data-k],[data-b]').forEach(e=>KB[e.dataset.k||e.dataset.b]=e)}
+  if(!onScreen(document.querySelector('.mvbox')))return;
+  for(const[id,[a]]of Object.entries(GB))KB['w_B_'+id].setAttribute('transform',`rotate(${dg(A[SAME[id]])} ${f2(BA[a][0])} ${f2(BA[a][1])})`);
+  KB.esc.setAttribute('transform',`rotate(${dg(A.e)} ${f2(BA.e[0])} ${f2(BA.e[1])})`);
+  const sw=f2(Math.sin(Math.PI*secs)*4);
+  KB.anchor.setAttribute('transform',`rotate(${sw} ${f2(BAP[0])} ${f2(BAP[1])})`);KB.pend.setAttribute('transform',`rotate(${sw} ${f2(BAP[0])} ${f2(BAP[1])})`);
+  KB.barrel.setAttribute('transform',`rotate(${dg(A.g)} ${f2(BA.g[0])} ${f2(BA.g[1])})`);
+  /* the weight falls about 80 units over eight days, wound on Sunday at noon */
+  const d=new Date(),wk=((d.getDay()*24+d.getHours()-12+168)%192+d.getMinutes()/60)/192,wy=f2(wk*80);
+  KB.weight.setAttribute('transform',`translate(0 ${wy})`);KB.cord.setAttribute('y2',f2(556+wk*80));KB.cord2.setAttribute('y2',f2(556+wk*80));
+  const tm=q*6,th=q/43200*360;   /* hands sit on their arbors: seconds on the escape arbor, minutes on the centre arbor, hours on the hour pipe */
+  KB.sh.setAttribute('transform',`rotate(${f2(tm%360)} ${f2(BA.e[0])} ${f2(BA.e[1])})`);
+  KB.mh.setAttribute('transform',`rotate(${f2(q/3600*360%360)} 300 330)`);KB.hh.setAttribute('transform',`rotate(${f2(th%360)} 300 330)`);
+  const b=document.querySelector('.mvbeat');if(b)b.textContent=`Beat ${Math.floor(q).toLocaleString()} since 12 · escape wheel ${Math.round(((A.e*180/Math.PI)%360+360)%360)}°`}
+/* ---- calendar work, behind the dial ----
+   the hour pipe carries a 24-tooth pinion that drives a 48-tooth 24-hour wheel: one turn a day.
+   two pins on the 24-hour wheel reach the day star (7) and the date star (31) together at midnight.
+   from 23:30 a pin pushes a star half a tooth; the jumper's tip rides up the tooth, then at 00:00 it drops into the next gap and snaps the star the rest of the way.
+   a finger on the date star turns the month star (12) when the date goes from the last day to the 1st (short months are set by hand on a real clock).
+   the AM/PM disc is fixed to the 24-hour wheel: half a turn in 12 hours. */
+const CM_=1.6,CC=[150,96],C24=[150,96+CM_*(24+48)/2],PINR=30;
+const DST=[C24[0]-(PINR+42-3),C24[1]],DYS=[C24[0]+(PINR+22-3),C24[1]],MST=[DST[0],DST[1]+(42+17-4)];
+const star=(cx,cy,n,R,depth)=>{const P=[];for(let i=0;i<n;i++){const a=i/n*2*Math.PI-Math.PI/2,h=Math.PI/n;P.push([cx+R*Math.cos(a),cy+R*Math.sin(a)],[cx+(R-depth)*Math.cos(a+h),cy+(R-depth)*Math.sin(a+h)])}
+  return 'M'+P.map(([x,y])=>f2(x)+' '+f2(y)).join(' L')+' Z'};
+const ring=(cx,cy,r,labels,fs,dir=1,col='#2a1d10')=>labels.map((t,i)=>{const a=dir*i/labels.length*360;
+  return `<text x="${cx}" y="${f2(cy-r)}" transform="rotate(${f2(a)} ${cx} ${cy})" text-anchor="middle" dominant-baseline="central" font-family="Playfair Display,Georgia,serif" font-weight="800" font-size="${fs}" fill="${col}" style="font-variant-numeric:lining-nums">${t}</text>`}).join('');
+/* jumper: a pivoted steel lever whose tip rests in a gap at the top of a star, held by a spring */
+const jumper=(id,[cx,cy],R,side)=>{const tip=[cx,cy-R+2],piv=[cx+side*26,cy-R-10];
+  return `<g data-c="j_${id}"><path d="M${f2(piv[0])} ${f2(piv[1])} L${f2(tip[0]+side*2)} ${f2(tip[1]-4)} L${f2(tip[0])} ${f2(tip[1])} L${f2(tip[0]+side*4)} ${f2(tip[1]-5)} L${f2(piv[0]+side*1)} ${f2(piv[1]+4)} Z" fill="url(#steelG)" stroke="#2c3138" stroke-width=".5"/></g>
+  <path d="M${f2(piv[0])} ${f2(piv[1])} q${side*14} -6 ${side*22} 4" fill="none" stroke="#9aa3ad" stroke-width="1.2"/><circle cx="${f2(piv[0])}" cy="${f2(piv[1])}" r="2.6" fill="#c21a3a" stroke="#2c3138" stroke-width=".5"/>`};
+const JP={date:[DST,42,1],day:[DYS,22,-1],mon:[MST,17,-1]};
+const CAL_SVG=`<svg viewBox="22 44 240 216" class="mvsvg" aria-hidden="true"><defs><clipPath id="calClip"><rect width="300" height="300" rx="14"/></clipPath></defs><g clip-path="url(#calClip)">
+<rect width="300" height="300" fill="url(#board)"/><rect x="12" y="40" width="276" height="250" rx="8" fill="url(#plateG)" stroke="#3a2606"/>
+<text x="30" y="60" fill="#3a2606" font-size="9" font-family="Georgia,serif" font-style="italic">behind the dial: calendar work</text>
+${wheelSvg('C_hp',CC,24,CM_,'front')}<circle cx="${CC[0]}" cy="${CC[1]}" r="5" fill="url(#gearG)" stroke="#3a2606"/>
+<g data-c="w24">${toothPath(C24[0],C24[1],48,CM_)?`<path d="${toothPath(C24[0],C24[1],48,CM_)} ${spokes(C24[0],C24[1],CM_*24-4,9,4)}" fill="url(#gearG)" fill-rule="evenodd" stroke="#3a2606" stroke-width=".4"/>`:''}
+  <circle cx="${C24[0]}" cy="${C24[1]}" r="22" fill="#f6eedd" stroke="#8a6a24"/><path d="M${C24[0]} ${C24[1]-22} A22 22 0 0 0 ${C24[0]} ${C24[1]+22} Z" fill="#1b2d60"/>
+  <text x="${C24[0]+11}" y="${C24[1]}" text-anchor="middle" dominant-baseline="central" font-family="Playfair Display,Georgia,serif" font-weight="800" font-size="10" fill="#2a1d10" transform="rotate(90 ${C24[0]+11} ${C24[1]})">AM</text>
+  <text x="${C24[0]-11}" y="${C24[1]}" text-anchor="middle" dominant-baseline="central" font-family="Playfair Display,Georgia,serif" font-weight="800" font-size="10" fill="#f6eedd" transform="rotate(-90 ${C24[0]-11} ${C24[1]})">PM</text>
+  ${[[-1,0],[1,0]].map(([dx])=>`<circle cx="${f2(C24[0]+dx*PINR)}" cy="${C24[1]}" r="2.8" fill="url(#steelG)" stroke="#2c3138" stroke-width=".5"/>`).join('')}</g>
+<circle cx="${C24[0]}" cy="${C24[1]}" r="4" fill="url(#gearG)" stroke="#3a2606"/>
+<g data-c="sdate"><path d="M${DST[0]-2} ${DST[1]} L${DST[0]-1} ${DST[1]+50} L${DST[0]+1} ${DST[1]+50} L${DST[0]+2} ${DST[1]} Z" fill="url(#steelG)" stroke="#2c3138" stroke-width=".4" transform="rotate(${f2(0.5*360/31)} ${DST[0]} ${DST[1]})"/><path d="${star(DST[0],DST[1],31,42,5)}" fill="url(#gearD)" stroke="#3a2606" stroke-width=".4"/><circle cx="${DST[0]}" cy="${DST[1]}" r="35" fill="#f6eedd" stroke="#8a6a24" stroke-width=".6"/>
+  ${ring(DST[0],DST[1],30.5,Array.from({length:31},(_,i)=>i+1),4.6,-1)}<circle cx="${DST[0]}" cy="${DST[1]}" r="21" fill="url(#gearD)" stroke="#3a2606" stroke-width=".4"/>
+  </g>
+<g data-c="sday"><path d="${star(DYS[0],DYS[1],7,22,6)}" fill="url(#gearD)" stroke="#3a2606" stroke-width=".4"/><circle cx="${DYS[0]}" cy="${DYS[1]}" r="16" fill="#f6eedd" stroke="#8a6a24" stroke-width=".5"/>
+  ${ring(DYS[0],DYS[1],12,['SU','MO','TU','WE','TH','FR','SA'],4,-1)}</g>
+<g data-c="smon"><path d="${star(MST[0],MST[1],12,17,4)}" fill="url(#gearD)" stroke="#3a2606" stroke-width=".4"/><circle cx="${MST[0]}" cy="${MST[1]}" r="12.5" fill="#f6eedd" stroke="#8a6a24" stroke-width=".5"/>
+  ${ring(MST[0],MST[1],9.2,['J','F','M','A','M','J','J','A','S','O','N','D'],4)}</g>
+${Object.entries(JP).map(([id,[c,R,side]])=>jumper(id,c,R,side)).join('')}
+${[[[172,84],'hour pipe · 24','start'],[[30,108],'date star · 31','start'],[[200,206],'day star · 7','start'],[[104,234],'month star · 12','start'],[[196,222],'24-hour wheel · 48','start']].map(([[x,y],t,an])=>`<text x="${x}" y="${y}" text-anchor="${an}" font-family="Georgia,serif" font-size="8.5" fill="#2a1d10" font-style="italic">${t}</text>`).join('')}
+${[[C24,22],[DST,35],[DYS,16],[MST,12.5]].map(([[x,y],r])=>`<path d="M${f2(x-6)} ${f2(y-r-4)} h12 l-6 6 Z" fill="#c21a3a" stroke="#5a0b18" stroke-width=".4"/>`).join('')}
+<text data-c="clock" x="256" y="62" text-anchor="end" font-family="Georgia,serif" font-size="9" fill="#3a2606"></text></g></svg>`;
+let KC=null,demo=0;
+/* t: ms timestamp to show. demo: the five seconds after a tap run from 23:30 to 00:01 */
+/* ---- under the dial: the dial taken off, showing the motion work that turns the hour hand, with all three hands on their arbors ---- */
+const MD=2.8,MD2=MD*M2/M1,DC=[150,168];
+const DA={c:DC,g:[0,0],t:[0,0],e:[150,62]};DA.m=at(DC,MD*(12+36)/2,148);
+const GD=Object.fromEntries(Object.entries(G).map(([id,[a,z,m,l]])=>[id,[a,z,m===M2?MD2:MD,l]]));
+for(const[a,b]of[['cannon','minute'],['mpin','hour']]){const d=Math.hypot(DA.c[0]-DA.m[0],DA.c[1]-DA.m[1]);console.assert(Math.abs(d-GD[a][2]*(GD[a][1]+GD[b][1])/2)<.01,'dial centre distance '+a+'-'+b)}
+let KD=null;
+const dialSvg=()=>{const[cx,cy]=DC,ring=Array.from({length:60},(_,i)=>{const a=i/60*2*Math.PI,r1=i%5?122:114;return `<line x1="${f2(cx+r1*Math.sin(a))}" y1="${f2(cy-r1*Math.cos(a))}" x2="${f2(cx+128*Math.sin(a))}" y2="${f2(cy-128*Math.cos(a))}" stroke="rgba(255,240,205,.45)" stroke-width="${i%5?.8:2}"/>`}).join('');
+  const sr=Array.from({length:60},(_,i)=>{const a=i/60*2*Math.PI,r1=i%5?20:16;return `<line x1="${f2(DA.e[0]+r1*Math.sin(a))}" y1="${f2(DA.e[1]-r1*Math.cos(a))}" x2="${f2(DA.e[0]+23*Math.sin(a))}" y2="${f2(DA.e[1]-23*Math.cos(a))}" stroke="rgba(255,240,205,.55)" stroke-width="${i%5?.6:1.2}"/>`}).join('');
+  const hand=(k,d,col,sc)=>`<g data-d="${k}"><path d="${d}" fill="${col}" stroke="#0d0805" stroke-width=".6" transform="translate(${cx} ${cy}) scale(${sc}) translate(-150 -218)"/></g>`;
+  return `<svg viewBox="0 0 300 312" class="mvsvg" aria-hidden="true"><defs>${GDEFS.slice(6,-7)}<linearGradient id="dboard" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2d2a26"/><stop offset="1" stop-color="#15120f"/></linearGradient></defs>
+  <rect width="300" height="312" fill="url(#dboard)"/>
+  <text x="14" y="22" font-family="Cormorant Garamond,Georgia,serif" font-style="italic" font-size="13" fill="rgba(246,238,221,.7)">dial taken off · front plate side</text>
+  <circle cx="${cx}" cy="${cy}" r="128" fill="url(#plateG)" opacity=".55" stroke="#3a2606"/>
+  <g fill="none" stroke="rgba(230,190,120,.14)" stroke-width=".6">${Array.from({length:9},(_,i)=>`<circle cx="${cx}" cy="${cy}" r="${16+i*13}"/>`).join('')}</g>
+  ${ring}<circle cx="${cx}" cy="${cy}" r="128" fill="none" stroke="rgba(255,240,205,.35)" stroke-dasharray="3 4"/>
+  ${[[cx-96,cy+70],[cx+96,cy+70],[cx-96,cy-70],[cx+96,cy-70]].map(([x,y])=>`<g><rect x="${x-4}" y="${y-4}" width="8" height="8" rx="1.5" fill="url(#brass)" stroke="#5b3d0b" stroke-width=".6"/><circle cx="${x}" cy="${y}" r="1.4" fill="#3a2606"/></g>`).join('')}
+  <circle cx="${f2(DA.m[0])}" cy="${f2(DA.m[1])}" r="6" fill="#3a2a14" stroke="rgba(255,230,170,.35)"/>
+  ${['minute','mpin'].map(id=>{const[a,z,m,l]=GD[id];return wheelSvg('D_'+id,DA[a],z,m,l)}).join('')}
+  ${wheelSvg('D_hour',DA.c,40,MD2,'front')}<circle cx="${cx}" cy="${cy}" r="11" fill="url(#gearG)" stroke="#3a2606" stroke-width=".5"/>
+  ${wheelSvg('D_cannon',DA.c,12,MD,'')}
+  ${sr}<circle cx="${DA.e[0]}" cy="${DA.e[1]}" r="23" fill="none" stroke="rgba(255,240,205,.35)"/>
+  ${hand('hh',HOUR,'#1a120b',1.25)}${hand('mh',MIN,'#1a120b',1.28)}
+  <circle cx="${cx}" cy="${cy}" r="5.5" fill="url(#gearG)" stroke="#3a2606"/>
+  <g data-d="sh"><path d="M${DA.e[0]} ${DA.e[1]+6} V${DA.e[1]-21}" stroke="#c2261c" stroke-width="1.6" stroke-linecap="round"/></g><circle cx="${DA.e[0]}" cy="${DA.e[1]}" r="2.6" fill="#c2261c"/>
+  ${[['A',[cx+30,cy+34],'cannon pinion 12, on the centre arbor'],['B',[DA.m[0]-40,DA.m[1]-8],'minute wheel 36 + pinion 10'],['C',[cx+56,cy-34],'hour wheel 40, on the hour pipe'],['D',[DA.e[0]+36,DA.e[1]],'escape arbor, through the dial']].map(([n,[x,y]])=>`<g><circle cx="${f2(x)}" cy="${f2(y)}" r="9" fill="#f6eedd" stroke="#8a6a24" stroke-width="1.4"/><text x="${f2(x)}" y="${f2(y+3.4)}" text-anchor="middle" font-family="Georgia,serif" font-weight="700" font-size="10" fill="#2a1d10">${n}</text></g>`).join('')}
+  <text x="150" y="302" text-anchor="middle" font-family="Cormorant Garamond,Georgia,serif" font-size="12" fill="rgba(246,238,221,.75)">A turns once an hour · C once in 12 hours · D once a minute</text></svg>`};
+function dialWork(q){
+  if(!KD){const el=document.querySelector('.dialbox');if(!el)return;el.innerHTML=dialSvg();KD={};el.querySelectorAll('[data-k],[data-d]').forEach(e=>KD[e.dataset.k||e.dataset.d]=e)}
+  if(!onScreen(document.querySelector('.dialbox')))return;
+  const A=solve(G,DA,MESH,SAME,'centre',q/3600*2*Math.PI-Math.PI/2);
+  for(const id of['cannon','minute','mpin','hour'])KD['w_D_'+id].setAttribute('transform',`rotate(${dg(A[SAME[id]])} ${f2(DA[G[id][0]][0])} ${f2(DA[G[id][0]][1])})`);
+  KD.sh.setAttribute('transform',`rotate(${f2(q%60*6)} ${DA.e[0]} ${DA.e[1]})`);
+  KD.mh.setAttribute('transform',`rotate(${f2(q/10%360)} ${DC[0]} ${DC[1]})`);KD.hh.setAttribute('transform',`rotate(${f2(q/120%360)} ${DC[0]} ${DC[1]})`)}
+/* ---- the cuckoo work: strike train, lever, bellows and pipes, slide and door; it plays one call every 3.2 s while on screen ---- */
+let KM=null,kmT=0;
+function cuckooWork(nowMs){
+  if(!KM){const el=document.querySelector('.cukbox');if(!el)return;el.innerHTML=`<svg viewBox="-282 -204 564 366" class="mvsvg" aria-hidden="true"><rect x="-282" y="-204" width="564" height="366" fill="#1c120c"/><text x="-268" y="-180" font-family="Cormorant Garamond,Georgia,serif" font-style="italic" font-size="20" fill="rgba(246,238,221,.7)">the cuckoo work · case side cut away</text><g></g></svg>`;
+    KM={svg:el.firstChild,m:cuckooMech(el.querySelector('g'),{scale:1.8})};kmT=nowMs}
+  if(!onScreen(KM.svg))return;
+  const t=Math.min(1.6,((nowMs-kmT)%3200)/1000);KM.m.render(cuckooTimeline(t))}
+function calendar(nowMs){
+  if(!KC){const el=document.querySelector('.calbox');if(!el)return;el.innerHTML=CAL_SVG;KC={};el.querySelectorAll('[data-c],[data-k]').forEach(e=>KC[e.dataset.c||e.dataset.k]=e)}
+  if(!onScreen(document.querySelector('.calbox')))return;
+  let t=nowMs,label='';
+  if(nowMs<demo){const k=1-(demo-nowMs)/6000,d=new Date(nowMs);d.setHours(23,30,0,0);t=d.getTime()+Math.min(1,k*1.03)*31*60000;label='showing midnight · '}
+  const d=new Date(t),mins=d.getHours()*60+d.getMinutes()+d.getSeconds()/60,frac=mins/1440;
+  const push=mins>=1410?(mins-1410)/30*.5:0;   /* the last 30 minutes before midnight: half a tooth */
+  const tomorrow=new Date(t+86400000-mins*60000+60000);
+  const dateIdx=d.getDate()-1,dayIdx=d.getDay(),monIdx=d.getMonth(),monPush=tomorrow.getDate()===1?push:0;
+  KC.w24.setAttribute('transform',`rotate(${f2(-frac*360)} ${C24[0]} ${C24[1]})`);
+  KC.w_C_hp.setAttribute('transform',`rotate(${f2(frac*720)} ${CC[0]} ${CC[1]})`);
+  KC.sdate.setAttribute('transform',`rotate(${f2((dateIdx+push)*360/31)} ${DST[0]} ${DST[1]})`);
+  KC.sday.setAttribute('transform',`rotate(${f2((dayIdx+push)*360/7)} ${DYS[0]} ${DYS[1]})`);
+  KC.smon.setAttribute('transform',`rotate(${f2(-(monIdx+monPush)*360/12)} ${MST[0]} ${MST[1]})`);
+  for(const[id,[c,R,side]]of Object.entries(JP)){const p=id==='mon'?monPush:push,lift=Math.sin(p*Math.PI)*0+p*2*9;   /* the tip rides up as the tooth turns */
+    KC['j_'+id].setAttribute('transform',`rotate(${f2(-side*lift)} ${f2(c[0]+side*26)} ${f2(c[1]-R-10)})`)}
+  KC.clock.textContent=label+d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}
+const DRUMS=PAIRS.flatMap(([cx,cy,ds])=>{const tot=ds.reduce((t,[,w])=>t+w,0)+GAP*(ds.length-1);let x=cx-tot/2;return ds.map(([k,w])=>{const r=[k,+f2(x+w/2),w,cy];x+=w+GAP;return r})});
+const drums=`<defs><linearGradient id="drumSh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".55"/><stop offset=".28" stop-color="#000" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".18"/><stop offset=".72" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".6"/></linearGradient>
+${DRUMS.map(([k,x,w,y])=>`<clipPath id="c${k}"><rect x="${x-w/2}" y="${y-8}" width="${w}" height="16"/></clipPath>`).join('')}</defs>
+${PAIRS.map(([cx,cy,ds])=>{const tot=ds.reduce((t,[,w])=>t+w,0)+GAP*(ds.length-1);return `<rect x="${f2(cx-tot/2-3)}" y="${cy-10.6}" width="${f2(tot+6)}" height="21.2" rx="2.5" fill="url(#brass)" stroke="#5b3d0b" stroke-width=".5"/><rect x="${f2(cx-tot/2-1.8)}" y="${cy-9.4}" width="${f2(tot+3.6)}" height="18.8" rx="1.6" fill="none" stroke="rgba(255,240,190,.5)" stroke-width=".4"/>`}).join('')}${DRUMS.map(([k,x,w,y])=>`<rect x="${x-w/2-1}" y="${y-9}" width="${w+2}" height="18" rx="1" fill="#2a1d10"/><g clip-path="url(#c${k})"><rect x="${x-w/2}" y="${y-8}" width="${w}" height="16" fill="#fbf5e6"/>
+<text data-k="${k}" x="${x}" y="${y+.5}" text-anchor="middle" dominant-baseline="central" font-family="Playfair Display,Georgia,serif" font-weight="800" font-size="${k==='dN'?11.5:9.5}" fill="${k==='dN'?'#8f1d1d':'#17110b'}" style="transform-box:fill-box;transform-origin:50% 50%;font-variant-numeric:lining-nums"></text>
+<rect x="${x-w/2}" y="${y-8}" width="${w}" height="16" fill="url(#drumSh)"/></g>`).join('')}`;
+const ROMAN=['XII','I','II','III','IV','V','VI','VII','VIII','IX','X','XI'];
+const nums=`<circle cx="150" cy="218" r="79" fill="none" stroke="#ebe2cd" stroke-width="30"/>`
+  +ROMAN.map((n,i)=>`<text x="${(150+79*Math.sin(i*Math.PI/6)).toFixed(1)}" y="${(218-79*Math.cos(i*Math.PI/6)).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="Playfair Display,Georgia,serif" font-weight="800" font-size="23" fill="#15100b"${n.length>2?` textLength="${n.length>3?40:34}" lengthAdjust="spacingAndGlyphs"`:''}>${n}</text>`).join('');
+const weight=x=>`<line x1="${x}" y1="374" x2="${x}" y2="382" stroke="#c9a048" stroke-width="1.6" stroke-dasharray="1.6 1.1"/><rect x="${x-6}" y="381" width="12" height="26" rx="2.5" fill="url(#brassV)"/><rect x="${x-6}" y="386" width="12" height="2" fill="rgba(60,35,5,.35)"/>`;
+const STRING=`<rect x="12" y="94" width="276" height="250" fill="none" stroke="rgba(242,214,160,.45)" stroke-width=".6"/>`;
+const SEGS=[[10,58,40,58,52,36,80,30],[80,30,96,27,106,26,118,26]];
+const scAt=u=>{const k=Math.min(1,Math.floor(u)),t=u-k,p=SEGS[k],v=1-t;
+  const x=v*v*v*p[0]+3*v*v*t*p[2]+3*v*t*t*p[4]+t*t*t*p[6],y=v*v*v*p[1]+3*v*v*t*p[3]+3*v*t*t*p[5]+t*t*t*p[7];
+  const dx=3*v*v*(p[2]-p[0])+6*v*t*(p[4]-p[2])+3*t*t*(p[6]-p[4]),dy=3*v*v*(p[3]-p[1])+6*v*t*(p[5]-p[3])+3*t*t*(p[7]-p[5]);
+  return [x,y,Math.atan2(dy,dx)*180/Math.PI]};
+const LEAF='M0 0 C1.6 -3.8 5.8 -5.8 10.2 -5 C9 -3.8 9.2 -2.8 10.6 -2.4 C9.4 -1.4 9.6 -.3 11 .2 C8.8 .9 6.6 .7 5.2 1.8 C3.4 1.6 1.4 .9 0 0 Z';
+const acanthus=(d,t)=>`<g transform="${t}">${Array.from({length:11},(_,i)=>{const u=.14+i*.148,[x,y,a]=scAt(u),s=(1.12-i*.04).toFixed(2),f=i%2?-1:1;
+  return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${a.toFixed(0)}) scale(${s} ${(s*f).toFixed(2)})"><path d="${LEAF}" transform="translate(.4 .7)" fill="rgba(22,6,2,.65)"/><path d="${LEAF}" fill="#b8662f" stroke="#3a1608" stroke-width=".4"/><path d="M1 -.4 C4 -1.6 7 -2.4 10 -3" fill="none" stroke="#4a200c" stroke-width=".4"/><path d="M0 0 C1.6 -3.8 5.8 -5.8 10.2 -5" fill="none" stroke="#f2b886" stroke-width=".6"/><path d="M5.2 1.8 C6.6 .7 8.8 .9 11 .2" fill="none" stroke="#2a1006" stroke-width=".5" opacity=".7"/></g>`}).join('')}</g>`;
+const capital=(x,y)=>`<g transform="translate(${x} ${y})" stroke="#6e4a10" stroke-width=".28"><path d="M-6 8.6 H6 V1 H-6 Z" fill="#6a470c" stroke="none"/>
+  ${[-5.4,-1.8,1.8,5.4].map(a=>`<path d="M${a-1.7} 6.6 C${a-2.2} 4.6 ${a-1.2} 2.6 ${a} 1.6 C${a+1.2} 2.6 ${a+2.2} 4.6 ${a+1.7} 6.6 Z" fill="#c8962f"/>`).join('')}
+  ${[-7.2,-3.6,0,3.6,7.2].map(a=>`<path d="M${a-1.9} 9 C${a-2.8} 6.2 ${a-1.6} 3.8 ${a} 2.6 C${a+1.6} 3.8 ${a+2.8} 6.2 ${a+1.9} 9 Z" fill="url(#brass)"/><path d="M${a} 8.6 V4" stroke="#7e5512" stroke-width=".35" fill="none"/><path d="M${a-1.2} 4.6 q1.2 -1.4 2.4 0" fill="none" stroke="#fff3b8" stroke-width=".3"/>`).join('')}
+  <circle cx="-8" cy="2.2" r="1.3" fill="url(#brassE)"/><circle cx="8" cy="2.2" r="1.3" fill="url(#brassE)"/><circle cx="-8" cy="2.2" r=".45" fill="#6a470c" stroke="none"/><circle cx="8" cy="2.2" r=".45" fill="#6a470c" stroke="none"/>
+  <path d="M-9.6 -.6 H9.6 C9.6 .6 9 1.2 8.4 1.6 H-8.4 C-9 1.2 -9.6 .6 -9.6 -.6 Z" fill="url(#brassE)"/><path d="M-9.6 -.6 H9.6" stroke="#fff8d0" stroke-width=".5"/>
+  <rect x="-6.6" y="8.6" width="13.2" height="1.5" rx=".7" fill="url(#brassE)"/>${Array.from({length:7},(_,i)=>`<circle cx="${-5.4+i*1.8}" cy="9.35" r=".55" fill="#fff0a8" stroke="none"/>`).join('')}</g>`;
+const FRET=(()=>{let s='';for(let r=0;r<3;r++)for(let c=0;c<10;c++){const x=48+c*7+(r%2)*3.5,y=36+r*7;if(x>114)continue;
+  s+=`<circle cx="${x}" cy="${y}" r="3.1" fill="none" stroke="#7a3518" stroke-width="1.5"/><circle cx="${x}" cy="${y}" r="3.1" fill="none" stroke="#c27540" stroke-width=".4" transform="translate(-.25 -.3)"/><path d="M${x} ${y-1.4} L${x+1.4} ${y} L${x} ${y+1.4} L${x-1.4} ${y} Z" fill="#8f4421"/>`}return s})();
+const SCROLL='M10 58 C40 58 52 36 80 30 C96 27 106 26 118 26',SCROLLR='M290 58 C260 58 248 36 220 30 C204 27 194 26 182 26';
+
+const LA_LOW=`
+<ellipse cx="150" cy="468" rx="140" ry="7" fill="url(#shadow)"/>
+<path d="M22 455 H66 V459 Q54 461 50 467 H28 Q26 461 22 459 Z" fill="url(#woodH)"/><path d="M278 455 H234 V459 Q246 461 250 467 H272 Q274 461 278 459 Z" fill="url(#woodH)"/>
+<rect x="16" y="440" width="268" height="16" rx="2" fill="url(#woodH)"/>${rail(16,440,268,16)}<line x1="18" y1="441.5" x2="282" y2="441.5" stroke="rgba(255,210,170,.4)" stroke-width=".8"/>
+<rect x="40" y="364" width="220" height="78" fill="url(#wood)"/>
+<rect x="6" y="88" width="288" height="262" fill="url(#wood)"/>
+<path d="${TYMP}" fill="url(#woodF)"/>
+<g clip-path="url(#woodClip)">${grain}<use href="#plH"/><use href="#plT"/><rect width="300" height="900" filter="url(#flame)" opacity=".5"/><rect width="300" height="460" fill="url(#polish)"/></g>
+${column(46,372,64,10)}${column(244,372,64,10)}
+<path d="${WIN}" fill="#1c0a04" stroke="#1c0a04" stroke-width="6"/><path d="${WIN}" fill="url(#interior)"/>
+${[120,135,150,165,180].map(x=>`<line x1="${x}" y1="374" x2="${x}" y2="436" stroke="rgba(0,0,0,.45)" stroke-width=".8"/>`).join('')}
+${weight(118)}${weight(182)}
+<g transform="translate(220 404)"><ellipse rx="3.6" ry="6" fill="url(#brass)" stroke="#6e4a10" stroke-width=".5"/><circle cy="-1.2" r="1.3" fill="#120603"/><path d="M-.7 -.8 L-1.3 2.8 H1.3 L.7 -.8 Z" fill="#120603"/></g>
+`;
+const LA_TOP=`
+<rect x="2" y="348" width="296" height="10" rx="2" fill="url(#woodH)"/>${rail(2,348,296,10)}<rect x="14" y="357" width="272" height="9" fill="url(#woodH)"/>${rail(14,357,272,9)}
+<line x1="4" y1="349.5" x2="296" y2="349.5" stroke="rgba(255,210,170,.4)" stroke-width=".8"/>
+${column(9,98,244,13)}${column(278,98,244,13)}
+<rect x="24" y="92" width="252" height="252" rx="3" fill="url(#woodH)" stroke="#2a1006" stroke-width="1"/>
+<rect x="28" y="96" width="244" height="244" fill="#4a1e0c"/>
+<rect x="32" y="100" width="236" height="236" fill="url(#dialG)"/>
+${spandrel('translate(32 336) scale(1.45)')}${spandrel('translate(268 336) scale(-1.45 1.45)')}${spandrel('translate(32 100) scale(1.45 -1.45)')}${spandrel('translate(268 100) scale(-1.45 -1.45)')}
+<circle cx="150" cy="218" r="114.5" fill="none" stroke="#1d150e" stroke-width="1.1"/><circle cx="150" cy="218" r="112.5" fill="none" stroke="#1d150e" stroke-width=".5"/>
+<circle cx="150" cy="218" r="99" fill="none" stroke="rgba(60,40,20,.07)" stroke-width="7"/>
+${GDEFS}${MOVEMENT}${ticks}${nums}
+<g data-k="dn"></g><text data-k="day" display="none"></text><text data-k="ampm" display="none"></text>
+${drums}
+<rect x="30.5" y="98.5" width="239" height="239" fill="none" stroke="url(#brass)" stroke-width="2.6"/>
+<rect x="0" y="66" width="300" height="12" rx="2" fill="url(#woodH)"/>${rail(0,66,300,12)}<rect x="4" y="56" width="292" height="11" rx="2" fill="url(#woodH)"/>${rail(4,56,292,11)}
+<rect x="3" y="78" width="294" height="11" fill="#2f1206"/><rect x="3" y="78" width="294" height="1.4" fill="rgba(0,0,0,.5)"/>${Array.from({length:36},(_,i)=>{const X=5+i*8.2;return `<rect x="${X+.5}" y="79.8" width="5" height="6.6" fill="rgba(0,0,0,.45)"/><rect x="${X}" y="79" width="5" height="6.6" fill="#a24f27"/><rect x="${X}" y="79" width="5" height="1.1" fill="#e09a62"/><rect x="${X}" y="79" width=".8" height="6.6" fill="#c27540"/><rect x="${X+4.2}" y="79" width=".8" height="6.6" fill="#6e2f15"/>`}).join('')}<rect x="3" y="86.8" width="294" height="2.2" fill="#7a3518"/><rect x="3" y="86.8" width="294" height=".7" fill="#d98a50"/>
+<rect x="3" y="68.6" width="294" height="8.2" fill="rgba(28,8,2,.5)"/>${Array.from({length:35},(_,i)=>{const cx=9.1+i*8.2;return `<ellipse cx="${cx+.5}" cy="73" rx="2.9" ry="3.9" fill="rgba(10,3,1,.6)"/><ellipse cx="${cx}" cy="72.5" rx="2.9" ry="3.9" fill="#c9703a" stroke="#3a1608" stroke-width=".35"/><ellipse cx="${cx-.7}" cy="71.2" rx="1.2" ry="1.9" fill="#f2b27a"/><path d="M${cx-4} 70 Q${cx-4.3} 77 ${cx} 76.6 Q${cx+4.3} 77 ${cx+4} 70" fill="none" stroke="#3a1608" stroke-width=".55"/><path d="M${cx+4.1} 69.2 L${cx+5.4} 72.6 L${cx+4.1} 76.2 L${cx+2.8} 72.6 Z" fill="#a8582a" stroke="#2a1006" stroke-width=".3"/><path d="M${cx+4.1} 69.4 L${cx+2.9} 72.6" stroke="#f2b27a" stroke-width=".4"/>`}).join('')}<line x1="2" y1="67.5" x2="298" y2="67.5" stroke="rgba(255,210,170,.45)" stroke-width=".8"/><line x1="6" y1="57" x2="294" y2="57" stroke="rgba(255,210,170,.45)" stroke-width=".8"/>
+<g clip-path="url(#tympFretClip)"><rect x="40" y="26" width="78" height="32" fill="#1a0803"/><rect x="182" y="26" width="78" height="32" fill="#1a0803"/><g>${FRET}</g><g transform="translate(300 0) scale(-1 1)">${FRET}</g></g>
+${[SCROLL,SCROLLR].map(d=>`<path d="${d}" fill="none" stroke="rgba(15,4,1,.6)" stroke-width="14.5" stroke-linecap="round" transform="translate(0 1.4)"/><path d="${d}" fill="none" stroke="#240903" stroke-width="13.4" stroke-linecap="round"/><path d="${d}" fill="none" stroke="#6e2f15" stroke-width="11.6" stroke-linecap="round"/><path d="${d}" fill="none" stroke="#8f4421" stroke-width="8.6" stroke-linecap="round"/><path d="${d}" fill="none" stroke="#a8582a" stroke-width="5" stroke-linecap="round" transform="translate(0 -.8)"/><path d="${d}" fill="none" stroke="#d98a50" stroke-width="1.5" stroke-linecap="round" transform="translate(0 -4.4)"/><path d="${d}" fill="none" stroke="#ffc890" stroke-width=".5" stroke-linecap="round" transform="translate(0 -5.2)"/><path d="${d}" fill="none" stroke="#2a1006" stroke-width="1.2" stroke-linecap="round" transform="translate(0 4.6)" opacity=".7"/>`).join('')}
+${rosette(118)}${rosette(182)}
+<path d="${DOOR}" fill="#120603"/><path d="${DOOR}" fill="none" stroke="url(#brass)" stroke-width="2.4"/>
+<rect x="134" y="55" width="32" height="4" rx="1" fill="url(#brass)"/>
+${urn(150,24.5,.86)}
+${finial(14)}${finial(286)}
+${STRING}
+${acanthus('M30 56 C46 50 58 38 74 33','')}${acanthus('M270 56 C254 50 242 38 226 33','scale(-1 1) translate(-300 0)')}
+<rect x="3" y="89" width="294" height="5.4" fill="#2a1006"/>${Array.from({length:44},(_,i)=>{const cx=6.5+i*6.65;return `<circle cx="${cx+.3}" cy="92.2" r="2.1" fill="rgba(0,0,0,.5)"/><circle cx="${cx}" cy="91.7" r="2.1" fill="#b0602e" stroke="#3a1608" stroke-width=".3"/><circle cx="${cx-.6}" cy="90.9" r=".7" fill="#f2b886"/><ellipse cx="${cx+3.3}" cy="91.7" rx=".9" ry="2.1" fill="#8f4421" stroke="#3a1608" stroke-width=".25"/>`}).join('')}<line x1="3" y1="89.2" x2="297" y2="89.2" stroke="rgba(255,200,140,.4)" stroke-width=".5"/>
+${[15.5,284.5].map(x=>capital(x,96)).join('')}`;
+
+const GLASS='M74 438 A76 30 0 0 1 226 438 V716 H74 Z';
+const TUBES=Array.from({length:9},(_,i)=>{const x=90+i*15,len=268-Math.abs(i-4)*14-i*4;return {x,len}});
+let BURL='';seed=77;
+for(let i=0;i<130;i++){const cx=58+rnd()*184,cy=778+rnd()*68,rx=.9+rnd()*3.2,ry=rx*(.5+rnd()*.7),a=(rnd()*180).toFixed(0);
+ BURL+=`<g transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${a})"><ellipse rx="${(rx*2.1).toFixed(1)}" ry="${(ry*2.1).toFixed(1)}" fill="rgba(255,176,110,.07)"/><ellipse rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="rgba(34,9,3,${(.3+rnd()*.35).toFixed(2)})"/><ellipse cx="${(-rx*.2).toFixed(1)}" cy="${(-ry*.2).toFixed(1)}" rx="${(rx*.35).toFixed(1)}" ry="${(ry*.3).toFixed(1)}" fill="rgba(255,190,130,.22)"/></g>`}
+const TOWER_LOW=`
+<ellipse cx="150" cy="893" rx="146" ry="7" fill="url(#shadow)"/>
+<path d="M24 862 H74 V868 Q60 870 56 878 Q54 888 46 890 H30 Q26 880 24 868 Z" fill="url(#woodH)"/><path d="M276 862 H226 V868 Q240 870 244 878 Q246 888 254 890 H270 Q274 880 276 868 Z" fill="url(#woodH)"/>
+<rect x="30" y="760" width="240" height="104" fill="url(#wood)"/>
+<rect x="24" y="746" width="252" height="16" rx="2" fill="url(#woodH)"/>${rail(24,746,252,16)}<line x1="26" y1="747.5" x2="274" y2="747.5" stroke="rgba(255,210,170,.45)" stroke-width=".8"/>
+<rect x="36" y="366" width="228" height="380" fill="url(#wood)"/>
+<rect x="6" y="88" width="288" height="262" fill="url(#wood)"/><path d="${TYMP}" fill="url(#woodF)"/>
+<g clip-path="url(#woodClipT)">${grainT}<use href="#plH"/><use href="#plT"/><use href="#plB"/><rect width="300" height="900" filter="url(#flame)" opacity=".5"/><rect width="300" height="900" fill="url(#polish)"/><rect x="30" y="364" width="240" height="500" fill="url(#woodShd)" opacity=".6"/></g>
+<rect x="56" y="776" width="188" height="72" rx="3" fill="#7e3a1a"/><rect x="56" y="776" width="188" height="72" rx="3" filter="url(#burl)" opacity=".85"/>
+<g clip-path="url(#burlClip)">${BURL}<rect x="56" y="776" width="188" height="72" fill="url(#burlDot)"/><rect x="56" y="776" width="188" height="72" fill="url(#polish)" opacity=".8"/></g>
+<rect x="58.5" y="778.5" width="183" height="67" rx="2" fill="none" stroke="rgba(120,52,22,.9)" stroke-width="4"/><rect x="58.5" y="778.5" width="183" height="67" rx="2" fill="none" stroke="url(#ribbon)" stroke-width="4"/>
+<rect x="56" y="776" width="188" height="72" rx="3" fill="none" stroke="#2a1006" stroke-width="1.6"/><rect x="61" y="781" width="178" height="62" rx="2" fill="none" stroke="rgba(242,214,160,.55)" stroke-width=".6"/>
+${[[64,784],[236,784],[64,840],[236,840]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="3.2" fill="url(#bob)" stroke="#6e4a10" stroke-width=".4"/>`).join('')}
+<path d="M118 864 C130 852 170 852 182 864" fill="none" stroke="#5a2612" stroke-width="3"/>
+${column(42,386,340,12)}${column(246,386,340,12)}${capital(48,382)}${capital(252,382)}
+<rect x="40" y="372" width="220" height="364" fill="none" stroke="rgba(242,214,160,.4)" stroke-width=".6"/>
+<rect x="62" y="398" width="176" height="330" rx="3" fill="url(#woodH)" stroke="#2a1006" stroke-width="1"/><g clip-path="url(#doorClip)"><rect x="62" y="398" width="176" height="330" fill="url(#wood)" opacity=".45"/><use href="#plT" opacity=".9"/><rect x="62" y="398" width="176" height="330" fill="url(#fleck)" opacity=".3"/><rect x="62" y="398" width="176" height="2" fill="rgba(255,214,160,.45)"/><rect x="62" y="398" width="1.6" height="330" fill="rgba(255,214,160,.3)"/></g>
+<path d="${GLASS}" fill="url(#back)" stroke="#1c0a04" stroke-width="3"/>
+${CHIME}${[96,128,160,192].map(x=>`<line x1="${x}" y1="420" x2="${x}" y2="716" stroke="rgba(0,0,0,.35)" stroke-width=".8"/>`).join('')}
+<rect x="80" y="442" width="140" height="5" rx="1.5" fill="url(#brass)"/>
+${TUBES.map(({x,len})=>`<line x1="${x+3.5}" y1="447" x2="${x+3.5}" y2="454" stroke="#c9a048" stroke-width=".8"/><rect x="${x}" y="454" width="7" height="${len}" rx="1.5" fill="url(#tube)"/><rect x="${x-.6}" y="454" width="8.2" height="3" rx="1" fill="url(#brass)"/>`).join('')}
+<rect x="102" y="374" width="96" height="17" rx="2" fill="url(#brass)" stroke="#6e4a10" stroke-width=".5"/><text x="150" y="383" text-anchor="middle" dominant-baseline="central" font-family="Cormorant Garamond,Georgia,serif" font-weight="700" font-size="9" letter-spacing="1.2" fill="#3a2508">TEMPUS FUGIT</text>`;
+const PEND_T=`<rect x="148.6" y="440" width="2.8" height="222" fill="url(#brassV)"/>
+<path d="M150 520 C128 540 126 600 136 640 M150 520 C172 540 174 600 164 640" fill="none" stroke="url(#brassV)" stroke-width="3"/>
+${[540,560,580,600,620].map(y=>`<line x1="${150-(y-520)*.12-6}" y1="${y}" x2="${150+(y-520)*.12+6}" y2="${y}" stroke="#e8c45a" stroke-width=".8"/>`).join('')}
+<circle cx="150" cy="680" r="31" fill="url(#bob)" stroke="#5e3e0c" stroke-width="1"/>${engrave(150,680,31)}`;
+const TOWER_FRONT=`<g data-k="tubes">${TUBES.map(({x,len})=>`<rect x="${x}" y="454" width="7" height="${len}" rx="1.5" fill="#fff6cc" opacity="0"/>`).join('')}</g>
+${[104,150,196].map(x=>`<line x1="${x}" y1="447" x2="${x}" y2="476" stroke="#d8b45a" stroke-width="1.2"/><circle cx="${x}" cy="478" r="4" fill="url(#brass)"/>
+  <rect x="${x-11}" y="482" width="22" height="92" rx="3" fill="url(#brassV)"/><rect x="${x-12}" y="482" width="24" height="7" rx="2" fill="url(#brass)"/><rect x="${x-12}" y="567" width="24" height="7" rx="2" fill="url(#brass)"/>
+  <line x1="${x-11}" y1="500" x2="${x+11}" y2="500" stroke="rgba(60,35,5,.35)" stroke-width=".8"/><line x1="${x-11}" y1="556" x2="${x+11}" y2="556" stroke="rgba(60,35,5,.35)" stroke-width=".8"/>`).join('')}
+<path d="${GLASS}" fill="url(#glass)"/>
+<g fill="#6b2d14" stroke="#2a1006" stroke-width=".6"><path d="M74 438 A76 30 0 0 1 226 438 V446 C200 428 170 426 150 440 C130 426 100 428 74 446 Z"/>
+  ${[0,1].map(m=>`<g transform="${m?'translate(300 0) scale(-1 1)':''}"><path d="M84 440 c8 -10 22 -10 26 -2 c-6 -4 -14 -2 -16 4 c6 -4 12 -2 12 3" fill="none" stroke="#6b2d14" stroke-width="2.4"/><circle cx="122" cy="427" r="3" /></g>`).join('')}<circle cx="150" cy="420" r="4"/></g>
+<path d="M74 446 C100 428 130 426 150 440 C170 426 200 428 226 446" fill="none" stroke="#d98a50" stroke-width=".5" transform="translate(0 -.7)"/><path d="M84 440 c8 -10 22 -10 26 -2 M216 440 c-8 -10 -22 -10 -26 -2" fill="none" stroke="#e8a066" stroke-width=".4" transform="translate(0 -.9)"/>
+${[[96,436],[204,436],[150,430]].map(([a,b])=>`<circle cx="${a}" cy="${b}" r="2.2" fill="url(#brass)" stroke="#6e4a10" stroke-width=".3"/><circle cx="${a}" cy="${b}" r=".8" fill="#2a1006"/>`).join('')}
+<path d="${GLASS}" fill="none" stroke="url(#brass)" stroke-width="2"/>
+<g transform="translate(232 572)"><path d="M-5 -11 C-3 -12.2 3 -12.2 5 -11 C5.8 -7 3.8 -5.4 3.8 -3 C3.8 0 5.8 3 5 10.6 C3 11.8 -3 11.8 -5 10.6 C-5.8 3 -3.8 0 -3.8 -3 C-3.8 -5.4 -5.8 -7 -5 -11 Z" fill="rgba(0,0,0,.45)" transform="translate(.6 .9)"/>
+  <path d="M-5 -11 C-3 -12.2 3 -12.2 5 -11 C5.8 -7 3.8 -5.4 3.8 -3 C3.8 0 5.8 3 5 10.6 C3 11.8 -3 11.8 -5 10.6 C-5.8 3 -3.8 0 -3.8 -3 C-3.8 -5.4 -5.8 -7 -5 -11 Z" fill="url(#brass)" stroke="#6e4a10" stroke-width=".4"/>
+  <path d="M-3.8 -10 C-2 -10.8 2 -10.8 3.8 -10 C4.4 -7 2.6 -5.4 2.6 -3 C2.6 0 4.4 3 3.8 9.6 C2 10.6 -2 10.6 -3.8 9.6 C-4.4 3 -2.6 0 -2.6 -3 C-2.6 -5.4 -4.4 -7 -3.8 -10 Z" fill="none" stroke="rgba(110,74,16,.7)" stroke-width=".4"/>
+  <circle cy="-7.6" r="1" fill="#120603"/><circle cy="7.4" r=".8" fill="#120603"/><circle cx="-2.4" cy="-8.6" r=".5" fill="#5a3a0a"/><circle cx="2.4" cy="-8.6" r=".5" fill="#5a3a0a"/><circle cx="-2.2" cy="9" r=".5" fill="#5a3a0a"/><circle cx="2.2" cy="9" r=".5" fill="#5a3a0a"/>
+  <circle cy="-2" r="1.7" fill="#120603"/><path d="M-.7 -1.4 L-1.4 3.6 H1.4 L.7 -1.4 Z" fill="#120603"/><path d="M-3.4 -11 C-1 -11.6 1 -11.6 3 -11" stroke="#fff6c4" stroke-width=".4" fill="none"/></g>
+${[428,696].map(y=>`<g stroke="#6e4a10" stroke-width=".3"><rect x="57.4" y="${y+2.4}" width="6" height="13.2" rx=".8" fill="url(#brassV)"/><rect x="67" y="${y+2.4}" width="9" height="13.2" rx=".8" fill="url(#brassV)"/>
+  ${[[60.4,y+5],[60.4,y+13],[72.4,y+5],[72.4,y+13]].map(([a,b])=>`<circle cx="${a}" cy="${b}" r=".9" fill="#5a3a0a" stroke="none"/><path d="M${a-.6} ${b+.3} L${a+.6} ${b-.3}" stroke="#fde9a0" stroke-width=".3"/>`).join('')}
+  ${[0,1,2].map(i=>`<rect x="62.6" y="${y+i*6}" width="5.6" height="6" rx="1.6" fill="url(#brassV)"/><path d="M62.9 ${y+i*6+.5} H67.9" stroke="rgba(60,35,5,.5)" stroke-width=".35"/>`).join('')}
+  <circle cx="65.4" cy="${y-.2}" r="2.4" fill="url(#brass)"/><circle cx="65.4" cy="${y+18.2}" r="2.4" fill="url(#brass)"/></g>`).join('')}`;
+const PEND=`<rect x="148.8" y="280" width="2.4" height="132" fill="url(#brassV)"/><rect x="146.8" y="402" width="6.4" height="5" rx="1" fill="url(#brassV)"/>
+<circle cx="150" cy="418" r="13" fill="url(#bob)" stroke="#5e3e0c" stroke-width=".8"/>${engrave(150,418,13)}`;
+
+const HOUR='M150 231 L145 218 L146.2 176 C137 170 137 157 150 149 C163 157 163 170 153.8 176 L155 218 Z M150 157.5 a4.6 4.6 0 1 0 .01 0 Z';
+const MIN='M150 236 L146.6 218 L147.6 132 L143.8 124 L150 112 L156.2 124 L152.4 132 L153.4 218 Z';
+const HSTY='stroke="#fff6e2" stroke-width=".9" stroke-linejoin="round"';
+const LB=`<g data-k="band"></g>
+<g opacity=".22" transform="translate(1.4 2)"><g style="transform-box:view-box;transform-origin:150px 218px" data-k="secSr"><line x1="150" y1="244" x2="150" y2="110" stroke="#000" stroke-width="1.8"/></g></g>
+<path data-k="hhS" d="${HOUR}" fill="rgba(0,0,0,.28)" fill-rule="evenodd"/><path data-k="mhS" d="${MIN}" fill="rgba(0,0,0,.28)"/>
+<path data-k="hh" d="${HOUR}" fill="#16110c" fill-rule="evenodd" ${HSTY}/><path data-k="mh" d="${MIN}" fill="#16110c" ${HSTY}/>
+<g data-k="sec"><line x1="150" y1="244" x2="150" y2="110" stroke="#b3261e" stroke-width="1.8" stroke-linecap="round"/><circle cx="150" cy="238" r="5" fill="#b3261e"/><path d="M150 106 L152.6 114 L147.4 114 Z" fill="#b3261e"/></g>
+<circle cx="150" cy="218" r="6.5" fill="url(#brass)" stroke="#6e4a10" stroke-width=".5"/><circle cx="150" cy="218" r="2" fill="#4a3108"/>
+<g data-k="rings"></g>`;
+
+const LC_WIN=`<path d="${WIN}" fill="url(#winShade)"/><path d="${WIN}" fill="url(#glare)"/>
+<path d="${WIN}" fill="none" stroke="#1c0a04" stroke-width="4"/><path d="${WIN}" fill="none" stroke="url(#brass)" stroke-width="2.2"/>`;
+const LC=`<rect x="32" y="100" width="236" height="236" fill="url(#glare)"/>
+<g clip-path="url(#dialClip)"><g style="transform-box:view-box;transform-origin:150px 218px;transform:rotate(20deg)"><rect data-k="streak" x="-80" y="40" width="60" height="360" fill="url(#streak)"/></g></g>
+<defs><radialGradient id="bBody" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#f08a5d"/><stop offset=".55" stop-color="#c24a2c"/><stop offset="1" stop-color="#5e1b0c"/></radialGradient>
+<radialGradient id="bHead" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#f29a6c"/><stop offset=".6" stop-color="#c24a2c"/><stop offset="1" stop-color="#6a200f"/></radialGradient>
+<radialGradient id="bBreast" cx=".4" cy=".3" r=".8"><stop offset="0" stop-color="#fff3df"/><stop offset="1" stop-color="#d9a77a"/></radialGradient>
+<linearGradient id="bWing" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8a3018"/><stop offset="1" stop-color="#3e1207"/></linearGradient>
+<linearGradient id="bBeak" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd36a"/><stop offset="1" stop-color="#b9781a"/></linearGradient>
+<radialGradient id="bEye" cx=".35" cy=".35" r=".7"><stop offset="0" stop-color="#4a3424"/><stop offset="1" stop-color="#050302"/></radialGradient></defs>
+<g data-k="b3"></g><g data-k="b3d"></g>
+<g font-family="Georgia,serif" font-size="13" fill="#f3d77a">${['♪','♫','♪'].map((n,i)=>`<text data-k="n${i}" x="0" y="0" opacity="0" style="transform-box:view-box;transform-origin:0 0">${n}</text>`).join('')}</g>`;
+
+const clocks=[...document.querySelectorAll('[data-clock]')].map(box=>{
+  const tower=box.hasAttribute('data-tower'),vb=tower?'0 0 300 900':'0 0 300 476',sv=(h,c='')=>`<svg viewBox="${vb}" ${c} aria-hidden="true">${h}</svg>`;
+  box.innerHTML=tower?sv(TOWER_LOW+LA_TOP)+sv(PEND_T,'class="pendT"')+sv(TOWER_FRONT)+sv(LB)+sv(LC)
+    :sv(LA_LOW+LA_TOP)+`<div class="win"><svg class="pend" viewBox="100 374 100 62" aria-hidden="true">${PEND}</svg></div>`+sv(LB)+sv(LC_WIN+LC);
+  const k={};box.querySelectorAll('[data-k]').forEach(e=>k[e.dataset.k]=e);
+  box.addEventListener('click',()=>bird(true));box.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();bird(true)}});
+  const B=bird3d(k.b3),D=cuckooDoors(k.b3d);B.render({});D.render(0,0);
+  return {box,k,B,D,strike:null,pend:box.querySelector(tower?'.pendT':'.pend'),amp:tower?3.2:7}});
+
+requestAnimationFrame(movement);
+/* the bird, the notes and the chime rings */
+function roll(el,v){if(el.textContent===v)return;if(!el.textContent){el.textContent=v;return}
+  el.animate([{transform:'translateY(0) scaleY(1)',opacity:1},{transform:'translateY(-14px) scaleY(.25)',opacity:.2}],{duration:380,easing:'cubic-bezier(.5,0,.9,.4)'}).onfinish=()=>{el.textContent=v;
+    el.animate([{transform:'translateY(14px) scaleY(.25)',opacity:.2},{transform:'translateY(-1.6px) scaleY(1.04)',opacity:1,offset:.72},{transform:'translateY(.5px) scaleY(1)',offset:.88},{transform:'translateY(0) scaleY(1)',opacity:1}],{duration:520,easing:'cubic-bezier(.2,.7,.3,1)'})}}
+/* ---- the cuckoo: a carved bird on its lever behind two hinged doors, posed in 3D each frame by the strike cams (bird3d, doors, choreography) ---- */
+// bird3d: carved/painted mechanical cuckoo in true 3D -> flat SVG polygons (painter's algorithm).
+function bird3d(root){
+const NS='http://www.w3.org/2000/svg',D=Math.PI/180,sin=Math.sin,cos=Math.cos,PI=Math.PI;
+const el=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e};
+const mul=(a,b)=>{const r=[];for(let i=0;i<3;i++)for(let j=0;j<4;j++)r.push(a[i*4]*b[j]+a[i*4+1]*b[4+j]+a[i*4+2]*b[8+j]+(j==3?a[i*4+3]:0));return r};
+const T=(x,y,z)=>[1,0,0,x,0,1,0,y,0,0,1,z];
+const RZ=a=>{const c=cos(a),s=sin(a);return[c,-s,0,0,s,c,0,0,0,0,1,0]};
+const RY=a=>{const c=cos(a),s=sin(a);return[c,0,-s,0,0,1,0,0,s,0,c,0]};
+const RX=a=>{const c=cos(a),s=sin(a);return[1,0,0,0,0,c,-s,0,0,s,c,0]};
+const about=(R,p)=>mul(T(p[0],p[1],p[2]),mul(R,T(-p[0],-p[1],-p[2])));
+const BAS=(a,b,c,t)=>[a[0],b[0],c[0],t[0],a[1],b[1],c[1],t[1],a[2],b[2],c[2],t[2]];
+const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]], nrm=v=>{const l=Math.hypot(v[0],v[1],v[2])||1;return[v[0]/l,v[1]/l,v[2]/l]};
+const C={br:[140,58,26],brd:[104,42,18],mid:[192,124,70],cr:[240,196,128],crd:[222,160,92],crs:[188,122,66],oc:[216,156,34],mo:[118,30,20],bk:[20,12,10],wh:[252,250,242],
+ st:[190,196,206],bzd:[150,112,36],am:[200,122,26],wd:[118,66,32],wdd:[66,32,14],gr:[52,18,8],bz:[206,166,62],wg:[152,70,32],cov:[226,184,120]};
+const meshes=[],FS=[];
+const newM=(f,cen,L)=>{const m={f,v:[],cen,L:L||0,w:[],p:[]};meshes.push(m);return m};
+const vtx=(m,p)=>m.v.push(p)-1;
+function face(m,ids,col,o){o=o||{};let nx=0,ny=0,nz=0,cx=0,cy=0,cz=0;const n=ids.length;
+ for(let i=0;i<n;i++){const a=m.v[ids[i]],b=m.v[ids[(i+1)%n]];nx+=(a[1]-b[1])*(a[2]+b[2]);ny+=(a[2]-b[2])*(a[0]+b[0]);nz+=(a[0]-b[0])*(a[1]+b[1]);cx+=a[0];cy+=a[1];cz+=a[2]}
+ const q=o.cen||m.cen,out=o.out||[cx/n-q[0],cy/n-q[1],cz/n-q[2]];
+ const j=o.dec?1:1+.045*(((FS.length*37)%13)/13-.5);
+ FS.push({m,i:ids,c:col.map(x=>x*j),s:(nx*out[0]+ny*out[1]+nz*out[2])>=0?1:-1,sp:o.sp==null?.1:o.sp,dec:!!o.dec,L:m.L+(o.dec?.6+(o.lx||0):0)+(o.L||0),it:{}})}
+function prism(m,poly,z0,th,col,o){const n=poly.length,a=poly.map(p=>vtx(m,[p[0],p[1],z0+th/2])),b=poly.map(p=>vtx(m,[p[0],p[1],z0-th/2]));
+ for(let i=0;i<n;i++){const j=(i+1)%n;face(m,[a[i],b[i],b[j],a[j]],col,o)}face(m,a,col,o);face(m,b.slice().reverse(),col,o)}
+function cyl(m,c,ax,r,h,n,col,o){const mp=ax=='x'?(a,b,t)=>[t,a,b]:ax=='y'?(a,b,t)=>[a,t,b]:(a,b,t)=>[a,b,t];const A=[],B=[];o=Object.assign({cen:c},o);
+ for(let i=0;i<n;i++){const q=i/n*2*PI,a=r*cos(q),b=r*sin(q);A.push(vtx(m,add(c,mp(a,b,h))));B.push(vtx(m,add(c,mp(a,b,-h))))}
+ for(let i=0;i<n;i++){const j=(i+1)%n;face(m,[A[i],B[i],B[j],A[j]],col,o)}face(m,A,col,o);face(m,B.slice().reverse(),col,o)}
+function box(m,c,h,col,o){o=Object.assign({cen:c},o);const V=[];for(let i=0;i<8;i++)V.push(vtx(m,[c[0]+(i&1?h[0]:-h[0]),c[1]+(i&2?h[1]:-h[1]),c[2]+(i&4?h[2]:-h[2])]));
+ [[0,1,3,2],[4,5,7,6],[0,1,5,4],[2,3,7,6],[0,2,6,4],[1,3,7,5]].forEach(f=>face(m,f.map(i=>V[i]),col,o))}
+function pyr(m,c0,ry,rz,tip,cf,cen,sp){const n=6,R=[];for(let i=0;i<n;i++){const q=(i+.5)/n*2*PI;R.push(vtx(m,[c0[0],c0[1]+ry*sin(q),c0[2]+rz*cos(q)]))}const t=vtx(m,tip),o={cen,sp};
+ for(let i=0;i<n;i++){const j=(i+1)%n,a=m.v[R[i]],b=m.v[R[j]];face(m,[R[i],R[j],t],cf((a[1]+b[1]+tip[1])/3-c0[1]),o)}face(m,R,C.oc,o)}
+function ell(m,c,r,nu,nv,tl,cf,sp){const R=RZ(tl*D),rt=p=>[c[0]+R[0]*p[0]+R[1]*p[1],c[1]+R[4]*p[0]+R[5]*p[1],c[2]+p[2]],U=[],G=[];
+ for(let k=0;k<=nv;k++){U.push([]);G.push([]);const ph=k/nv*PI;for(let j=0;j<(k%nv?nu:1);j++){const th=j/nu*2*PI,q=[r[0]*cos(ph),r[1]*sin(ph)*sin(th),r[2]*sin(ph)*cos(th)];U[k][j]=q;G[k][j]=vtx(m,rt(q))}}
+ const g=(k,j)=>{const jj=k%nv?j%nu:0;return[G[k][jj],U[k][jj]]};
+ for(let k=0;k<nv;k++)for(let j=0;j<nu;j++){const P=[g(k,j),g(k,j+1),g(k+1,j+1),g(k+1,j)],ids=P.map(p=>p[0]).filter((v,i,A)=>v!==A[(i+1)%4]);
+  const q=[0,1,2].map(a=>P.reduce((s,p)=>s+p[1][a],0)/4);face(m,ids,cf(q),{sp})}}
+function decal(m,c,n,pts,col,o,off){let t1=[n[2],0,-n[0]];if(Math.hypot(t1[0],t1[2])<1e-3)t1=[1,0,0];t1=nrm(t1);
+ let t2=[n[1]*t1[2]-n[2]*t1[1],n[2]*t1[0]-n[0]*t1[2],n[0]*t1[1]-n[1]*t1[0]];if(t2[1]>0)t2=t2.map(x=>-x);const f=off||.05;
+ face(m,pts.map(p=>vtx(m,[c[0]+t1[0]*p[0]+t2[0]*p[1]+n[0]*f,c[1]+t1[1]*p[0]+t2[1]*p[1]+n[1]*f,c[2]+t1[2]*p[0]+t2[2]*p[1]+n[2]*f])),col,Object.assign({dec:1,out:n},o))}
+const disc=(r,n)=>Array.from({length:n},(_,i)=>[r*cos(i/n*2*PI),r*sin(i/n*2*PI)]);
+function sq(m,pts,z,col,sg,o){face(m,pts.map(p=>vtx(m,[p[0],p[1],z])),col,Object.assign({dec:1,out:[0,0,sg]},o))}
+function line(m,o,t,w,z,col,sg){const dx=t[0]-o[0],dy=t[1]-o[1],l=Math.hypot(dx,dy),px=-dy/l*w,py=dx/l*w;sq(m,[[o[0]+px,o[1]+py],[o[0]-px,o[1]-py],[t[0]-px,t[1]-py],[t[0]+px,t[1]+py]],z,col,sg,{sp:.1})}
+// ---------- build geometry ----------
+const BP=[1.2,-2.6,0],H=[8.4,-17.2,0],HJ=[H[0]+2.8,H[1]+1.3,0],TH=[-8,-11,0],NECK=[8,-15,0],SN=[3,-12.5,5.9],SF=[3,-12.5,-5.9];
+const BC=[0,-10.3,0],BL=9.6,BRY=6.3,BRZ=5.8,TLT=-16*D,bodyR=RZ(TLT),HR=[4.5,4.2,4.0];
+const prof=u=>{const f=Math.pow(Math.max(0,1-u*u),.55)*(1+.18*u);return[BRY*f,BRZ*f]};
+function zbody(x,y){const dx=x-BC[0],dy=y-BC[1],c=cos(TLT),s=sin(TLT),u=(c*dx+s*dy)/BL;if(Math.abs(u)>=1)return 0;const p=prof(u),q=1-((-s*dx+c*dy)/p[0])**2;return q>0?p[1]*Math.sqrt(q):0}
+function surf(c,r,d){const t=1/Math.hypot(d[0]/r[0],d[1]/r[1],d[2]/r[2]),p=[c[0]+d[0]*t,c[1]+d[1]*t,c[2]+d[2]*t];return{p,n:nrm([(p[0]-c[0])/(r[0]*r[0]),(p[1]-c[1])/(r[1]*r[1]),(p[2]-c[2])/(r[2]*r[2])])}}
+// lathe along local x, st(k)->{x,y,ry,rz}; poles have ry=0
+function lathe(m,N,nu,st,tilt,cen,cf,sp){const R=RZ(tilt),rt=(x,y)=>[cen[0]+R[0]*x+R[1]*y,cen[1]+R[4]*x+R[5]*y],G=[],S=[];
+ for(let k=0;k<N;k++){const s=st(k),r=[];S.push(s);if(s.ry<1e-6){const p=rt(s.x,s.y);r.push(vtx(m,[p[0],p[1],0]))}else for(let j=0;j<nu;j++){const th=j/nu*2*PI,p=rt(s.x,s.y+s.ry*sin(th));r.push(vtx(m,[p[0],p[1],s.rz*cos(th)]))}G.push(r)}
+ for(let k=0;k<N-1;k++){const a=S[k],b=S[k+1],pc=rt((a.x+b.x)/2,(a.y+b.y)/2),u=(a.x+b.x)/2;for(let j=0;j<nu;j++){const j2=(j+1)%nu,g=(r,i)=>r.length==1?r[0]:r[i],ids=[g(G[k],j),g(G[k],j2),g(G[k+1],j2),g(G[k+1],j)].filter((v,i,A)=>v!==A[(i+1)%4]);
+  const tm=(j+.5)/nu*2*PI;face(m,ids,cf(u,sin(tm),cos(tm),(a.k0||0)),{cen:[pc[0],pc[1],0],sp})}}}
+function ring(m,c,r,n,ax){return Array.from({length:n},(_,i)=>{const q=i/n*2*PI;return vtx(m,ax=='y'?[c[0]+r*cos(q),c[1],c[2]+r*sin(q)]:[c[0],c[1]+r*cos(q),c[2]+r*sin(q)])})}
+function band(m,c,r,h,n,col,o){const A=ring(m,[c[0],c[1]-h,c[2]],r,n,'y'),B=ring(m,[c[0],c[1]+h,c[2]],r,n,'y');o=Object.assign({cen:c},o);for(let i=0;i<n;i++){const j=(i+1)%n;face(m,[A[i],B[i],B[j],A[j]],col,o)}}
+// carved feather slat: two ridged halves visible from +z. zf(x,y,h)->z
+function feather(m,R,ang,len,wid,zf,h,col,o){const dx=-cos(ang),dy=sin(ang),px=-dy,py=dx,V=(t,s,r)=>{const x=R[0]+dx*len*t+px*wid*s,y=R[1]+dy*len*t+py*wid*s;return vtx(m,[x,y,zf(x,y,h)+(r||0)])};
+ const r0=V(0,0,.3),tp=V(1,0,.25),A=[V(0,.42),V(.45,.5,.05),V(.85,.42),V(.97,.2,.1)],B=[V(0,-.42),V(.45,-.5,.05),V(.85,-.42),V(.97,-.2,.1)];
+ o=Object.assign({out:[0,0,1]},o);face(m,[r0,A[0],A[1],A[2],A[3],tp],col,o);face(m,[r0,tp,B[3],B[2],B[1],B[0]],col.map(x=>x*.93),o)}
+function scal(m,u,th,w,d,col){const p=prof(u),x=BL*u,y=p[0]*sin(th),z=p[1]*cos(th),P=[BC[0]+bodyR[0]*x+bodyR[1]*y,BC[1]+bodyR[4]*x+bodyR[5]*y,z],n0=[u*.35,sin(th),cos(th)],
+ n=nrm([bodyR[0]*n0[0]+bodyR[1]*n0[1],bodyR[4]*n0[0]+bodyR[5]*n0[1],n0[2]]),pts=[];
+ for(let i=0;i<=4;i++){const xx=-w+i*w/2;pts.push([xx,-d*(1-(xx/w)**2)])}for(let i=4;i>=0;i--){const xx=-w+i*w/2;pts.push([xx,-d*(1-(xx/w)**2)+.45])}
+ decal(m,P,n,pts,col,{sp:.05},.05)}
+const dyn=[];let WA=[SN[0]-1.8,SN[1]+3.8,SN[2]+1.6];const CP=[-1.4,-3.3],CRL=2.5,WLN=4.6;
+function build(){let m,i,k;
+ // perch + arm (unchanged geometry)
+ m=newM('perch',[0,1.8,0],-20); box(m,[0,1.8,-.9],[15,1.8,4.1],C.wd); cyl(m,[0,1.8,3.2],'x',1.8,15.5,10,C.wd);
+ [-11,11].forEach(x=>cyl(m,[x,-.05,-2],'y',.6,.2,6,C.bz,{sp:.9}));
+ [[-3.6,-14,-4],[-1.6,-13,3],[.8,-14.5,5],[2.2,-12,-2]].forEach(g=>{for(let s=0;s<2;s++){const x0=g[1]+s*14,x1=x0+(s?g[2]:g[2]-1)+8;line(m,[x0,-.04],[Math.min(14.8,x1),-.04],.12,g[0],C.wdd,1)}});
+ m=newM('arm',[.5,0,0],-40);box(m,[.5,0,0],[.5,1.25,1.1],C.wd);
+ m=newM('sleeve',[.5,0,0],-39);box(m,[.5,0,0],[.5,1.75,1.6],C.bz,{sp:.8});
+ m=newM('pivot',[0,0,0],-38);cyl(m,[0,0,0],'z',2.5,2.2,10,C.bz,{sp:.9});cyl(m,[0,0,2.2],'z',.8,.4,6,C.brd,{sp:.5});
+ m=newM('pin',[0,0,0],-38);cyl(m,[0,0,0],'z',.9,2.3,8,C.bz,{sp:.9});
+ // legs + toes fixed to the perch
+ m=newM('perch',[1.5,-2,0],-1);
+ [-1,1].forEach(sg=>{const z=sg*2.6,T=ring(m,[1,-5,z],.75,6,'y'),Bm=ring(m,[1.7,-.5,z],.95,6,'y');
+  for(i=0;i<6;i++){const j=(i+1)%6;face(m,[T[i],Bm[i],Bm[j],T[j]],C.wdd,{cen:[1.4,-2.7,z],sp:.15})}
+  band(m,[1.35,-2.1,z],1.05,.28,6,C.bz,{sp:.9,cen:[1.35,-2.1,z]});
+  [[-30,3.1],[0,3.5],[30,3.1],[180,1.9]].forEach(([a,l])=>{const q=a*D,d=[cos(q),sin(q)],p=[-d[1],d[0]],bx=1.7+d[0]*.5,bz=z+d[1]*.5,
+   b0=vtx(m,[bx+p[0]*.6,-1.05,bz+p[1]*.6]),b1=vtx(m,[bx-p[0]*.6,-1.05,bz-p[1]*.6]),c0=vtx(m,[bx+p[0]*.6,-.1,bz+p[1]*.6]),c1=vtx(m,[bx-p[0]*.6,-.1,bz-p[1]*.6]),
+   tp=vtx(m,[1.7+d[0]*l,-.12,z+d[1]*l]),o={cen:[1.7,-1,z],sp:.1};
+   face(m,[b0,b1,tp],C.wdd,o);face(m,[b0,c0,tp],C.wdd,o);face(m,[b1,c1,tp],C.wdd,o)})});
+ // body
+ m=newM('bird',BC,0);
+ lathe(m,10,16,k=>{const u=-cos(k/9*PI),p=prof(u);return{x:BL*u,y:0,ry:k%9?p[0]:0,rz:p[1]}},TLT,BC,(u,sn,cs)=>sn<-.3?C.br:sn<.1?C.mid:u<-.6?C.mid:u>.35&&sn>.3?C.cr:sn>.55?C.cr:C.mid,.08);
+ for(k=0;k<5;k++)for(i=0;i<7;i++){const th=-.15+i*.27+(k&1?.13:0),u=.05+k*.16;scal(m,u+(th>1?-.0:0),th,1.35,.85,[252,222,168])}
+ for(k=0;k<3;k++)for(i=0;i<4;i++){const th=-1.35+i*.3+(k&1?.15:0);scal(m,-.15-k*.2+.1,th,1.2,.6,C.brd)}
+ [-2.6,2.6].forEach(z=>{box(m,[1.9,-.25,z],[1.7,.25,.9],C.wdd)});
+ cyl(m,[BP[0],BP[1],0],'z',.55,4.1,8,C.bz,{sp:.9});
+ sq(m,disc(1.05,8).map(p=>[BP[0]+p[0],BP[1]+p[1]]),4.35,C.bz,1,{sp:.9,lx:2});sq(m,disc(.5,6).map(p=>[BP[0]+p[0],BP[1]+p[1]]),4.4,C.bzd,1,{sp:.9,lx:2.5});
+ cyl(m,[CP[0],CP[1],0],'z',.45,6.9,6,C.st,{sp:.8,cen:[CP[0],CP[1],0]});
+ [SN].forEach(S=>{const pp=p=>[S[0]+p[0],S[1]+p[1]];sq(m,disc(1.5,10).map(pp),S[2]+2.35,C.bz,1,{sp:.9,lx:8});sq(m,disc(.8,8).map(pp),S[2]+2.4,C.bzd,1,{sp:.9,lx:8.5});sq(m,[[-.15,-.7],[.15,-.7],[.15,.7],[-.15,.7]].map(pp),S[2]+2.45,C.bk,1,{sp:.1,lx:9})});
+ // dynamic brass crank + steel wire (positions rewritten per frame)
+ const dm=newM('bird',BC,0),mk=(n,col,sp,lx)=>{const ids=Array.from({length:n},()=>vtx(dm,[Math.random(),Math.random(),7]));face(dm,ids,col,{dec:1,out:[0,0,1],sp,lx});return ids};
+ dyn.m=dm;dyn.arm=mk(4,C.bz,.9,9);dyn.wire=mk(4,C.st,.8,9.5);dyn.h0=mk(8,C.bz,.9,10);dyn.h1=mk(8,C.bz,.9,10);dyn.h2=mk(8,C.bzd,.9,10.5);
+ // neck + head
+ m=newM('head',[H[0],H[1]+3,0],2);
+ {const T=ring(m,[H[0]-.3,H[1]+1.4,0],2.9,10,'y'),B=ring(m,[H[0]-2.2,H[1]+6.0,0],3.0,10,'y');for(i=0;i<10;i++){const j=(i+1)%10;const q=(i+.5)/10*2*PI;face(m,[T[i],B[i],B[j],T[j]],cos(q)>.2?C.crd:cos(q)<-.4?C.br:C.mid,{cen:[H[0]-.6,H[1]+4,0],sp:.08})}}
+ m=newM('head',H,3);
+ lathe(m,9,14,k=>{const u=-cos(k/8*PI),f=Math.sqrt(Math.max(0,1-u*u));return{x:HR[0]*u,y:0,ry:k%8?HR[1]*f:0,rz:HR[2]*f}},0,H,(u,sn,cs)=>sn<-.35?C.br:sn<.1?(u>.2?C.mid:C.br):u>.35?C.crd:C.mid,.08);
+ {const e=surf(H,HR,[.52,-.2,.82]),n=e.n,c=e.p;decal(m,c,n,disc(1.62,12),C.bzd,{sp:.5},.04);decal(m,c,n,disc(1.38,12),C.bk,{sp:.2,lx:.1},.07);decal(m,c,n,disc(1.1,12),C.am,{sp:.7,lx:.2},.1);decal(m,c,n,disc(.62,8),C.bk,{sp:.4,lx:.3},.13);
+  decal(m,[c[0],c[1],c[2]],n,disc(.27,6).map(p=>[p[0]-.38,p[1]+.4]),C.wh,{sp:1,lx:.5},.17);decal(m,c,n,disc(.12,5).map(p=>[p[0]+.34,p[1]-.3]),C.wh,{sp:1,lx:.5},.17);
+  const h=surf(H,HR,[HJ[0]-H[0],HJ[1]-H[1],3]);decal(m,h.p,h.n,disc(.85,10),C.bzd,{sp:.6,lx:1},.05);decal(m,h.p,h.n,disc(.4,6),C.bzd,{sp:.9,lx:1.5},.09)}
+ // beak (upper) and jaw (lower): 3 rings
+ const beak=(x0,y0,ry,rz,len,dr,n,cf,cenY)=>{const rs=[[x0,y0,1],[x0+len*.5,y0+dr*.15,.62]],R=rs.map(r=>Array.from({length:n},(_,i)=>{const q=i/n*2*PI;return vtx(m,[r[0],r[1]+ry*r[2]*sin(q),rz*r[2]*cos(q)])})),t=vtx(m,[x0+len,y0+dr,0]),o={cen:[x0+len*.4,cenY,0],sp:.25};
+  for(i=0;i<n;i++){const j=(i+1)%n,sn=sin((i+.5)/n*2*PI);face(m,[R[0][i],R[0][j],R[1][j],R[1][i]],cf(sn),o);face(m,[R[1][i],R[1][j],t],cf(sn),o)}};
+ m=newM('head',[H[0]+5,H[1]-.3,0],3.6);beak(H[0]+3.3,H[1]-.7,1.2,1.7,5.4,1.1,6,s=>s>.3?C.mo:s<-.3?C.am:C.oc,H[1]-.5);
+ {const n=nrm([.1,-.3,.95]);decal(m,[H[0]+5.3,H[1]-.95,1.15],n,disc(.28,6).map(p=>[p[0]*1.4,p[1]]),C.gr,{sp:.1,lx:1},.03)}
+ m=newM('jaw',[H[0]+5,H[1]+1.4,0],3.5);beak(H[0]+3.2,H[1]+1.35,.8,1.35,4.4,.3,6,s=>s<-.25?C.mo:C.oc,H[1]+1.4);
+ // tail: 7 layered slats fanning from the rivet
+ for(k=0;k<7;k++){const c=3-Math.abs(k-3);m=newM('t'+k,[-11.5,-10.5,0],c*.9);
+  feather(m,[TH[0]+.2,TH[1],0],(-26+k*7.2)*D,8.6-Math.abs(k-3)*.45,2.7,(x,y,h)=>.2+h*.35,c,k&1?C.brd:C.br,{sp:.08})}
+ m=newM('t3',[-11.5,-10.5,0],6);sq(m,disc(.85,8).map(p=>[TH[0]+p[0],TH[1]+p[1]]),1.4,C.bz,1,{sp:.9,lx:1});sq(m,disc(.4,6).map(p=>[TH[0]+p[0],TH[1]+p[1]]),1.45,C.bzd,1,{sp:.9,lx:1.5});
+ // wings: 7 separate primaries, secondaries, two covert rows, shoulder cap
+ [[SN,1,'n'],[SF,-1,'f']].forEach(([S,sd,id])=>{
+  const zf=sd>0?(x,y,h)=>Math.max(zbody(x,y)+.5,2.2)+h*.14:(x,y,h)=>-Math.max(zbody(x,y)+2.2,3.4)+h*.1,LB=sd>0?2:-3,Rt=(dx,dy)=>[S[0]+dx,S[1]+dy,0];
+  for(k=0;k<7;k++){m=newM('p'+id+k,[S[0]-6,S[1]+2,S[2]],LB+k*.7);PF.push({n:'p'+id+k,id,k,r:[S[0]-3-.3*k,S[1]+.2+.55*k,S[2]]});
+   feather(m,Rt(-3-.3*k,.2+.55*k),(4+8*k)*D,13.6-.7*k,2.6,zf,k,k&1?C.wg:C.brd.map(x=>x*1.2),{sp:.06})}
+  m=newM('w'+id,[S[0]-6.5,S[1]+1.5,S[2]],LB);
+  for(k=0;k<5;k++)feather(m,Rt(2-k*1.1,1.2),(52+k*6)*D,5.2-k*.3,2.5,zf,8+k,k&1?C.wg:C.mid.map(x=>x*.82),{sp:.06,L:4+k*.6});
+  for(k=0;k<6;k++)feather(m,Rt(-.4-k*1.5,-1.3+k*.12),(36+k*4)*D,4.9,2.4,zf,14+k,C.cov,{sp:.06,L:8+k*.6});
+  if(sd>0){for(k=0;k<5;k++)feather(m,Rt(-.2-k*1.4,-1.9+k*.1),(42+k*4)*D,3.1,2.1,zf,20+k,C.cov.map(x=>x*.9),{sp:.06,L:12+k*.6});}})
+}
+const PF=[];
+build();
+if(FS.length>650)console.warn('bird3d faces',FS.length);
+// ---------- render ----------
+let G,dark=[16,5,2],LX=-.49,LY=-.686,LZ=.539,HX=-.279,HY=-.391,HZ=.877;
+function init(){const defs=el('defs',{},root);el('path',{d:'M138 57 V36 A12 12 0 0 1 162 36 V57 Z'},el('clipPath',{id:'b3clip'},defs));
+ const sa={fill:'none',stroke:'rgb(40,15,6)','stroke-opacity':.55,'stroke-width':.25,'stroke-linejoin':'round'};
+ G=[el('g',Object.assign({class:'b3back','clip-path':'url(#b3clip)'},sa),root),el('g',Object.assign({class:'b3front'},sa),root)];
+ G.pool=G.map(g=>FS.map(()=>{const p=el('path',{fill:'#000',display:'none'},g);p._v=0;return p}));G.used=[0,0];
+ FS.forEach(f=>f.it.f=f)}
+const vis=[],fr={};
+function render(q){if(!G)init();
+ const sl=q.slide||0,bow=q.bow||0,bk=q.beak||0,w=q.wings||0,tl=q.tail||0,hd=q.head||0;
+ const zc=-31+40*sl,P=[150,70,-30],E=[150,62.5,zc],dy=E[1]-P[1],dz=zc-P[2],len=Math.hypot(dy,dz),u=[0,dy/len,dz/len],nn=[0,-u[2],u[1]],X=[1,0,0];
+ const base=mul(T(150,57,zc),RY(25*D)),bird=mul(base,about(RZ(bow*20*D),BP)),head=mul(bird,about(RY(hd*24*D),NECK));
+ fr.arm=BAS(u.map(x=>x*len),nn,X,P);fr.sleeve=BAS(u.map(x=>x*Math.min(11,len*.8)),nn,X,P);fr.pivot=BAS(u,nn,X,P);fr.pin=BAS(u,nn,X,E);
+ fr.perch=base;fr.bird=bird;fr.head=head;fr.jaw=mul(head,about(RZ(bk*30*D),HJ));
+ const wLn=about(mul(RZ(w*45*D),RX(w*22*D)),SN),wLf=about(mul(RZ(w*45*D),RX(-w*22*D)),SF);
+ fr.wn=mul(bird,wLn);fr.wf=mul(bird,wLf);const tb=mul(bird,about(RZ(tl*25*D),TH));
+ for(const f of PF)fr[f.n]=mul(f.id=='n'?fr.wn:fr.wf,about(RZ(w*(3-f.k)*3.6*D),f.r));
+ for(let k=0;k<7;k++)fr['t'+k]=mul(tb,about(RZ(tl*(k-3)*4.5*D),TH));
+ {const M=wLn,a=WA,Ax=M[0]*a[0]+M[1]*a[1]+M[2]*a[2]+M[3],Ay=M[4]*a[0]+M[5]*a[1]+M[6]*a[2]+M[7],Az=M[8]*a[0]+M[9]*a[1]+M[10]*a[2]+M[11];
+  let ddx=Ax-CP[0],ddy=Ay-CP[1];const dd=Math.hypot(ddx,ddy),d=Math.min(WLN+CRL-.05,Math.max(Math.abs(WLN-CRL)+.05,dd)),ux=ddx/dd,uy=ddy/dd,aa=(CRL*CRL-WLN*WLN+d*d)/(2*d),hh=Math.sqrt(Math.max(0,CRL*CRL-aa*aa)),Qx=CP[0]+aa*ux-uy*hh,Qy=CP[1]+aa*uy+ux*hh,zq=7.5,V=dyn.m.v;
+  const rib=(ids,x0,y0,z0,x1,y1,z1,w)=>{const l=Math.hypot(x1-x0,y1-y0)||1,px=-(y1-y0)/l*w,py=(x1-x0)/l*w;V[ids[0]]=[x0+px,y0+py,z0];V[ids[1]]=[x0-px,y0-py,z0];V[ids[2]]=[x1-px,y1-py,z1];V[ids[3]]=[x1+px,y1+py,z1]},
+  dsc=(ids,x,y,z,r)=>{for(let i=0;i<8;i++)V[ids[i]]=[x+r*cos(i/8*2*PI),y+r*sin(i/8*2*PI),z]},za=Math.max(zq,Az+.4);
+  rib(dyn.arm,CP[0],CP[1],zq-.05,Qx,Qy,zq-.05,.3);rib(dyn.wire,Qx,Qy,zq,Ax,Ay,za,.13);dsc(dyn.h0,CP[0],CP[1],zq+.02,.7);dsc(dyn.h1,Qx,Qy,zq+.04,.45);dsc(dyn.h2,Ax,Ay,za+.04,.5)}
+ if(!dyn.ok){dyn.ok=1;for(const f of FS)if(f.m===dyn.m){let n=0,V=dyn.m.v;const I=f.i;for(let i=0;i<I.length;i++){const a=V[I[i]],b=V[I[(i+1)%I.length]];n+=(a[0]-b[0])*(a[1]+b[1])}f.s=n>=0?1:-1}}
+ for(const m of meshes){const M=fr[m.f],v=m.v,W=m.w,Pp=m.p;for(let i=0;i<v.length;i++){const a=v[i],x=M[0]*a[0]+M[1]*a[1]+M[2]*a[2]+M[3],y=M[4]*a[0]+M[5]*a[1]+M[6]*a[2]+M[7],z=M[8]*a[0]+M[9]*a[1]+M[10]*a[2]+M[11],s=400/(400-(z-zc));
+  W[i*3]=x;W[i*3+1]=y;W[i*3+2]=z;Pp[i*2]=150+(x-150)*s;Pp[i*2+1]=46+(y-46)*s}}
+ vis.length=0;
+ for(const f of FS){const W=f.m.w,ids=f.i,n=ids.length;let nx=0,ny=0,nz=0,cx=0,cy=0,cz=0;
+  for(let i=0;i<n;i++){const a=ids[i]*3,b=ids[(i+1)%n]*3;nx+=(W[a+1]-W[b+1])*(W[a+2]+W[b+2]);ny+=(W[a+2]-W[b+2])*(W[a]+W[b]);nz+=(W[a]-W[b])*(W[a+1]+W[b+1]);cx+=W[a];cy+=W[a+1];cz+=W[a+2]}
+  cx/=n;cy/=n;cz/=n;const l=f.s/(Math.hypot(nx,ny,nz)||1);nx*=l;ny*=l;nz*=l;
+  if(nx*(150-cx)+ny*(46-cy)+nz*(400-cz)<=0)continue;
+  const lam=Math.max(0,nx*LX+ny*LY+nz*LZ),I=.5+.66*lam-.05*ny,hh=nx*HX+ny*HY+nz*HZ,sp=(hh>0?Math.pow(hh,26):0)*f.sp,rim=Math.pow(1-Math.max(0,nz),3)*.1,t=cz<0?Math.min(1,-cz/45)*.75:0,c=f.c;
+  const it=f.it;it.col='rgb('+[0,1,2].map(k=>Math.min(255,Math.max(0,((c[k]*I+255*sp+[130,80,40][k]*rim)*(1-t)+dark[k]*t)))|0)+')';it.key=cz+f.L;it.g=cz<0?0:1;vis.push(it)}
+ vis.sort((a,b)=>a.key-b.key);const cnt=[0,0];
+ for(const it of vis){const f=it.f,p=G.pool[it.g][cnt[it.g]++],Pp=f.m.p,ids=f.i;let d='';
+  for(let i=0;i<ids.length;i++)d+=(i?'L':'M')+(Pp[ids[i]*2]*100|0)/100+' '+(Pp[ids[i]*2+1]*100|0)/100;
+  p.setAttribute('d',d+'Z');if(p._c!==it.col)p.setAttribute('fill',p._c=it.col);if(p._v!==1){p.removeAttribute('display');p._v=1}
+  if(p._n!==f.dec){p.setAttribute('stroke',f.dec?'none':'rgb(40,15,6)');p._n=f.dec}}
+ for(let g=0;g<2;g++){for(let i=cnt[g];i<G.used[g];i++){const p=G.pool[g][i];p.setAttribute('display','none');p._v=0}G.used[g]=cnt[g]}
+}
+return{render,faces:FS.length};
+}
+
+// Mechanical cuckoo choreography. cuckooPose(t,count) -> {slide,bow,beak,wings,tail,head,doorL,doorR,note}
+(function(G){
+const CALL=1.1, LATCH=.10, DOOR0=.30, DOORT=[.50,.56], SLIDE0=.95, SLIDET=.60, CALL0=SLIDE0+SLIDET+.35,
+ HOLD=.25, RETRT=.55, CLOSE0=.30, CLOSET=[.42,.46];
+const cl=(x,a,b)=>x<a?a:x>b?b:x;
+// damped single-overshoot spring step (zeta<1), 0->1
+function spring(s,wn,z){if(s<=0)return 0;const wd=wn*Math.sqrt(1-z*z);return 1-Math.exp(-z*wn*s)*(Math.cos(wd*s)+z/Math.sqrt(1-z*z)*Math.sin(wd*s))}
+// bouncing off a hard stop: displacement away from the stop, arriving with speed vin; restitution e; first rebound height amp (sets g)
+function rebound(s,vin,e,amp){if(s<=0)return 0;let v=vin*e;const g=v*v/(2*amp);while(v>1e-3){const T=2*v/g;if(s<T)return v*s-.5*g*s*s;s-=T;v*=e}return 0}
+// cam rise: fast ease-out
+const camUp=(s,T)=>{const x=cl(s/T,0,1);return 1-(1-x)*(1-x)*(1-x)};
+// gravity fall 1->0 over Tf then bounces (e), g=2/Tf^2
+function fall(s,Tf,e){if(s<=0)return 1;if(s<Tf){const x=s/Tf;return 1-x*x}return rebound(s-Tf,2/Tf,e,e*e)}
+// piecewise spring keyframes [[time,target],...]
+function keys(t,k,wn,z,lo,hi,v0){let prev=v0||0,cur=v0||0;for(let i=0;i<k.length;i++){if(t<k[i][0])break;prev=cur;cur=k[i][1];var tk=k[i][0]}
+ if(cur===prev&&tk===undefined)return cur;return cl(prev+(cur-prev)*spring(t-tk,wn,z),lo,hi)}
+function duration(n){return CALL0+n*CALL-(CALL-.85)+HOLD+RETRT+CLOSE0+CLOSET[1]+.35}
+function slideAt(t,n){
+ const tr=CALL0+n*CALL-(CALL-.85)+HOLD; // retract start
+ if(t<SLIDE0)return 0;
+ if(t<tr){const s=t-SLIDE0;if(s<SLIDET){const x=s/SLIDET;return Math.pow(x,1.7)}return 1-rebound(s-SLIDET,1.7/SLIDET,.3,.035)}
+ const s=t-tr;if(s<0)return 1;
+ // lever pulled back: slow start (spring pulls), then accelerates and slams against the back stop
+ if(s<RETRT){const x=s/RETRT;return 1-Math.pow(x,1.6)}
+ return rebound(s-RETRT,1.6/RETRT,.25,.02)}
+function doorAt(t,i,n){
+ const o0=DOOR0+i*.04,T=DOORT[i],tr=CALL0+n*CALL-(CALL-.85)+HOLD+RETRT-.12,c0=tr+i*.05,CT=CLOSET[i];
+ if(t<LATCH)return 0;
+ if(t<LATCH+.05)return .018; // latch tick
+ if(t<o0)return 0;
+ if(t<o0+T)return Math.pow((t-o0)/T,1.7)*.985+.0*0; // spring-driven swing
+ if(t<c0){const s=t-o0-T;return cl(.985+.015*Math.min(1,s*30),0,1)-rebound(s,1.7/T,.33,.045)}
+ const s=t-c0;if(s<CT){return 1-Math.pow(Math.max(0,s)/CT,1.9)*1}
+ return rebound(s-CT,1.9/CT,.2,.03)}
+function cuckooPose(t,count){
+ const n=Math.max(1,Math.min(12,count|0)),P={slide:0,bow:0,beak:0,wings:0,tail:0,head:0,doorL:0,doorR:0,note:null};
+ P.doorL=doorAt(t,0,n);P.doorR=doorAt(t,1,n);P.slide=cl(slideAt(t,n),0,1);
+ // inertia of the lever on body & tail (finite-difference acceleration, smoothed)
+ const h=.05,acc=(slideAt(t+h,n)-2*slideAt(t,n)+slideAt(t-h,n))/(h*h);
+ let bow=cl(-acc*.012,-.12,.12),tail=cl(acc*.004,0,.15);
+ const rel=t-CALL0,tEnd=CALL0+n*CALL-(CALL-.85);
+ let i=Math.floor(rel/CALL),s=rel-i*CALL,headT=[];
+ if(rel>=0&&t<tEnd+.02&&i<n){
+  // cu: cam rise at s=0; koo: release at .38
+  const up=camUp(s,.11),dn=s<.38?1:fall(s-.38,.17,.3),dnT=s<.38?1:fall(s-.41,.22,.22);
+  const cam=s<.38?up:dn,tcam=s<.41?camUp(s-.03,.12):dnT;
+  P.wings=cl(cam*(1-.04),0,1);P.tail=Math.max(tail,cl(tcam*.9,0,1));
+  bow=bow+cam*.55+(s<.38?0:0);
+  P.beak=keys(s,[[0,1],[.30,0],[.42,.62],[.80,0]],65,.55,0,1.12,0);
+  P.note=s>=0&&s<.30?'cu':(s>=.42&&s<.80?'koo':null);
+ }else{P.tail=tail}
+ // head: steps to alternating sides at each cu, back to centre when retracting
+ const hk=[];for(let k=0;k<n;k++)hk.push([CALL0+k*CALL,(k&1?-1:1)*.22]);hk.push([tEnd+HOLD*.5,0]);
+ P.head=keys(t,hk,45,.6,-1,1,0);
+ P.bow=bow;return P}
+G.cuckooPose=cuckooPose;G.cuckooDuration=duration;
+})(typeof window!=='undefined'?window:globalThis);
+
+// cuckooDoors(root) -> {render(L,R)}  L,R in 0 (closed) .. 1 (open ~112deg). Perspective matches bird3d (eye 150,46,400).
+function cuckooDoors(root){
+ const NS='http://www.w3.org/2000/svg',D=Math.PI/180,Z0=3,WT=1.6,WD=12.5,TH=112*D,LD=[-.49,-.686,.539];
+ const g=document.createElementNS(NS,'g');g.setAttribute('class','cuckoo-doors');root.appendChild(g);
+ const f2=v=>(v*100|0)/100,topAt=x=>{const dx=x-150;return Math.abs(dx)<12?36-Math.sqrt(144-dx*dx)-.25:35.75},BOT=57;
+ const col=(c,n,k)=>{const l=Math.max(0,n[0]*LD[0]+n[1]*LD[1]+n[2]*LD[2]),I=(.42+.7*l)*(k||1);return 'rgb('+c.map(v=>Math.min(255,v*I)|0)+')'};
+ const poly=pts=>'M'+pts.map(p=>f2(p[0])+' '+f2(p[1])).join('L')+'Z';
+ const path=(pts,fill,stroke,sw,op)=>'<path d="'+poly(pts)+'" fill="'+fill+'" stroke="'+(stroke||'none')+'" stroke-width="'+(sw||.2)+'" stroke-linejoin="round"'+(op?' opacity="'+op+'"':'')+'/>';
+ const line=(pts,stroke,sw,op)=>'<path d="M'+pts.map(p=>f2(p[0])+' '+f2(p[1])).join('L')+'" fill="none" stroke="'+stroke+'" stroke-width="'+sw+'" stroke-linecap="round"'+(op?' stroke-opacity="'+op+'"':'')+'/>';
+ // outline in leaf-local (u from hinge toward centre, v down)
+ function outline(dir){const hx=dir>0?150-WD:150+WD,o=[[0,BOT],[WD,BOT]];
+  for(let u=WD;u>=-1e-6;u-=u>1?1:u){o.push([u,topAt(hx+dir*u)]);if(u<=0)break}
+  if(o[o.length-1][0]>0)o.push([0,topAt(hx)]);return o}
+ const OL=[outline(1),outline(-1)];
+ function leaf(dir,open){
+  const hx=dir>0?150-WD:150+WD,th=Math.max(0,open)*TH,c=Math.cos(th),s=Math.sin(th),ol=OL[dir>0?0:1];
+  const ua=[dir*c,0,s],wa=[-dir*s,0,c];
+  const W=(u,v,w)=>{const ww=w-WT/2;return[hx+dir*(u*c-ww*s),v,Z0+WT/2+u*s+ww*c]};
+  const Pj=(u,v,w)=>{const q=W(u,v,w),k=400/(400-q[2]);return[150+(q[0]-150)*k,46+(q[1]-46)*k,q[2]]};
+  const vis=(n,cu,cv,cw)=>{const q=W(cu,cv,cw);return n[0]*(150-q[0])+n[1]*(46-q[1])+n[2]*(400-q[2])>0};
+  const nF=wa,nB=wa.map(x=>-x),out=[];
+  const pr=(arr,w)=>arr.map(p=>Pj(p[0],p[1],w));
+  const wood=[176,112,60],edge=[120,72,38],back=[112,66,34];
+  // edges
+  for(let i=0;i<ol.length;i++){const a=ol[i],b=ol[(i+1)%ol.length];if(a[1]===BOT&&b[1]===BOT)continue;
+   let tu=b[0]-a[0],tv=b[1]-a[1],l=Math.hypot(tu,tv)||1,nu=tv/l,nv=-tu/l;
+   const mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2;if(nu*(WD/2-mx)+nv*(46-my)>0){nu=-nu;nv=-nv}
+   const n=[nu*ua[0],nv,nu*ua[2]];if(!vis(n,mx,my,WT/2))continue;
+   out.push(path([Pj(a[0],a[1],0),Pj(b[0],b[1],0),Pj(b[0],b[1],WT),Pj(a[0],a[1],WT)],col(edge,n),'rgb(50,25,10)',.12))}
+  const grain=(w,op)=>{let s='';for(const u of[1.6,3.4,5.1,7.2,9.4,11.3])s+=line([Pj(u,BOT-.4,w),Pj(u+.25,topAt(hx+dir*u)+.5,w)],'rgb(70,36,14)',.12,op);return s};
+  if(vis(nB,WD/2,46,0)){out.push(path(pr(ol,0),col(back,nB),'rgb(50,25,10)',.18)+grain(0,.35));
+   out.push(path(pr([[1.4,BOT-1.8],[WD-1,BOT-1.8],[WD-1,41],[1.4,41]],0),'none','rgb(60,30,12)',.18,.5))}
+  if(vis(nF,WD/2,46,WT)){const w=WT+.02,P=(u,v,z)=>Pj(u,v,z===undefined?w:z);
+   out.push(path(pr(ol,WT),col(wood,nF),'rgb(50,25,10)',.2)+grain(WT,.3));
+   // carved panel
+   const pan=[];for(let u=1.5;u<=WD-1.1;u+=.5){pan.push([u,topAt(hx+dir*u)+2.3])}
+   const pp=[[1.5,BOT-2],[WD-1.1,BOT-2]].concat(pan.slice().reverse());
+   out.push(path(pp.map(p=>P(p[0],p[1])),col([146,90,48],nF),'rgb(55,28,10)',.28));
+   out.push(line(pp.concat([pp[0]]).map(p=>P(p[0]+.3,p[1]+.3)),'rgb(235,190,130)',.14,.55));
+   // rosette
+   const cu=WD*.5,cv=34.4,r=3.3,dr=a=>[Math.cos(a),Math.sin(a)];
+   const circ=(u,v,r,n,z)=>{const a=[];for(let i=0;i<n;i++){const d=dr(i/n*6.2832);a.push(P(u+d[0]*r,v+d[1]*r,z))}return a};
+   out.push(path(circ(cu,cv,r*1.2,16),'rgb(128,76,38)','rgb(55,28,10)',.2));
+   for(let k=0;k<8;k++){const a=k*Math.PI/4,pt=(rr,da)=>{const d=dr(a+da);return P(cu+d[0]*rr,cv+d[1]*rr)};
+    out.push(path([pt(.25*r,0),pt(.6*r,-.45),pt(r,0),pt(.6*r,.45)],col(k&1?[150,92,48]:[112,66,32],nF),'rgb(50,25,10)',.15))}
+   out.push(path(circ(cu,cv,r*.36,10),col([200,150,60],nF,1.05),'rgb(60,35,10)',.12));
+   // carved leaf
+   const lc=cu,l0=38.8,l1=52,L=[],R=[];for(let i=0;i<=8;i++){const t=i/8,y=l0+(l1-l0)*t,wd=2.5*Math.pow(Math.sin(Math.PI*Math.min(1,t*.85+.08)),.9)*(1.05-.2*t);L.push([lc-wd,y]);R.push([lc+wd,y])}
+   const lf=L.concat(R.slice().reverse());
+   out.push(path(lf.map(p=>P(p[0],p[1])),col([134,80,40],nF),'rgb(50,25,10)',.2));
+   out.push(line([[lc,l0+.6],[lc,l1+1.6]].map(p=>P(p[0],p[1])),'rgb(50,25,10)',.22));
+   for(let i=1;i<=4;i++){const y=l0+i*2.6,wd=L[Math.min(8,Math.round(i*1.9))][0];[-1,1].forEach(sg=>out.push(line([P(lc,y+1),P(lc+sg*(lc-wd)*.85,y-1)],'rgb(50,25,10)',.15,.8)))}
+   // hinge straps (brass) + nails
+   [41,52.5].forEach(v=>{out.push(path([[0,v-1.1],[4.2,v-.7],[4.2,v+.7],[0,v+1.1]].map(p=>P(p[0],p[1])),col([190,150,50],nF,1.05),'rgb(70,45,10)',.14));
+    [1.1,3.3].forEach(u=>out.push(path(circ(u,v,.25,5),'rgb(90,60,15)')))});
+   // knob
+   out.push(path(circ(WD-1.8,46,1.55,12),col([120,85,25],nF),'rgb(50,30,8)',.12));
+   const kp=Pj(WD-1.8,46,WT+.9);out.push(path(circ(0,0,1,1).length?[...Array(12)].map((_,i)=>[kp[0]+Math.cos(i/12*6.2832)*.95*(400/(400-kp[2])),kp[1]+Math.sin(i/12*6.2832)*.95*(400/(400-kp[2]))]):[],col([215,170,60],nF,1.1),'rgb(70,45,10)',.12));
+   out.push('<circle cx="'+f2(kp[0]-.3)+'" cy="'+f2(kp[1]-.3)+'" r=".3" fill="#fff4c0" opacity=".85"/>')}
+  const z=W(WD/2,46,WT/2)[2];return{z,s:out.join('')}}
+ function pins(){let s='';[-1,1].forEach(dir=>{const hx=dir>0?150-WD:150+WD,z=Z0+WT/2+.2,k=400/(400-z),X=150+(hx-150)*k,Y=v=>46+(v-46)*k,w=.6*k;
+  s+='<rect x="'+f2(X-.28*k)+'" y="'+f2(Y(37))+'" width="'+f2(.56*k)+'" height="'+f2(19*k)+'" fill="rgb(70,48,14)"/>';
+  [[38.6,41.6],[51,54]].forEach(([a,b])=>{s+='<rect x="'+f2(X-w)+'" y="'+f2(Y(a))+'" width="'+f2(2*w)+'" height="'+f2((b-a)*k)+'" fill="rgb(150,110,34)" stroke="rgb(60,40,10)" stroke-width=".12"/>'+
+   '<rect x="'+f2(X-w*.55)+'" y="'+f2(Y(a))+'" width="'+f2(w*.5)+'" height="'+f2((b-a)*k)+'" fill="rgb(238,200,100)" opacity=".8"/>'+
+   '<ellipse cx="'+f2(X)+'" cy="'+f2(Y(a))+'" rx="'+f2(w)+'" ry=".35" fill="rgb(205,165,60)" stroke="rgb(60,40,10)" stroke-width=".1"/>'});
+  s+='<ellipse cx="'+f2(X)+'" cy="'+f2(Y(37))+'" rx="'+f2(.5*k)+'" ry=".3" fill="rgb(200,160,60)"/>'});return s}
+ function render(Lo,Ro){const a=[leaf(1,Lo||0),leaf(-1,Ro||0)].sort((p,q)=>p.z-q.z);g.innerHTML=a[0].s+a[1].s+pins()}
+ render(0,0);return{render};
+}
+
+function bird(rings,n=3){const t0=Date.now();console.assert(n>=1&&n<=12,'cuckoo count');
+  if(rings)chimeUntil=t0+cuckooDuration(n)*1000;
+  clocks.forEach(c=>{const{k}=c;c.strike={t0,n,last:null,calls:0};
+    if(rings&&k.tubes)[...k.tubes.children].forEach((t,i)=>t.animate([{opacity:0},{opacity:.55,offset:.15},{opacity:0}],{duration:900,delay:300+[8,6,4,2,7,5,3,1,0][i]*380,easing:'ease-out'}));
+    if(rings){k.rings.innerHTML=[0,1,2].map(()=>`<circle cx="150" cy="218" r="114" fill="none" stroke="#e8c45a" stroke-width="2.5" style="transform-box:view-box;transform-origin:150px 218px;opacity:0"/>`).join('');
+      [...k.rings.children].forEach((c,i)=>c.animate([{transform:'scale(1)',opacity:.85},{transform:'scale(1.16)',opacity:0}],{duration:1600,delay:i*520,easing:'ease-out'}))}});
+  requestAnimationFrame(birdTick)}
+function birdTick(){let live=false;
+  clocks.forEach(c=>{const st=c.strike;if(!st)return;const t=(Date.now()-st.t0)/1000,done=t>cuckooDuration(st.n);
+    const p=done?cuckooPose(0,st.n):cuckooPose(t,st.n);c.B.render(p);c.D.render(p.doorL,p.doorR);
+    if(p.note==='cu'&&st.last!=='cu'){const i=st.calls++%3;c.k['n'+i].animate([{transform:`translate(${160+i*6}px,34px)`,opacity:0},{opacity:1,offset:.2},{transform:`translate(${176+i*12}px,${6-i*4}px) rotate(${10+i*8}deg)`,opacity:0}],{duration:1800,easing:'ease-out'})}
+    st.last=p.note;if(done)c.strike=null;else live=true});
+  if(live)requestAnimationFrame(birdTick)}
+const glint=()=>clocks.forEach(({k})=>k.streak.animate([{transform:'translateX(0)'},{transform:'translateX(440px)'}],{duration:1600,easing:'ease-in-out'}));
+
+
+/* ================= hands, windows, event arcs ================= */
+let secDeg=null;
+const rot=(name,a,dx=0,dy=0)=>clocks.forEach(c=>c.k[name].setAttribute('transform',`translate(${dx} ${dy}) rotate(${f2(a)} 150 218)`));
+function hands(d){
+  const h=d.getHours(),m=d.getMinutes(),s=d.getSeconds();
+  const ha=(h%12+m/60+s/3600)*30,ma=(m+s/60)*6;
+  const dn=(h+m/60)/24*360-180;
+  clocks.forEach(c=>{c.k.dn.setAttribute('transform',`rotate(${f2(dn)} 150 184)`);
+    c.k.day.textContent=d.toLocaleDateString('en-US',{weekday:'short'}).toUpperCase();
+    roll(c.k.dD,d.toLocaleDateString('en-US',{weekday:'short'}).toUpperCase());roll(c.k.dM,d.toLocaleDateString('en-US',{month:'short'}).toUpperCase());roll(c.k.dN,String(d.getDate()));roll(c.k.dA,h<12?'AM':'PM');
+    c.k.ampm.textContent=h<12?'AM':'PM'});
+}
+const angAt=ms=>{const d=new Date(ms);return (d.getHours()%12+d.getMinutes()/60)*30};
+const arc=(a1,a2,r1,r2)=>{const big=a2-a1>180?1:0,[x1,y1]=P(a1,r2),[x2,y2]=P(a2,r2),[x3,y3]=P(a2,r1),[x4,y4]=P(a1,r1);
+  return `M${f2(x1)} ${f2(y1)} A${r2} ${r2} 0 ${big} 1 ${f2(x2)} ${f2(y2)} L${f2(x3)} ${f2(y3)} A${r1} ${r1} 0 ${big} 0 ${f2(x4)} ${f2(y4)} Z`};
+function band(now){
+  const end=now+12*36e5,timed=events.filter(e=>!e.allDay&&e.end>now&&e.start<end);
+  let s='';
+  timed.forEach(e=>{const a=Math.max(e.start,now),b=Math.min(e.end,end);if(b-a<6e4)return;
+    const a1=angAt(a);let a2=a1+(b-a)/36e5*30;if(a2-a1>=359.5)a2=a1+359.5;
+    s+=`<path d="${arc(a1,a2,95.5,102.5)}" fill="${e.color}" opacity=".9"/>`});
+  const nx=timed.find(e=>e.start>now);
+  if(nx){const [x,y]=P(angAt(nx.start),99);s+=`<circle cx="${f2(x)}" cy="${f2(y)}" r="5.2" fill="${nx.color}" stroke="#fff8e8" stroke-width="1.6"/>`}
+  clocks.forEach(c=>{if(c.k.band.dataset.s!==s){c.k.band.innerHTML=s;c.k.band.dataset.s=s}});
+}
+
+/* ================= next up ================= */
+let calLoaded=false;
+const until=ms=>{const m=Math.ceil((ms-Date.now())/6e4);return m<60?`in ${m} min`:`in ${Math.floor(m/60)} h${m%60?' '+m%60+' min':''}`};
+function nextUp(now){
+  const timed=events.filter(e=>!e.allDay&&e.end>now),on=timed.filter(e=>e.start<=now).pop(),nx=timed.find(e=>e.start>now);
+  const main=on||nx;
+  if(!main){txt('nl','Next up');txt('nt',calLoaded?'Nothing else today':'Loading your calendar…');txt('nw','');txt('nthen','');each('nd',e=>e.style.background='transparent')}
+  else{txt('nl',on?'Now':'Next up');txt('nt',main.title);
+    txt('nw',on?`until ${hm(on.end)}`:`${hm(nx.start)} · ${until(nx.start)}${nx.loc?' · '+nx.loc:''}`);
+    each('nd',e=>e.style.background=main.color);
+    const then=on?nx:timed.find(e=>e.start>nx.start);txt('nthen',then?`Then ${then.title} at ${hm(then.start)}`:'')}
+  txt('nk',info?.notes?.[0]||'');
+  clocks.forEach(c=>c.box.setAttribute('aria-label',`Grandfather clock, ${hm(now)}. ${main?(on?'Now: ':'Next: ')+main.title+(on?'':' at '+hm(main.start)):'Nothing else today.'}`));
+}
+
+/* ================= schedule timeline ================= */
+function renderSched(){
+  const now=Date.now(),d0=new Date();d0.setHours(0,0,0,0);const base=d0.getTime(),H=36e5,eod=base+24*H;
+  const hr=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hr'));
+  const timed=events.filter(e=>!e.allDay&&e.start<eod).sort((a,b)=>a.start-b.start||b.end-a.end);
+  const hrs=[...timed.flatMap(e=>[(e.start-base)/H,Math.min(24,(e.end-base)/H)]),(now-base)/H];
+  const h0=Math.max(0,Math.min(8,Math.floor(Math.min(...hrs)))),h1=Math.min(24,Math.max(21,Math.ceil(Math.max(...hrs))));
+  const y=ms=>(ms-base)/H*hr-h0*hr,MINV=34/hr*H;
+  /* overlapping events share their cluster's width, side by side */
+  const out=[];let cl=[],cols=[],clEnd=0;
+  const flush=()=>{cl.forEach(o=>o.n=cols.length);out.push(...cl);cl=[];cols=[];clEnd=0};
+  for(const e of timed){const vEnd=Math.max(e.end,e.start+MINV);
+    if(cl.length&&e.start>=clEnd)flush();
+    let i=cols.findIndex(c=>c<=e.start);if(i<0){i=cols.length;cols.push(0)}cols[i]=vEnd;
+    cl.push({e,i});clEnd=Math.max(clEnd,vEnd)}
+  flush();
+  let html='';
+  for(let h=h0;h<h1;h++)html+=`<div class="hr" style="top:${(h-h0)*hr}px"><span>${esc(new Date(base+h*H).toLocaleTimeString([],{hour:'numeric'}))}</span></div>`;
+  html+=out.map(({e,i,n})=>{const top=y(e.start),ht=Math.max(30,y(Math.min(e.end,eod))-top-2),cls=e.end<now?'past':e.start<=now?'now':'';
+    return `<div class="ev ${cls}" style="background:${e.color};top:${top+1}px;height:${ht}px;left:calc(58px + (100% - 58px) * ${i}/${n});width:calc((100% - 58px)/${n} - 4px)"><div class="t">${esc(e.title)}</div>${ht>44?`<div class="s">${esc(hm(e.start)+' – '+hm(e.end))}${e.loc?' · '+esc(e.loc):''}</div>`:''}</div>`}).join('');
+  if(now>=base+h0*H&&now<base+h1*H)html+=`<div class="nowl" style="top:${y(now)}px"></div>`;
+  each('tl',e=>{e.style.height=(h1-h0)*hr+'px';if(e.dataset.html!==html){e.innerHTML=html;e.dataset.html=html}});
+  htm('allday',events.filter(e=>e.allDay&&e.start<eod).map(e=>`<span>All day · ${esc(e.title)}</span>`).join(''));
+}
+
+/* ================= the beat ================= */
+let lastMin=-1;const fired=new Set();
+function beat(){
+  const d=new Date(),now=d.getTime();
+  hands(d);
+  if(dayKey(d)!==shownDay){shownDay=dayKey(d);watchCal()}
+  const mk=d.getHours()*60+d.getMinutes();
+  if(mk!==lastMin){
+    if(lastMin>=0){
+      if(d.getMinutes()===0)bird(true,d.getHours()%12||12);
+      else events.filter(e=>!e.allDay).forEach(e=>[0,10].forEach(b=>{const t=e.start-b*6e4,key=e.title+e.start+b;if(now>=t&&now-t<6e4&&!fired.has(key)){fired.add(key);bird(b===0)}}));
+    }
+    lastMin=mk;band(now);renderSched();
+  }
+  nextUp(now);
+  setTimeout(beat,1000-Date.now()%1000+5);
+}
+
+/* ================= desktop copy: calendar from an iCal (.ics) link =================
+   The link comes from ?ical=<encoded link> in this file's address, or from #setup (saved in this browser).
+   With no link, nothing loads. If the browser blocks the download (cross-site), events.js beside this file is read
+   instead: a script on the Mac writes  window.ICS="<the .ics text>"  into it. */
+const ICAL=new URLSearchParams(location.search).get('ical')||localStorage.getItem('ical')||'';
+function icsParse(text,from,to){
+  const lines=text.replace(/\r?\n[ \t]/g,'').split(/\r?\n/),evs=[],over={};let cur=null;
+  for(const ln of lines){
+    if(ln==='BEGIN:VEVENT'){cur={ex:[]};continue}
+    if(ln==='END:VEVENT'){evs.push(cur);cur=null;continue}
+    if(!cur)continue;
+    const m=ln.match(/^([A-Z-]+)((?:;[^:]*)?):(.*)$/);if(!m)continue;
+    const[,k,ps,v]=m,tz=(ps.match(/TZID=([^;:]+)/)||[])[1],isDate=/VALUE=DATE(?!-)/.test(ps)||/^\d{8}$/.test(v);
+    if(k==='DTSTART'){cur.s=icsTime(v,tz);cur.allDay=isDate}
+    else if(k==='DTEND')cur.e=icsTime(v,tz);
+    else if(k==='DURATION')cur.dur=v;
+    else if(k==='SUMMARY')cur.title=icsText(v);
+    else if(k==='LOCATION')cur.loc=icsText(v);
+    else if(k==='STATUS')cur.status=v;
+    else if(k==='UID')cur.uid=v;
+    else if(k==='RRULE')cur.rr=Object.fromEntries(v.split(';').map(x=>x.split('=')));
+    else if(k==='EXDATE')v.split(',').forEach(x=>cur.ex.push(icsTime(x,tz)));
+    else if(k==='RECURRENCE-ID')cur.rid=icsTime(v,tz)}
+  evs.filter(e=>e.rid!==undefined).forEach(e=>over[e.uid+'@'+e.rid]=1);
+  const out=[];
+  for(const e of evs){
+    console.assert(Number.isFinite(e.s),'ics event without a start',e);
+    if(e.status==='CANCELLED')continue;
+    const len=(e.e??(e.dur?e.s+icsDur(e.dur):e.s+(e.allDay?864e5:0)))-e.s;
+    const starts=e.rr&&e.rid===undefined?icsExpand(e,from,to):[e.s];
+    for(const s of starts){if(s+len<=from||s>=to||e.ex.includes(s)||(e.rr&&over[e.uid+'@'+s]))continue;
+      out.push({title:e.title||'(no title)',loc:e.loc||'',allDay:!!e.allDay,start:s,end:s+len})}}
+  return out.sort((a,b)=>a.start-b.start).map((e,i)=>({...e,color:PAL[i%PAL.length]}))}
+const icsText=v=>v.replace(/\\n/gi,' ').replace(/\\([,;\\])/g,'$1');
+function icsDur(v){const m=v.match(/P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?/);console.assert(m,'bad DURATION '+v);
+  return (((+(m[1]||0)*7+ +(m[2]||0))*24+ +(m[3]||0))*60+ +(m[4]||0))*6e4+ +(m[5]||0)*1e3}
+function icsTime(v,tz){const m=v.match(/^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)(Z?))?$/);console.assert(m,'bad ics time '+v);
+  const[,Y,Mo,D,h='0',mi='0',s='0',z]=m,wall=Date.UTC(+Y,+Mo-1,+D,+h,+mi,+s);
+  if(z)return wall;
+  if(!m[4]||!tz)return new Date(+Y,+Mo-1,+D,+h,+mi,+s).getTime();   /* dates and floating times: this Mac's time zone */
+  let t=wall;for(let i=0;i<2;i++)t=wall-tzOff(t,tz);return t}
+function tzOff(t,tz){const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:tz,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}).formatToParts(t).map(x=>[x.type,x.value]));
+  return Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute,+p.second)-t}
+/* repeating events: daily, weekly (with days), monthly on the same date, yearly; stepped in the start's own wall-clock time */
+function icsExpand(e,from,to){const r=e.rr,f=r.FREQ,iv=+(r.INTERVAL||1),until=r.UNTIL?icsTime(r.UNTIL,'UTC'):Infinity,count=r.COUNT?+r.COUNT:Infinity;
+  console.assert(['DAILY','WEEKLY','MONTHLY','YEARLY'].includes(f),'unsupported RRULE '+f);
+  const DAYS=['SU','MO','TU','WE','TH','FR','SA'],by=r.BYDAY?r.BYDAY.split(',').map(d=>DAYS.indexOf(d.slice(-2))):null;
+  const d0=new Date(e.s),out=[];let n=0;
+  for(let i=0;i<20000;i++){const d=new Date(d0);
+    if(f==='DAILY')d.setDate(d0.getDate()+i*iv);
+    else if(f==='WEEKLY'){d.setDate(d0.getDate()+i);const wk=Math.floor((i+d0.getDay())/7);if(wk%iv||!(by||[d0.getDay()]).includes(d.getDay()))continue}
+    else if(f==='MONTHLY'){d.setMonth(d0.getMonth()+i*iv);if(d.getDate()!==d0.getDate())continue}
+    else{d.setFullYear(d0.getFullYear()+i*iv);if(d.getMonth()!==d0.getMonth())continue}
+    const s=d.getTime();if(s>until||n>=count||s>=to)break;n++;if(s>=from-864e5*2)out.push(s)}
+  return out}
+let icalTimer=null;
+/* the native Mac app downloads the .ics itself (no browser blocking) and hands the text in here */
+function icsUse(text,how){const a=new Date();a.setHours(0,0,0,0);const from=a.getTime(),to=from+36*36e5;
+  console.assert(text.includes('BEGIN:VCALENDAR'),'that is not an iCal file');
+  events=icsParse(text,from,to);calLoaded=true;document.body.classList.add('hascal');
+  txt('calnote',how+' · updated '+hm(Date.now()));const now=Date.now();band(now);renderSched();nextUp(now)}
+function icalLoad(){if(window.NATIVE_CLOCK)return;
+  const use=icsUse;
+  const viaFile=why=>{const s=document.createElement('script');s.src='events.js?t='+Date.now();
+    s.onload=()=>{console.assert(typeof window.ICS==='string','events.js must set window.ICS');use(window.ICS,'From events.js');s.remove()};
+    s.onerror=()=>{s.remove();if(ICAL)txt('calnote','Calendar not loaded: '+why+'. Use the events.js script (see the note at the top of this file).');document.body.classList.toggle('hascal',calLoaded)};
+    document.head.appendChild(s)};
+  if(!ICAL){viaFile('');return}
+  fetch(ICAL,{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('the link answered '+r.status);return r.text()})
+    .then(t=>{console.assert(t.includes('BEGIN:VCALENDAR'),'that link is not an iCal file');use(t,'From your iCal link')})
+    .catch(e=>viaFile(e.message==='Failed to fetch'?'the browser blocked the download':e.message))}
+function icalStart(){if(icalTimer)return;icalLoad();icalTimer=setInterval(icalLoad,5*6e4)}
+/* #setup: paste the link once; it is saved in this browser and the address to give Plash or the screensaver is shown */
+if(location.hash==='#setup')addEventListener('DOMContentLoaded',()=>{const b=document.createElement('div');b.className='setup';
+  b.innerHTML=`<h2>Calendar link</h2><p>Paste your calendar's secret address in iCal format (Google Calendar → Settings → your calendar → Integrate calendar). Leave it empty for no calendar.</p>
+  <input type="url" spellcheck="false" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"><button type="button">Save</button><p class="out"></p>`;
+  document.body.appendChild(b);const i=b.querySelector('input');i.value=ICAL;
+  b.querySelector('button').onclick=()=>{const v=i.value.trim();v?localStorage.setItem('ical',v):localStorage.removeItem('ical');
+    const u=location.href.split(/[?#]/)[0]+(v?'?ical='+encodeURIComponent(v):'')+'#clock';
+    b.querySelector('.out').innerHTML=`Saved in this browser. For Plash or the screensaver use this address (it contains the secret link; keep it private):<br><code>${u.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</code>`}});
+
+/* ================= calendar: refreshed every 2 minutes and on return ================= */
+let calWatch=null,mcpNs=null;
+async function watchCal(){
+  mcpNs=mcpNs||await claude.use('mcp');
+  if(!mcpNs){icalStart();return}
+  if(typeof calWatch==='function')calWatch();
+  const d=new Date(),n=new Date(d);n.setDate(d.getDate()+1);
+  calWatch=mcpNs.watchTool('Google Calendar','list_events',
+    {startTime:dayKey(d)+'T00:00:00',endTime:dayKey(n)+'T12:00:00',orderBy:'startTime',pageSize:100},
+    ev=>{
+      if(ev.type==='error'){txt('calnote','Calendar error: '+(ev.error?.message||ev.error?.code||'unknown'));return}
+      if(ev.type!=='data')return;
+      const p=ev.result.payload;calLoaded=true;
+      if(p.timeZone&&p.events===undefined)events=[];
+      else{
+        console.assert(Array.isArray(p.events),'list_events payload has no events array',p);
+        events=p.events.filter(e=>e.status!=='cancelled'&&!/^workingLocation$/i.test(e.eventType||'')&&!(e.attendees||[]).some(a=>a.self&&a.responseStatus==='declined')).map(e=>({
+          title:e.summary||'(no title)',loc:e.location||'',allDay:!e.start.dateTime,
+          start:Date.parse(e.start.dateTime||e.start.date+'T00:00:00'),end:Date.parse(e.end.dateTime||e.end.date+'T00:00:00')}))
+          .sort((a,b)=>a.start-b.start).map((e,i)=>({...e,color:PAL[i%PAL.length]}));
+      }
+      txt('calnote','Refreshes every 2 min · updated '+hm(ev.result.cache?.storedAt||Date.now()));
+      const now=Date.now();band(now);renderSched();nextUp(now);
+    },{refetchInterval:120000});
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&mcpNs)mcpNs.invalidate('Google Calendar','list_events').catch(()=>{})});
+
+(async()=>{const db=await claude.use('db');if(!db)return;
+  db.doc('info/today').onSnapshot(s=>{info=s.exists?s.data():null;nextUp(Date.now())},()=>{})})();
+
+/* ================= screens ================= */
+const pager=$('pager'),views=[...pager.children],names=views.map(v=>v.dataset.name),tabs=[...document.querySelectorAll('[data-go]')];
+const cur=()=>Math.round(pager.scrollLeft/pager.clientWidth);
+const go=(i,smooth=true)=>pager.scrollTo({left:Math.max(0,Math.min(views.length-1,i))*pager.clientWidth,behavior:smooth?'smooth':'auto'});
+const mark=()=>{const i=cur();tabs.forEach((t,j)=>t.toggleAttribute('aria-current',i===j));if(location.hash!=='#'+names[i])history.replaceState(null,'','#'+names[i])};
+let st;pager.addEventListener('scroll',()=>{clearTimeout(st);st=setTimeout(mark,120)});
+tabs.forEach((t,i)=>t.addEventListener('click',e=>{e.preventDefault();go(i)}));
+$('prev').addEventListener('click',()=>go(cur()-1));$('next').addEventListener('click',()=>go(cur()+1));
+document.addEventListener('keydown',e=>{if(e.key==='ArrowLeft')go(cur()-1);if(e.key==='ArrowRight')go(cur()+1)});
+const fromHash=()=>{const i=names.indexOf(location.hash.slice(1));go(i<0?0:i,false);mark()};
+addEventListener('hashchange',fromHash);addEventListener('resize',()=>go(cur(),false));
+requestAnimationFrame(fromHash);
+document.querySelector('.mvbtn').addEventListener('click',()=>{demo=Date.now()+6000;$('calwork').scrollIntoView({behavior:'smooth',block:'center'})});
+document.querySelectorAll('[data-k=dD],[data-k=dM],[data-k=dN],[data-k=dA]').forEach(el=>{const g=el.closest('g');g.style.cursor='pointer';g.style.pointerEvents='all';
+  g.addEventListener('click',e=>{e.stopPropagation();go(names.indexOf('movement'));setTimeout(()=>{$('calwork').scrollIntoView({behavior:'smooth',block:'center'});demo=Date.now()+6000},700)})});
+
+beat();renderSched();watchCal();
+}
+</script>
+</body>
+</html>
