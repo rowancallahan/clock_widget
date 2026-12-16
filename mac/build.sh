@@ -5,7 +5,9 @@ cd "$(dirname "$0")"
 APP="$HOME/Applications/Clock.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -O main.swift -o "$APP/Contents/MacOS/Clock" -framework Cocoa -framework WebKit -framework ServiceManagement
+echo "macOS $(sw_vers -productVersion), $(uname -m)"
+# build for macOS 13 explicitly, so the binary's minimum system matches LSMinimumSystemVersion below (launch error -10825 otherwise)
+swiftc -O -target "$(uname -m)-apple-macos13.0" main.swift -o "$APP/Contents/MacOS/Clock" -framework Cocoa -framework WebKit -framework ServiceManagement
 cp clock-desktop.html "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -20,6 +22,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
+plutil -lint "$APP/Contents/Info.plist"
 codesign --force --deep -s - "$APP"
 pkill -x Clock || true
 open "$APP"
