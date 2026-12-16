@@ -17,8 +17,8 @@ final class App: NSObject, NSApplicationDelegate {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button!.title = "🕰"
         let menu = NSMenu()
-        for v in ["tower", "clock", "movement"] {
-            let m = NSMenuItem(title: v.capitalized, action: #selector(pick(_:)), keyEquivalent: "")
+        for (v, name) in [("tower", "Tower"), ("clock", "Clock"), ("movement:train", "Movement"), ("movement:dial", "Under the dial"), ("movement:cal", "Calendar work"), ("movement:cuckoo", "Cuckoo work")] {
+            let m = NSMenuItem(title: name, action: #selector(pick(_:)), keyEquivalent: "")
             m.representedObject = v; m.target = self; menu.addItem(m)
         }
         menu.addItem(.separator())
@@ -57,7 +57,9 @@ final class App: NSObject, NSApplicationDelegate {
 
     func load() {
         var c = URLComponents(url: page, resolvingAgainstBaseURL: false)!
-        c.fragment = view
+        let parts = view.split(separator: ":").map(String.init)   // "movement:dial" -> #movement, ?part=dial
+        c.fragment = parts[0]
+        c.queryItems = parts.count > 1 ? [URLQueryItem(name: "part", value: parts[1])] : nil
         for web in webs { web.loadFileURL(c.url!, allowingReadAccessTo: page.deletingLastPathComponent()) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.calendar() }
     }

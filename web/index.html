@@ -810,7 +810,7 @@ ${Array.from({length:60},(_,i)=>{const a=i/60*2*Math.PI;return `<line x1="${f2(B
 <g data-b="mh"><path d="M300 330 L295 325 L300 196 L305 325 Z" fill="#14100c" stroke="#f3e6c8" stroke-width="1"/></g>
 <circle cx="300" cy="330" r="6" fill="url(#gearG)" stroke="#3a2606"/>
 <g data-b="sh"><path d="M${f2(BA.e[0])} ${f2(BA.e[1]+14)} V${f2(BA.e[1]-60)}" stroke="#c2261c" stroke-width="2.2" stroke-linecap="round"/></g><circle cx="${f2(BA.e[0])}" cy="${f2(BA.e[1])}" r="3.6" fill="#c2261c"/>
-${BADGES.map(([n,[x,y]])=>`<g><circle cx="${f2(x)}" cy="${f2(y)}" r="11" fill="#f6eedd" stroke="#8a6a24" stroke-width="1.6"/>${digit(n,x,y,13)}</g>`).join('')}
+${BADGES.map(([n,[x,y]])=>`<g class="badge"><circle cx="${f2(x)}" cy="${f2(y)}" r="11" fill="#f6eedd" stroke="#8a6a24" stroke-width="1.6"/>${digit(n,x,y,13)}</g>`).join('')}
 </svg>`;
 let KB=null;
 /* off-screen drawings (other views sit beside this one in the scroller) are not redrawn */
@@ -894,8 +894,8 @@ const dialSvg=()=>{const[cx,cy]=DC,ring=Array.from({length:60},(_,i)=>{const a=i
   ${hand('hh',HOUR,'#1a120b',1.25)}${hand('mh',MIN,'#1a120b',1.28)}
   <circle cx="${cx}" cy="${cy}" r="5.5" fill="url(#gearG)" stroke="#3a2606"/>
   <g data-d="sh"><path d="M${DA.e[0]} ${DA.e[1]+6} V${DA.e[1]-21}" stroke="#c2261c" stroke-width="1.6" stroke-linecap="round"/></g><circle cx="${DA.e[0]}" cy="${DA.e[1]}" r="2.6" fill="#c2261c"/>
-  ${[['A',[cx+30,cy+34],'cannon pinion 12, on the centre arbor'],['B',[DA.m[0]-40,DA.m[1]-8],'minute wheel 36 + pinion 10'],['C',[cx+56,cy-34],'hour wheel 40, on the hour pipe'],['D',[DA.e[0]+36,DA.e[1]],'escape arbor, through the dial']].map(([n,[x,y]])=>`<g><circle cx="${f2(x)}" cy="${f2(y)}" r="9" fill="#f6eedd" stroke="#8a6a24" stroke-width="1.4"/><text x="${f2(x)}" y="${f2(y+3.4)}" text-anchor="middle" font-family="Georgia,serif" font-weight="700" font-size="10" fill="#2a1d10">${n}</text></g>`).join('')}
-  <text x="150" y="302" text-anchor="middle" font-family="Cormorant Garamond,Georgia,serif" font-size="12" fill="rgba(246,238,221,.75)">A turns once an hour · C once in 12 hours · D once a minute</text></svg>`};
+  ${[['A',[cx+30,cy+34],'cannon pinion 12, on the centre arbor'],['B',[DA.m[0]-40,DA.m[1]-8],'minute wheel 36 + pinion 10'],['C',[cx+56,cy-34],'hour wheel 40, on the hour pipe'],['D',[DA.e[0]+36,DA.e[1]],'escape arbor, through the dial']].map(([n,[x,y]])=>`<g class="badge"><circle cx="${f2(x)}" cy="${f2(y)}" r="9" fill="#f6eedd" stroke="#8a6a24" stroke-width="1.4"/><text x="${f2(x)}" y="${f2(y+3.4)}" text-anchor="middle" font-family="Georgia,serif" font-weight="700" font-size="10" fill="#2a1d10">${n}</text></g>`).join('')}
+  <text class="cap" x="150" y="302" text-anchor="middle" font-family="Cormorant Garamond,Georgia,serif" font-size="12" fill="rgba(246,238,221,.75)">A turns once an hour · C once in 12 hours · D once a minute</text></svg>`};
 function dialWork(q){
   if(!KD){const el=document.querySelector('.dialbox');if(!el)return;el.innerHTML=dialSvg();KD={};el.querySelectorAll('[data-k],[data-d]').forEach(e=>KD[e.dataset.k||e.dataset.d]=e)}
   if(!onScreen(document.querySelector('.dialbox')))return;
