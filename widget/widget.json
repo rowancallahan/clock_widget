@@ -1,0 +1,43 @@
+{
+ "skill": "396d34a6.ba2aa0a8",
+ "harness": "1.1",
+ "name": "Today",
+ "prompt": "A widget with my Google Calendar events for the day, from the Google Calendar connector, so I can see what is next. Make it the grandfather clock face of my Today clock page, updated every few minutes, with a Join button for the next video call, and a bit of 3D depth.",
+ "look": {
+  "level": 3,
+  "style": "Mahogany dial",
+  "idea": "The time, and what's next on my calendar",
+  "hero": "A cream clock dial on mahogany with coloured event arcs",
+  "archetype": "ring",
+  "palette": "mahogany, brass, cream dial, near-black hands",
+  "type": "serif numerals 28 heavy, default text, rows 15 over 13"
+ },
+ "hosts": [
+  "www.google.com",
+  "meet.google.com",
+  "zoom.us"
+ ],
+ "location": false,
+ "settings": [],
+ "connector": {
+  "name": "Google Calendar",
+  "tools": [
+   "list_events"
+  ],
+  "reads": [
+   "list_events"
+  ]
+ },
+ "updates": [
+  {
+   "kind": "poll",
+   "origin": "inferred",
+   "minutes": 30
+  },
+  {
+   "kind": "clock",
+   "origin": "inferred",
+   "every": 5
+  }
+ ]
+}
