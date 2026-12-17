@@ -190,9 +190,6 @@ def house(m, t, w, d, fl, wc, rc, rnd, hi, lit, fh=3.1, a0=0.0, b0=0.0, door=Tru
             ca = a0 + rnd.uniform(-w / 3, w / 3)
             block(m, t, 0.7, 0.7, h + d * 0.1, h + d * 0.19 + 1.3, (0.3, 0.12, 0.07), top=True, a0=ca, b0=b0 + d * 0.12, mat=4)
             block(m, t, 1.0, 1.0, h + d * 0.19 + 1.3, h + d * 0.19 + 1.5, (0.25, 0.22, 0.2), top=True, a0=ca, b0=b0 + d * 0.12)
-        if rnd.random() < 0.12:   # satellite dish on the facade
-            da = a0 + rnd.uniform(-w / 3, w / 3)
-            block(m, t, 0.8, 0.12, h - 1.6, h - 0.8, (0.7, 0.7, 0.68), top=True, a0=da, b0=b0 - d / 2 - 0.35)
         if rnd.random() < 0.2:   # TV aerial
             aa = a0 + rnd.uniform(-w / 3, w / 3)
             block(m, t, 0.05, 0.05, h + d * 0.19 - 0.3, h + d * 0.19 + 2.6, iron, top=True, a0=aa, b0=b0)
@@ -216,7 +213,7 @@ def car(rnd):
 
 def tractor(rnd):
     m = M(); t = T(0, 0, 0, 0)
-    block(m, t, 1.2, 2.6, 0.7, 1.6, (0.4, 0.04, 0.03), top=True, b0=0.8); block(m, t, 1.4, 1.4, 1.6, 2.7, (0.05, 0.06, 0.07), top=True, b0=-0.6)
+    block(m, t, 1.2, 2.6, 0.7, 1.6, (0.4, 0.04, 0.03), top=True, b0=0.8); block(m, t, 0.5, 0.5, 1.6, 2.1, (0.05, 0.05, 0.05), top=True, b0=-0.6)   # open tractor: just the seat
     for ax, r_ in ((-1.0, 1.0), (1.0, 1.0)):
         block(m, t, 0.5, 1.9, 0.0, 1.9, (0.02, 0.02, 0.02), top=True, a0=ax, b0=-0.6)
     for ax in (-0.7, 0.7):
