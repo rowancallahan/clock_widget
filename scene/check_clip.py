@@ -24,6 +24,7 @@ ALLOW = [   # (pattern a, pattern b): intended contacts / embeds, matched both w
     ("Lintel_*", "Shell_*"), ("Lintel_*", "PlasterUp_*"),           # lintel is built into the masonry; plaster laps its edges by design (LINTEL_LAP)
     ("Meadow*", "Meadow*"), ("MeadowSill*", "Shell_*"),               # potted plant parts interleave; the outer sill is bedded in the wall
     ("Clock*", "Clock*"), ("Desk*", "Desk*"), ("Chair*", "Chair*"), ("Bk*", "Bk*"), ("Book*", "Bk*"), ("Book*", "Book*"), ("Shelf*", "*"),
+    ("Pencil_*", "Pencil_*"), ("DipPen", "Inkwell"),                 # pencil parts are one object family; the dip pen stands in the inkwell
     ("Cork*", "Cork*"), ("Note*", "*"), ("Pin*", "*"), ("Det_*", "*"), ("Lamp*", "*"), ("DeskLamp*", "*"), ("Rug*", "*"),
 ]
 
