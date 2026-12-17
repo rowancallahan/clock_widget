@@ -22,6 +22,7 @@ SHOTS = {  # name: (glob, dir (room-local), dist (m), centre offset (room-local)
     "cork": ("BoardFrame_*", (1.0, 0.3, 0.06), 0.95, (0, 0.1, 0.0), 50),
     "cork_macro": ("BoardFrame_*", (1.0, 0.35, 0.12), 0.24, (0, 0.38, 0.27), 50),
     "lamp2": ("DeskLamp*", (1.0, -0.5, 0.2), 0.75, (0, 0, 0.02), 50),
+    "lamp_low": ("DeskLamp_Shade", (1.0, -0.4, -0.18), 0.45, (0, 0, -0.01), 50),
 }
 
 def main():
