@@ -9,3 +9,26 @@ Order matters: ground/terrain first, then vegetation, then distant features.
 ## hills.py (`--ext hills`)
 Landform, far layers, Alps. See its docstring for what it replaces. `EXT_QUALITY=final` (default `preview`): 2.5x denser mesh (0.04 deg columns, half radial step), 4k scans, 3x micro-relief amplitude, true Cycles displacement (material displacement BOTH). Preview stays under 3 min on CPU.
 Assets: DEM from AWS Terrain Tiles (public dataset, mixed open sources incl. SRTM/EU-DEM; attribution per https://github.com/tilezen/joerd/blob/master/docs/attribution.md). Ground photo scans from Poly Haven, CC0: `aerial_grass_rock` (meadow/fields), `forest_floor` (woods). No satellite colour is draped yet: Sentinel-2 reachability on *.amazonaws.com was not tested.
+
+## trees.py (`--ext trees`, run after `--ext hills`; `EXT_QUALITY=preview|final`)
+Hero Cedar of Lebanon, oak + hornbeam woods, Lombardy poplars along streams, hazelnut orchards (5 x 5 m grids), two walnuts, hedgerows.
+Replaces the built-in cedar and `Tree_*`; needs `hills.terrain_height` (every tree is seated on it) and the Hills mesh `Cover` attribute (woods follow the painted wood weight).
+Files: `trees.py` (placement, materials, Geometry Nodes instancing), `treegen.py` (branching skeletons, displaced bark tubes, leaf-spray cards, cedar), `leaftex.py` (leaf / needle atlases).
+Dev tools: `treetest.py` (species on flat ground under the 20:30 sun), `view.py` (re-render a built .blend from any room-local camera pose, `--border` for crops), `room.py`.
+
+**Composition decisions (all numbers measured on the hills terrain).** The ground drops ~38 m below the sill beyond ~80 m and the meadow brow hides everything below -10.8 deg, so a 25 m tree on the
+valley slope shows only its top. The cedar therefore stands on a gaussian knoll (22 m high, sigma 40 m, `KNOLL`) added to the Hills mesh and to `hills.terrain_height`
+(modules that run after trees see it) at u=94 m, v=63 m (~115 m from the window, bearing ~34 deg from the corner camera = left third of the window, within the vineyard module's 30 m cut-out around the old crest).
+Everything else is placed only where a skyline test from the corner camera says its top is visible (`Ground.visible`): woods follow the painted wood weight (valleys + north slopes), poplars follow 3 steepest-descent
+thalwegs seeded 380-1100 m out at bearings 24-56 deg, orchards are 5 x 5 m grids on slopes < 0.22, wood weight < 0.45, not strongly south-facing (those are the vineyards), hedgerows follow contours.
+
+**Instances.** 6 species x NV skeleton variants (3 preview / 5 final) x 3 LODs (LOD0 < 110 m / 160 m final: bark tubes + spray cards; LOD1 < 450 m / 600 m: dense 1.2 m clump cards;
+LOD2: foliage blobs with leaf-clump alpha). One Geometry Nodes "Instance on Points" per (species, LOD). Per instance: random variant, yaw, lean about x and y (sd 2 deg), non-uniform scale
+(+-6 %), random mirroring, and a random leaf / bark tint (Object Info Random), so no two neighbours match. Leaves = Principled + Translucent BSDF (42 %) with crown-radial shading normals, so crowns glow yellow-green when the 20:30 sun is behind them.
+`final`: 4k bark maps, real displaced bark geometry (ring spacing 5 cm, 7 cm amplitude from the Poly Haven height map), 1024 px leaf tiles, 2x leaf cards, 1.4x density, 210k-quad hero cedar with 0.55 m needle cards.
+Texel check: the nearest bark that matters (cedar trunk, 115 m away, 40 px wide) gets ~30 texels per pixel from the 4k maps, so 8k bark was not downloaded; leaf tiles are 1024 px for sprays that cover <= 20 px.
+
+Assets and licences:
+- Bark colour / normal / roughness / height: Poly Haven, CC0 (https://polyhaven.com): `bark_brown_02` (oak), `bark_willow_02` (hornbeam), `bark_willow` (poplar), `sakura_bark` (hazel, hedge), `bark_brown_01` (walnut), `pine_bark` (cedar, desaturated). 2k (1k height) preview, 4k (2k height) final.
+- Leaf and needle atlases: drawn by `leaftex.py` (own work, no third-party data); cached in `scene/cache/trees` (gitignored). Poly Haven has no oak / hornbeam / poplar / hazel / walnut / cedar models and no leaf alpha sets; ambientCG, Objaverse and the Blender demo files were not used (no CC0 asset of the right species found within the effort spent).
+- Ground under the trees comes from the hills module (Poly Haven CC0 scans, see above).

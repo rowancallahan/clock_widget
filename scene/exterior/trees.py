@@ -1,396 +1,184 @@
-"""Trees for the window view (--ext trees): hero cedar, oak/hornbeam woods, Lombardy poplars along a stream, hazelnut orchards
-(5 x 5 m grid), walnuts by the house, hedgerows on field edges. Procedural (Poly Haven has no oak/hornbeam/poplar/hazel/walnut/cedar).
+"""Trees for the window view (`--ext trees`, after `--ext hills`): hero Cedar of Lebanon, oak + hornbeam woods (valleys, north slopes), Lombardy poplars
+along streams, hazelnut orchards (5 x 5 m grids), two walnuts by the house, hedgerows.   EXT_QUALITY=preview|final (default preview).
 
-REPLACES built-ins: the cedar (objects "Cedar*") and scatter_trees() (objects "Tree_*", "TreeProto_*"). Nothing else is touched.
+REPLACES built-ins: objects "Cedar*" and "Tree_*" / "TreeProto_*" (built-in cedar, scatter_trees, and hills' re-seated copies). Needs hills.py: all
+heights come from hills.terrain_height, woods follow the "Cover" wood weight painted on the Hills mesh, so trees stand on the real ground and in the
+painted woods. Vineyard parcels (vineyard.PARCELS) and the cedar knoll are kept clear.
 
-Per species a few seeded variants, each with 3 LODs that share one skeleton: LOD0 (< 90 m) bark tubes + alpha leaf cards, LOD1 (< 350 m)
-lumpy leaf blobs + main limbs, LOD2 trunk + a few big blobs. Mesh data is shared by all instances (Cycles instances them); per-instance
-colour variation comes from Object Info Random. Leaves are mixed with a translucent lobe so the evening sun glows through them.
-Placement uses B.terrain_h, B.in_vine, B.row_rho; woods sit on valley floors and north-facing slopes outside the vineyard, thin out with
-distance and towards ridges. Asserts only."""
-import bpy, math, os
+Assets: Poly Haven CC0 bark scans (colour, normal, roughness; height for REAL displaced bark geometry), leaf / needle spray atlases drawn by
+leaftex.py (no CC0 leaf photo set with alpha exists for these species). Geometry: treegen.py (recursive branching, displaced bark tubes, leaf-spray cards).
+Per species NV skeleton variants x 3 LODs; every instance gets random yaw, lean (x/y), non-uniform scale and mirroring (Geometry Nodes), and a random
+leaf/bark tint (Object Info Random), so no two trees match. Leaves: Principled diffuse + Translucent BSDF (backlit sun glow), crown-radial shading normals.
+Asserts only."""
+import math, os, sys
 import numpy as np
+import bpy
 
-# name: height, crown width / height, trunk fraction, limbs, clumps, clump radius / height, trunk radius / height, shape, leaf colour (linear)
-SP = {
-    "oak":      dict(H=19.0, W=0.85, T=0.30, limbs=6, clumps=30, cr=0.135, tr=0.026, shape="dome",   stems=1, col=(0.026, 0.050, 0.011)),
-    "hornbeam": dict(H=17.0, W=0.55, T=0.26, limbs=7, clumps=28, cr=0.115, tr=0.022, shape="ovoid",  stems=1, col=(0.034, 0.066, 0.015)),
-    "poplar":   dict(H=26.0, W=0.17, T=0.10, limbs=15, clumps=26, cr=0.070, tr=0.016, shape="column", stems=1, col=(0.042, 0.075, 0.019)),
-    "hazel":    dict(H=4.6,  W=0.95, T=0.20, limbs=7, clumps=10, cr=0.230, tr=0.016, shape="dome",   stems=4, col=(0.052, 0.090, 0.019)),
-    "walnut":   dict(H=14.0, W=1.05, T=0.33, limbs=6, clumps=26, cr=0.150, tr=0.030, shape="dome",   stems=1, col=(0.032, 0.064, 0.013)),
-    "hedge":    dict(H=5.5,  W=0.85, T=0.14, limbs=5, clumps=9,  cr=0.240, tr=0.020, shape="dome",   stems=3, col=(0.030, 0.056, 0.012)),
-}
-NV = 3                                  # variants per species
-LOD_D = (90.0, 350.0)                   # LOD0 < 60 m <= LOD1 < 350 m <= LOD2
-_CUBE = {}
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import treegen as TG   # noqa: E402
+import leaftex as LT   # noqa: E402
 
-
-# ------------------------------------------------------------------ mesh helpers
-class Acc:
-    def __init__(s):
-        s.V, s.F, s.C, s.U, s.M, s.n = [], [], [], [], [], 0
-
-    def add(s, v, f, c, uv=None, mi=0):
-        v = np.asarray(v, float); f = np.asarray(f, int)
-        assert v.ndim == 2 and f.ndim == 2 and len(c) == len(v)
-        s.V.append(v); s.F.append(f + s.n); s.C.append(np.asarray(c, float)); s.n += len(v)
-        s.U.append(np.asarray(uv, float) if uv is not None else np.zeros((len(v), 2))); s.M.append(np.full(len(f), mi, np.int32))
-
-    def mesh(s, B, name):
-        assert s.n, name
-        V, F, C, U = np.concatenate(s.V), np.concatenate(s.F), np.concatenate(s.C), np.concatenate(s.U)
-        me = B.mesh_from(name, V.tolist(), F.tolist(), smooth=True)
-        at = me.color_attributes.new("Shade", "FLOAT_COLOR", "POINT")
-        at.data.foreach_set("color", np.stack([C, C, C, np.ones_like(C)], -1).flatten())
-        uv = me.uv_layers.new(name="UV")
-        vi = np.empty(len(me.loops), dtype=np.int32); me.loops.foreach_get("vertex_index", vi)
-        uv.data.foreach_set("uv", U[vi].flatten())
-        me.polygons.foreach_set("material_index", np.concatenate(s.M))
-        return me
+QUALITY = os.environ.get("EXT_QUALITY", "preview")
+assert QUALITY in ("preview", "final"), QUALITY
+FIN = QUALITY == "final"
+Q = dict(
+    tex="4k" if FIN else "2k", heights="2k" if FIN else "1k", leaf_tile=1024 if FIN else 512, cedar_tile=2048 if FIN else 768,
+    bark_amp=0.07 if FIN else 0.035, ring0=0.05 if FIN else 0.14, ring1=0.12 if FIN else 0.35, leaf_mult=2 if FIN else 1,
+    cedar_card=0.55 if FIN else 0.9, cedar_dens=1.5 if FIN else 1.0, NV=5 if FIN else 3, far=3600.0 if FIN else 2600.0,
+    lod=(160.0, 600.0) if FIN else (110.0, 450.0), dens=1.4 if FIN else 1.0)
+# Poly Haven (CC0) bark scans: species -> (asset id, tile size m, tint multiplier)
+BARK = {"oak": ("bark_brown_02", 1.6, (0.34, 0.31, 0.27)), "hornbeam": ("bark_willow_02", 1.4, (0.38, 0.38, 0.37)), "poplar": ("bark_willow", 1.6, (0.55, 0.53, 0.50)),
+        "hazel": ("sakura_bark", 1.0, (0.45, 0.40, 0.36)), "walnut": ("bark_brown_01", 1.6, (0.30, 0.26, 0.20)), "hedge": ("sakura_bark", 1.0, (0.42, 0.38, 0.33)),
+        "cedar": ("pine_bark", 1.3, (0.22, 0.20, 0.19))}
+VINE_PARCELS = [(58, -8, 85, 30, -14), (150, 20, 80, 42, -40), (215, -75, 120, 55, 12), (330, 60, 130, 70, -30), (470, -150, 170, 90, 25),
+                (520, 50, 170, 100, -5), (700, 160, 220, 120, 35), (760, -90, 230, 120, 70), (960, 40, 300, 160, -20)]   # vineyard.py footprints (cu, cv, half len, half width, heading)
+VILLAGE = (2100.0, -240.0, 160.0)     # settlements.py ridge village: keep woods off it
+CEDAR_UV = (94.0, 63.0)               # hero cedar position (u out from the window wall, v lateral): ground there is ~30 m below the eye
+KNOLL = (22.0, 40.0)                  # cedar knoll: height (m) and gaussian radius (m). The hills ground drops ~38 m below the sill beyond 80 m and the meadow brow
+                                      # hides everything below -10.8 deg, so a 25 m tree standing on the valley slope would show only its top; the knoll lifts it into view
+CONE = (-70.0, 100.0)                 # bearing (deg clockwise from the window normal) range that gets trees
 
 
-def cube_sphere(K):
-    """Unit-sphere directions (n,3) and outward-wound quads (m,4) of a cube sphere with K cells per cube edge (no poles)."""
-    if K in _CUBE:
-        return _CUBE[K]
-    idx, pts = {}, []
-    def vid(p):
-        if p not in idx:
-            idx[p] = len(pts); pts.append(p)
-        return idx[p]
-    quads = []
-    for a in range(3):
-        for s in (0, K):
-            b, c = (a + 1) % 3, (a + 2) % 3
-            for i in range(K):
-                for j in range(K):
-                    q = []
-                    for (di, dj) in ((0, 0), (1, 0), (1, 1), (0, 1)):
-                        p = [0, 0, 0]; p[a] = s; p[b] = i + di; p[c] = j + dj
-                        q.append(vid(tuple(p)))
-                    quads.append(q)
-    P = np.array(pts, float) / K * 2 - 1
-    P /= np.linalg.norm(P, axis=1, keepdims=True)
-    Q = np.array(quads)
-    n = np.cross(P[Q[:, 1]] - P[Q[:, 0]], P[Q[:, 3]] - P[Q[:, 0]])
-    flip = (n * P[Q].mean(1)).sum(1) < 0
-    Q[flip] = Q[flip][:, ::-1]
-    _CUBE[K] = (P, Q)
-    return _CUBE[K]
+# ------------------------------------------------------------------ assets
+def bark_files(B, asset, res, maps=("Diffuse", "nor_gl", "Rough")):
+    F = B.fetch
+    out, info = {}, None
+    d = os.path.join(F.CACHE, "trees", asset)
+    for m in maps:
+        have = [f for f in (os.listdir(d) if os.path.isdir(d) else []) if f.startswith(f"{asset}_{m}_{res}.")]
+        if have:
+            out[m] = os.path.join(d, have[0]); continue
+        info = info or F._files(asset)
+        ent = info[m][res]; ent = ent.get("jpg") or ent.get("png")
+        out[m] = F._get(ent["url"], os.path.join(d, f"{asset}_{m}_{res}." + ent["url"].rsplit(".", 1)[1]))
+    return out
 
 
-def blob(acc, rng, c, r, K, bright, amp=0.28, squash=1.0):
-    """Lumpy leaf mass: noise-displaced cube sphere, shade by up-facing and by brightness."""
-    P, Q = cube_sphere(K)
-    ph = rng.uniform(0, 6.3, (6, 3)); fr = np.concatenate([rng.uniform(1.5, 3.0, 3), rng.uniform(5.0, 9.0, 3)])
-    nz = sum(np.sin(P @ (np.array([1.0, 0.7, 0.4]) * fr[i] + ph[i]) + ph[i, 0]) * (1.0 if i < 3 else 0.55) for i in range(6)) / 4.5
-    rad = r * (1 + amp * nz)[:, None]
-    V = np.asarray(c)[None] + P * rad * np.array([1, 1, squash])
-    sh = bright * (0.50 + 0.50 * np.clip(P[:, 2] * 0.5 + 0.5, 0, 1)) * (0.85 + 0.15 * nz)
-    acc.add(V, Q, sh, mi=1)
+def bark_height(B, asset):
+    """Displacement map as a float array (h, w) in 0..1, for real geometry displacement."""
+    from PIL import Image
+    p = bark_files(B, asset, Q["heights"], ("Displacement",))["Displacement"]
+    im = Image.open(p).convert("L")
+    a = np.asarray(im, np.float32) / 255.0
+    assert a.ndim == 2 and a.std() > 0.02, (asset, a.std())
+    return a
 
 
-def cards(acc, rng, c, r, n, size, bright):
-    """n leaf-spray cards (UV 0..1) scattered in a sphere of radius r around c."""
-    d = rng.normal(size=(n, 3)); d /= np.linalg.norm(d, axis=1, keepdims=True)
-    P = np.asarray(c)[None] + d * r * rng.random((n, 1)) ** 0.45 * np.array([1, 1, 0.85])
-    nrm = rng.normal(size=(n, 3)) + np.array([0, 0, 0.7]); nrm /= np.linalg.norm(nrm, axis=1, keepdims=True)
-    a = np.cross(nrm, rng.normal(size=(n, 3))); a /= np.linalg.norm(a, axis=1, keepdims=True)
-    b = np.cross(nrm, a)
-    sz = size * rng.uniform(0.7, 1.3, (n, 1))
-    quad = np.stack([P - a * sz - b * sz, P + a * sz - b * sz, P + a * sz + b * sz, P - a * sz + b * sz], 1)
-    rr = np.linalg.norm(P - np.asarray(c)[None], axis=1) / max(r, 1e-3)
-    sh = bright * (0.55 + 0.45 * rr) * (0.55 + 0.45 * np.clip(P[:, 2] - c[2] + r, 0, 2 * r) / (2 * r))
-    acc.add(quad.reshape(-1, 3), np.arange(n * 4).reshape(n, 4), np.repeat(sh, 4), np.tile([[0, 0], [1, 0], [1, 1], [0, 1]], (n, 1)), mi=1)
-
-
-def tube(acc, path, r0, r1, seg, B):
-    v, q = B._tube(np.asarray(path, float), r0, r1, seg)
-    acc.add(v, q, np.full(len(v), 0.5), mi=0)
-
-
-def bez(p0, p1, p2, n):
-    t = np.linspace(0, 1, n)[:, None]
-    return (1 - t) ** 2 * p0 + 2 * (1 - t) * t * p1 + t ** 2 * p2
-
-
-# ------------------------------------------------------------------ deciduous skeleton + LODs
-def envelope(sp, z):
-    """Horizontal crown radius at height z (m)."""
-    H, zt = sp["H"], sp["H"] * sp["T"]
-    R = H * sp["W"] / 2
-    t = np.clip((z - zt) / (H - zt), 0, 1)
-    if sp["shape"] == "column":
-        return R * (0.35 + 0.65 * np.sin(np.pi * np.clip(t * 0.9 + 0.08, 0, 1)) ** 0.7)
-    if sp["shape"] == "ovoid":
-        return R * np.sqrt(np.clip(1 - ((t - 0.42) / 0.62) ** 2, 0.02, 1))
-    return R * np.sqrt(np.clip(1 - ((t - 0.48) / 0.56) ** 2, 0.02, 1))
-
-
-def skeleton(sp, rng):
-    H = sp["H"]; zt = H * sp["T"]; tr = H * sp["tr"]
-    limbs, tubes, clumps = [], [], []
-    stems = []
-    for i in range(sp["stems"]):
-        a = rng.uniform(0, 6.28); off = (0.0 if sp["stems"] == 1 else 0.18 * H * sp["W"] * 0.5)
-        b0 = np.array([np.cos(a) * off, np.sin(a) * off, 0.0])
-        top = b0 + np.array([rng.normal(0, 0.04 * H), rng.normal(0, 0.04 * H), zt * rng.uniform(0.85, 1.0)])
-        path = bez(b0, (b0 + top) / 2 + np.array([rng.normal(0, 0.03 * H), rng.normal(0, 0.03 * H), 0.0]), top, 6)
-        stems.append(path); tubes.append((path, tr * (1.0 if sp["stems"] == 1 else 0.6) * (1.25 if i == 0 else 1.0), tr * 0.55, 8, 0))
-    ga = rng.uniform(0, 6.28)
-    for j in range(sp["limbs"]):
-        st = stems[j % len(stems)]
-        k = rng.integers(max(1, len(st) // 2), len(st))
-        p0 = st[k]
-        a = ga + j * 2.39996 + rng.normal(0, 0.25)
-        d = np.array([np.cos(a), np.sin(a), 0.0])
-        zt_ = p0[2] + (H - p0[2]) * rng.uniform(0.15 if sp["shape"] != "column" else 0.25, 0.95)
-        r_ = envelope(sp, zt_) * rng.uniform(0.55, 1.0)
-        end = np.array([p0[0] * 0 + d[0] * r_, d[1] * r_, zt_]) + np.array([st[-1][0], st[-1][1], 0]) * 0.0
-        mid = np.array([p0[0] + d[0] * r_ * 0.35, p0[1] + d[1] * r_ * 0.35, p0[2] + (zt_ - p0[2]) * (0.15 if sp["shape"] != "column" else 0.6)])
-        path = bez(p0, mid, end, 7)
-        rl = tr * rng.uniform(0.38, 0.55)
-        tubes.append((path, rl, tr * 0.06, 6, 0)); limbs.append(path)
-        clumps.append((end, rng.uniform(0.9, 1.2)))
-        for s in range(2 if sp["limbs"] <= 8 else 1):    # secondary branches near the end
-            t0 = path[rng.integers(3, 6)]
-            ang = rng.uniform(0, 6.28); rr = envelope(sp, t0[2]) * rng.uniform(0.25, 0.6)
-            e2 = np.array([t0[0] + np.cos(ang) * rr * 0.6, t0[1] + np.sin(ang) * rr * 0.6, t0[2] + (H - t0[2]) * rng.uniform(-0.05, 0.25)])
-            h2 = np.hypot(e2[0], e2[1]); lim = envelope(sp, e2[2]) * 0.95
-            if h2 > lim:
-                e2[:2] *= lim / h2
-            tubes.append((bez(t0, (t0 + e2) / 2 + np.array([0, 0, 0.05 * H]), e2, 5), rl * 0.5, tr * 0.04, 5, 1))
-            clumps.append((e2, rng.uniform(0.8, 1.15)))
-    # fill the crown: extra clumps inside the envelope (no see-through holes), then the apex
-    while len(clumps) < sp["clumps"]:
-        z = rng.uniform(zt + 0.08 * (H - zt), H * 0.97); a = rng.uniform(0, 6.28)
-        r = envelope(sp, z) * rng.uniform(0.0, 0.85) ** 0.7
-        clumps.append((np.array([r * np.cos(a), r * np.sin(a), z]), rng.uniform(0.75, 1.1)))
-    clumps.append((np.array([rng.normal(0, 0.03 * H), rng.normal(0, 0.03 * H), H * 0.93]), 0.8))
-    return tubes, clumps
-
-
-def build_tree(B, sp, rng, nm):
-    tubes, clumps = skeleton(sp, rng)
-    H = sp["H"]; cr = sp["cr"] * H
-    cc = np.array([0.0, 0.0, H * (sp["T"] + 1) / 2])
-    meshes = {}
-    for lod in range(3):
-        acc = Acc()
-        for (path, r0, r1, seg, minor) in tubes:
-            if lod == 0 or (lod == 1 and not minor) or (lod == 2 and seg == 8):
-                tube(acc, path, r0, r1, seg if lod == 0 else max(4, seg - 2), B)
-        sub = clumps if lod < 2 else clumps[::2]
-        for (c, f) in sub:
-            r = cr * f * (1.0 if lod < 2 else 1.4)
-            hf = 0.7 + 0.5 * np.clip((c[2] / H), 0, 1) + rng.normal(0, 0.06)
-            if lod == 0:
-                nc = int(np.clip(r * r * 6.0 * (3.0 if sp["H"] < 8 else 1.0), 18, 70))
-                cards(acc, rng, c, r * 1.1, nc, np.clip(r * 0.42, 0.14, 0.55), hf)
-            else:
-                for sub_ in (range(3) if lod == 1 else range(1)):     # a few overlapping lobes per clump
-                    off = rng.normal(0, 0.45 * r, 3) * np.array([1, 1, 0.6]) * (sub_ > 0)
-                    blob(acc, rng, c + off, r * (1.05 if sub_ == 0 else 0.62), 3 if lod == 1 else 2, hf * rng.uniform(0.85, 1.15), 0.34, 0.82)
-        meshes[lod] = acc.mesh(B, f"{nm}_{lod}")
-    return meshes
-
-
-# ------------------------------------------------------------------ cedar of Lebanon
-def build_cedar(B, rng, H=25.0):
-    """Trunk with root flare, 9 near-horizontal limbs in tiers, ~4 flat needle pads per limb (two stacked layers each), tiered leader."""
-    acc = Acc()
-    tz = np.linspace(0, 0.33 * H, 14)
-    trunk = np.stack([0.6 * np.sin(tz / 5.0), 0.35 * np.cos(tz / 4.0) - 0.35, tz], -1)
-    v, q = B._tube(trunk, 1.45, 0.85, 14)
-    flare = np.repeat(1 + 0.5 * np.exp(-np.arange(14) / 1.4), 14)[:, None]     # root flare in the lowest rings
-    v = v.copy(); c0 = np.repeat(trunk, 14, axis=0); v = c0 + (v - c0) * flare
-    acc.add(v, q, np.full(len(v), 0.5), mi=0)
-    az0 = rng.uniform(0, 6.28)
-
-    def pad(c, R, d, tilt, layer, shade):
-        na, nr = 22, 5
-        aa = np.linspace(0, 2 * np.pi, na, endpoint=False)
-        edge = 0.80 + 0.20 * np.sin(3 * aa + rng.uniform(0, 6)) * np.sin(5 * aa + rng.uniform(0, 6))
-        rg = (np.linspace(0, 1, nr + 1)[:, None] ** 0.85) * edge[None] * R
-        x, y = rg * np.cos(aa)[None] * 1.12, rg * np.sin(aa)[None]
-        z = 0.5 * np.sin(x * 0.9 + rng.uniform(0, 6)) * 0.35 + 0.30 * np.sin(y * 1.1 + rng.uniform(0, 6)) + 0.45 * (rg / R) ** 2 * (np.cos(aa) * d[0] + np.sin(aa) * d[1])[None] + tilt * x
-        V = np.stack([c[0] + x, c[1] + y, c[2] + z - 0.3 * layer], -1).reshape(-1, 3)
-        ii = np.arange(nr)[:, None] * na + np.arange(na)[None]; jj = np.arange(nr)[:, None] * na + (np.arange(na)[None] + 1) % na
-        F = np.stack([ii, jj, jj + na, ii + na], -1).reshape(-1, 4)
-        uv = np.stack([np.repeat(np.linspace(0, 1, nr + 1) ** 0.85, na) * 0 + (rg / R).flatten(), np.tile(aa / 6.2832, nr + 1)], -1)
-        acc.add(V, F, np.full(len(V), shade * (1.0 - 0.28 * layer) * rng.uniform(0.85, 1.1)), uv, mi=1)
-
-    for i in range(9):
-        a = az0 + i * 2.39996 + rng.normal(0, 0.2)
-        d = np.array([np.cos(a), np.sin(a)])
-        zb = 0.075 * H + i * 0.040 * H + rng.uniform(0, 0.015 * H)
-        base = trunk[np.argmin(np.abs(tz - zb))]
-        ln = (0.62 - 0.045 * i) * H * rng.uniform(0.85, 1.1)
-        t = np.linspace(0, 1, 11)[:, None]
-        path = np.concatenate([base[0] + d[0] * ln * t ** 0.9, base[1] + d[1] * ln * t ** 0.9,
-                               base[2] + 0.07 * ln * np.minimum(t * 3, 1) * (1 - 0.3 * t) + 0.012 * ln * np.sin(t * 5 + i)], 1)
-        v, q = B._tube(path, 0.50 - 0.03 * i, 0.07, 6); acc.add(v, q, np.full(len(v), 0.5), mi=0)
-        for tt in (0.38, 0.58, 0.78, 0.96):
-            c = path[int(tt * 10)] + np.array([0, 0, 0.5])
-            R = 0.27 * H * (1.12 - 0.5 * tt) * rng.uniform(0.85, 1.15) * (1 - 0.04 * i)
-            for layer in (0, 1):
-                pad(c + np.array([rng.normal(0, 0.3), rng.normal(0, 0.3), 0.0]), R * (1 - 0.18 * layer), d, rng.normal(0, 0.05), layer, 0.9)
-    lead = np.stack([trunk[-1, 0] + 0.5 * np.sin(np.linspace(0, 3, 10)), trunk[-1, 1] + 0.3 * np.cos(np.linspace(0, 3, 10)), np.linspace(trunk[-1, 2], 0.86 * H, 10)], -1)
-    v, q = B._tube(lead, 0.65, 0.06, 6); acc.add(v, q, np.full(len(v), 0.5), mi=0)
-    for zf, rf in ((0.40, 0.16), (0.50, 0.14), (0.60, 0.115), (0.70, 0.09), (0.79, 0.065), (0.87, 0.04)):
-        c = lead[min(9, int((zf - 0.33) / 0.53 * 9))]
-        for layer in (0, 1):
-            pad(np.array([c[0], c[1], zf * H]), rf * H * (1 - 0.15 * layer), np.array([1.0, 0.0]), 0.0, layer, 0.95)
-    return acc.mesh(B, "CedarHero")
+# ------------------------------------------------------------------ mesh from Acc
+def to_mesh(name, acc):
+    V, F, S, U, M, N = acc.cat()
+    me = bpy.data.meshes.new(name)
+    nf = len(F)
+    me.vertices.add(len(V)); me.vertices.foreach_set("co", V.astype(np.float32).ravel())
+    me.loops.add(nf * 4); me.loops.foreach_set("vertex_index", F.astype(np.int32).ravel())
+    me.polygons.add(nf)
+    me.polygons.foreach_set("loop_start", (np.arange(nf) * 4).astype(np.int32)); me.polygons.foreach_set("loop_total", np.full(nf, 4, np.int32))
+    me.polygons.foreach_set("use_smooth", np.ones(nf, bool)); me.polygons.foreach_set("material_index", M.astype(np.int32))
+    me.update(calc_edges=True)
+    one = np.ones((len(V), 1), np.float32)
+    at = me.color_attributes.new("Shade", "FLOAT_COLOR", "POINT"); at.data.foreach_set("color", np.concatenate([S, one], 1).ravel())
+    an = me.color_attributes.new("Nrm", "FLOAT_COLOR", "POINT"); an.data.foreach_set("color", np.concatenate([N * 0.5 + 0.5, one], 1).astype(np.float32).ravel())
+    uv = me.uv_layers.new(name="UV"); uv.data.foreach_set("uv", U[F.astype(np.int64).ravel()].astype(np.float32).ravel())
+    return me
 
 
 # ------------------------------------------------------------------ materials
-def material(B, name, col, kind, L=4000.0):
-    """kind: 'bark', 'blob' (opaque lumpy leaves), 'card' (alpha leaf sprays, UV 0..1), 'pad' (alpha needle pad, UV = radius, angle)."""
+def _nodes(m):
+    nt = m.node_tree; return nt, nt.nodes.new, nt.links.new
+
+
+def img_node(nt, path, cs, repeat=True):
+    n = nt.nodes.new("ShaderNodeTexImage"); n.image = bpy.data.images.load(path, check_existing=True); n.image.colorspace_settings.name = cs
+    n.interpolation = "Linear"; n.extension = "REPEAT" if repeat else "CLIP"
+    return n
+
+
+def bark_material(B, name, asset, tint, L):
     m = bpy.data.materials.new(name); m.use_nodes = True
-    nt = m.node_tree; N = nt.nodes.new; L_ = nt.links.new
+    nt, N, Ln = _nodes(m)
+    f = bark_files(B, asset, Q["tex"])
     bsd = nt.nodes["Principled BSDF"]; out = nt.nodes["Material Output"]
-    bsd.inputs["Roughness"].default_value = 0.9 if kind == "bark" else 0.75
-    bsd.inputs["Specular IOR Level"].default_value = 0.03
-    tc = N("ShaderNodeTexCoord")
-    def mul(a, b_):
-        n = N("ShaderNodeMix"); n.data_type, n.blend_type = "RGBA", "MULTIPLY"; n.inputs[0].default_value = 1.0
-        L_(a, n.inputs[6]); L_(b_, n.inputs[7]); return n.outputs[2]
-    def noise(scale, detail=3, vec="Object"):
-        n = N("ShaderNodeTexNoise"); n.inputs["Scale"].default_value = scale; n.inputs["Detail"].default_value = detail
-        L_(tc.outputs[vec], n.inputs["Vector"]); return n.outputs["Fac"]
-    def gain(fac, lo, hi):
-        g = N("ShaderNodeMapRange"); g.inputs["From Min"].default_value = 0.25; g.inputs["From Max"].default_value = 0.75
-        g.inputs["To Min"].default_value = lo; g.inputs["To Max"].default_value = hi; g.clamp = True
-        L_(fac, g.inputs[0]); return g.outputs[0]
-    def grey(sock):
-        c = N("ShaderNodeCombineColor")
-        for ch in ("Red", "Green", "Blue"):
-            L_(sock, c.inputs[ch])
-        return c.outputs[0]
-    if kind == "bark":
-        base = N("ShaderNodeRGB"); base.outputs[0].default_value = (*col, 1)
-        L_(mul(base.outputs[0], grey(gain(noise(6.0, 4), 0.5, 1.4))), bsd.inputs["Base Color"])
-        final = bsd.outputs[0]
-    else:
-        base = N("ShaderNodeRGB"); base.outputs[0].default_value = (*col, 1)
-        oi = N("ShaderNodeObjectInfo")
-        var = N("ShaderNodeMix"); var.data_type = "RGBA"
-        var.inputs[7].default_value = (col[0] * 1.7, col[1] * 1.3, col[2] * 0.5, 1)           # yellower individual
-        L_(oi.outputs["Random"], var.inputs[0]); L_(base.outputs[0], var.inputs[6])
-        sh = N("ShaderNodeAttribute"); sh.attribute_name = "Shade"
-        c = mul(var.outputs[2], sh.outputs["Color"])
-        c = mul(c, grey(gain(noise(0.9, 4), 0.55, 1.35)))
-        c = mul(c, grey(gain(noise(5.0, 3), 0.8, 1.2)))
-        L_(c, bsd.inputs["Base Color"])
-        tl = N("ShaderNodeBsdfTranslucent")
-        L_(c, tl.inputs["Color"])
-        mix = N("ShaderNodeMixShader"); mix.inputs[0].default_value = 0.35
-        L_(bsd.outputs[0], mix.inputs[1]); L_(tl.outputs[0], mix.inputs[2])
-        final = mix.outputs[0]
-    L_(final, out.inputs["Surface"])
+    dif = img_node(nt, f["Diffuse"], "sRGB"); rough = img_node(nt, f["Rough"], "Non-Color"); nor = img_node(nt, f["nor_gl"], "Non-Color")
+    oi = N("ShaderNodeObjectInfo")
+    tn = N("ShaderNodeMix"); tn.data_type = "RGBA"; tn.blend_type = "MULTIPLY"; tn.inputs[0].default_value = 1.0
+    tn.inputs[7].default_value = (*tint, 1.0)
+    Ln(dif.outputs["Color"], tn.inputs[6])
+    var = N("ShaderNodeMix"); var.data_type = "RGBA"; var.blend_type = "MULTIPLY"; var.inputs[0].default_value = 0.35
+    vc = N("ShaderNodeMapRange"); vc.inputs["To Min"].default_value = 0.75; vc.inputs["To Max"].default_value = 1.2
+    Ln(oi.outputs["Random"], vc.inputs[0]); cmb = N("ShaderNodeCombineColor")
+    for ch in ("Red", "Green", "Blue"):
+        Ln(vc.outputs[0], cmb.inputs[ch])
+    Ln(tn.outputs[2], var.inputs[6]); Ln(cmb.outputs[0], var.inputs[7])
+    Ln(var.outputs[2], bsd.inputs["Base Color"])
+    Ln(rough.outputs["Color"], bsd.inputs["Roughness"])
+    nm = N("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value = 1.2
+    Ln(nor.outputs["Color"], nm.inputs["Color"]); Ln(nm.outputs["Normal"], bsd.inputs["Normal"])
+    bsd.inputs["Specular IOR Level"].default_value = 0.25
+    Ln(bsd.outputs[0], out.inputs["Surface"])
     B.hazify(m, L)
-    if kind in ("card", "pad", "blobA"):   # alpha after the haze mix, so the holes stay transparent
-        uvm = N("ShaderNodeUVMap"); uvm.uv_map = "UV"
-        sep = N("ShaderNodeSeparateXYZ"); L_(uvm.outputs[0], sep.inputs[0])
-        if kind == "blobA":
-            fac = N("ShaderNodeMath"); fac.operation = "MULTIPLY_ADD"; fac.inputs[1].default_value = 9.0; fac.inputs[2].default_value = -3.1; fac.use_clamp = True
-            L_(noise(1.3, 4), fac.inputs[0]); alpha = fac.outputs[0]
-        elif kind == "card":
-            cen = N("ShaderNodeVectorMath"); cen.operation = "SUBTRACT"; cen.inputs[1].default_value = (0.5, 0.5, 0)
-            L_(uvm.outputs[0], cen.inputs[0])
-            ln = N("ShaderNodeVectorMath"); ln.operation = "LENGTH"; L_(cen.outputs[0], ln.inputs[0])
-            rad = ln.outputs["Value"]                                                       # 0 centre .. 0.5 edge
-            nz = noise(7.0, 2, "UV")
-            a = N("ShaderNodeMath"); a.operation = "SUBTRACT"; a.inputs[0].default_value = 0.52; L_(rad, a.inputs[1])
-            b2 = N("ShaderNodeMath"); b2.operation = "ADD"; L_(a.outputs[0], b2.inputs[0])
-            nn = N("ShaderNodeMath"); nn.operation = "MULTIPLY_ADD"; nn.inputs[1].default_value = 0.55; nn.inputs[2].default_value = -0.27; L_(nz, nn.inputs[0])
-            L_(nn.outputs[0], b2.inputs[1])
-            fac = N("ShaderNodeMath"); fac.operation = "MULTIPLY"; fac.inputs[1].default_value = 12.0; fac.use_clamp = True; L_(b2.outputs[0], fac.inputs[0])
-            alpha = fac.outputs[0]
-        else:
-            nz1, nz2 = noise(1.6, 3), noise(9.0, 2)
-            s = N("ShaderNodeMath"); s.operation = "SUBTRACT"; s.inputs[0].default_value = 1.08; L_(sep.outputs["X"], s.inputs[1])
-            e1 = N("ShaderNodeMath"); e1.operation = "MULTIPLY_ADD"; e1.inputs[1].default_value = 0.8; L_(nz1, e1.inputs[0]); L_(s.outputs[0], e1.inputs[2])
-            e2 = N("ShaderNodeMath"); e2.operation = "MULTIPLY_ADD"; e2.inputs[1].default_value = 0.5; L_(nz2, e2.inputs[0]); L_(e1.outputs[0], e2.inputs[2])
-            e3 = N("ShaderNodeMath"); e3.operation = "SUBTRACT"; e3.inputs[1].default_value = 0.75; L_(e2.outputs[0], e3.inputs[0])
-            fac = N("ShaderNodeMath"); fac.operation = "MULTIPLY"; fac.inputs[1].default_value = 7.0; fac.use_clamp = True; L_(e3.outputs[0], fac.inputs[0])
-            alpha = fac.outputs[0]
-        src = out.inputs["Surface"].links[0].from_socket
-        tp = N("ShaderNodeBsdfTransparent"); mx = N("ShaderNodeMixShader")
-        L_(alpha, mx.inputs[0]); L_(tp.outputs[0], mx.inputs[1]); L_(src, mx.inputs[2]); L_(mx.outputs[0], out.inputs["Surface"])
-    m.diffuse_color = (*col, 1)
     return m
 
 
-# ------------------------------------------------------------------ terrain analysis and placement
-def blur(a, s):
-    k = np.exp(-0.5 * (np.arange(-3 * int(s), 3 * int(s) + 1) / s) ** 2); k /= k.sum()
-    a = np.apply_along_axis(lambda r: np.convolve(np.pad(r, len(k) // 2, mode="edge"), k, "valid"), 0, a)
-    return np.apply_along_axis(lambda r: np.convolve(np.pad(r, len(k) // 2, mode="edge"), k, "valid"), 1, a)
+def leaf_material(B, name, atlas, col_gain, L, kind="card", trans=0.42):
+    """kind 'card': atlas spray via mesh UV; 'blob': atlas box-projected in object space, partial holes. Translucent lobe lights the leaf from behind."""
+    m = bpy.data.materials.new(name); m.use_nodes = True
+    nt, N, Ln = _nodes(m)
+    bsd = nt.nodes["Principled BSDF"]; out = nt.nodes["Material Output"]
+    bsd.inputs["Roughness"].default_value = 0.62; bsd.inputs["Specular IOR Level"].default_value = 0.12
+    tex = img_node(nt, atlas, "sRGB")
+    if kind == "blob":
+        tc = N("ShaderNodeTexCoord"); mp = N("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (0.9, 0.9, 0.9)
+        Ln(tc.outputs["Object"], mp.inputs["Vector"]); Ln(mp.outputs["Vector"], tex.inputs["Vector"]); tex.projection = "BOX"; tex.projection_blend = 0.3
+    sh = N("ShaderNodeAttribute"); sh.attribute_name = "Shade"
+    sep = N("ShaderNodeSeparateColor"); Ln(sh.outputs["Color"], sep.inputs["Color"])
+    oi = N("ShaderNodeObjectInfo")
+    # tint: random yellower / bluer individual, from instance + per-card randoms
+    fac = N("ShaderNodeMath"); fac.operation = "MULTIPLY_ADD"; fac.inputs[1].default_value = 0.45; fac.use_clamp = True
+    Ln(oi.outputs["Random"], fac.inputs[0]); Ln(sep.outputs["Green"], fac.inputs[2])
+    tint = N("ShaderNodeMix"); tint.data_type = "RGBA"; tint.blend_type = "MULTIPLY"
+    tint.inputs[6].default_value = (1, 1, 1, 1); tint.inputs[7].default_value = (1.35, 1.12, 0.45, 1)
+    Ln(fac.outputs[0], tint.inputs[0])
+    gain = N("ShaderNodeMath"); gain.operation = "MULTIPLY_ADD"; gain.inputs[1].default_value = 0.95; gain.inputs[2].default_value = 0.14 if kind == "card" else 0.3
+    Ln(sep.outputs["Red"], gain.inputs[0])
+    gv = N("ShaderNodeCombineColor")
+    for ch in ("Red", "Green", "Blue"):
+        Ln(gain.outputs[0], gv.inputs[ch])
+    c1 = N("ShaderNodeMix"); c1.data_type = "RGBA"; c1.blend_type = "MULTIPLY"; c1.inputs[0].default_value = 1.0
+    Ln(tex.outputs["Color"], c1.inputs[6]); Ln(gv.outputs[0], c1.inputs[7])
+    c2 = N("ShaderNodeMix"); c2.data_type = "RGBA"; c2.blend_type = "MULTIPLY"; c2.inputs[0].default_value = 1.0
+    Ln(c1.outputs[2], c2.inputs[6]); Ln(tint.outputs[2], c2.inputs[7])
+    c3 = N("ShaderNodeMix"); c3.data_type = "RGBA"; c3.blend_type = "MULTIPLY"; c3.inputs[0].default_value = 1.0
+    c3.inputs[7].default_value = (*col_gain, 1.0); Ln(c2.outputs[2], c3.inputs[6])
+    Ln(c3.outputs[2], bsd.inputs["Base Color"])
+    if kind == "card":
+        nrm = N("ShaderNodeAttribute"); nrm.attribute_name = "Nrm"
+        nm = N("ShaderNodeNormalMap"); nm.space = "OBJECT"; nm.inputs["Strength"].default_value = 1.0
+        Ln(nrm.outputs["Color"], nm.inputs["Color"]); Ln(nm.outputs["Normal"], bsd.inputs["Normal"])
+    tl = N("ShaderNodeBsdfTranslucent")
+    tc2 = N("ShaderNodeMix"); tc2.data_type = "RGBA"; tc2.blend_type = "MULTIPLY"; tc2.inputs[0].default_value = 1.0
+    tc2.inputs[7].default_value = (1.5, 1.25, 0.55, 1.0); Ln(c3.outputs[2], tc2.inputs[6]); Ln(tc2.outputs[2], tl.inputs["Color"])
+    if kind == "card":
+        Ln(nm.outputs["Normal"], tl.inputs["Normal"])
+    mix = N("ShaderNodeMixShader"); mix.inputs[0].default_value = trans
+    Ln(bsd.outputs[0], mix.inputs[1]); Ln(tl.outputs[0], mix.inputs[2])
+    Ln(mix.outputs[0], out.inputs["Surface"])
+    B.hazify(m, L)
+    src = out.inputs["Surface"].links[0].from_socket
+    tp = N("ShaderNodeBsdfTransparent"); mx = N("ShaderNodeMixShader")
+    if kind == "blob":
+        al = N("ShaderNodeMath"); al.operation = "MULTIPLY_ADD"; al.inputs[1].default_value = 1.6; al.inputs[2].default_value = 0.30; al.use_clamp = True
+        Ln(tex.outputs["Alpha"], al.inputs[0]); alpha = al.outputs[0]
+    else:
+        alpha = tex.outputs["Alpha"]
+    Ln(alpha, mx.inputs[0]); Ln(tp.outputs[0], mx.inputs[1]); Ln(src, mx.inputs[2]); Ln(mx.outputs[0], out.inputs["Surface"])
+    m.diffuse_color = (*col_gain, 1.0)
+    return m
 
 
-def smooth_noise(rng, scale, n=6):
-    ph = rng.uniform(0, 6.28, (n, 3)); ang = rng.uniform(0, 6.28, n)
-    k = np.stack([np.cos(ang), np.sin(ang)], 1) * rng.uniform(0.6, 1.4, (n, 1)) * 2 * np.pi / scale
-    return lambda u, v: sum(np.sin(u * k[i, 0] + v * k[i, 1] + ph[i, 0]) for i in range(n)) / n
-
-
-def field_maps(B, room):
-    """Grid (u, v, h, relief vs 70 m / 220 m blur, north-facing factor) used for placement."""
-    du = 8.0
-    us = np.arange(30.0, 1400.0, du); vs = np.arange(-900.0, 900.0, du)
-    U, V = np.meshgrid(us, vs, indexing="ij")
-    h = B.terrain_h(U, V)
-    rel = h - blur(h, 70 / du); ridge = h - blur(h, 220 / du)
-    hu, hv = np.gradient(h, du, axis=0), np.gradient(h, du, axis=1)
-    gl = np.stack([-hu, hv], -1)                                 # room-local (x = x0 - u) gradient
-    Rm = np.array(room.matrix_world.to_3x3())[:2, :2]
-    gw = gl @ Rm.T                                               # world (x east, y north) gradient
-    down = -gw; nrm = np.linalg.norm(down, axis=-1) + 1e-9
-    north = np.clip((down[..., 1] / nrm) * 1.4, -1, 1) * np.clip(nrm / 0.05, 0, 1)   # +1 when the slope faces north and is not flat
-    return dict(us=us, vs=vs, du=du, h=h, rel=rel, ridge=ridge, north=north, slope=np.hypot(hu, hv))
-
-
-def sample(F, name, u, v):
-    iu = np.clip(((np.asarray(u) - F["us"][0]) / F["du"]).astype(int), 0, len(F["us"]) - 1)
-    iv = np.clip(((np.asarray(v) - F["vs"][0]) / F["du"]).astype(int), 0, len(F["vs"]) - 1)
-    return F[name][iu, iv]
-
-
-def poisson(rng, n_try, dmin, accept):
-    """Dart throwing with a cell hash; accept(u, v) -> probability of keeping the candidate."""
-    pts, cell = [], {}
-    for u, v in zip(*accept.cand):
-        p = accept(u, v)
-        if rng.random() > p:
-            continue
-        ci, cj = int(u // dmin), int(v // dmin)
-        if any((ci + a, cj + b) in cell and np.hypot(cell[(ci + a, cj + b)][0] - u, cell[(ci + a, cj + b)][1] - v) < dmin for a in (-1, 0, 1) for b in (-1, 0, 1)):
-            continue
-        cell[(ci, cj)] = (u, v); pts.append((u, v))
-    return pts
-
-
-def stream(F, B):
-    """Thalweg: steepest descent on the 70 m-smoothed terrain from a high start until it enters the vineyard (u < 520) or leaves the grid."""
-    hs = blur(F["h"], 35 / F["du"])
-    gu, gv = np.gradient(hs, F["du"], axis=0), np.gradient(hs, F["du"], axis=1)
-    p = np.array([1250.0, 120.0]); path = [p.copy()]
-    for _ in range(400):
-        i = int(np.clip((p[0] - F["us"][0]) / F["du"], 0, len(F["us"]) - 1)); j = int(np.clip((p[1] - F["vs"][0]) / F["du"], 0, len(F["vs"]) - 1))
-        g = np.array([gu[i, j], gv[i, j]])
-        if np.linalg.norm(g) < 1e-4:
-            break
-        p = p - g / np.linalg.norm(g) * 8.0 + np.array([0.0, 0.8 * math.sin(len(path) * 0.21)])
-        if p[0] < 540 or p[0] > 1390 or abs(p[1]) > 880:
-            break
-        path.append(p.copy())
-    return np.array(path)
-
-
+# ------------------------------------------------------------------ geometry nodes instancing
 def gn_instance(o, coll):
-    """Geometry nodes: instance the variants of coll on the points of o, picking by 'variant', rotating by 'yaw', scaling by 'scale'."""
+    """Instance the variants of `coll` on the points of o: pick by 'variant', Euler (lean_x, lean_y, yaw), scale vector 'sv' (includes mirroring)."""
     ng = bpy.data.node_groups.new(o.name + "_GN", "GeometryNodeTree")
     ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
     ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
@@ -401,132 +189,334 @@ def gn_instance(o, coll):
     ip = N("GeometryNodeInstanceOnPoints"); ip.inputs["Pick Instance"].default_value = True
     def attr(name, ty):
         a = N("GeometryNodeInputNamedAttribute"); a.data_type = ty; a.inputs["Name"].default_value = name; return a.outputs["Attribute"]
-    zero = N("ShaderNodeCombineXYZ"); L(attr("yaw", "FLOAT"), zero.inputs["Z"])
-    rot = N("FunctionNodeEulerToRotation"); L(zero.outputs[0], rot.inputs[0])
-    sc = N("ShaderNodeCombineXYZ")
+    eu = N("ShaderNodeCombineXYZ")
+    sx = N("ShaderNodeSeparateXYZ"); L(attr("rot", "FLOAT_VECTOR"), sx.inputs[0])
     for ax in ("X", "Y", "Z"):
-        L(attr("scale", "FLOAT"), sc.inputs[ax])
+        L(sx.outputs[ax], eu.inputs[ax])
+    rot = N("FunctionNodeEulerToRotation"); L(eu.outputs[0], rot.inputs[0])
     L(gi.outputs[0], ip.inputs["Points"]); L(ci.outputs["Instances"], ip.inputs["Instance"])
-    L(attr("variant", "INT"), ip.inputs["Instance Index"]); L(rot.outputs[0], ip.inputs["Rotation"]); L(sc.outputs[0], ip.inputs["Scale"])
+    L(attr("variant", "INT"), ip.inputs["Instance Index"]); L(rot.outputs[0], ip.inputs["Rotation"]); L(attr("sv", "FLOAT_VECTOR"), ip.inputs["Scale"])
     L(ip.outputs["Instances"], go.inputs[0])
     o.modifiers.new("Trees", "NODES").node_group = ng
 
 
+# ------------------------------------------------------------------ terrain, wood mask
+class Ground:
+    """Room-local helpers on the hills terrain: (u, v) = outward from the window wall, lateral."""
+    def __init__(s, B, room):
+        assert "hills" in sys.modules and hasattr(sys.modules["hills"], "terrain_height"), "--ext hills must run before --ext trees"
+        s.H = sys.modules["hills"]; s.B = B
+        s.x0 = -B.RX / 2 - B.WALL_T
+        s.cu, s.cv = 0.0, 0.0
+        ho = bpy.data.objects["Hills"]
+        n = len(ho.data.vertices); co = np.empty(n * 3, np.float32); ho.data.vertices.foreach_get("co", co); co = co.reshape(-1, 3)
+        cov = np.empty(n * 4, np.float32); ho.data.color_attributes["Cover"].data.foreach_get("color", cov); cov = cov.reshape(-1, 4)
+        u = s.x0 - co[:, 0]
+        keep = (u > 5) & (u < Q["far"] + 300)
+        from scipy.spatial import cKDTree
+        s.kd = cKDTree(np.stack([u[keep], co[keep, 1]], 1)); s.wood_v = cov[keep, 0].astype(np.float32); s.rock_v = cov[keep, 1].astype(np.float32)
+
+    def knoll(s, u0, v0, h, sig):
+        """Raise the Hills mesh and hills.terrain_height by a gaussian bump (modules that run after this one see it); clear the painted wood on it."""
+        ho = bpy.data.objects["Hills"]; me = ho.data; n = len(me.vertices)
+        co = np.empty(n * 3, np.float32); me.vertices.foreach_get("co", co); co = co.reshape(-1, 3)
+        r2 = ((s.x0 - co[:, 0] - u0) ** 2 + (co[:, 1] - v0) ** 2) / sig ** 2
+        m = r2 < 16.0
+        co[m, 2] += (h * np.exp(-r2[m])).astype(np.float32)
+        me.vertices.foreach_set("co", co.ravel()); me.update()
+        cov = me.color_attributes["Cover"]; c = np.empty(n * 4, np.float32); cov.data.foreach_get("color", c); c = c.reshape(-1, 4)
+        c[m, 0] *= np.clip(r2[m] / 2.2, 0, 1).astype(np.float32)
+        cov.data.foreach_set("color", c.ravel())
+        col = me.color_attributes["Col"]; k = np.empty(n * 4, np.float32); col.data.foreach_get("color", k); k = k.reshape(-1, 4)
+        w = np.exp(-r2[m] / 1.8).astype(np.float32)[:, None]                  # meadow grass over the knoll
+        k[m, :3] = k[m, :3] * (1 - w) + np.array([0.060, 0.092, 0.016], np.float32) * w * (0.85 + 0.3 * np.random.default_rng(3).random((int(m.sum()), 1)).astype(np.float32))
+        col.data.foreach_set("color", k.ravel())
+        orig = s.H.terrain_height; x0 = s.x0
+        def terrain_height(x, y, micro=True):
+            x, y = np.asarray(x, float), np.asarray(y, float)
+            return orig(x, y, micro) + h * np.exp(-(((x0 - x - u0) ** 2 + (y - v0) ** 2) / sig ** 2))
+        s.H.terrain_height = terrain_height
+        s.knoll_xy = (u0, v0, sig)
+
+    def build_brow(s, cam=(-1.72, -1.58), eye=1.55, bmin=-75.0, bmax=105.0, db=0.25):
+        """Skyline of the ground from the window camera: brow[b, d] = max elevation angle (deg) of the terrain nearer than d along bearing b."""
+        s.cam, s.eye, s.bmin, s.db = cam, eye, bmin, db
+        s.ds = np.concatenate([np.arange(4.0, 400.0, 2.0), np.arange(400.0, Q["far"] + 300.0, 10.0)])
+        s.bs = np.arange(bmin, bmax + db, db)
+        BB, DD = np.meshgrid(s.bs, s.ds, indexing="ij")
+        Z = s.z(cam[0] + DD * np.cos(np.radians(BB)), cam[1] + DD * np.sin(np.radians(BB)))
+        s.brow = np.maximum.accumulate(np.degrees(np.arctan2(Z - eye, DD)), axis=1)
+
+    def visible(s, u, v, height, margin=0.5):
+        """True where the top of an object `height` m tall at (u, v) clears the nearer ground skyline (margin deg)."""
+        u, v = np.asarray(u, float), np.asarray(v, float)
+        d = np.hypot(u - s.cam[0], v - s.cam[1]); b = np.degrees(np.arctan2(v - s.cam[1], u - s.cam[0]))
+        ib = np.clip(np.round((b - s.bmin) / s.db).astype(int), 0, len(s.bs) - 1)
+        idd = np.clip(np.searchsorted(s.ds, d) - 1, 0, len(s.ds) - 1)
+        return (np.degrees(np.arctan2(s.z(u, v) + height - s.eye, d)) > s.brow[ib, idd] + margin) & (b > s.bmin) & (b < s.bmin + s.db * (len(s.bs) - 1))
+
+    def z(s, u, v):
+        return s.H.terrain_height(s.x0 - np.asarray(u, float), np.asarray(v, float), micro=False)
+
+    def wood(s, u, v):
+        _, i = s.kd.query(np.stack([np.ravel(u), np.ravel(v)], 1)); return s.wood_v[i].reshape(np.shape(u))
+
+    def slope(s, u, v, d=6.0):
+        u, v = np.asarray(u, float), np.asarray(v, float)
+        gu = (s.z(u + d, v) - s.z(u - d, v)) / (2 * d); gv = (s.z(u, v + d) - s.z(u, v - d)) / (2 * d)
+        return np.hypot(gu, gv), gu, gv
+
+    def south(s, u, v):
+        sl_, south = s.H.slope_aspect(s.x0 - np.asarray(u, float), np.asarray(v, float)); return south
+
+    def rel(s, u, v, d=60.0):
+        z0 = s.z(u, v); zn = np.mean([s.z(u + d * np.cos(a), v + d * np.sin(a)) for a in np.arange(0, 6.28, 1.0472)], axis=0)
+        return z0 - zn
+
+
+def blocked(u, v, B):
+    """True where trees must stay out: vineyard parcels, cedar knoll, ridge village, house meadow."""
+    u, v = np.asarray(u, float), np.asarray(v, float)
+    bad = (u < 42) | (np.hypot(u - CEDAR_UV[0], v - CEDAR_UV[1]) < 70.0) | (np.hypot(u - VILLAGE[0], v - VILLAGE[1]) < VILLAGE[2])
+    for (cu, cv, a, b, head) in VINE_PARCELS:
+        h = math.radians(head); du, dv = u - cu, v - cv
+        al = du * math.cos(h) + dv * math.sin(h); be = -du * math.sin(h) + dv * math.cos(h)
+        bad |= (al / (a * 1.05 + 8)) ** 2 + (be / (b * 1.05 + 8)) ** 2 < 1.0
+    return bad
+
+
+def bearing(u, v, cam=(-3.15, 0.45)):
+    return np.degrees(np.arctan2(np.asarray(v) - cam[1], np.asarray(u) - cam[0]))
+
+
+def poisson(rng, U, V, rmin):
+    """Greedy blue-noise thinning: points in the given order are kept if no kept point is within rmin(u, v)."""
+    cell, keep = {}, []
+    for i, (u, v) in enumerate(zip(U, V)):
+        d = float(rmin[i]); ci, cj = int(u // d), int(v // d)
+        ok = True
+        for a in (-1, 0, 1):
+            for b in (-1, 0, 1):
+                for (pu, pv, pd) in cell.get((ci + a, cj + b), ()):
+                    if (pu - u) ** 2 + (pv - v) ** 2 < (0.5 * (d + pd)) ** 2:
+                        ok = False; break
+                if not ok:
+                    break
+            if not ok:
+                break
+        if ok:
+            cell.setdefault((ci, cj), []).append((u, v, d)); keep.append(i)
+    return np.array(keep, int)
+
+
+def stream_paths(G, rng, n=3):
+    """Steepest-descent thalwegs from high points in the view cone to the lowest ground; each >= 350 m."""
+    du = 14.0
+    us = np.arange(60.0, 2400.0, du); vs = np.arange(-1800.0, 2200.0, du)
+    UU, VV = np.meshgrid(us, vs, indexing="ij")
+    ok = (bearing(UU, VV) > CONE[0]) & (bearing(UU, VV) < CONE[1])
+    Z = G.z(UU, VV)
+    from scipy.ndimage import gaussian_filter
+    Zs = gaussian_filter(Z, 2.0)
+    gu, gv = np.gradient(Zs, du, axis=0), np.gradient(Zs, du, axis=1)
+    paths = []
+    tries = 0
+    while len(paths) < n and tries < 400:
+        tries += 1
+        r = rng.uniform(380, 1100); th = math.radians(rng.uniform(24, 56))
+        p = np.array([r * math.cos(th) - 1.7, r * math.sin(th) - 1.6])
+        pts = [p.copy()]; vel = np.zeros(2)
+        for _ in range(400):
+            i = int(np.clip((p[0] - us[0]) / du, 0, len(us) - 1)); j = int(np.clip((p[1] - vs[0]) / du, 0, len(vs) - 1))
+            g = np.array([gu[i, j], gv[i, j]]); ng = np.linalg.norm(g)
+            if ng < 2e-3:
+                break
+            vel = 0.7 * vel + 0.3 * (-g / ng)
+            p = p - 0.0 + vel / np.linalg.norm(vel) * 9.0
+            if p[0] < 60 or p[0] > 2300 or abs(p[1]) > 1700 or not (CONE[0] < bearing(p[0], p[1]) < CONE[1]):
+                break
+            pts.append(p.copy())
+        pts = np.array(pts)
+        if len(pts) > 40 and all(np.linalg.norm(pts[0] - q[0]) > 250 for q in paths) and G.visible(pts[:, 0], pts[:, 1], 20.0).mean() > 0.5:
+            paths.append(pts)
+    return paths
+
+
+# ------------------------------------------------------------------ apply
 def apply(B, room, el, az):
     import time as _t
     t0 = _t.time()
     bpy.context.view_layer.update()
-    gone = [o for o in bpy.data.objects if o.name.startswith(("Cedar", "Tree_", "TreeProto_"))]
-    assert gone, "expected the built-in cedar and scatter_trees objects to replace"
-    for o in gone:
+    for o in [o for o in bpy.data.objects if o.name.startswith(("Cedar", "Tree_", "TreeProto_"))]:
         bpy.data.objects.remove(o, do_unlink=True)
     rng = np.random.default_rng(2026)
-    x0 = -B.RX / 2 - B.WALL_T
-    cp = [float(t) for t in os.environ["CAM_POSE"].split(",")] if os.environ.get("CAM_POSE") else list(B.CAM_POSE_DEFAULT)
-    cam_u, cam_v = x0 - cp[0], cp[1]
-    F = field_maps(B, room)
+    G = Ground(B, room); x0 = G.x0
+    cu0, cv0 = (float(t_) for t_ in os.environ.get("CEDAR_UV", f"{CEDAR_UV[0]},{CEDAR_UV[1]}").split(","))
+    G.knoll(cu0, cv0, *KNOLL)
+    G.build_brow()
+    L_HAZE = float(os.environ.get("HILLS_HAZE_L", 50000.0))
+    NV = Q["NV"]
 
-    # ---- prototypes
-    mats = {}
-    for k, sp in SP.items():
-        mats[k] = (material(B, f"TreeLeaf_{k}_blob", sp["col"], "blob"), material(B, f"TreeLeaf_{k}_card", sp["col"], "card"), material(B, f"TreeLeaf_{k}_blobA", sp["col"], "blobA"))
-    bark = material(B, "TreeBark", (0.075, 0.058, 0.045), "bark")
-    protos = {k: [build_tree(B, sp, np.random.default_rng(100 + 10 * i + j), f"Tree_{k}{j}") for j in range(NV)] for i, (k, sp) in enumerate(SP.items())}
-    cedar = build_cedar(B, np.random.default_rng(11), 25.0)
-    cm = material(B, "CedarHero_pad", (0.010, 0.040, 0.058), "pad")
-    cb = material(B, "CedarHero_bark", (0.06, 0.045, 0.035), "bark")
+    # ---- textures / materials
+    heights = {k: bark_height(B, BARK[k][0]) for k in BARK}
+    barkm = {k: bark_material(B, f"TreeBark_{k}", BARK[k][0], BARK[k][2], L_HAZE) for k in BARK}
+    leafm = {}
+    for k in ("oak", "hornbeam", "poplar", "hazel", "walnut", "hedge"):
+        at = LT.atlas(k, Q["leaf_tile"])
+        ac = LT.atlas(k + "_clump", Q["leaf_tile"])
+        leafm[k] = (leaf_material(B, f"TreeLeaf_{k}", at, (0.80, 0.85, 0.80), L_HAZE), leaf_material(B, f"TreeBlob_{k}", ac, (0.55, 0.60, 0.55), L_HAZE, "blob"),
+                    leaf_material(B, f"TreeClump_{k}", ac, (0.80, 0.85, 0.80), L_HAZE))
+    cat = LT.atlas("cedar", Q["cedar_tile"])
+    cedar_leaf = leaf_material(B, "CedarNeedles", cat, (0.62, 0.70, 0.74), L_HAZE, trans=0.32)
+    cedar_blob = leaf_material(B, "CedarCore", cat, (0.30, 0.35, 0.35), L_HAZE, "blob", trans=0.2)
 
-    # ---- placement: list of (species, u, v, scale)
+    # ---- prototypes (skeleton variants x LODs)
+    qual = dict(bark_amp=Q["bark_amp"], ring0=Q["ring0"], ring1=Q["ring1"], leaf_mult=Q["leaf_mult"])
+    protos = {}
+    for si, (k, sp) in enumerate(TG.SP.items()):
+        protos[k] = []
+        for j in range(NV):
+            r_ = np.random.default_rng(1000 + 37 * si + j)
+            accs = TG.build_tree(sp, r_, (0, 1, 2), qual, heights[sp["bark"]], BARK[sp["bark"]][1])
+            ms = {lod: to_mesh(f"Tree_{k}{j}_{lod}", a) for lod, a in accs.items()}
+            for lod, me in ms.items():
+                me.materials.append(barkm[sp["bark"]]); me.materials.append(leafm[k][0]); me.materials.append(leafm[k][1]); me.materials.append(leafm[k][2])
+            protos[k].append(ms)
+    print(f"trees: prototypes {_t.time() - t0:.1f}s", flush=True)
+
+    # ---- placement: (species, u, v, scale)
     items = []
-    ridge_k = lambda u, v: float(np.clip(1.0 - (sample(F, "ridge", u, v) - 2.0) / 8.0, 0.05, 1.0)) * float(np.exp(-(u / 1000.0) ** 2))
-    wn = smooth_noise(rng, 260.0); wn2 = smooth_noise(rng, 90.0)
-    cu, cv = np.meshgrid(np.arange(40.0, 1330.0, 9.0), np.arange(-860.0, 860.0, 9.0), indexing="ij")
-    cu = (cu + rng.uniform(-4, 4, cu.shape)).ravel(); cv = (cv + rng.uniform(-4, 4, cv.shape)).ravel()
-    sel = rng.permutation(len(cu)); cu, cv = cu[sel], cv[sel]
+    cone_r = np.sqrt(rng.uniform(70.0 ** 2, Q["far"] ** 2, 600000)); cone_t = rng.uniform(CONE[0], CONE[1], 600000)
+    # the camera sits ~3 m behind the wall; sample polar around it, thinning with distance (more trees close in)
+    cu_ = cone_r * np.cos(np.radians(cone_t)) - 3.15; cv_ = cone_r * np.sin(np.radians(cone_t)) + 0.45
+    sp_r = np.clip(8.0 + cone_r / 260.0, 8.0, 17.0) * Q["dens"] ** -0.5          # crown spacing grows from 8 to 17 m
+    w = G.wood(cu_, cv_)
+    p_acc = np.clip((w - 0.30) / 0.45, 0, 1) ** 1.2
+    vis14 = G.visible(cu_, cv_, 14.0)
+    for lo, hi in ((60, 150), (150, 300), (300, 600), (600, 1200), (1200, 2600), (2600, 4000)):
+        mm = (cone_r >= lo) & (cone_r < hi)
+        print(f"trees: visible (14 m trees) {lo}-{hi} m: {vis14[mm].mean() if mm.any() else float('nan'):.2f}  wood candidates {int((mm & (p_acc > 0.1)).sum())}", flush=True)
+    keep = (rng.random(len(cu_)) < p_acc) & ~blocked(cu_, cv_, B) & vis14
+    cu_, cv_, sp_r, cone_r = cu_[keep], cv_[keep], sp_r[keep], cone_r[keep]
+    order = np.argsort(cone_r + rng.normal(0, 40, len(cone_r)))               # near first: they win the blue-noise competition
+    cu_, cv_, sp_r = cu_[order], cv_[order], sp_r[order]
+    kp = poisson(rng, cu_, cv_, sp_r * 0.95)
+    wu, wv = cu_[kp], cv_[kp]
+    rel = G.rel(wu, wv); south = G.south(wu, wv); sl = G.slope(wu, wv)[0]
+    for i in range(len(wu)):
+        valley = rel[i] < -2.0
+        k = "hornbeam" if (valley and rng.random() < 0.6) or (south[i] < -0.2 and rng.random() < 0.45) or rng.random() < 0.25 else "oak"
+        sc = rng.lognormal(0.0, 0.16) * (1.15 if valley else 1.0) * (0.85 if south[i] > 0.3 else 1.0)
+        items.append((k, wu[i], wv[i], float(np.clip(sc, 0.55, 1.5))))
+    n_wood = len(items)
 
-    def wood_p(u, v):
-        if B.in_vine(u, v) or B.row_rho(u, v) < 45.0 or u < 70:
-            return 0.0
-        fl = max(0.0, -float(sample(F, "rel", u, v)) / 3.0)                     # valley floor
-        no = max(0.0, float(sample(F, "north", u, v)))                           # north-facing slope
-        patch = 0.5 + 0.5 * wn(u, v) * 1.6 + 0.5 * wn2(u, v)
-        d = np.clip((patch - 0.35) * 2.2, 0, 1) * min(1.0, 0.18 + 1.2 * fl + 0.9 * no)
-        return float(d * ridge_k(u, v) * 0.95)
-    wood_p.cand = (cu, cv)
-    wood = poisson(rng, 0, 9.0, wood_p)
-    for (u, v) in wood:
-        fl = float(sample(F, "rel", u, v)); no = float(sample(F, "north", u, v))
-        k = "hornbeam" if (fl < -1.5 and rng.random() < 0.6) or rng.random() < 0.3 else "oak"
-        items.append((k, u, v, rng.uniform(0.7, 1.15) * (0.75 if no < 0 else 1.0)))
-
-    # Lombardy poplars along the stream, both banks
-    sp_ = stream(F, B)
-    assert len(sp_) > 10, f"stream too short: {len(sp_)}"
-    if True:
+    # Lombardy poplars on both banks of the streams
+    sps = stream_paths(G, rng)
+    assert sps, "no stream found"
+    for sp_ in sps:
         seg = np.hypot(*np.diff(sp_, axis=0).T); s_ = np.concatenate([[0], np.cumsum(seg)])
-        for s in np.arange(0, s_[-1], 8.0):
-            i = min(np.searchsorted(s_, s), len(sp_) - 2); t = sp_[i + 1] - sp_[i]; t = t / (np.linalg.norm(t) + 1e-9); n = np.array([-t[1], t[0]])
+        for s in np.arange(0, s_[-1], 8.5):
+            i = min(np.searchsorted(s_, s), len(sp_) - 2); t = sp_[i + 1] - sp_[i]; t = t / (np.linalg.norm(t) + 1e-9); nn = np.array([-t[1], t[0]])
             for side in (-1, 1):
-                if rng.random() < 0.8:
-                    q = sp_[i] + n * side * rng.uniform(5.0, 8.0) + t * rng.uniform(-2, 2)
-                    if not B.in_vine(q[0], q[1]):
-                        items.append(("poplar", q[0], q[1], rng.uniform(0.8, 1.1)))
-    # hazelnut orchards: 5 x 5 m grids on gentle ground beyond the vineyard
-    orch = []
-    for (u0, v0, nu_, nv_, rot) in ((580, -210, 22, 16, 0.0), (640, 130, 18, 22, 0.25), (760, -60, 26, 14, -0.15), (560, 330, 16, 18, 0.4)):
-        ca, sa = math.cos(rot), math.sin(rot)
-        for i in range(nu_):
-            for j in range(nv_):
-                a, b = i * 5.0, j * 5.0
-                u, v = u0 + a * ca - b * sa, v0 + a * sa + b * ca
-                if B.in_vine(u, v) or sample(F, "slope", u, v) > 0.14:
-                    continue
-                orch.append(("hazel", u + rng.normal(0, 0.25), v + rng.normal(0, 0.25), rng.uniform(0.9, 1.1)))
-    items += orch
-    # walnuts by the house (the room is the farm house) and hedgerows on field edges
-    items += [("walnut", 62.0, -30.0, 1.0), ("walnut", 84.0, 12.0, 0.9)]
-    def hedge(p0, p1, step=4.5, tall_every=11, mul=1.0):
-        p0, p1 = np.array(p0, float), np.array(p1, float); L = np.linalg.norm(p1 - p0); d = (p1 - p0) / L
-        for i, s in enumerate(np.arange(0, L, step)):
-            if rng.random() < 0.12:
-                continue                                                         # gaps
-            q = p0 + d * s + np.array([-d[1], d[0]]) * rng.normal(0, 0.7)
-            if B.row_rho(q[0], q[1]) < 35:
-                continue
-            items.append(("oak" if i % tall_every == 5 else "hedge", q[0], q[1], rng.uniform(0.35, 0.5) if i % tall_every == 5 else rng.uniform(0.8, 1.3) * mul))
-    hedge((38, -330), (38, -70), 6.0, 10 ** 6, 0.55); hedge((38, 90), (38, 300), 6.0, 10 ** 6, 0.55)                      # meadow edge in front of the vines
-    hedge((518, -400), (518, 360)); hedge((300, -418), (520, -418)); hedge((300, 378), (520, 378))
-    for k_ in range(-3, 4):                                                       # field boundaries parallel to the rows
-        c = np.array([300.0, 0.0]) + 95.0 * k_ * np.array([-B.ROW_D[1], B.ROW_D[0]])
-        a, b = c - 260 * np.array(B.ROW_D), c + 260 * np.array(B.ROW_D)
-        hedge(a, b, 5.0)
-    items = [it for it in items if 30 < it[1] < 1380 and abs(it[2]) < 900]
+                if rng.random() < 0.82:
+                    q = sp_[i] + nn * side * rng.uniform(5.0, 9.0) + t * rng.uniform(-2.5, 2.5)
+                    if not blocked(q[0], q[1], B) and G.visible(q[0], q[1], 20.0):
+                        items.append(("poplar", q[0], q[1], rng.uniform(0.75, 1.15)))
+    n_pop = len(items) - n_wood
+    for sp_ in sps:
+        print(f"trees: stream {len(sp_)} pts from (u,v)=({sp_[0, 0]:.0f},{sp_[0, 1]:.0f}) to ({sp_[-1, 0]:.0f},{sp_[-1, 1]:.0f}) bearing {bearing(sp_[0, 0] + 1.7, sp_[0, 1] + 1.6):.0f}..{bearing(sp_[-1, 0] + 1.7, sp_[-1, 1] + 1.6):.0f}", flush=True)
 
-    # ---- instances: one geometry-nodes "instance on points" object per (species, LOD); variants live in a hidden collection
+    # hazelnut orchards: 5 x 5 m grids on gentle, non-wooded, not-south-facing ground
+    orch = []; fail = {}
+    tries = 0
+    while len(orch) < 9 and tries < 6000:
+        tries += 1
+        r = rng.uniform(230, 1300); th = math.radians(rng.uniform(16, 60))
+        u0, v0 = r * math.cos(th) - 1.7, r * math.sin(th) - 1.6
+        rot = rng.uniform(-0.6, 0.6); nu_, nv_ = int(rng.integers(12, 30)), int(rng.integers(10, 22))
+        ca, sa = math.cos(rot), math.sin(rot)
+        ii, jj = np.meshgrid(np.arange(nu_), np.arange(nv_), indexing="ij")
+        U = u0 + ii.ravel() * 5.0 * ca - jj.ravel() * 5.0 * sa; V = v0 + ii.ravel() * 5.0 * sa + jj.ravel() * 5.0 * ca
+        why = "hidden" if G.visible(U, V, 4.0, 0.2).mean() < 0.65 else "blocked" if blocked(U, V, B).any() else "wood" if G.wood(U, V).max() > 0.45 else "slope" if G.slope(U, V)[0].max() > 0.22 else "south" if G.south(U, V).mean() > 0.6 else None
+        fail[why] = fail.get(why, 0) + 1
+        if why:
+            continue
+        if any(np.hypot(u0 - o[0], v0 - o[1]) < 140 for o in orch):
+            continue
+        if any(np.min(np.hypot(sp_[:, 0] - u0, sp_[:, 1] - v0)) < 40 for sp_ in sps):
+            continue
+        orch.append((u0, v0, U, V))
+    assert len(orch) >= 3, f"only {len(orch)} orchard sites {fail}"
+    for (_, _, U, V) in orch:
+        vm = G.visible(U, V, 4.0, 0.2)
+        for u, v in zip(U[vm], V[vm]):
+            items.append(("hazel", u + rng.normal(0, 0.25), v + rng.normal(0, 0.25), rng.uniform(0.85, 1.15) * rng.choice([1.0, 1.0, 0.8])))
+    n_haz = len(items) - n_wood - n_pop
+    for (u0, v0, U, V) in orch:
+        print(f"trees: orchard at (u,v)=({u0:.0f},{v0:.0f}) d {math.hypot(u0 + 1.7, v0 + 1.6):.0f} m bearing {bearing(u0 + 1.7, v0 + 1.6):.0f}  {len(U)} trees", flush=True)
+
+    # walnuts by the house and hedgerows along contour field boundaries and the meadow edge
+    items += [("walnut", cu0 + 14.0, cv0 + 19.0, 1.0), ("walnut", cu0 - 8.0, cv0 + 27.0, 0.88)]      # farmstead walnuts on the cedar knoll, right of the cedar
+    def hedge_line(p0, d0, length, curl, step=4.6, standard_every=11):
+        p = np.array(p0, float); d = np.array(d0, float)
+        for i in range(int(length / step)):
+            if rng.random() < 0.10:
+                p = p + d * step; continue                                       # gaps
+            if not blocked(p[0], p[1], B) and CONE[0] < bearing(p[0], p[1]) < CONE[1] and 50 < p[0] < 2200 and G.visible(p[0], p[1], 4.0):
+                if i % standard_every == 5:
+                    items.append((rng.choice(["oak", "hornbeam"]), p[0], p[1], rng.uniform(0.40, 0.58)))
+                else:
+                    items.append(("hedge", p[0] + rng.normal(0, 0.4), p[1] + rng.normal(0, 0.4), rng.uniform(0.8, 1.3)))
+            p = p + d * step
+            sl, gu, gv = G.slope(p[0], p[1])                                     # follow the contour (perpendicular to the fall line)
+            cd = np.array([-gv, gu]) / max(float(np.hypot(gu, gv)), 1e-6)
+            if np.dot(cd, d) < 0:
+                cd = -cd
+            d = (d + 0.25 * (cd if float(sl) > 0.03 else d) + rng.normal(0, curl, 2)); d /= np.linalg.norm(d)
+    n_h0 = len(items)
+    for k_ in range(60):
+        r = rng.uniform(220, 1200); th = math.radians(rng.uniform(10, 62))
+        hedge_line((r * math.cos(th) - 1.7, r * math.sin(th) - 1.6), (math.cos(rng.uniform(0, 6.3)), math.sin(rng.uniform(0, 6.3))), rng.uniform(140, 420), 0.05)
+    for (a, b) in (((48.0, -330.0), (48.0, -70.0)), ((48.0, 90.0), (48.0, 300.0))):                # meadow edge in front of the vines
+        hedge_line(a, (0.0, 1.0), b[1] - a[1], 0.0, 6.0, 10 ** 6)
+    n_hedge = len(items) - n_h0
+    assert len(items) > 1500, len(items)
+
+    # ---- instances: one geometry-nodes "instance on points" object per (species, LOD)
+    cam_u, cam_v = -3.15, 0.45
     pts = {}
     for idx, (k, u, v, sc) in enumerate(items):
         d = math.hypot(u - cam_u, v - cam_v)
-        lod = 0 if d < LOD_D[0] else (1 if d < LOD_D[1] else 2)
-        z = float(B.terrain_h(u, v)) - 0.2 * sc
-        pts.setdefault((k, lod), []).append((x0 - u, v, z, rng.uniform(0, 6.283), sc, idx % NV))
-    n = {0: 0, 1: 0, 2: 0}; per = {}
+        lod = 0 if d < Q["lod"][0] else (1 if d < Q["lod"][1] else 2)
+        z = float(G.z(u, v)) - 0.25 * sc
+        lean = rng.normal(0, 0.035 if k != "hedge" else 0.02, 2) * (1.6 if k in ("oak", "walnut") else 1.0)
+        asp = np.exp(rng.normal(0, 0.06, 2)); sgn = rng.choice([-1.0, 1.0])
+        sv = (sc * asp[0] * sgn, sc * asp[0] * asp[1] / asp[0] * 1.0, sc * np.exp(rng.normal(0, 0.05)))
+        pts.setdefault((k, lod), []).append((x0 - u, v, z, lean[0], lean[1], rng.uniform(0, 6.2832), *sv, int(rng.integers(0, NV))))
+    n = {0: 0, 1: 0, 2: 0}
     for (k, lod), P in pts.items():
-        coll = bpy.data.collections.new(f"TreeVariants_{k}_{lod}")      # not linked to the scene: only the node group instances it
+        P = np.array(P, np.float32)
+        assert np.isfinite(P).all() and (np.abs(P[:, 6:9]) > 0.2).all() and (np.abs(P[:, 6:9]) < 2.5).all(), (k, lod)
+        coll = bpy.data.collections.new(f"TreeVariants_{k}_{lod}")                    # not linked to the scene: only the node group instances it
         for j in range(NV):
-            me = protos[k][j][lod]
-            me.materials.append(bark); me.materials.append(mats[k][(1, 2, 0)[lod]])
-            coll.objects.link(bpy.data.objects.new(f"TreeVar_{k}{j}_{lod}", me))
+            coll.objects.link(bpy.data.objects.new(f"TreeVar_{k}{j}_{lod}", protos[k][j][lod]))
         pm = bpy.data.meshes.new(f"TreePts_{k}_{lod}")
-        pm.from_pydata([p[:3] for p in P], [], [])
-        for nm_, ty, col in (("yaw", "FLOAT", 3), ("scale", "FLOAT", 4), ("variant", "INT", 5)):
-            at = pm.attributes.new(nm_, ty, "POINT"); at.data.foreach_set("value", np.array([p[col] for p in P], np.float32 if ty == "FLOAT" else np.int32))
+        pm.vertices.add(len(P)); pm.vertices.foreach_set("co", P[:, :3].ravel())
+        at = pm.attributes.new("rot", "FLOAT_VECTOR", "POINT"); at.data.foreach_set("vector", P[:, [3, 4, 5]].ravel())
+        at = pm.attributes.new("sv", "FLOAT_VECTOR", "POINT"); at.data.foreach_set("vector", P[:, 6:9].ravel())
+        at = pm.attributes.new("variant", "INT", "POINT"); at.data.foreach_set("value", P[:, 9].astype(np.int32))
         o = B.new_obj(f"Tree_{k}_{lod}", pm, room)
         gn_instance(o, coll)
-        n[lod] += len(P); per[k] = per.get(k, 0) + len(P)
+        n[lod] += len(P)
+
     # ---- hero cedar on the crest
-    u, v = B.CRATE_U, B.CRATE_V
-    z = float(B.terrain_h(u, v, dip=False)) - 0.3
-    o = B.new_obj("CedarHero", cedar, room, (x0 - u, v, z), (0, 0, 0.7))
-    cedar.materials.append(cb); cedar.materials.append(cm)
-    assert sum(n.values()) > 800, n
-    print(f"trees: {sum(n.values())} instances LOD0/1/2 = {n[0]}/{n[1]}/{n[2]}  {per}  + hero cedar, {_t.time() - t0:.1f}s")
+    u, v = cu0, cv0
+    z = float(G.z(u, v)) - 0.4
+    acc = TG.build_cedar(np.random.default_rng(11), 25.0, qual | dict(cedar_card=Q["cedar_card"], cedar_dens=Q["cedar_dens"]), heights["cedar"], BARK["cedar"][1])
+    Vc = np.concatenate(acc.V)
+    assert 23.0 < Vc[:, 2].max() < 27.5 and np.isfinite(Vc).all(), (Vc[:, 2].max(), "hero cedar height")
+    me = to_mesh("CedarHero", acc)
+    me.materials.append(barkm["cedar"]); me.materials.append(cedar_leaf); me.materials.append(cedar_blob)
+    B.new_obj("CedarHero", me, room, (x0 - u, v, z), (0, 0, 0.7))
+    print(f"trees: {sum(n.values())} instances LOD0/1/2 = {n[0]}/{n[1]}/{n[2]}  woods {n_wood} poplars {n_pop} hazel {n_haz} ({len(orch)} orchards) hedge {n_hedge}"
+          f"  + hero cedar {len(me.polygons)} quads, {_t.time() - t0:.1f}s [{QUALITY}]")
