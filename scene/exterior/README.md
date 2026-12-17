@@ -6,6 +6,18 @@ One file per component, each with `apply(B, room, el, az)`:
 A module may delete or replace built-in objects; say so in its docstring.
 Order matters: ground/terrain first, then vegetation, then distant features.
 
+## settlements.py (`--ext settlements`, `EXT_QUALITY=preview|final`)
+Village (needs `--ext hills` first; ground is `hills.terrain_height`), cascine, contour-following roads with retaining walls, pilone, poles. Facades: shutters, balconies, chimneys, aerials, laundry. Walls, roofs and brick are photo textures multiplied into the vertex colours; geometry is
+displaced by smooth position noise (out-of-plumb walls, wavy eaves), roof ridges sag, coppi rows are separate bumped strips.
+Roads, windows, glass and the ridge-mound ground colours are procedural (no good CC0 asset fits at 2 km).
+`EXT_QUALITY=final`: 0.4 m coppi rows, 18-segment ridges, full detail on every cascina, 4k textures + displacement maps,
+true displacement on the ridge mound with a 2x finer grid, 40 ciabot, 3x cypresses.
+
+| Asset | Source | Licence | Used for |
+|---|---|---|---|
+| plastered_wall_02 | Poly Haven | CC0 | house, church, castle walls |
+| roof_tiles | Poly Haven | CC0 | coppi roofs |
+| red_brick | Poly Haven | CC0 | bell tower, barn walls and pillars |
 ## hills.py (`--ext hills`)
 Landform, far layers, Alps. See its docstring for what it replaces. `EXT_QUALITY=final` (default `preview`): 2.5x denser mesh (0.04 deg columns, half radial step), 4k scans, 3x micro-relief amplitude, true Cycles displacement (material displacement BOTH). Preview stays under 3 min on CPU.
 Assets: DEM from AWS Terrain Tiles (public dataset, mixed open sources incl. SRTM/EU-DEM; attribution per https://github.com/tilezen/joerd/blob/master/docs/attribution.md). Ground photo scans from Poly Haven, CC0: `aerial_grass_rock` (meadow/fields), `forest_floor` (woods). No satellite colour is draped yet: Sentinel-2 reachability on *.amazonaws.com was not tested.
@@ -25,3 +37,21 @@ Assets: DEM from AWS Terrain Tiles (public dataset, mixed open sources incl. SRT
 - Vertical band fix (sky.py): the three nested SkyHaze boxes shared coincident side/far faces, and Cycles' overlapping-volume stack then produced azimuth sectors (bisected: fog off -> clean; portals/glass/SunFog off -> still banded; unequal footprints -> clean). Haze is now extinction + emission (colour = sampled horizon sky in the view direction), so it is noise-free. Plug-in API for cloud modules: `sky.SKY` (sun_dir, sun_color, horizon_rgb, world, ext_sun); clouds belong in front of the world shader; keep `SKY_CLOUDS` off.
 - Shadows (20:30): SunExt x4.8, world fill 0 outside, blue SkyFillExt, Terrain albedo x0.5 -> measured lit:shadow ~3.2:1 on the foreground (shadow/lit linear 0.31), shadows cooler than lit but still olive. Day (15:00) keeps the room-sun strength and full albedo.
 - Module order: put `sky` FIRST in `--ext` (it wraps build_sky/build_clouds/hazify and needs to see later modules' materials; names starting terrain/vine/tree/alps/ground/cedar/meadow/hill/village/settle/grass/house are lit by SunExt, others by bbox beyond the window wall).
+
+## meadow.py
+`--ext meadow`; `EXT_QUALITY=preview|final` (default preview, ~1.5-2 min CPU at 1440 px; final ~2 min at 1000 px with 2.5x density, scans and displacement, see the module docstring).
+
+Assets (all CC0, Poly Haven):
+- Plants (preview 1k, final 4k blends, via `fetch.fetch_model`): `grass_medium_01` (green and, with Dead Amount = 1, dry clumps), `weed_plant_02`. Near field out to 9 m (preview) / 22 m (final).
+- Textures, **final only**, fetched by `fetch_tex` in meadow.py (8k where the asset has it, else 4k): `old_sandstone_02` (sill, 8k), `gravel_ground_01` (yard, 8k), `dry_ground_rocks` (track, ground), `sandstone_blocks_08` (plinth).
+- Procedural (no scan used): mid / far grass cards, seed heads (rye, brome, dactylis, avena styles), chicory, poppy capsules, Queen Anne's lace, geranium + terracotta pot, fence, barrow, wall-stone shapes.
+- Not done: scanned flowers (Poly Haven has none for chicory / poppy / Queen Anne's lace); the volume haze is left to the sky module.
+
+## aerial.py (`--ext ...,aerial`, must be last)
+Aerial perspective and exterior exposure for everything outside the window wall (objects and instances, found by room-local bounding box).
+- Haze: Beer-Lambert, V = 18 km at camera height, exponential haze density with height (`AERIAL_HS`, default 1000 m), exact optical depth along the ray. Level rays: T = 0.71 / 0.34 / 0.11 at 1.6 / 5 / 10 km. In-scatter = horizon sky colour in the view direction (same Sky Texture as the world) (its aerosol term warms it towards the sun; no extra aureole, which made far ridges brighter than the sky).
+- Exposure: exterior, sky (camera rays) and sun disc x`AERIAL_GAIN` (default 2 = +1 stop) for camera rays and rays through the glass only; room lighting is unchanged. AgX tone mapping as before.
+- Shader node group, not a compositor Z mix: Z/mist hold the window glass in final renders, so there is no exterior depth to mix on; the group adds ~35 scalar nodes per exterior shader and no rays or passes.
+- Replaces every `B.hazify` mix (stripped) and the `--atmos` AtmosHaze volume. Clouds (volumes) get neither haze nor gain.
+- Self-test: `python scene/exterior/aerial.py` renders the transmittance group on planes at 1.6 / 5 / 10 km and asserts it matches within 0.01.
+- Known conflict (not aerial): `vineyard` cannot run after `hills` (it needs the built-in `VineRows` that hills deletes, and seats vines on the built-in terrain).
