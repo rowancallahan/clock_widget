@@ -721,7 +721,23 @@ def build_sky(el, az):
     sk.sun_direction = sun_vec(max(el, -3), az)
     sk.air_density, sk.aerosol_density, sk.ozone_density = 3.0, 0.3, 1.5
     bg = nt.nodes.new("ShaderNodeBackground")
-    nt.links.new(sk.outputs[0], bg.inputs[0])
+    # deepen the blue with elevation (clear Italian summer sky), keep a pale haze at the horizon
+    tcw = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    mrw = nt.nodes.new("ShaderNodeMapRange"); mrw.inputs["From Min"].default_value = 0.02; mrw.inputs["From Max"].default_value = 0.45
+    mrw.inputs["To Min"].default_value = 0.0; mrw.inputs["To Max"].default_value = 0.85
+    mxw = nt.nodes.new("ShaderNodeMix"); mxw.data_type = "RGBA"; mxw.blend_type = "MULTIPLY"
+    mxw.inputs[7].default_value = (0.06, 0.28, 1.0, 1.0)
+    nt.links.new(tcw.outputs["Object"], sep.inputs[0]); nt.links.new(sep.outputs["Z"], mrw.inputs[0])
+    nt.links.new(mrw.outputs[0], mxw.inputs[0]); nt.links.new(sk.outputs[0], mxw.inputs[6])
+    # the sky is far brighter than the exposed interior and clips to white: tone it down for camera rays only
+    lp = nt.nodes.new("ShaderNodeLightPath")
+    mxc = nt.nodes.new("ShaderNodeMix"); mxc.data_type, mxc.blend_type = "RGBA", "MULTIPLY"
+    mxc.inputs[7].default_value = (0.18, 0.18, 0.18, 1.0)
+    mxm = nt.nodes.new("ShaderNodeMath"); mxm.operation = "MAXIMUM"   # rays seen through the window glass count as camera rays
+    nt.links.new(lp.outputs["Is Camera Ray"], mxm.inputs[0]); nt.links.new(lp.outputs["Is Transmission Ray"], mxm.inputs[1])
+    nt.links.new(mxm.outputs[0], mxc.inputs[0]); nt.links.new(mxw.outputs[2], mxc.inputs[6])
+    nt.links.new(mxc.outputs[2], bg.inputs[0])
     nt.links.new(bg.outputs[0], nt.nodes["World Output"].inputs[0])
     ld = bpy.data.lights.new("Sun", "SUN")
     ld.angle = math.radians(0.53)
@@ -865,7 +881,7 @@ def main():
     sc.render.resolution_x, sc.render.resolution_y = (960, 600) if q == "draft" else (3840, 2400)
     sc.render.resolution_percentage = 100
     sc.view_settings.view_transform = "AgX"
-    sc.view_settings.exposure = a.ev if a.ev is not None else (0.4 if el > 20 else (0.8 if el > 3 else 1.8))
+    sc.view_settings.exposure = a.ev if a.ev is not None else (1.0 if el > 20 else (0.8 if el > 3 else 1.8))
     if a.plan:
         plan_view(room, el, az, cam)
         sc.view_settings.view_transform = "Standard"
