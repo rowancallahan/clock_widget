@@ -39,3 +39,10 @@ Anything projected with `world_to_camera_view` is invalidated: `scene/live/sprit
 
 ## Recommendation
 `shift50`: verticals and the wall plane stay parallel, 50 degrees compresses the room and makes the window view larger, all furniture stays sharp.
+
+## Mountains: in-scene magnification vs a second-camera plate (reasoned, not rendered)
+Requested by the parent session; the room-camera recommendation above does not depend on it. `scene-ext-alps` (ALPS_ZOOM ~2.5) and `scene-gpu-plate2` were not available to render here, so this is analysis only.
+- **In-scene angular magnification** (far layer scaled about the camera): parallax and occlusion through the window stay correct for the room camera, DOF and the post chain apply to everything at once, and nothing needs compositing. Risk: scaling is only valid for the far layer; mid-ground layers must keep their scale or the horizon-to-hill ratios break. At ~2.5x the effective view is that of a ~100 mm lens on the mountains only.
+- **Second long-lens plate composited through the window**: gives a true 100 mm look, but the plate has a fixed viewpoint, so it has no parallax when the room camera moves or shifts (`shift50` moves the view through the window by tens of cm). It must be masked by the window opening, matched in exposure, and run through the same glare/CA/grain/vignette as one image (glare from the plate's sun must bleed onto the frame and mullions, which only works if the plate is composited before the post chain). The window mullions occlude it correctly only if rendered as a holdout/mask from the room pass.
+- **Verdict (judgement, unverified):** for a still wallpaper both can look right; the in-scene scaling is more natural because glare, DOF and mullion occlusion come out of one render. Use the plate only if the in-scene scaling breaks mid-ground proportions.
+- Exterior defocus: a parallel critique (`scene-photoreal-research`) says not to defocus the exterior. Here it is 2-3.5 px at 2880 px (f/5.6). If that reads as tilt-shift on the village, raise `fstop` to 8 in `BASE` (about 2.5 px at 50 degrees).
