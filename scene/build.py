@@ -1832,7 +1832,8 @@ def lamp_light(room, el):
     o = new_obj("DeskLampLight", ld, room, (-1.55, 1.75, 1.0))
     if "DeskLamp_Root" in bpy.data.objects:   # --int furniture lamp: the light sits at its bulb, inside the shade
         bpy.context.view_layer.update()
-        o.location = room.matrix_world.inverted() @ (bpy.data.objects["DeskLamp_Root"].matrix_world @ Vector((0, 0, 0.39)))
+        bl = bpy.data.objects["DeskLampBulb"]
+        o.location = room.matrix_world.inverted() @ (bl.matrix_world @ (sum((Vector(c) for c in bl.bound_box), Vector()) / 8))
 
 
 # ----------------------------------------------------------------------------- surface imperfection

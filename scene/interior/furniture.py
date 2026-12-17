@@ -234,13 +234,22 @@ def brass_aged():
     fp = TL.instance(m.node_tree, "TL_Fingerprint", ob, Scale=45.0, RidgesPerPrint=22.0, Sparsity=0.35, Strength=1.0)
     col = g.mix(tarn, (0.80, 0.58, 0.26, 1), (0.25, 0.18, 0.08, 1))
     col = g.mix(g.m("MULTIPLY", fp.outputs["Mask"], 0.25), col, (0.55, 0.42, 0.22, 1))
+    du = dust_mask(g, 20.0, 0.35)
+    col = g.mix(du, col, (0.45, 0.41, 0.34, 1))
     g.link(col, bs.inputs["Base Color"]); bs.inputs["Metallic"].default_value = 1.0
-    rough = g.m("ADD", g.rng(brush, 0.0, 1.0, 0.18, 0.38), g.m("MULTIPLY", tarn, 0.3))
+    rough = g.m("ADD", g.m("ADD", g.rng(brush, 0.0, 1.0, 0.18, 0.38), g.m("MULTIPLY", tarn, 0.3)), g.m("MULTIPLY", du, 0.5))
     g.link(g.m("ADD", rough, g.m("MULTIPLY", fp.outputs["Roughness"], 1.5), clamp=True), bs.inputs["Roughness"])
     nrm = g.n("ShaderNodeBump", {"Height": brush, "Strength": 0.12, "Distance": 0.001}).outputs[0]
     g.link(g.n("ShaderNodeBump", {"Height": fp.outputs["Height"], "Strength": 0.2, "Distance": 0.0002, "Normal": nrm}).outputs[0], bs.inputs["Normal"])
     m.diffuse_color = (0.8, 0.58, 0.24, 1)
     return m
+
+
+def dust_mask(g, scale=12.0, amount=1.0):
+    """Settled dust: up-facing (world normal Z) x low-frequency clumping noise; 0..1."""
+    up = g.rng(g.n("ShaderNodeSeparateXYZ", {0: g.n("ShaderNodeNewGeometry").outputs["Normal"]}).outputs["Z"], 0.1, 0.9)
+    cl = g.rng(g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeTexCoord").outputs["Object"], "Scale": scale, "Detail": 4.0}).outputs["Fac"], 0.35, 0.65, 0.45, 1.0)
+    return g.m("MULTIPLY", g.m("MULTIPLY", up, cl), amount, clamp=True)
 
 
 def shade_mats(lit):
@@ -249,7 +258,20 @@ def shade_mats(lit):
     gm = bpy.data.materials.new("ShadeGreenGlass"); gm.use_nodes = True
     b = gm.node_tree.nodes["Principled BSDF"]
     b.inputs["Base Color"].default_value = (0.003, 0.028, 0.008, 1); b.inputs["Transmission Weight"].default_value = 0.45
-    b.inputs["Roughness"].default_value = 0.03; b.inputs["IOR"].default_value = 1.52
+    b.inputs["IOR"].default_value = 1.52
+    TL = wood._texlab(); g = wood.G(gm.node_tree)
+    ob = g.n("ShaderNodeTexCoord").outputs["Object"]
+    sx = g.n("ShaderNodeSeparateXYZ", {0: ob})
+    top = g.rng(sx.outputs["Z"], 0.37, 0.45, 0.35, 1.0)                                   # builds up toward the top
+    ang = g.n("ShaderNodeMath", {0: sx.outputs["Y"], 1: sx.outputs["X"]}, operation="ARCTAN2").outputs[0]
+    wipe = g.m("MULTIPLY", g.rng(g.m("ABSOLUTE", g.m("SUBTRACT", ang, 0.6)), 0.25, 0.6, 1.0, 0.0), g.rng(sx.outputs["Z"], 0.40, 0.36, 0.0, 1.0))   # hand-grab arc at the rim
+    fp = TL.instance(gm.node_tree, "TL_Fingerprint", ob, Scale=55.0, RidgesPerPrint=22.0, Sparsity=0.2, Strength=1.0)
+    du = g.m("MULTIPLY", g.m("MULTIPLY", dust_mask(g, 9.0, 1.0), top), g.m("SUBTRACT", 1.0, g.m("MAXIMUM", wipe, g.m("MULTIPLY", fp.outputs["Mask"], 3.0))), clamp=True)
+    rv = g.rng(g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 40.0, "Detail": 3.0}).outputs["Fac"], 0.3, 0.7, 0.12, 0.18)
+    g.link(g.m("ADD", g.m("ADD", rv, g.m("MULTIPLY", du, 0.35)), g.m("MULTIPLY", g.m("MULTIPLY", wipe, fp.outputs["Mask"]), 0.15), clamp=True), b.inputs["Roughness"])
+    out = [n for n in gm.node_tree.nodes if n.type == "OUTPUT_MATERIAL"][0]
+    dd = g.n("ShaderNodeBsdfDiffuse", {"Color": (0.42, 0.39, 0.33, 1)}).outputs[0]       # grey-beige dust film
+    g.link(g.n("ShaderNodeMixShader", {0: g.m("MULTIPLY", du, 0.55), 1: b.outputs[0], 2: dd}).outputs[0], out.inputs[0])
     gm.diffuse_color = (0.01, 0.12, 0.03, 1)
     om = bpy.data.materials.new("ShadeOpal"); om.use_nodes = True
     nt = om.node_tree; nt.nodes.clear(); g = wood.G(nt)
@@ -258,7 +280,7 @@ def shade_mats(lit):
     gl = g.n("ShaderNodeBsdfGlossy", {"Roughness": 0.08}).outputs[0]
     em = g.n("ShaderNodeEmission", {"Color": (1.0, 0.78, 0.5, 1), "Strength": 0.0}).outputs[0]
     z = g.n("ShaderNodeSeparateXYZ", {0: g.n("ShaderNodeTexCoord").outputs["Object"]}).outputs["Z"]
-    scorch = g.m("MULTIPLY", g.rng(z, 0.455, 0.49, 0.0, 0.55), g.rng(g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeTexCoord").outputs["Object"], "Scale": 60.0}).outputs["Fac"], 0.3, 0.7, 0.5, 1.0))
+    scorch = g.m("MULTIPLY", g.rng(z, 0.425, 0.452, 0.0, 0.55), g.rng(g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeTexCoord").outputs["Object"], "Scale": 60.0}).outputs["Fac"], 0.3, 0.7, 0.5, 1.0))
     df = g.n("ShaderNodeBsdfDiffuse", {"Color": g.mix(scorch, (0.86, 0.85, 0.80, 1), (0.42, 0.30, 0.16, 1))}).outputs[0]   # faint scorch above the bulb
     sh = g.n("ShaderNodeMixShader", {0: 0.45, 1: df, 2: tl}).outputs[0]
     sh = g.n("ShaderNodeMixShader", {0: g.n("ShaderNodeFresnel", {"IOR": 1.5}).outputs[0], 1: sh, 2: gl}).outputs[0]
@@ -281,7 +303,7 @@ def build_lamp(room, M, rnd):
     lathe("DeskLamp_Collar", root, [(0.012, 0.325), (0.030, 0.328), (0.030, 0.338), (0.012, 0.340)], [brass, brass], seg=40)
     # shade: closed cased shell; outer faces green glass, inner faces and the cut rim opal (the white casing shows at the rim)
     gm, om = shade_mats(el < 8)
-    dome = smooth_profile([(0.0875, 0.352, True), (0.089, 0.372), (0.080, 0.415), (0.058, 0.462), (0.032, 0.490), (0.006, 0.496, True)], 6)
+    dome = smooth_profile([(0.0875, 0.352, True), (0.0895, 0.366), (0.084, 0.392), (0.068, 0.423), (0.042, 0.446), (0.006, 0.456, True)], 6)   # flatter student-lamp dome
     inner = []
     for i, (r, z) in enumerate(dome):
         a, b_ = Vector(dome[max(i - 1, 0)]), Vector(dome[min(i + 1, len(dome) - 1)])
@@ -292,9 +314,13 @@ def build_lamp(room, M, rnd):
     sh = lathe("DeskLamp_Shade", root, shell, [gm, om], seg=SEG, bevel=0, cap_bottom=False, cap_top=False)
     for f in sh.data.polygons:
         f.material_index = 0 if f.index // SEG < len(dome) - 1 else 1
-    lathe("DeskLamp_Finial", root, smooth_profile([(0.0035, 0.490, True), (0.0075, 0.496), (0.0055, 0.5), (0.0015, 0.5025, True)], 3), [brass, brass], seg=20)
+    lathe("DeskLamp_Finial", root, smooth_profile([(0.0035, 0.450, True), (0.0075, 0.456), (0.0055, 0.460), (0.0015, 0.4625, True)], 3), [brass, brass], seg=20)
     bulb = B.plain("LampBulb", (1.0, 0.82, 0.5), 0.3, emit=(40.0 if el < 8 else 0.0))
     lathe("DeskLampBulb", root, smooth_profile([(0.012, 0.342, True), (0.022, 0.372), (0.027, 0.400), (0.018, 0.430), (0.003, 0.438, True)], 4), [bulb, bulb], seg=24, bevel=0)
+    lathe("DeskLamp_Gallery", root, [(0.0095, 0.322), (0.0095, 0.362), (0.012, 0.366)], [brass, brass], seg=24)   # 4 cm post: the flatter shade keeps the 0.50 m height
+    for o in root.children:
+        if o.name.startswith(("DeskLamp_Collar", "DeskLamp_Shade", "DeskLamp_Finial", "DeskLampBulb")):
+            o.location.z += 0.040
     return root
 
 
