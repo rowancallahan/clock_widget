@@ -41,7 +41,7 @@ def process(o, L, fn):
         m = o.modifiers.new("es", "EDGE_SPLIT"); m.split_angle = math.radians(40)
 
 
-def hewn_beam(o, seed):
+def hewn_beam(o, seed, amp=1.0):
     """Chestnut beam: bow, taper, twist, adze facets, grain-driven relief, drying checks, worn arrises (bevel)."""
     long_ax = 0 if o.dimensions.x > o.dimensions.y else 1
     L0 = o.dimensions[long_ax]
@@ -60,7 +60,7 @@ def hewn_beam(o, seed):
         grain = fbm((g * 3.0, u * 70.0, w * 70.0), 1.0, ph, 2)
         crack = 1 - abs(n1((g * 1.6 + ph, u * 55.0, w * 55.0), 1.0))                        # thin ridge = check along the grain
         depth = max(0.0, (crack - 0.90)) * 0.35 * max(0.0, n1((g * 1.0, u * 3.0, w * 3.0), 1.0, ph) + 0.1)
-        return bow + sq + cs - nrm * (depth) + nrm * (0.0075 * facet + 0.0025 * grain)
+        return (bow + sq + cs - nrm * (depth) + nrm * (0.0075 * facet + 0.0025 * grain)) * amp
     process(o, EDGE_BEAM, fn)
     b = o.modifiers.new("worn", "BEVEL"); b.width = 0.018; b.segments = 4; b.limit_method = "ANGLE"
 
@@ -115,7 +115,7 @@ def apply(room, quality):
     for i, o in enumerate(sorted(objs, key=lambda o: o.name)):
         nm = o.name
         if fnmatch.fnmatch(nm, "Beam_*"): hewn_beam(o, i); k = "beam"
-        elif fnmatch.fnmatch(nm, "Lintel_*"): hewn_beam(o, i + 3); k = "lintel"
+        elif fnmatch.fnmatch(nm, "Lintel_*"): hewn_beam(o, i + 3, amp=0.3); k = "lintel"   # flush in the wall: keep its face within the 5 mm recess
         elif fnmatch.fnmatch(nm, "PlasterUp_*") or fnmatch.fnmatch(nm, "Shell_[WS]"): wavy_plaster(o); k = "plaster"
         elif fnmatch.fnmatch(nm, "PanRaised_*"): cupped_panel(o); k = "panel"
         elif any(fnmatch.fnmatch(nm, p) for p in ("PanMould_*", "Rail_*", "Stile_*", "Cornice_*", "Win_*", "Win2_*", "Scuro*")) and "Glass" not in nm: worn_wood(o); k = "wood"

@@ -416,6 +416,7 @@ def instancer(B, room, name, protos, idx, pos, rot, scl):
     col = bpy.data.collections.new(name + "_protos")
     for p in protos:
         col.objects.link(p)
+        p.location = (0.0, 0.0, -500.0)   # Reset Children ignores it; the proto itself must not render at the world origin (= inside the room)
     me = bpy.data.meshes.new(name); me.from_pydata(np.asarray(pos, float).tolist(), [], [])
     for an, ty, arr in (("idx", "INT", idx), ("rot", "FLOAT_VECTOR", rot), ("scl", "FLOAT_VECTOR", scl)):
         a = me.attributes.new(an, ty, "POINT"); a.data.foreach_set("value" if ty == "INT" else "vector", np.asarray(arr).ravel())
@@ -515,10 +516,14 @@ def apply(B, room, el, az):
 
     # ---- sill, plinth, geranium pot
     stone = stone_mat("SillStone", (0.36, 0.26, 0.15), 18.0)
-    sill = B.box("MeadowSill", (X0 - 0.12 + 0.15, (B.WIN_Y0 + B.WIN_Y1) / 2, B.SILL + 0.012), (0.58, B.WIN_Y1 - B.WIN_Y0 + 0.30, 0.05), stone, room)
+    # outer sill: projects 0.26 from the wall face, top 2 mm under the reveal floor at the wall, slopes out; a narrow tongue runs in under
+    # the reveal to the frame (0.6 m wall: the old 0.58 slab ran 0.3 m into the reveal and through the frame and scuri)
+    SL, TOP = 0.26, B.SILL - 0.002
+    sill = B.box("MeadowSill", (X0 - SL / 2, (B.WIN_Y0 + B.WIN_Y1) / 2, TOP - 0.025 - 0.05 * SL / 2), (SL, B.WIN_Y1 - B.WIN_Y0 + 0.30, 0.05), stone, room)
     B.bev(sill, 0.012, 3)
     sill.rotation_euler[1] = -0.05   # slopes outward (drains)
-    drip = B.box("MeadowSillDrip", (X0 - 0.30, (B.WIN_Y0 + B.WIN_Y1) / 2, B.SILL - 0.01), (0.04, B.WIN_Y1 - B.WIN_Y0 + 0.30, 0.09), stone, room); B.bev(drip, 0.01, 2)
+    tongue = B.box("MeadowSillIn", (X0 + 0.055, (B.WIN_Y0 + B.WIN_Y1) / 2, TOP - 0.025), (0.11, B.WIN_Y1 - B.WIN_Y0 - 0.27 - 0.004, 0.05), stone, room)
+    drip = B.box("MeadowSillDrip", (X0 - SL + 0.04, (B.WIN_Y0 + B.WIN_Y1) / 2, TOP - 0.05 - 0.04 - 0.05 * SL), (0.04, B.WIN_Y1 - B.WIN_Y0 + 0.30, 0.08), stone, room); B.bev(drip, 0.01, 2)
     if FIN:
         ph_surface(B, mats["gravel"], "gravel_ground_01", 0.6, replace=True, tint=(1.5, 1.1, 0.65), disp=0.05, want="8k")
         ph_surface(B, mats["track"], "dry_ground_rocks", 0.5, replace=True, tint=(1.5, 1.05, 0.65), disp=0.06)
@@ -564,7 +569,7 @@ def apply(B, room, el, az):
     for z_ in range(len(prof_pot) - 1):
         for k in range(32):
             pf.append((z_ * 32 + k, z_ * 32 + (k + 1) % 32, (z_ + 1) * 32 + (k + 1) % 32, (z_ + 1) * 32 + k)[::-1])
-    pc = (X0 - 0.17, B.WIN_Y0 + 0.28, B.SILL + 0.027)
+    pc = (X0 - 0.17, B.WIN_Y0 + 0.28, TOP - 0.05 * 0.17)   # on the sloping sill top
     pot = B.new_obj("MeadowPot", B.mesh_from("MeadowPot", pv, pf, smooth=True), room, pc); pot.data.materials.append(pot_m)
     tex = {k: tex_flower("m_" + k, 128 if k != "umbel" else 256, k, i) for i, k in enumerate(("chicory", "geranium", "leaf", "umbel"))}
     gm, dm_ = M(), M()

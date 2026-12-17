@@ -194,13 +194,16 @@ def cotto_mat():
     col = t.mix(t.m_("MULTIPLY", rep, 1.0), col, (0.56, 0.30, 0.17, 1))                 # repaired: newer, paler, more orange tile
     col = t.mix(t.m_("MULTIPLY", chip, 0.8), col, (0.58, 0.36, 0.24, 1))                # chipped: fresh body, lighter
     col = t.mix(t.m_("MULTIPLY", wear, 0.5), col, t.mix(1.0, col, (0.78, 0.72, 0.68, 1), "MULTIPLY"), "MIX")   # wax + feet: darker, richer
-    dirt = t.rng(t.noise(p, 2.2, 5.0), 0.4, 0.75, 1.0, 0.8)
+    haze = t.m_("MULTIPLY", t.m_("SUBTRACT", 1.0, wear), t.rng(t.noise(p, 1.1, 4.0), 0.4, 0.75, 0.0, 0.3))   # dry, faded, slightly chalky where nobody walks
+    col = t.mix(haze, col, (0.56, 0.43, 0.34, 1))
+    dirt = t.rng(t.noise(p, 2.2, 5.0), 0.35, 0.75, 1.0, 0.68)
     ao = t.n("ShaderNodeAmbientOcclusion", {"Distance": 0.012}, only_local=True).outputs["AO"]
     dirt = t.m_("MULTIPLY", dirt, t.rng(ao, 0.5, 1.0, 0.55, 1.0))   # grime packed against the joints
     col = t.mix(1.0, col, dirt, "MULTIPLY")
     t.link(col, "Base Color")
     base_r = t.m_("ADD", 0.62, t.m_("MULTIPLY", t.m_("SUBTRACT", t.noise(p, 30.0, 3.0), 0.5), 0.25))
-    rough = t.m_("SUBTRACT", base_r, t.m_("MULTIPLY", wear, 0.42))                      # waxed sheen where walked
+    waxp = t.rng(t.noise(p, 1.4, 3.0), 0.3, 0.7, -0.12, 0.14)                          # old wax: patchy, some areas still sheeny
+    rough = t.m_("SUBTRACT", t.m_("ADD", base_r, waxp), t.m_("MULTIPLY", wear, 0.42))   # waxed sheen where walked
     rough = t.m_("ADD", rough, t.m_("MULTIPLY", chip, 0.3), clamp=True)
     t.link(rough, "Roughness")
     t.b.inputs["Coat Weight"].default_value = 0.0
@@ -318,7 +321,7 @@ def dado_band(B, base):
 WAINSCOT_PARTS = ("PanSlab_", "Rail_", "Stile_", "PanRaised_", "PanMould_")
 
 
-def chip_paint(B, name, c0, c1, under=(0.62, 0.57, 0.45), wood_tint=(2.0, 3.4, 3.8), cut=(0.70, 0.80), scale=14.0, low_h=0.25):
+def chip_paint(B, name, c0, c1, under=(0.62, 0.57, 0.45), wood_tint=(2.0, 3.4, 3.8), cut=(0.70, 0.80), scale=14.0, low_h=0.25, chair=None, chalk=0.0):
     """Chipped two-coat paint over wood: top coat c0..c1 (blotchy), chipped to an older `under` coat and to the wood at arrises and low knocks."""
     m = bpy.data.materials.new(name); m.use_nodes = True
     t = T(m); p = t.room_pos()
@@ -328,16 +331,21 @@ def chip_paint(B, name, c0, c1, under=(0.62, 0.57, 0.45), wood_tint=(2.0, 3.4, 3
     geo = t.n("ShaderNodeNewGeometry")
     arris = t.rng(geo.outputs["Pointiness"], 0.52, 0.60)
     z = t.n("ShaderNodeSeparateXYZ", {0: p}).outputs["Z"]
-    low = t.rng(z, 0.0, low_h, 0.18, 0.0)
+    low = t.rng(z, 0.0, low_h, 0.22, 0.0)
+    rail = t.m_("MULTIPLY", t.rng(t.m_("ABSOLUTE", t.m_("SUBTRACT", z, chair)), 0.06, 0.0), 0.16) if chair else 0.0   # knocks along the chair-height rail
     n1, n2 = t.noise(p, scale, 6.0, 0.7), t.noise(p, scale * 3.2, 4.0, 0.6)
-    chipv = t.m_("ADD", t.m_("ADD", t.m_("MULTIPLY", n1, 0.7), t.m_("MULTIPLY", n2, 0.3)), t.m_("ADD", t.m_("MULTIPLY", arris, 0.22), low))
+    wear = t.m_("ADD", t.m_("ADD", t.m_("MULTIPLY", arris, 0.30), low), rail)        # where paint really goes: arrises, near the floor, the rail
+    chipv = t.m_("ADD", t.m_("ADD", t.m_("MULTIPLY", n1, 0.55), t.m_("MULTIPLY", n2, 0.25)), wear)
     chip_under = t.rng(chipv, cut[0], cut[0] + 0.01)               # top coat gone -> older coat
     chip_wood = t.rng(chipv, cut[1], cut[1] + 0.01)                # both coats gone -> wood
     top = t.mix(t.rng(t.noise(p, 1.3, 3.0), 0.3, 0.7), (*c0, 1), (*c1, 1))
+    if chalk:   # sun-faded distemper: soft patchy bloom toward chalk white, stronger high up
+        bloom = t.m_("MULTIPLY", t.rng(t.noise(p, 0.8, 4.0, 0.6), 0.35, 0.75, 0.2, 1.0), t.rng(z, 0.2, 1.2, 0.6, 1.0))
+        top = t.mix(t.m_("MULTIPLY", bloom, chalk), top, (0.80, 0.78, 0.70, 1))
     col = t.mix(chip_under, top, (*under, 1))
     col = t.mix(chip_wood, col, wcol)
     t.link(col, "Base Color")
-    t.link(t.m_("ADD", 0.55, t.m_("MULTIPLY", chip_wood, 0.2)), "Roughness")
+    t.link(t.m_("ADD", 0.55 + 0.25 * chalk, t.m_("MULTIPLY", chip_wood, 0.2)), "Roughness")
     h = t.m_("ADD", t.m_("MULTIPLY", t.m_("SUBTRACT", 1.0, chip_under), 0.5), t.m_("MULTIPLY", t.m_("SUBTRACT", 1.0, chip_wood), 0.5))   # paint layers ~0.2 mm proud of the wood
     bp = t.n("ShaderNodeBump", {"Height": h, "Strength": 0.25, "Distance": 0.0003})
     t.link(bp.outputs[0], "Normal")
@@ -346,7 +354,7 @@ def chip_paint(B, name, c0, c1, under=(0.62, 0.57, 0.45), wood_tint=(2.0, 3.4, 3
 
 def paint_wainscot(B):
     """WAINSCOT=b: panelling in faded grey-green distemper, chipped to an older cream coat and to the dark wood at arrises and low knocks."""
-    m = chip_paint(B, "PaintGreen", (0.24, 0.28, 0.23), (0.31, 0.35, 0.29))
+    m = chip_paint(B, "PaintGreen", (0.30, 0.34, 0.29), (0.38, 0.41, 0.34), under=(0.66, 0.62, 0.50), cut=(0.80, 0.90), chair=B.DADO, chalk=0.35)   # faded 1960s-70s salvia distemper
     n = 0
     for o in bpy.data.objects:
         if o.type == "MESH" and o.name.startswith(WAINSCOT_PARTS):
@@ -356,6 +364,9 @@ def paint_wainscot(B):
 
 
 # ----------------------------------------------------------------------------- cylinder glass
+B_LOW = (1.05, 1.5)   # glass height band (room z) over which the outside grime fades out
+
+
 def glass_mats():
     """[inner face, outer face]: IOR 1.52 clear glass (F0 ~4 %); the outer face also carries dried rain spots and a faint dust film."""
     def clear(name):
@@ -373,18 +384,12 @@ def glass_mats():
     inner.node_tree.links.new(mxi.outputs[0], inner.node_tree.nodes["Material Output"].inputs["Surface"])
     t = T(outer); p = t.room_pos()
     nt = outer.node_tree; out = nt.nodes["Material Output"]
-    vo = t.n("ShaderNodeTexVoronoi", {"Vector": p, "Scale": 140.0, "Randomness": 1.0}, voronoi_dimensions="3D")
-    rr = t.rng(vo.outputs["Color"], 0.0, 1.0)
-    rad = t.m_("MULTIPLY", rr, 0.32)
-    keep = t.rng(t.n("ShaderNodeSeparateColor", {0: vo.outputs["Color"]}).outputs[1], 0.72, 0.77)   # ~25 % of cells hold a drop
-    d = vo.outputs["Distance"]
-    ring = t.m_("MULTIPLY", t.rng(d, t.m_("SUBTRACT", rad, 0.05), rad), t.rng(d, rad, t.m_("ADD", rad, 0.02), 1.0, 0.0))   # tide-mark rim
-    inside = t.rng(d, rad, t.m_("SUBTRACT", rad, 0.03), 0.0, 0.25)
-    spots = t.m_("MULTIPLY", t.m_("ADD", ring, inside), keep)
     z = t.n("ShaderNodeSeparateXYZ", {0: p}).outputs["Z"]
-    lowmore = t.rng(t.m_("SUBTRACT", z, t.m_("MULTIPLY", t.noise(p, 2.0, 2.0), 0.3)), 0.8, 2.0, 1.0, 0.45)
-    film = t.m_("MULTIPLY", t.rng(t.noise(p, 9.0, 5.0), 0.35, 0.75, 0.02, 0.10), lowmore)
-    fac = t.m_("ADD", t.m_("MULTIPLY", spots, t.m_("MULTIPLY", lowmore, 0.55)), film, clamp=True)
+    low = t.rng(t.m_("SUBTRACT", z, t.m_("MULTIPLY", t.noise(p, 3.0, 2.0), 0.25)), B_LOW[0], B_LOW[1], 1.0, 0.08)   # mostly the lower third of the window
+    marks = t.n("ShaderNodeTexNoise", {"Vector": p, "Scale": 55.0, "Detail": 8.0, "Roughness": 0.62, "Distortion": 1.6}, noise_dimensions="3D").outputs["Fac"]
+    marks = t.rng(marks, 0.66, 0.76, 0.0, 1.0)                                      # irregular dried water marks, soft edges, no rims
+    film = t.rng(t.noise(p, 9.0, 5.0), 0.35, 0.75, 0.0, 0.05)
+    fac = t.m_("MULTIPLY", t.m_("ADD", t.m_("MULTIPLY", marks, 0.16), film), low, clamp=True)   # ~30 % of the previous spot strength
     dust = t.n("ShaderNodeBsdfPrincipled", {"Base Color": (0.55, 0.50, 0.42, 1), "Roughness": 0.8})
     mx = t.n("ShaderNodeMixShader", {0: fac, 1: t.b.outputs[0], 2: dust.outputs[0]})
     nt.links.new(mx.outputs[0], out.inputs["Surface"])
@@ -454,7 +459,7 @@ def sash(B, room, w, R, dc, prefix, frame_mat):
     """Two-leaf casement in the deep reveal: fixed frame (FW x FD) inside the stone reveal; each leaf steps STEP back from the frame
     face and has 3 lights; every stile, rail and glazing bar is a rebated profile (wider core outside, narrower nose inside);
     the 4 mm pane rests on the core shoulder GBACK behind the sash face with a GAP shadow line, held by a 45-degree putty bead.
-    Iron butt hinges on the outer stiles, a small iron handle on the meeting stile. Returns the sash light rects."""
+    Iron butt hinges on the outer stiles (the cremonese bolt is interior/details.py espagnolette, on Win_Sash1NoseL). Returns the sash light rects."""
     global B_
     B_ = B
     d_fi = dc + FD / 2; d_si = d_fi - STEP; d_so = d_si - SD
@@ -494,13 +499,6 @@ def sash(B, room, w, R, dc, prefix, frame_mat):
         te = l0 if li == 0 else l1
         for zh in (S[2] + 0.14, S[3] - 0.14):
             B.cyl(f"HW_{prefix}_Hinge{li}{int(zh * 100)}", B._wall_pt(w, te, zh, d_fi + 0.004)[:2] + (zh,), 0.0065, 0.075, _iron(B), room)
-        if li == 1:
-            zc_, tc_ = (S[2] + S[3]) / 2, l0 + 0.022   # forged lever handle: rosette, spindle, drop lever with a ball end
-            B.rod(f"HW_{prefix}_Spindle", B._wall_pt(w, tc_, zc_, d_si - 0.002), B._wall_pt(w, tc_, zc_, d_si + 0.03), 0.006, _iron(B), room)
-            B.rod(f"HW_{prefix}_Rosette", B._wall_pt(w, tc_, zc_, d_si - 0.001), B._wall_pt(w, tc_, zc_, d_si + 0.003), 0.016, _iron(B), room)
-            B.rod(f"HW_{prefix}_Lever", B._wall_pt(w, tc_, zc_ + 0.008, d_si + 0.026), B._wall_pt(w, tc_, zc_ - 0.10, d_si + 0.022), 0.0055, _iron(B), room)
-            ball = bpy.data.meshes.new(f"HW_{prefix}_Ball"); bm_ = bmesh.new(); bmesh.ops.create_uvsphere(bm_, u_segments=12, v_segments=8, radius=0.009); bm_.to_mesh(ball); bm_.free()
-            B.new_obj(f"HW_{prefix}_Ball", ball, room, B._wall_pt(w, tc_, zc_ - 0.10, d_si + 0.022)).data.materials.append(_iron(B))
     bmesh.ops.recalc_face_normals(bead, faces=bead.faces)
     me = bpy.data.meshes.new(f"Putty_{prefix}"); bead.to_mesh(me); bead.free()
     po = B.new_obj(f"Putty_{prefix}", me, room); po.data.materials.append(putty)
@@ -522,13 +520,16 @@ def trowel(*mats):
     """Hand-trowelled lime: TL_PlasterTrowel sweeps (one stroke direction per ~17 cm patch, lap ridges) as bump + roughness."""
     for m in mats:
         t = T(m)
-        g = TL.instance(t.nt, "TL_PlasterTrowel", t.room_pos(), Scale=6.0, Strength=0.7)
+        p = t.room_pos()
+        g = TL.instance(t.nt, "TL_PlasterTrowel", p, Scale=6.0, Strength=0.7)
         TL.hook(t.nt, t.b, g, rough=0.5, bump=0.18)
+        fade = t.m_("MULTIPLY", t.rng(t.noise(p, 0.6, 5.0, 0.65), 0.38, 0.72, 0.0, 0.42), t.rng(t.noise(p, 3.5, 3.0), 0.3, 0.7, 0.7, 1.0))   # soft patchy sun-fading toward chalk
+        t.link(t.mix(fade, t.src("Base Color"), (0.78, 0.70, 0.57, 1)), "Base Color")
 
 
 def scuri(B, room):
     """Folded scuri: chestnut boards (grain vertical) instead of the veneer rail material, and a forged hook holding each folded pair to the reveal."""
-    m = bpy.data.materials.get("ScuroWood") or wood_mat("ScuroWood", (0.15, 0.095, 0.058), "Z", ring=50.0, rough=0.7)[0]
+    m = bpy.data.materials.get("ScuroWood") or scuro_mat()
     lv = [o for o in bpy.data.objects if o.name.startswith("Scuro")]
     for o in lv: o.data.materials.clear(); o.data.materials.append(m)
     n = 0
@@ -544,3 +545,22 @@ def scuri(B, room):
         B.rod(f"HW_{o.name}_Eye", p0 + dirn * 0.075 + Vector((0, 0, -0.008)), p0 + dirn * 0.075 + Vector((0, 0, 0.012)), 0.0045, _iron(B), room, seg=8)
         n += 1
     assert len(lv) == 8 and n == 4, (len(lv), n)
+
+
+def scuro_mat():
+    """Weathered chestnut boards for the scuri: dark grey-brown (not peach in low sun), crisp fibre streaks along Z at 1-3 mm,
+    open pores (TL_WoodPores), V-groove board joints every ~12 cm."""
+    m, t, p = wood_mat("ScuroWood", (0.095, 0.066, 0.046), "Z", ring=60.0, rough=0.74)
+    fib = t.n("ShaderNodeVectorMath", {0: p, 1: (1.0, 1.0, 0.004)}, operation="MULTIPLY").outputs[0]
+    f1 = t.rng(t.noise(fib, 420.0, 3.0, 0.5), 0.35, 0.65, 0.78, 1.18)               # fine fibre lines (~2 mm), sharp
+    f2 = t.rng(t.noise(fib, 90.0, 4.0, 0.6), 0.3, 0.7, 0.85, 1.1)
+    col = t.mix(1.0, t.src("Base Color"), t.m_("MULTIPLY", f1, f2), "MULTIPLY")
+    grey = t.rng(t.noise(p, 2.0, 3.0), 0.3, 0.7, 0.15, 0.35)                        # silvered where the sun reaches
+    col = t.mix(grey, col, (0.20, 0.18, 0.16, 1))
+    t.link(col, "Base Color")
+    ax = t.n("ShaderNodeSeparateXYZ", {0: p})
+    g = t.n("ShaderNodeMath", {0: t.m_("ADD", ax.outputs["X"], ax.outputs["Y"]), 1: 0.12}, operation="PINGPONG").outputs[0]
+    groove = t.rng(g, 0.0, 0.003, 0.0, 1.0)
+    bp = t.n("ShaderNodeBump", {"Height": t.m_("ADD", groove, t.m_("MULTIPLY", f1, 0.15)), "Strength": 0.4, "Distance": 0.002})
+    t.nt.links.new(t.b.inputs["Normal"].links[0].from_socket, bp.inputs["Normal"]); t.link(bp.outputs[0], "Normal")
+    return m
