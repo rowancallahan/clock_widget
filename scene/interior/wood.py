@@ -108,13 +108,13 @@ def wood_mats(name, tint, tile=0.5, coat=0.0, bare=(1.0, 0.8, 0.62), grain_gain=
     nrm = g.n("ShaderNodeBump", {"Height": pores.outputs["Height"], "Strength": 0.15, "Distance": 0.0005, "Normal": nrm}).outputs[0]
     if top:   # desk top: glass rings and scratches in Desk_Root-local coords (Object), all raise roughness
         ob = g.n("ShaderNodeTexCoord").outputs["Object"]
-        wob = g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 90.0, "Detail": 2.0}).outputs["Fac"]
+        wob = g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 45.0, "Detail": 3.0}).outputs["Fac"]
         obxy = g.n("ShaderNodeVectorMath", {0: ob, 1: (1.0, 1.0, 0.0)}, operation="MULTIPLY").outputs[0]
         ring = None
         for cx, cy, rr, k in ((0.36, -0.13, 0.036, 1.0), (0.405, -0.075, 0.034, 0.8), (-0.47, 0.10, 0.041, 0.55), (0.12, 0.17, 0.030, 0.45)):
             dd = g.n("ShaderNodeVectorMath", {0: obxy, 1: (cx, cy, 0.0)}, operation="DISTANCE").outputs["Value"]
-            dz = g.m("ADD", g.m("SUBTRACT", dd, rr), g.m("MULTIPLY_ADD", wob, 0.003, -0.0015))
-            band = g.m("MULTIPLY", g.m("MAXIMUM", g.rng(g.m("ABSOLUTE", dz), 0.0008, 0.0032, k, 0.0), g.m("MULTIPLY", g.rng(dz, -0.024, -0.004, 0.0, 0.35 * k), g.rng(dz, -0.002, -0.004))), g.rng(g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 25.0 + 7 * k, "Detail": 2.0}).outputs["Fac"], 0.3, 0.6, 0.25, 1.0))
+            dz = g.m("ADD", g.m("SUBTRACT", dd, rr), g.m("MULTIPLY_ADD", wob, 0.007, -0.0035))   # uneven, not a true circle
+            band = g.m("MULTIPLY", g.m("MAXIMUM", g.rng(g.m("ABSOLUTE", dz), 0.0008, 0.0032, k, 0.0), g.m("MULTIPLY", g.rng(dz, -0.024, -0.004, 0.0, 0.35 * k), g.rng(dz, -0.002, -0.004))), g.rng(g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 30.0 + 7 * k, "Detail": 2.0}).outputs["Fac"], 0.47, 0.58, 0.0, 1.0))   # partial arcs: gaps where the noise is low
             ring = band if ring is None else g.m("MAXIMUM", ring, band)
         sc1 = TL.instance(nt, "TL_MicroScratches", ob, Scale=450.0, Density=0.45, Width=0.05, Direction=(1.0, 0.25, 0.0), Spread=0.7, Strength=1.0)
         sc2 = TL.instance(nt, "TL_MicroScratches", ob, Scale=110.0, Density=0.35, Width=0.025, Direction=(0.8, -0.6, 0.0), Spread=0.5, Strength=1.0)

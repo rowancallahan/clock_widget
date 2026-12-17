@@ -298,6 +298,59 @@ def build_lamp(room, M, rnd):
     return root
 
 
+# ----------------------------------------------------------------------------- desk magazines: period covers
+COVERS = [  # fictional 1973-74 Italian periodicals: (title, subtitle, issue, paper colour, ink, illustration colours)
+    ("RIVISTA DI LANGA", "agricoltura  vigna  cantina", "Anno XXVI - n. 7 - Luglio 1974 - L. 400", (226, 214, 184), (120, 30, 22), ((92, 120, 60), (150, 160, 80), (210, 150, 60))),
+    ("QUADERNI DEL PIEMONTE", "storia e tradizioni", "n. 12 - Inverno 1973 - L. 600", (196, 206, 196), (24, 52, 60), ((60, 90, 110), (120, 140, 130), (230, 220, 190))),
+    ("CAMPAGNA E CASA", "mensile illustrato", "Anno IX - n. 5 - Maggio 1974 - L. 350", (232, 200, 120), (40, 34, 30), ((150, 80, 40), (200, 120, 50), (120, 140, 60)))]
+
+
+def period_cover(k):
+    """1024x671 cover sheet in the decorative_book_set magazine layout: back | spine | front. Text + flat illustration only."""
+    from PIL import Image, ImageDraw, ImageFont
+    import tempfile
+    t, sub, iss, bg, ink, ill = COVERS[k]
+    W, H = 1024, 671
+    im = Image.new("RGB", (W, H), bg); d = ImageDraw.Draw(im)
+    F = lambda sz, b=True: ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSerif%s.ttf" % ("-Bold" if b else ""), sz)
+    x0, x1 = 522, W - 14                                             # front cover
+    sz = 34
+    while d.textlength(t, font=F(sz)) > x1 - x0 - 40:
+        sz -= 1
+    d.text(((x0 + x1) / 2, 40), t, font=F(sz), fill=ink, anchor="mt")
+    d.line((x0 + 20, 88, x1 - 20, 88), fill=ink, width=3)
+    d.text(((x0 + x1) / 2, 100), sub, font=F(20, False), fill=ink, anchor="mt")
+    bx = (x0 + 40, 150, x1 - 40, 560)                                # flat illustration: hills, rows, sun
+    d.rectangle(bx, fill=tuple(min(255, c + 20) for c in bg), outline=ink, width=2)
+    d.ellipse((bx[2] - 120, bx[1] + 30, bx[2] - 50, bx[1] + 100), fill=ill[2])
+    for j, (h0, c) in enumerate(((0.55, ill[1]), (0.68, ill[0]))):
+        y = bx[1] + h0 * (bx[3] - bx[1])
+        pts = [(bx[0] + i * (bx[2] - bx[0]) / 20, y - 30 * math.sin(i / 20 * math.pi * (1.5 + j) + j)) for i in range(21)]
+        d.polygon(pts + [(bx[2], bx[3]), (bx[0], bx[3])], fill=c)
+    for i in range(9):
+        y = bx[1] + 0.78 * (bx[3] - bx[1]) + i * 10
+        d.line((bx[0] + 10, y, bx[2] - 10, y - 25), fill=ink, width=1)
+    d.text(((x0 + x1) / 2, 590), iss, font=F(17, False), fill=ink, anchor="mt")
+    d.rectangle((500, 0, 522, H), fill=ink)                          # spine
+    sp = Image.new("RGB", (H, 22), ink); ImageDraw.Draw(sp).text((H / 2, 11), t, font=F(14), fill=bg, anchor="mm")
+    im.paste(sp.rotate(90, expand=True), (500, 0))
+    for i in range(14):                                              # back cover: columns of grey text lines
+        y = 80 + i * 32
+        d.line((40, y, 460 - (i * 37 % 90), y), fill=tuple(int(c * 0.55) for c in bg), width=6)
+    p = os.path.join(tempfile.gettempdir(), f"period_cover_{k}.png"); im.save(p)
+    img = bpy.data.images.load(p); img.pack()
+    return img
+
+
+def period_covers():
+    obs = [o for o in bpy.data.objects if o.name.startswith("DeskBook_")]
+    for k, o in enumerate(sorted(obs, key=lambda o: o.name)):
+        for m in o.data.materials:
+            ns = [n for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.image and n.image.name.startswith("magazine_01_cover")]
+            assert len(ns) == 1, (o.name, m.name)
+            ns[0].image = period_cover(k % len(COVERS))
+
+
 # ----------------------------------------------------------------------------- grandfather clock case (dial, hands, pendulum, weights, glass untouched)
 def build_clock(room, M, rnd):
     wm, we = M["walnut"]
@@ -420,4 +473,5 @@ def apply(B_, room, el=None, az=None):
             for k, m in enumerate(o.data.materials):
                 if m and m.name.startswith("Brass") and m.name != "BrassAged":
                     o.data.materials[k] = brass_aged()
+    period_covers()
     print("furniture: hero pieces built (INT_QUALITY=%s)" % q, flush=True)
