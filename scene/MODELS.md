@@ -1,0 +1,35 @@
+# Candidate props (Poly Haven, all CC0)
+
+ambientCG was unreachable (proxy 403), so everything is Poly Haven. Re-fetch: `python scene/fetch_models.py` (files go to `scene/cache/`, git-ignored). Measure: `python scene/measure_models.py` (bpy). Sheet: `python scene/render_models_sheet.py` -> `previews/models_sheet.png` (Cycles CPU, ~7 s, 1 m red bar at left). Dims are bounding boxes in metres as imported, no scaling. Textures are 1k (potted_plant_02: 2k).
+
+| prop | asset id | license | measured dims W x D x H (m) | polys (tris) | note |
+|---|---|---|---|---|---|
+| desk lamp | `desk_lamp_arm_01` | CC0 | 0.62 x 0.41 x 0.88 (Poly Haven's figure) | 25 710 | **Size mismatch** (DIMENSIONS: 0.18 base, 0.50 high). Clamp-on architect lamp, not banker's; rigged, so my own bbox (1.06 x 1.09 x 1.05) is inflated by rig helper shapes. Needs ~0.57x uniform scale. |
+| desk lamp (alt) | `vintage_oil_lamp` | CC0 | 0.22 x 0.22 x 0.80 | 7 208 | Oil lamp, too tall (0.50 target) |
+| pen + pencils | `stationery_supplies` | CC0 | 0.30 x 0.08 x 0.16 (whole group) | 4 412 | Pens, pencils, eraser, cup in one file; individual lengths not checked against 0.14/0.19. Not a fountain pen. |
+| books | `book_encyclopedia_set_01` | CC0 | 0.55 x 0.16 x 0.24 (20 books) | 67 306 | OK vs shelf (0.20-0.28 tall, 0.02-0.04 thick). File has a 2 m "Sphere_stash" helper that must be deleted. |
+| books (alt) | `decorative_book_set_01` | CC0 | 2.51 x 0.32 x 0.29 | 397 856 | 87 objects, far too heavy |
+| notebook | `binder_notebook` | CC0 | closed 0.171 x 0.20 x 0.025; open 0.365 x 0.20 x 0.018 | 18 077 | Closed is slightly thicker than A5 (0.148 x 0.21 x 0.015); leather cover |
+| notebook (alt) | `office_notepads` | CC0 | 1.10 x 0.66 x 0.02 (10 pads) | 666 | Per-pad size not checked |
+| potted plant | `potted_plant_02` | CC0 | 0.70 x 0.66 x 0.84 | 69 806 | **Size mismatch** (0.375 x 0.35 x 0.45): scale ~0.54. Syngonium-type, 2k textures |
+| potted plant (alt) | `potted_plant_01` | CC0 | 0.59 x 0.63 x 1.35 | 176 226 | Too big and too heavy |
+| fern | `fern_02` | CC0 | 1.97 x 1.72 x 0.43 | 6 232 | Ground-cover fern, no pot; scale-down needed |
+| vase | `ceramic_vase_01` | CC0 | 0.20 x 0.20 x 0.40 | 10 296 | **Size mismatch** (0.10 x 0.25): scale ~0.5 wide, 0.63 tall (non-uniform) |
+| vase (alt) | `antique_ceramic_vase_01` | CC0 | 0.26 x 0.26 x 0.44 | 9 408 | Also too large |
+| terracotta pot | `planter_pot_clay` | CC0 | 0.27 x 0.26 x 0.22 | 3 080 | Plausible; mossy/dirty look |
+| wooden chair | `painted_wooden_chair_01` | CC0 | 0.43 x 0.54 x 0.96 | 724 | Plausible size; painted white |
+| wooden chair (alt) | `WoodenChair_01` | CC0 | 0.69 x 0.66 x 2.27 | 19 992 | **Wrong scale in the asset** (2.27 m tall), needs ~0.4x |
+| mug / cup | `tea_set_01` | CC0 | cup 0.107 x 0.133 x 0.067; set 0.92 x 0.48 x 0.17 | 40 296 | Porcelain tea cups, no mug |
+| walnut | `black_walnut_veneer_01` (alt `walnut_veneer_02`) | CC0 | texture | - | 1k diffuse/rough/nor_gl |
+| plaster | `white_plaster_02` (alt `plastered_wall_04`) | CC0 | texture | - | 1k diffuse/rough/nor_gl |
+
+## No good free model found
+- Persian rug (no rug model; closest textures are `floral_jacquard`, `quatrefoil_jacquard_fabric` on a plane)
+- Leather desk blotter (no model; `brown_leather` texture on a box would do)
+- Fountain pen (only the generic pens inside `stationery_supplies`)
+- Push pins (nothing)
+- Inkwell (nothing)
+- Cork and brass materials (no Poly Haven texture; ambientCG blocked)
+- Banker's lamp (none)
+
+Not checked: the other Poly Haven assets were not exhaustively reviewed beyond a keyword search of names and tags.

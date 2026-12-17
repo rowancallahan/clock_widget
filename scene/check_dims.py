@@ -21,6 +21,7 @@ for line in open(SPEC):
     if len(c) < 6 or c[0] in ("Item",) or c[0].startswith("---") or not c[5]: continue
     w, d, h = num(c[1]), num(c[2]), num(c[3])
     sz = bbox(c[5])
+    if sz is None and "[layout:" in c[4]: continue   # row belongs to the other LAYOUT
     if sz is None: print(f"{c[0]:32} missing objects {c[5]}"); bad += 1; continue
     foot = sorted([sz.x, sz.y], reverse=True); spec_f = sorted([v for v in (w, d) if v], reverse=True)
     ok = all(abs(a - b) <= 0.02 * b + 0.003 for a, b in zip(foot, spec_f)) and (h is None or abs(sz.z - h) <= 0.02 * h + 0.003)

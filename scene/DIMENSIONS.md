@@ -18,7 +18,10 @@ Human reference: the camera eye is at 1.62 m (a standing adult). The horizontal 
 | Plant pot + plant | 0.375 | 0.35 | 0.45 | | DeskPlant* |
 | Cork board + frame | 1.20 | 0.03 | 0.90 | centre 1.60 above floor on the right wall, ≥0.12 above the desk | CorkBoard,BoardFrame_* |
 | Note sheets (US Letter) | 0.216 | — | 0.279 | 4 sheets, portrait, pinned at the top | Note_0 |
-| Low book shelf (under window) | 1.20 | 0.30 | 0.55 | books 0.20–0.28 tall, 0.02–0.05 thick | LowShelf |
+| Low book shelf (under window) | 1.20 | 0.30 | 0.55 | books 0.20–0.28 tall, 0.02–0.05 thick [layout:default] | LowShelf |
+| Main window, LAYOUT=headon (opening) | 1.30 | 0.30 reveal | 1.40 | sill top 0.85, head 2.25; clock gap 0.20 [layout:headon] |  |
+| Library bookcase under window | 1.30 | 0.30 | 0.69 | 2 shelves, board pitch 0.33, boards/sides 0.03, books 0.15–0.28 tall, 0.02–0.05 thick [layout:headon] | BkUnder_* |
+| Library bookcase right of window | 0.75 | 0.30 | 2.01 | 6 shelves, board pitch 0.33, 0.20 right of the window opening, flush to the panelling [layout:headon] | BkTall_* |
 | Armchair (later) | 0.80 | 0.85 | 1.00 (seat 0.45) | |  |
 | Rug (muted Persian: red field, indigo medallion, ochre) | 2.00 | 3.00 | 0.01 | | Rug |
 

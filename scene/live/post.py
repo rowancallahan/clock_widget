@@ -1,0 +1,13 @@
+# Alpha for each sprite = where it differs from the base frame (the part and its shadow). usage: python3 post.py dir
+import json, sys, numpy as np
+from PIL import Image
+d = sys.argv[1]; M = json.load(open(f"{d}/meta.json")); base = np.asarray(Image.open(f"{d}/base.png").convert("RGB")).astype(np.float32)
+for k, L in M["layers"].items():
+    x0, y0, x1, y1 = L["box"]; b = base[y0:y1, x0:x1]
+    for i in range(len(L["angles"])):
+        f = f"{d}/{k}_{i:03d}.png"; im = np.asarray(Image.open(f).convert("RGB")).astype(np.float32)
+        assert im.shape == b.shape, (f, im.shape, b.shape)
+        diff = np.abs(im - b).max(axis=2)
+        a = np.clip((diff - 3) / 9, 0, 1)            # ignore denoiser noise below ~3/255
+        Image.fromarray(np.dstack([im, a * 255]).astype(np.uint8), "RGBA").save(f)
+    print("alpha", k, len(L["angles"]))
