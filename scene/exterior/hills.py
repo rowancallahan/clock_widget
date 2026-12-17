@@ -14,6 +14,7 @@ window). Valid after apply(); near the house it equals the built-in HOUSE_Z so w
 slope_aspect(x, y) -> (slope = rise/run, south = +1 on a south-facing slope .. -1 north-facing) for other modules.
 """
 import math, os, sys
+math_ = math
 
 import numpy as np
 
@@ -263,6 +264,10 @@ def apply(B, room, el, az):
     wS = okS * st(D, 80.0, 400.0) * (1 - st(D, 17500.0, 19500.0)) * (1 - cloud)
     lin = np.clip(rgb, 0, 1) ** 2.2
     lin = 0.55 * lin / (1.0 + 4.0 * lin)                                 # TCI is contrast-stretched: compress highlights to real albedo
+    cell = np.floor(E / 170.0).astype(np.int64) * 7919 + np.floor(N / 170.0).astype(np.int64) * 104729   # Langhe patchwork beyond 3 km: per-parcel tone
+    rnd = ((cell * 2654435761) & 0xFFFF) / 65535.0
+    mosaic = 1.0 + (rnd - 0.5) * 1.0 * st(D, 1500.0, 3500.0)
+    lin = lin * mosaic[..., None]
     Y = (0.3 * lin[..., 0] + 0.59 * lin[..., 1] + 0.11 * lin[..., 2])[..., None]
     lin = lin * (1 - 0.7 * fld_img[..., None]) + 0.7 * fld_img[..., None] * Y * np.array([1.25, 1.0, 0.55])   # stubble/hay: warm straw, not the pink of the stretched TCI
     lin = np.minimum(lin, 0.16) * (1 - 0.4 * wd_img[..., None])           # clamp highlights; woods clearly darker than vineyards
@@ -304,6 +309,7 @@ def apply(B, room, el, az):
     bs = m.node_tree.nodes["Principled BSDF"]
     bs.inputs["Roughness"].default_value = 1.0
     bs.inputs["Specular IOR Level"].default_value = 0.0
+    assert bs.inputs["Roughness"].default_value >= 0.9 and bs.inputs["Specular IOR Level"].default_value < 0.05   # terrain is diffuse: no wet sheen
     at = m.node_tree.nodes.new("ShaderNodeAttribute")
     at.attribute_name = "Col"
     nt = m.node_tree
@@ -353,7 +359,7 @@ def apply(B, room, el, az):
     nt.links.new(cam.outputs["View Distance"], tfade.inputs["Value"])
     tcol2 = N_("ShaderNodeMix"); tcol2.data_type = "RGBA"                  # texture only near the camera, plain vertex colour beyond
     nt.links.new(tfade.outputs["Result"], tcol2.inputs["Factor"]); nt.links.new(mx.outputs["Result"], tcol2.inputs["A"]); nt.links.new(tcol.outputs["Result"], tcol2.inputs["B"])
-    # vineyard rows (2.2 m pitch, along the contours) and tree-canopy cells; both fade out with distance (no moire), imagery carries the rest
+    # vineyard rows (2.4 m pitch, along the contours) and tree-canopy cells; both fade out with distance (no moire), imagery carries the rest
     dir_n = N_("ShaderNodeAttribute"); dir_n.attribute_name = "Dir"
     dsep = N_("ShaderNodeSeparateXYZ"); dsep2 = N_("ShaderNodeSeparateXYZ")
     dvec = N_("ShaderNodeVectorMath"); dvec.operation = "SUBTRACT"; dvec.inputs[1].default_value = (0.5, 0.5, 0.0)
@@ -362,7 +368,7 @@ def apply(B, room, el, az):
     dot = N_("ShaderNodeVectorMath"); dot.operation = "DOT_PRODUCT"
     pxy = N_("ShaderNodeCombineXYZ"); nt.links.new(dsep2.outputs["X"], pxy.inputs["X"]); nt.links.new(dsep2.outputs["Y"], pxy.inputs["Y"])
     nt.links.new(pxy.outputs["Vector"], dot.inputs[0]); nt.links.new(dvec.outputs["Vector"], dot.inputs[1])
-    ph = N_("ShaderNodeMath"); ph.operation = "MULTIPLY"; ph.inputs[1].default_value = 2 * math.pi / 2.2 * 2.0        # unit vector is 0.5-scaled
+    ph = N_("ShaderNodeMath"); ph.operation = "MULTIPLY"; ph.inputs[1].default_value = 2 * math.pi / 2.4 * 2.0        # unit vector is 0.5-scaled
     nt.links.new(dot.outputs["Value"], ph.inputs[0])
     sn = N_("ShaderNodeMath"); sn.operation = "SINE"; nt.links.new(ph.outputs[0], sn.inputs[0])
     row = N_("ShaderNodeMath"); row.operation = "MULTIPLY_ADD"; row.inputs[1].default_value, row.inputs[2].default_value = 0.5, 0.5
@@ -394,8 +400,59 @@ def apply(B, room, el, az):
     nt.links.new(camt.outputs[0], cmix.inputs["Factor"]); nt.links.new(cv.outputs[0], cmix.inputs["B"])
     allm = N_("ShaderNodeMath"); allm.operation = "MULTIPLY"
     nt.links.new(vgain.outputs[0], allm.inputs[0]); nt.links.new(cmix.outputs["Result"], allm.inputs[1])
+    # world-space detail over the drape: +-15% value patches (1-5 m, 10-50 m), stubble lines + harvest tracks on fields, hedgerows on parcel edges
+    def noise(scale, detail=2.0):
+        n_ = N_("ShaderNodeTexNoise"); n_.inputs["Scale"].default_value, n_.inputs["Detail"].default_value = scale, detail
+        nt.links.new(tc.outputs["Object"], n_.inputs["Vector"])
+        return n_.outputs["Fac"]
+
+    def mth(op, a_, b_=None, c_=None):
+        m_ = N_("ShaderNodeMath"); m_.operation = op
+        for i_, v_ in enumerate((a_, b_, c_)):
+            if v_ is None:
+                continue
+            if isinstance(v_, float):
+                m_.inputs[i_].default_value = v_
+            else:
+                nt.links.new(v_, m_.inputs[i_])
+        return m_.outputs[0]
+    pat = mth("ADD", mth("MULTIPLY", noise(0.35), 0.5), mth("MULTIPLY", noise(0.04), 0.5))   # 0..1
+    pfade = N_("ShaderNodeMapRange"); pfade.inputs["From Min"].default_value, pfade.inputs["From Max"].default_value = 80.0, 800.0
+    pfade.inputs["To Min"].default_value, pfade.inputs["To Max"].default_value = 1.0, 0.0
+    nt.links.new(cam.outputs["View Distance"], pfade.inputs["Value"])
+    patch = mth("MULTIPLY_ADD", mth("SUBTRACT", pat, 0.5), mth("MULTIPLY", pfade.outputs["Result"], 0.6), 1.0)   # 1 +- 0.15 near
+    ang = 0.45
+    sdir = N_("ShaderNodeCombineXYZ"); sdir.inputs["X"].default_value, sdir.inputs["Y"].default_value = math_.cos(ang), math_.sin(ang)
+    sdot = N_("ShaderNodeVectorMath"); sdot.operation = "DOT_PRODUCT"
+    nt.links.new(pxy.outputs["Vector"], sdot.inputs[0]); nt.links.new(sdir.outputs["Vector"], sdot.inputs[1])
+    stub = mth("MULTIPLY_ADD", mth("SINE", mth("MULTIPLY", sdot.outputs["Value"], 2 * math.pi / 0.42)), 0.5, 0.5)
+    track = mth("POWER", mth("ABSOLUTE", mth("COSINE", mth("MULTIPLY", sdot.outputs["Value"], math.pi / 5.5))), 60.0)   # narrow dark lines every 5.5 m
+    sfade = N_("ShaderNodeMapRange"); sfade.inputs["From Min"].default_value, sfade.inputs["From Max"].default_value = 25.0, 260.0
+    sfade.inputs["To Min"].default_value, sfade.inputs["To Max"].default_value = 1.0, 0.0
+    nt.links.new(cam.outputs["View Distance"], sfade.inputs["Value"])
+    fld = mth("MULTIPLY", gsep.outputs["Blue"], sfade.outputs["Result"])
+    fmod = mth("SUBTRACT", 1.0, mth("MULTIPLY", fld, mth("ADD", mth("MULTIPLY", mth("SUBTRACT", 1.0, stub), 0.14), mth("MULTIPLY", track, 0.22))))
+    # hedgerows on parcel boundaries: Voronoi cell edges (~110 m parcels), warped, broken into 20-80 m runs with gaps
+    wv = N_("ShaderNodeTexNoise"); wv.inputs["Scale"].default_value, wv.inputs["Detail"].default_value = 0.012, 1.0
+    nt.links.new(tc.outputs["Object"], wv.inputs["Vector"])
+    wsc = N_("ShaderNodeVectorMath"); wsc.operation = "SCALE"; wsc.inputs["Scale"].default_value = 60.0
+    nt.links.new(wv.outputs["Color"], wsc.inputs[0])
+    wadd = N_("ShaderNodeVectorMath"); wadd.operation = "ADD"
+    nt.links.new(tc.outputs["Object"], wadd.inputs[0]); nt.links.new(wsc.outputs["Vector"], wadd.inputs[1])
+    vr_ = N_("ShaderNodeTexVoronoi"); vr_.feature = "DISTANCE_TO_EDGE"; vr_.inputs["Scale"].default_value = 0.009
+    nt.links.new(wadd.outputs["Vector"], vr_.inputs["Vector"])
+    gap = mth("MAXIMUM", mth("MINIMUM", mth("MULTIPLY", mth("SUBTRACT", noise(0.02, 1.0), 0.42), 12.0), 1.0), 0.0)   # runs with gaps
+    line = mth("MAXIMUM", mth("SUBTRACT", 1.0, mth("MULTIPLY", vr_.outputs["Distance"], 1.0 / 0.03)), 0.0)            # ~3.5 m wide
+    edge = mth("MULTIPLY", line, gap)
+    hfade = N_("ShaderNodeMapRange"); hfade.inputs["From Min"].default_value, hfade.inputs["From Max"].default_value = 200.0, 6000.0
+    hfade.inputs["To Min"].default_value, hfade.inputs["To Max"].default_value = 1.0, 0.0
+    nt.links.new(cam.outputs["View Distance"], hfade.inputs["Value"])
+    hedge = mth("SUBTRACT", 1.0, mth("MULTIPLY", mth("MULTIPLY", edge, hfade.outputs["Result"]), mth("SUBTRACT", 1.0, gsep.outputs["Red"])))   # not inside woods
+    hedge = mth("MULTIPLY_ADD", hedge, 0.8, 0.2)
+    detail = mth("MULTIPLY", mth("MULTIPLY", patch, fmod), hedge)
+    allm2 = mth("MULTIPLY", allm.outputs[0], detail)
     fin = N_("ShaderNodeMix"); fin.data_type = "RGBA"; fin.blend_type = "MULTIPLY"; fin.inputs["Factor"].default_value = 1.0
-    nt.links.new(tcol2.outputs["Result"], fin.inputs["A"]); nt.links.new(allm.outputs[0], fin.inputs["B"])
+    nt.links.new(tcol2.outputs["Result"], fin.inputs["A"]); nt.links.new(allm2, fin.inputs["B"])
     nt.links.new(fin.outputs["Result"], bs.inputs["Base Color"])
     nmix = N_("ShaderNodeMix"); nmix.data_type = "RGBA"
     nt.links.new(sep.outputs["Red"], nmix.inputs["Factor"]); nt.links.new(g_["nor_gl"].outputs["Color"], nmix.inputs["A"]); nt.links.new(w_["nor_gl"].outputs["Color"], nmix.inputs["B"])
@@ -411,5 +468,20 @@ def apply(B, room, el, az):
         dn = N_("ShaderNodeDisplacement"); dn.inputs["Scale"].default_value, dn.inputs["Midlevel"].default_value = 3.0, 0.5
         nt.links.new(ch.outputs[0], dn.inputs["Height"]); nt.links.new(dn.outputs["Displacement"], nt.nodes["Material Output"].inputs["Displacement"])
     o.data.materials.append(m)
-    B.hazify(m, float(os.environ.get("HILLS_HAZE_L", 50000.0)), gain=float(os.environ.get("HILLS_HAZE_GAIN", 1.0)), cap=0.88)
+    B.hazify(m, float(os.environ.get("HILLS_HAZE_L", 15000.0)), gain=float(os.environ.get("HILLS_HAZE_GAIN", 1.0)), cap=0.88)
+    plate = os.environ.get("HILLS_PLATE")                                # camera-projection matte test: 2-8 km band as an emission plate (linear EXR) seen through Window coords
+    if plate:
+        out_ = nt.nodes["Material Output"]
+        base_ = out_.inputs["Surface"].links[0].from_socket
+        ti = N_("ShaderNodeTexImage"); ti.image = bpy.data.images.load(plate); ti.image.colorspace_settings.name = "Linear Rec.709"; ti.extension = "EXTEND"
+        wc = N_("ShaderNodeTexCoord"); nt.links.new(wc.outputs["Window"], ti.inputs["Vector"])
+        em_ = N_("ShaderNodeEmission"); nt.links.new(ti.outputs["Color"], em_.inputs["Color"])
+        bd = N_("ShaderNodeMath"); bd.operation = "GREATER_THAN"; bd.inputs[1].default_value = 2000.0
+        bd2 = N_("ShaderNodeMath"); bd2.operation = "LESS_THAN"; bd2.inputs[1].default_value = 8000.0
+        nt.links.new(cam.outputs["View Distance"], bd.inputs[0]); nt.links.new(cam.outputs["View Distance"], bd2.inputs[0])
+        band = N_("ShaderNodeMath"); band.operation = "MULTIPLY"; nt.links.new(bd.outputs[0], band.inputs[0]); nt.links.new(bd2.outputs[0], band.inputs[1])
+        lp_ = N_("ShaderNodeLightPath"); cm = N_("ShaderNodeMath"); cm.operation = "MULTIPLY"
+        nt.links.new(band.outputs[0], cm.inputs[0]); nt.links.new(lp_.outputs["Is Camera Ray"], cm.inputs[1])
+        pm = N_("ShaderNodeMixShader"); nt.links.new(cm.outputs[0], pm.inputs[0]); nt.links.new(base_, pm.inputs[1]); nt.links.new(em_.outputs[0], pm.inputs[2])
+        nt.links.new(pm.outputs[0], out_.inputs["Surface"])
     return o
