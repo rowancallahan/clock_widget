@@ -1,0 +1,1 @@
+BENCH {"mode": "fibres", "cells": 14000, "verts": 57445, "curves": 130430, "render_s": 67.8, "render_extra_gb": 0.529, "base_gb": 0.402}
