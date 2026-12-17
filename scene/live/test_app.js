@@ -52,7 +52,7 @@ const srv = spawn("python3", ["-m", "http.server", String(PORT), "-d", dir], {st
   const [dl] = await Promise.all([pg.waitForEvent("download"), pg.click("#export")]); const ex = JSON.parse(fs.readFileSync(await dl.path(), "utf8"));
   assert.deepEqual(ex.todos, ["pay the rent", "buy stamps", "email Marta"]); assert.equal(ex.date, "2026-12-17");
   fs.writeFileSync(`${shots}webapp_import.tmp.json`, JSON.stringify({date: "2026-12-17", events: [], todos: ["imported one"]}));
-  await pg.setInputFiles("#imp", `${shots}webapp_import.tmp.json`); fs.unlinkSync(`${shots}webapp_import.tmp.json`); await settle();
+  await pg.setInputFiles("#imp", `${shots}webapp_import.tmp.json`); await settle(); fs.unlinkSync(`${shots}webapp_import.tmp.json`);
     assert.equal(await pg.$$eval("#list li .t", l => l.map(e => e.value).join()), "imported one");
   assert.equal(await diff(N1), 0, "second sheet empty after import");
 
