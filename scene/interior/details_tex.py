@@ -1,0 +1,267 @@
+"""Decal/print textures for details.py (PIL only). Run once; the PNGs are committed so the build needs no system fonts.
+    python scene/interior/details_tex.py
+Every texture is RGBA; alpha = coverage. Sizes are chosen for >= 2 px/mm at the close-ups."""
+import math, os, random
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, "details_tex")
+SERIF = "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf"
+SERIFB = "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf"
+SANSB = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+HAND = os.path.join(HERE, "..", "overlay", "Caveat.ttf")
+for f in (SERIF, SERIFB, SANSB, HAND):
+    assert os.path.isfile(f), f
+
+
+def save(im, name):
+    assert im.mode == "RGBA", name
+    im.save(os.path.join(OUT, name + ".png"), optimize=True)
+    print(name, im.size)
+
+
+def noise(w, h, scale, rnd, octaves=4):
+    """Value noise in [0, 1] (numpy, bilinear octaves)."""
+    acc, amp, tot = np.zeros((h, w)), 1.0, 0.0
+    for o in range(octaves):
+        s = max(2, int(scale * 2 ** o))
+        g = Image.fromarray((np.array([[rnd.random() for _ in range(s)] for _ in range(s)]) * 255).astype(np.uint8))
+        acc += amp * np.asarray(g.resize((w, h), Image.BICUBIC), float) / 255
+        tot += amp; amp *= 0.5
+    return acc / tot
+
+
+def crack(seed, n=3, size=1024):
+    """Hairline plaster crack: a main random walk with forks; dark core + faint lifted-lip highlight on one side (alpha only where cracked)."""
+    rnd = random.Random(seed)
+    core = Image.new("L", (size, size)); lip = Image.new("L", (size, size))
+    dc, dl = ImageDraw.Draw(core), ImageDraw.Draw(lip)
+    def walk(x, y, ang, L, w):
+        for _ in range(L):
+            ang += rnd.gauss(0, 0.10) + 0.04 * (-math.pi / 4 - ang)
+            nx, ny = x + 6 * math.cos(ang), y + 6 * math.sin(ang)
+            dc.line((x, y, nx, ny), fill=255, width=max(1, int(w)))
+            dl.line((x + 2, y - 2, nx + 2, ny - 2), fill=110, width=max(1, int(w)))
+            if rnd.random() < 0.02 and w > 1.6:
+                walk(nx, ny, ang + rnd.choice((-1, 1)) * rnd.uniform(0.5, 1.0), int(L * 0.4), w * 0.6)
+            x, y, w = nx, ny, max(0.8, w * 0.996)
+    for i in range(n):
+        walk(size * 0.02, size * (0.98 - 0.02 * i), -math.pi / 4 + rnd.gauss(0, 0.1), 220, 3.2 - i)
+    core = core.filter(ImageFilter.GaussianBlur(0.7)); lip = lip.filter(ImageFilter.GaussianBlur(1.2))
+    c, l = np.asarray(core, float) / 255, np.asarray(lip, float) / 255
+    rgb = np.zeros((size, size, 3)); a = np.clip(c * 0.75 + l * 0.35, 0, 1)
+    col = c[..., None] * np.array([70, 58, 46]) + (l * (1 - c))[..., None] * np.array([235, 225, 205])
+    rgb = col / np.maximum(c + l * (1 - c), 1e-3)[..., None]
+    save(Image.fromarray(np.dstack([rgb, a * 255]).astype(np.uint8), "RGBA"), f"crack{seed}")
+
+
+def ghost():
+    """Where a frame hung for decades: cleaner, less sun-yellowed rectangle + a grey dust line along the top edge and soft side shadows."""
+    W, H = 460, 600; rnd = random.Random(5)
+    a = np.zeros((H, W)); m = 20
+    a[m:H - m, m:W - m] = 0.30
+    n = noise(W, H, 5, rnd)
+    a = np.asarray(Image.fromarray((a * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(6)), float) / 255 * (0.75 + 0.5 * n)
+    rgb = np.ones((H, W, 3)) * np.array([250, 244, 228])
+    top = np.zeros((H, W)); top[m - 3:m + 4, m:W - m] = 0.55
+    top = np.asarray(Image.fromarray((top * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2.5)), float) / 255 * (0.6 + 0.8 * n)
+    rgb = rgb * (1 - top[..., None]) + np.array([90, 82, 70]) * top[..., None]
+    a = np.clip(a + top, 0, 1)
+    save(Image.fromarray(np.dstack([rgb, a * 255]).astype(np.uint8), "RGBA"), "ghost")
+
+
+def hole():
+    """Nail hole (dark, 2.5 mm in a 12 mm quad) with crumbled rim; and a filled-over hole: lighter, slightly proud filler blob."""
+    S = 96; rnd = random.Random(2)
+    im = Image.new("RGBA", (S, S)); d = ImageDraw.Draw(im)
+    for _ in range(40):   # crumble
+        r = rnd.uniform(6, 14); t = rnd.uniform(0, 6.283); rr = rnd.uniform(1.5, 4)
+        x, y = S / 2 + r * math.cos(t), S / 2 + r * math.sin(t)
+        d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(200, 190, 170, 90))
+    d.ellipse((S / 2 - 11, S / 2 - 10, S / 2 + 10, S / 2 + 11), fill=(40, 32, 25, 255))
+    d.ellipse((S / 2 - 6, S / 2 - 6, S / 2 + 6, S / 2 + 6), fill=(8, 6, 5, 255))
+    save(im.filter(ImageFilter.GaussianBlur(0.8)), "hole")
+    im = Image.new("RGBA", (S, S)); d = ImageDraw.Draw(im)
+    pts = [(S / 2 + (26 + rnd.uniform(-8, 8)) * math.cos(t), S / 2 + (22 + rnd.uniform(-8, 8)) * math.sin(t)) for t in np.linspace(0, 6.283, 18)]
+    d.polygon(pts, fill=(252, 249, 240, 150))
+    save(im.filter(ImageFilter.GaussianBlur(3)), "patch")
+
+
+def floorwear():
+    """Strip in front of the clock + bookcase (0.28 x 2.3 m): dulled kneeling/foot-traffic patch, fine scratches, grit along the wall."""
+    W, H = 256, 2048; rnd = random.Random(9)
+    n = noise(W, H, 6, rnd)
+    yy = np.linspace(0, 1, H)[:, None]; xx = np.linspace(0, 1, W)[None, :]
+    wear = np.clip(1 - np.abs(xx - 0.55) * 2.2, 0, 1) * np.clip(np.sin(yy * math.pi) * 1.3, 0, 1) * (0.5 + 0.6 * n)
+    a = wear * 0.28
+    rgb = np.ones((H, W, 3)) * np.array([196, 176, 150])
+    im = Image.fromarray(np.dstack([rgb, a * 255]).astype(np.uint8), "RGBA"); d = ImageDraw.Draw(im)
+    for _ in range(260):   # scratches, mostly along the strip
+        x, y = rnd.uniform(20, W - 20), rnd.uniform(0, H); L = rnd.uniform(10, 70); t = rnd.gauss(math.pi / 2, 0.5)
+        d.line((x, y, x + L * math.cos(t), y + L * math.sin(t)), fill=(225, 210, 185, rnd.randint(40, 110)), width=1)
+    for _ in range(900):   # grit/dust in the wall corner (x = 0 is the wall side)
+        x = abs(rnd.gauss(0, 10)); y = rnd.uniform(0, H); r = rnd.uniform(0.6, 2.0)
+        d.ellipse((x - r, y - r, x + r, y + r), fill=(70, 60, 50, rnd.randint(80, 200)))
+    for _ in range(6):     # black shoe/chair scuffs
+        x, y = rnd.uniform(60, 200), rnd.uniform(100, H - 100)
+        d.line((x, y, x + rnd.uniform(-20, 20), y + rnd.uniform(15, 45)), fill=(25, 20, 18, 150), width=3)
+    save(im.filter(ImageFilter.GaussianBlur(0.6)), "floorwear")
+
+
+def ink():
+    S = 256; rnd = random.Random(4)
+    im = Image.new("RGBA", (S, S)); d = ImageDraw.Draw(im)
+    d.ellipse((90, 95, 160, 158), fill=(18, 20, 48, 235))
+    for _ in range(14):   # splatter + a feathered rim
+        r = rnd.uniform(4, 14); t = rnd.uniform(0, 6.283); dd = rnd.uniform(40, 90)
+        x, y = 125 + dd * math.cos(t), 126 + dd * math.sin(t)
+        d.ellipse((x - r, y - r, x + r, y + r), fill=(22, 24, 55, 220))
+    im = im.filter(ImageFilter.GaussianBlur(1.5))
+    a = np.asarray(im, float); a[..., 3] = np.clip(a[..., 3] * 1.3, 0, 255)
+    save(Image.fromarray(a.astype(np.uint8), "RGBA"), "ink")
+
+
+def ring():
+    """Wine-glass ring (Barbera/Barolo): darker rim where the film dried, pale interior, a drip blob; 9 cm decal."""
+    S = 512; rnd = random.Random(8)
+    yy, xx = np.mgrid[0:S, 0:S] / S - 0.5
+    r = np.hypot(xx, yy); th = np.arctan2(yy, xx)
+    R = 0.36 + 0.008 * np.sin(th * 7 + 1) + 0.005 * np.sin(th * 13)
+    rim = np.exp(-((r - R) / 0.011) ** 2) * (0.55 + 0.45 * np.cos(th - 0.8) ** 2)
+    film = np.clip((R - r) / 0.02, 0, 1) * 0.10
+    blob = np.exp(-(((xx - 0.33) / 0.05) ** 2 + ((yy + 0.18) / 0.035) ** 2)) * 0.5
+    a = np.clip(rim * 0.85 + film + blob, 0, 1)
+    rgb = np.ones((S, S, 3)) * np.array([88, 30, 34])
+    save(Image.fromarray(np.dstack([rgb, a * 255]).astype(np.uint8), "RGBA"), "ring")
+
+
+def calendar():
+    """Shop calendar, July 1962 (1 July 1962 was a Sunday): litho vineyard print, Italian days, saints' line, red Sundays,
+    the 15th circled in red pencil, a pencilled farm note; foxed, sun-faded paper."""
+    W, H = 1200, 1840; rnd = random.Random(62)
+    paper = np.ones((H, W, 3)) * np.array([236, 226, 200]) * (0.93 + 0.07 * noise(W, H, 8, rnd))[..., None]
+    for _ in range(30):   # foxing
+        x, y, r = rnd.uniform(0, W), rnd.uniform(0, H), rnd.uniform(3, 14)
+        yy, xx = np.ogrid[0:H, 0:W]; m = np.exp(-((xx - x) ** 2 + (yy - y) ** 2) / (2 * r * r))
+        paper -= m[..., None] * np.array([30, 45, 70]) * rnd.uniform(0.3, 0.8)
+    im = Image.fromarray(np.clip(paper, 0, 255).astype(np.uint8)).convert("RGBA"); d = ImageDraw.Draw(im)
+    # litho illustration: sky, hills, vine rows, a tower; 4-colour, slightly mis-registered
+    ix0, iy0, ix1, iy1 = 70, 140, W - 70, 860
+    ill = Image.new("RGB", (ix1 - ix0, iy1 - iy0)); di = ImageDraw.Draw(ill); iw, ih = ill.size
+    for y in range(ih):
+        t = y / ih; di.line((0, y, iw, y), fill=(int(150 + 90 * t), int(175 + 50 * t), int(200 - 20 * t)))
+    for k, (base, col) in enumerate(((0.55, (120, 135, 150)), (0.62, (110, 140, 95)), (0.75, (95, 125, 60)), (0.9, (130, 120, 55)))):
+        pts = [(0, ih)] + [(x, ih * base + 40 * math.sin(x / iw * (3 + k) + k * 1.7) + 15 * math.sin(x / 37.0 + k)) for x in range(0, iw + 10, 10)] + [(iw, ih)]
+        di.polygon(pts, fill=col)
+    for i in range(26):   # vine rows converging
+        x0 = iw * (i / 25); di.line((x0, ih, iw * 0.5 + (x0 - iw * 0.5) * 0.25, ih * 0.78), fill=(60, 85, 35), width=5)
+    di.rectangle((int(iw * 0.72), int(ih * 0.36), int(iw * 0.74), int(ih * 0.6)), fill=(150, 95, 70))
+    di.polygon([(iw * 0.715, ih * 0.36), (iw * 0.73, ih * 0.31), (iw * 0.745, ih * 0.36)], fill=(140, 80, 60))
+    ill = ill.filter(ImageFilter.GaussianBlur(1.2))
+    im.paste(ill, (ix0 + 2, iy0 - 1))
+    d.rectangle((ix0, iy0, ix1, iy1), outline=(60, 50, 40), width=3)
+    f = lambda p, s: ImageFont.truetype(p, s)
+    d.text((W / 2, 70), "DITTA G. RAVERA  ·  SEMENTI · CONCIMI · ANTICRITTOGAMICI  ·  ALBA", fill=(120, 30, 25), font=f(SERIFB, 26), anchor="mm")
+    d.text((W / 2, 950), "LUGLIO  1962", fill=(25, 22, 20), font=f(SERIFB, 110), anchor="mm")
+    days = "LMMGVSD"; gx0, gy0, cw, ch = 95, 1060, (W - 190) / 7, 125
+    for i, c in enumerate(days):
+        d.text((gx0 + cw * (i + 0.5), gy0), c, fill=(150, 30, 25) if c == "D" and i == 6 else (40, 35, 30), font=f(SERIFB, 44), anchor="mm")
+    saints = ["Ss. Sangue", "Ottone", "Tommaso", "Elisabetta", "Antonio M.", "Maria G.", "Claudio", "Elisabetta", "Veronica", "Felicita",
+              "Benedetto", "Fortunato", "Enrico", "Camillo", "Bonaventura", "B.V. Carmelo", "Alessio", "Federico", "Vincenzo", "Elia",
+              "Lorenzo", "M. Maddalena", "Brigida", "Cristina", "Giacomo", "Anna", "Pantaleone", "Nazario", "Marta", "Pietro C.", "Ignazio"]
+    for dnum in range(1, 32):
+        k = dnum + 5   # 1 July 1962 = Sunday -> column 6
+        col, row = k % 7, k // 7
+        cx, cy = gx0 + cw * (col + 0.5), gy0 + 90 + row * ch
+        d.text((cx, cy), str(dnum), fill=(160, 30, 25) if col == 6 else (30, 26, 22), font=f(SERIFB, 62), anchor="mm")
+        d.text((cx, cy + 45), saints[dnum - 1], fill=(90, 80, 70), font=f(SERIF, 18), anchor="mm")
+        if dnum == 15:   # red pencil circle (wobbly, two passes)
+            for p in range(2):
+                pts = [(cx + (58 + 5 * p + rnd.uniform(-3, 3)) * math.cos(t), cy + 8 + (48 + 4 * p + rnd.uniform(-3, 3)) * math.sin(t)) for t in np.linspace(0.3, 6.6, 40)]
+                d.line(pts, fill=(185, 40, 35, 210), width=5)
+    d.text((gx0 + cw * 1.0, gy0 + 90 + 1 * ch + 72), "rame + zolfo", fill=(70, 70, 75, 230), font=f(HAND, 40), anchor="mm")
+    d.text((W / 2, H - 70), "Corso Torino 14  ·  Telefono 23-17", fill=(80, 70, 60), font=f(SERIF, 30), anchor="mm")
+    a = np.asarray(im, float)
+    vy = np.linspace(0, 1, H)[:, None, None]; a[..., :3] *= 1 - 0.10 * vy   # lower part a touch darker (handled)
+    save(Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGBA"), "calendar")
+    # torn stubs of Jan-June under the binding strip
+    st = Image.new("RGBA", (W, 60)); ds = ImageDraw.Draw(st)
+    for k in range(6):
+        y0 = 4 + k * 3; pts = [(0, y0)] + [(x, y0 + 26 + rnd.uniform(-10, 14)) for x in range(0, W + 30, 30)] + [(W, y0)]
+        ds.polygon(pts, fill=(int(228 - 6 * k), int(218 - 6 * k), int(190 - 8 * k), 255))
+    save(st, "calstub")
+
+
+def santino():
+    """Holy card: gilt border, Madonna in blue mantle as soft litho shapes, caption; corners rounded and rubbed."""
+    W, H = 390, 660
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    d.rounded_rectangle((0, 0, W - 1, H - 1), 18, fill=(232, 220, 190, 255))
+    d.rounded_rectangle((14, 14, W - 15, H - 15), 12, outline=(190, 150, 70, 255), width=8)
+    for y in range(40, 520):
+        t = (y - 40) / 480; d.line((40, y, W - 40, y), fill=(int(240 - 40 * t), int(215 - 30 * t), int(150 - 20 * t)))
+    d.ellipse((W / 2 - 70, 70, W / 2 + 70, 210), fill=(250, 235, 170))                   # halo
+    d.ellipse((W / 2 - 38, 105, W / 2 + 38, 190), fill=(225, 190, 160))                  # face
+    d.polygon([(W / 2, 95), (W / 2 - 120, 500), (W / 2 + 120, 500)], fill=(45, 75, 140))  # mantle
+    d.polygon([(W / 2, 200), (W / 2 - 50, 500), (W / 2 + 50, 500)], fill=(170, 55, 55))   # robe
+    d.ellipse((W / 2 - 38, 105, W / 2 + 38, 190), fill=(225, 190, 160))
+    d.text((W / 2, 580), "MADONNA DEL CARMINE", fill=(90, 50, 30), font=ImageFont.truetype(SERIFB, 26), anchor="mm")
+    d.text((W / 2, 615), "prega per noi", fill=(90, 50, 30), font=ImageFont.truetype(SERIF, 24), anchor="mm")
+    save(im.filter(ImageFilter.GaussianBlur(0.7)), "santino")
+
+
+def postcard():
+    """Sepia real-photo postcard: hilltop village with tower above vine rows, white deckle border, caption."""
+    W, H = 840, 540; rnd = random.Random(3)
+    im = Image.new("RGBA", (W, H), (238, 232, 216, 255)); d = ImageDraw.Draw(im)
+    ph = Image.new("L", (W - 60, H - 90)); dp = ImageDraw.Draw(ph); pw, phh = ph.size
+    for y in range(phh):
+        dp.line((0, y, pw, y), fill=int(210 - 60 * y / phh))
+    hill = [(0, phh)] + [(x, phh * 0.45 - 70 * math.exp(-((x - pw * 0.55) / 180) ** 2) + 10 * math.sin(x / 50)) for x in range(0, pw + 8, 8)] + [(pw, phh)]
+    dp.polygon(hill, fill=110)
+    for i in range(14):
+        x = pw * 0.45 + i * 14; dp.rectangle((x, phh * 0.33 - (i % 3) * 8, x + 12, phh * 0.42), fill=170 - (i % 4) * 15)
+    dp.rectangle((pw * 0.56, phh * 0.12, pw * 0.58, phh * 0.36), fill=150)
+    for i in range(18):
+        dp.line((pw * i / 17, phh, pw * 0.5 + (pw * i / 17 - pw * 0.5) * 0.3, phh * 0.55), fill=70, width=4)
+    n = (noise(pw, phh, 30, rnd, 2) * 30).astype(np.int16)
+    ph = Image.fromarray(np.clip(np.asarray(ph, np.int16) + n - 15, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.0))
+    sep = Image.merge("RGB", [ph.point(lambda v: int(v * 0.95 + 20)), ph.point(lambda v: int(v * 0.82 + 12)), ph.point(lambda v: int(v * 0.62 + 8))])
+    im.paste(sep, (30, 30))
+    d.text((40, H - 32), "Langhe — Panorama", fill=(70, 55, 40), font=ImageFont.truetype(SERIF, 30), anchor="lm")
+    save(im, "postcard")
+
+
+def matchlabel():
+    """Top label of a 1960s safety-match box (generic, no brand): striped border, 'FIAMMIFERI DI SICUREZZA', price, star device."""
+    W, H = 530, 360
+    im = Image.new("RGBA", (W, H), (226, 190, 60, 255)); d = ImageDraw.Draw(im)
+    for i in range(0, W, 24): d.rectangle((i, 0, i + 12, 18), fill=(150, 30, 25)); d.rectangle((i, H - 18, i + 12, H), fill=(150, 30, 25))
+    d.ellipse((W / 2 - 70, 60, W / 2 + 70, 200), fill=(30, 55, 120))
+    pts = [(W / 2 + 60 * math.cos(t) * (1 if k % 2 == 0 else 0.42), 130 + 60 * math.sin(t) * (1 if k % 2 == 0 else 0.42)) for k, t in enumerate(np.linspace(-math.pi / 2, 1.5 * math.pi, 11)[:-1])]
+    d.polygon(pts, fill=(240, 230, 200))
+    d.text((W / 2, 245), "FIAMMIFERI DI SICUREZZA", fill=(30, 25, 20), font=ImageFont.truetype(SERIFB, 34), anchor="mm")
+    d.text((W / 2, 295), "Monopolio di Stato  ·  L. 20", fill=(30, 25, 20), font=ImageFont.truetype(SERIF, 28), anchor="mm")
+    save(im, "matchlabel")
+
+
+def thermo():
+    """Enamel tin wall thermometer face (0.045 x 0.22 m): -20..50 C scale, tick marks, 'C' and a small shop line."""
+    W, H = 225, 1100
+    im = Image.new("RGBA", (W, H), (240, 238, 228, 255)); d = ImageDraw.Draw(im)
+    d.rounded_rectangle((3, 3, W - 4, H - 4), 30, outline=(40, 60, 110), width=10)
+    y0, y1 = 930, 170   # -20 .. 50
+    for t in range(-20, 51, 2):
+        y = y0 + (y1 - y0) * (t + 20) / 70; big = t % 10 == 0
+        d.line((W / 2 + 22, y, W / 2 + 22 + (34 if big else 18), y), fill=(30, 30, 30), width=3 if big else 2)
+        d.line((W / 2 - 22, y, W / 2 - 22 - (34 if big else 18), y), fill=(30, 30, 30), width=3 if big else 2)
+        if big: d.text((W / 2 + 62, y), str(t), fill=(30, 30, 30), font=ImageFont.truetype(SANSB, 26), anchor="lm")
+    d.text((W / 2, 95), "°C", fill=(40, 60, 110), font=ImageFont.truetype(SANSB, 48), anchor="mm")
+    d.text((W / 2, 1020), "RAVERA", fill=(40, 60, 110), font=ImageFont.truetype(SANSB, 30), anchor="mm")
+    save(im, "thermo")
+
+
+if __name__ == "__main__":
+    os.makedirs(OUT, exist_ok=True)
+    crack(1); crack(2, n=2); ghost(); hole(); floorwear(); ink(); ring(); calendar(); santino(); postcard(); matchlabel(); thermo()
