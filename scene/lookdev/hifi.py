@@ -62,7 +62,7 @@ def hewn_beam(o, seed, amp=1.0):
         depth = max(0.0, (crack - 0.90)) * 0.35 * max(0.0, n1((g * 1.0, u * 3.0, w * 3.0), 1.0, ph) + 0.1)
         return (bow + sq + cs - nrm * (depth) + nrm * (0.0075 * facet + 0.0025 * grain)) * amp
     process(o, EDGE_BEAM, fn)
-    if amp == 1.0: arris_chips(o, seed)
+    arris_chips(o, seed)   # also the lintel: chips go inward, so it stays inside its 5 mm recess
     b = o.modifiers.new("worn", "BEVEL"); b.width = 0.018; b.segments = 4; b.limit_method = "ANGLE"
 
 

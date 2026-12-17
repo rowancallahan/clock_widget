@@ -610,7 +610,7 @@ def deep_window(room, mats, nm, w, I, O, back_t, name_prefix, glass_axis):
             ob = box(f"{name_prefix.replace('Win', 'Scuro')}_{side}{leaf}", (cx, cy, (zlo + zhi) / 2), size, mats["rail"], room, rotz=rz)
             ob["leaf"] = 1
     # timber lintel on the plaster face above the head
-    w.box(f"Lintel_{name_prefix}", I[0] - 0.20, I[1] + 0.20, I[3] + r, I[3] + r + LINTEL_H, 0.0, PAN - 0.005, bpy.data.materials["Beam"], room)   # flush: 5 mm behind the plaster face, plaster laps its edges
+    w.box(f"Lintel_{name_prefix}", I[0] - 0.20, I[1] + 0.20, I[3] + r, I[3] + r + LINTEL_H, 0.0, PAN - 0.005, farm.lintel_mat("Y" if w.axis == "x" else "X"), room)   # flush: 5 mm behind the plaster face, plaster laps its edges
     return R
 
 
@@ -2237,6 +2237,7 @@ def main():
         for nm_ in [n for n in a.ext.split(",") if n]:
             sys.path.insert(0, os.path.join(HERE, "exterior")); __import__(nm_).apply(sys.modules[__name__], room, el, az)
             print("ext", nm_, flush=True)
+        if HEADON2 and "meadow" in a.ext.split(","): farm.luserna_sill()   # post-pass: outer sill in worn Luserna grey
     if "clouds" in parts and os.environ.get("CLOUDS_3D", "0") == "1":  # mesh clouds off: haze + shader sky only
         build_clouds(a.clouds)
     build_sky(el, az)
