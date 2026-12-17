@@ -47,6 +47,12 @@ PB = [("R. BERTOLA", "LA CASCINA SUL PO", "MILANO · 1962"), ("G. CANAVESIO", "E
       ("A. GALLESIO", "STORIA DI ALBA", "ALBA · 1974"), ("M. SCARPA", "NEBBIA SULLE LANGHE", "MILANO · 1966"), ("P. OBERTO", "VENDEMMIA TARDIVA", "TORINO · 1979"),
       ("E. VIGLINO", "LA VALLE DEL TANARO", "CUNEO · 1957"), ("C. MORRA", "UNA STAGIONE IN CANTINA", "MILANO · 1983"), ("S. BOGLIONE", "IL BAROLO E I SUOI CRU", "ALBA · 1971"),
       ("SALGARI", "I TIGRI DI MOMPRACEM", "MILANO · 1958"), ("PIRANDELLO", "IL FU MATTIA PASCAL", "FIRENZE · 1960"), ("DE MARCHI", "DEMETRIO PIANELLI", "MILANO · 1955")]
+CAT += [("NIEVO", "CONFESSIONI D'UN ITALIANO", "FIRENZE · 1867", "leather", 2), ("FOSCOLO", "DEI SEPOLCRI · ORTIS", "MILANO · 1850", "leather", 1), ("GOLDONI", "LA LOCANDIERA", "VENEZIA · 1860", "cloth", 1),
+        ("BECCARIA", "DEI DELITTI E DELLE PENE", "LIVORNO · 1764", "vellum", 1), ("MACHIAVELLI", "IL PRINCIPE", "FIRENZE · 1857", "leather", 1), ("VICO", "SCIENZA NUOVA", "NAPOLI · 1830", "leather", 2),
+        ("PARINI", "IL GIORNO", "MILANO · 1852", "cloth", 1), ("ARTUSI", "LA SCIENZA IN CUCINA", "FIRENZE · 1891", "cloth", 1), ("CASALIS", "DIZIONARIO DEGLI STATI SARDI", "TORINO · 1836", "leather", 2),
+        ("DEMARIA", "LA VITE NELLE LANGHE", "ALBA · 1899", "cloth", 1), ("GRIBAUDI", "STORIA DEL PIEMONTE", "TORINO · 1881", "leather", 2), ("OLIVERO", "MEMORIE DELLE LANGHE", "ALBA · 1876", "cloth", 1),
+        ("ALFIERI", "VITA SCRITTA DA ESSO", "FIRENZE · 1861", "leather", 1), ("CELLINI", "VITA", "FIRENZE · 1829", "leather", 1), ("GIUSTI", "POESIE", "FIRENZE · 1859", "cloth", 1), ("CUOCO", "SAGGIO STORICO", "MILANO · 1801", "vellum", 1),
+        ("CONTI", "VENDEMMIE E CANTINE", "ASTI · 1870", "cloth", 1), ("SOBRERO", "CHIMICA DEL VINO", "TORINO · 1865", "leather", 1), ("MANZONI", "STORIA DELLA COLONNA INFAME", "MILANO · 1840", "cloth", 1)]
 CAT += [(a, t, i, "paper", 1) for a, t, i in PB]
 FAV = ("PROMESSI", "ALMANACCO", "REGISTRO", "LIBRO MASTRO")             # the heavily used favourites
 
@@ -139,7 +145,7 @@ def surface_mat(name, col, kind, mask=None, gilt=(212, 170, 80), metallic_gilt=T
         uvy = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(tc.outputs["UV"], uvy.inputs[0]); vv = uvy.outputs["Y"]
         ends = mr(nt, M(nt, "MINIMUM", vv, M(nt, "SUBTRACT", 1.0, vv)), 0.09, 0.0, 0.0, 1.0)            # head and tail: scuffed, rubbed through
         edge = M(nt, "MAXIMUM", edge, M(nt, "MULTIPLY", ends, M(nt, "MULTIPLY", mr(nt, noise(nt, P, 160, 4), 0.3, 0.6, 0.35, 1.0), fray)), clamp=True)
-        fgrad = mr(nt, vv, fv - 0.02, fv + 0.02, 0.35, 1.0) if fv else mr(nt, vv, 0.2, 1.0, 0.45, 1.0); ux = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(tc.outputs["UV"], ux.inputs[0]); fgrad = M(nt, "MULTIPLY", fgrad, mr(nt, ux.outputs["X"], fb - 0.02, fb + 0.02, 0.35, 1.0) if fb else 1.0)   # sharp boundary where a neighbour shaded the spine
+        vvn = M(nt, "ADD", vv, M(nt, "MULTIPLY", M(nt, "SUBTRACT", noise(nt, P, 35, 3), 0.5), 0.12)); fgrad = mr(nt, vvn, fv - 0.06, fv + 0.06, 0.35, 1.0) if fv else mr(nt, vv, 0.2, 1.0, 0.45, 1.0); ux = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(tc.outputs["UV"], ux.inputs[0]); fgrad = M(nt, "MULTIPLY", fgrad, mr(nt, M(nt, "ADD", ux.outputs["X"], M(nt, "MULTIPLY", M(nt, "SUBTRACT", noise(nt, P, 50, 3), 0.5), 0.08)), fb - 0.05, fb + 0.05, 0.35, 1.0) if fb else 1.0)   # sharp boundary where a neighbour shaded the spine
     else: fgrad = 1.0
     if fade: c = mixc(nt, M(nt, "MULTIPLY", M(nt, "MULTIPLY", mr(nt, noise(nt, P, 6, 2), 0.25, 0.65, 0.7, 1.0), fade), fgrad), c, ((lum * 1.0 + 0.10, lum * 0.93 + 0.08, lum * 0.80 + 0.06) if tone == 0 else (lum * 0.92 + 0.07, lum * 0.88 + 0.06, lum * 1.0 + 0.09)))   # sun-faded toward tan (or grey-violet), most at the head
     if kind in ("vellum", "cloth") and base[0] > 0.3: c = mixc(nt, M(nt, "MULTIPLY", mr(nt, noise(nt, P, 650, 3), 0.42, 0.62, 0.0, 0.55), 0.5 + 0.5 * read), c, (0.18, 0.12, 0.06))   # dirt in the grain of pale cloth / vellum
@@ -217,7 +223,7 @@ def pages_mat(name, tint, top_gilt=False, read=0.5, seed=0):
         soil = M(nt, "MULTIPLY", mr(nt, sx.outputs["X"], 0.05, 0.0, 0.0, 1.0), M(nt, "MULTIPLY", mr(nt, noise(nt, P, 30, 4), 0.4, 0.65, 0.3, 1.0), read ** 1.5), clamp=True)   # thumbed fore-edge
         c = mixc(nt, M(nt, "MULTIPLY", soil, 0.9), c, (0.13, 0.08, 0.04))
         gn = nt.nodes.new("ShaderNodeNewGeometry"); zs = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(gn.outputs["Normal"], zs.inputs[0])
-        dustm = M(nt, "MULTIPLY", M(nt, "MULTIPLY", mr(nt, zs.outputs["Z"], 0.55, 0.95, 0.0, 1.0), mr(nt, noise(nt, P, 50, 3), 0.3, 0.6, 0.35, 1.0)), 0.75 - 0.6 * read, clamp=True)
+        dustm = M(nt, "MULTIPLY", M(nt, "MULTIPLY", mr(nt, zs.outputs["Z"], 0.55, 0.95, 0.0, 1.0), mr(nt, noise(nt, P, 50, 3), 0.3, 0.6, 0.35, 1.0)), 0.95 - 0.6 * read, clamp=True)
         c = mixc(nt, dustm, c, (0.30, 0.27, 0.22))
         nt.links.new(c, b.inputs["Base Color"]); nt.links.new(M(nt, "ADD", 0.62, M(nt, "ADD", M(nt, "ADD", M(nt, "MULTIPLY", fx, 0.28), M(nt, "MULTIPLY", wv.outputs["Fac"], 0.1)), M(nt, "MULTIPLY", dustm, 0.3))), b.inputs["Roughness"])
     bp = nt.nodes.new("ShaderNodeBump"); bp.inputs["Distance"].default_value = 0.0004; bp.inputs["Strength"].default_value = 0.8
@@ -417,7 +423,7 @@ def build_book(name, w, h, dep, spec, mats, rnd, sag=0.0, read=0.5, mask=None):
     if FINE:
         bv = o.modifiers.new("bev", "BEVEL"); bv.width = 0.0007; bv.segments = 2; bv.limit_method = "ANGLE"; bv.angle_limit = math.radians(40)
     else: o["proxy"] = True
-    o["read_amount"] = round(read, 3)
+    o["read_amount"] = round(read, 3); o["title"] = spec.get("title", "")
     co = np.empty(len(me.vertices) * 3); me.vertices.foreach_get("co", co); co = co.reshape(-1, 3)
     assert co[:, 2].min() > -0.0008 and abs(co[:, 2].max() - h) < 0.004 and co[:, 0].max() <= dep + 0.0006, (name, co[:, 2].min(), co[:, 2].max() - h)
     assert np.abs(co[:, 1]).max() < w / 2 * 1.08 + abs(sag) + 0.003, (name, w, np.abs(co[:, 1]).max())
@@ -441,7 +447,7 @@ def new_spec(rnd, entry):
     kind = entry[3] if entry[3] and (rnd.random() < 0.85 or entry[3] == "paper") else rnd.choice(("leather", "cloth", "leather"))
     nm = rnd.choice([k for k, v in PAL.items() if v[1] == kind])
     bands = (rnd.choice((0, 4, 4, 5, 5)) if kind == "leather" else 0)
-    return dict(col=PAL[nm][0], kind=kind, bands=bands, name=nm)
+    return dict(col=PAL[nm][0], kind=kind, bands=bands, name=nm, title=entry[1])
 
 
 def make_book(name, w, h, dep, spec, entry, vol, rnd, shared, seed, sag=0.0, ribbon_on=False, sun=1.0, bleach=False, vivid=False, top=False):
@@ -467,7 +473,7 @@ def make_book(name, w, h, dep, spec, entry, vol, rnd, shared, seed, sag=0.0, rib
     cover = surface_mat("Book_cover", spec["col"], kind, load_img(bmk) if bmk else None, gilt, metal, wear=wear, seed=seed + 7, crack=cr * 0.5, read=read, fade=fade * 0.5, dust=dust)
     t_ = rnd.uniform(0.9, 1.08); tint = tuple(min(1.0, c * t_) for c in rnd.choice(shared["tints"]))
     pg = pages_mat("Book_pages", tint, False, read, seed)
-    mats = [spine, cover, pg, shared["gilt_top"] if (kind == "leather" and rnd.random() < 0.4) else pg]
+    mats = [spine, cover, pg, shared["gilt_top"] if (kind == "leather" and shared["gilt"][0] > 0 and rnd.random() < 0.15 and not shared["gilt"].__setitem__(0, shared["gilt"][0] - 1)) else pg]
     o, co, L, bz2, xc = build_book(name, w, h, dep, spec, mats, rnd, sag, read, sm if kind != "paper" else None)
     if ribbon_on and not paper: ribbon(o, h, dep, xc, rx, rnd.choice([(150, 22, 26), (28, 74, 44), (196, 150, 40), (30, 40, 90)]), rnd)
     return o, co, L, bz2, xc
@@ -609,6 +615,32 @@ def find_spot(room, tops, ztop, dom, boxes, eu, ev, prefer, margin=0.01, yaws=(0
     return best[1], best[2], best[3]
 
 
+def shelf_boards(room, rnd):
+    """Post-pass on the bookcase boards (furniture2's BkUnder_boardF/M/T): waxed walnut instead of plastic (roughness 0.5), a dust band in front of the book line,
+    1-2 faint ring marks from glasses, a slightly worn, lighter front edge. Each board gets its own material copy. Asserts the three boards exist."""
+    from mathutils import Vector
+    names = ("BkUnder_boardF", "BkUnder_boardM", "BkUnder_boardT"); bo = [bpy.data.objects.get(n) for n in names]; assert all(bo), f"shelf boards missing: {names}"
+    for o in bo:
+        dims = o.dimensions; assert dims.x > 0.2, (o.name, dims[:])
+        for i, m0 in enumerate(list(o.data.materials)):
+            m = m0.copy(); m.name = f"{m0.name}_waxed"; nt = m.node_tree; b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+            for sk in ("Roughness", "Specular IOR Level"):
+                for l in list(b.inputs[sk].links): nt.links.remove(l)
+            tc = nt.nodes.new("ShaderNodeTexCoord"); mp = nt.nodes.new("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (dims.x, dims.y, dims.z); nt.links.new(tc.outputs["Generated"], mp.inputs[0])   # metres across the board
+            sx = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(mp.outputs[0], sx.inputs[0]); gx = sx.outputs["X"]; P = mp.outputs[0]
+            front = M(nt, "SUBTRACT", dims.x, gx)                                                    # distance from the board's front edge (max x)
+            dust = M(nt, "MULTIPLY", M(nt, "MULTIPLY", mr(nt, front, 0.012, 0.03, 0.0, 1.0), mr(nt, front, 0.075, 0.045, 0.0, 1.0)), mr(nt, noise(nt, P, 40, 4), 0.3, 0.6, 0.45, 1.0), clamp=True)   # dust band 3-7 cm behind the lip, where books stop
+            ring = 0.0
+            for _ in range(rnd.choice((1, 2))):
+                cx_, cy_ = rnd.uniform(0.35, 0.8) * dims.x, rnd.uniform(0.15, 0.85) * dims.y; vm = nt.nodes.new("ShaderNodeVectorMath"); vm.operation = "DISTANCE"; vm.inputs[1].default_value = (cx_, cy_, 0.0); nt.links.new(P, vm.inputs[0])
+                ring = M(nt, "MAXIMUM", ring, M(nt, "MULTIPLY", mr(nt, M(nt, "ABSOLUTE", M(nt, "SUBTRACT", vm.outputs["Value"], 0.037)), 0.0, 0.0025, 1.0, 0.0), mr(nt, noise(nt, P, 80, 3), 0.3, 0.55, 0.3, 1.0)))
+            edge = mr(nt, front, 0.004, 0.0, 0.0, 1.0)                                              # worn lip
+            l = b.inputs["Base Color"].links; old = l[0].from_socket if l else tuple(b.inputs["Base Color"].default_value)[:3]
+            c = mixc(nt, M(nt, "MULTIPLY", dust, 0.8), old, (0.30, 0.27, 0.22)); c = mixc(nt, M(nt, "MULTIPLY", ring, 0.35), c, (0.10, 0.06, 0.03)); c = mixc(nt, M(nt, "MULTIPLY", edge, 0.5), c, (0.42, 0.28, 0.16))
+            nt.links.new(c, b.inputs["Base Color"]); nt.links.new(M(nt, "ADD", 0.48, M(nt, "ADD", M(nt, "MULTIPLY", dust, 0.3), M(nt, "MULTIPLY", edge, 0.15)), clamp=True), b.inputs["Roughness"]); b.inputs["Specular IOR Level"].default_value = 0.35
+            o.data.materials[i] = m
+
+
 def apply(B, room, el=None, az=None):
     rnd = random.Random(11)
     objs = bpy.data.objects
@@ -619,11 +651,14 @@ def apply(B, room, el=None, az=None):
     assert old, "no DeskBook_* to replace"
     cx, cy = (min(p.x for p in old) + max(p.x for p in old)) / 2, (min(p.y for p in old) + max(p.y for p in old)) / 2
     for o in [o for o in objs if o.name.startswith("BkUnder_book") or o.name.startswith("DeskBook_")]: objs.remove(o, do_unlink=True)
-    shared = {"tints": [lin((226, 208, 168)), lin((205, 180, 128)), lin((236, 224, 194)), lin((214, 196, 150)), lin((190, 170, 120))], "gilt_top": pages_mat("Book_gilttop", (0, 0, 0), True)}
-    deck = []
+    shared = {"tints": [lin((222, 214, 192)), lin((206, 198, 176)), lin((230, 222, 200)), lin((196, 190, 170)), lin((224, 208, 172))], "gilt_top": pages_mat("Book_gilttop", (0, 0, 0), True), "gilt": [2]}
+    deck = []; used = {}
     def nxt():
-        if not deck: deck.extend(rnd.sample(CAT, len(CAT)))
-        return deck.pop()
+        for _ in range(4 * len(CAT)):
+            if not deck: deck.extend(rnd.sample(CAT, len(CAT)))
+            e = deck.pop()
+            if used.get(e[1], 0) < 2: used[e[1]] = used.get(e[1], 0) + 1; return e
+        raise AssertionError("catalogue exhausted: not enough distinct titles")
     n_books = 0; GAP = 0.0032; rib = set(rnd.sample(range(4, 52), 2)); bleach = set(rnd.sample(range(3, 56), 8)); vivid = set(rnd.sample(range(1, 26), 3))     # two books get a ribbon marker
     for k in range(2):
         zs = k * PITCH + T; zmax = zs + (PITCH - T) - 0.004
@@ -631,13 +666,13 @@ def apply(B, room, el=None, az=None):
         tail = 0.20 if k == 0 else 0.13
         i = 0; stand_end = yend - tail; last = None
         while True:
-            ent = nxt(); n_set = min(ent[4], rnd.choice((1, 1, 2, 3))); h = rnd.uniform(0.15, 0.28) * (1.0 if ent[3] != "vellum" else 1.05); w = rnd.uniform(0.022, 0.05); sp = new_spec(rnd, ent)
+            ent = nxt(); n_set = min(ent[4], 2, rnd.choice((1, 1, 2, 2))); used[ent[1]] += n_set - 1; assert used[ent[1]] <= 2; h = rnd.uniform(0.15, 0.28) * (1.0 if ent[3] != "vellum" else 1.05); w = rnd.uniform(0.022, 0.05); sp = new_spec(rnd, ent)
             if ent[3] == "paper": h = rnd.uniform(0.17, 0.20); w = rnd.uniform(0.014, 0.026); n_set = 1
             for v in range(n_set):
                 hh = min(zmax - zs, h + rnd.uniform(-0.004, 0.004)); ww = w if (n_set > 1 or ent[3] == "paper") else rnd.uniform(0.022, 0.05); dep = hh * rnd.uniform(0.62, 0.7)
                 if yy + ww > stand_end: break
                 o, co, L, bz, xc = make_book(f"BkUnder_book{k}_{i}", ww, hh, dep, sp, ent, ROM[v] if n_set > 1 else None, rnd, shared, n_books, ribbon_on=n_books in rib, sun=0.85 + 0.4 * k + 0.45 * (1 - abs(yy + ww / 2 - (y0 + y1) / 2) / ((y1 - y0) / 2)), bleach=n_books in bleach and sp["kind"] in ("cloth", "vellum"), vivid=k == 0 and n_books in vivid, top=k == 1)
-                xs = x0 + 0.012 + dep + rnd.uniform(0.0, 0.05)
+                xs = x0 + 0.262 - rnd.uniform(0.0, 0.025)                    # spine front 0-25 mm behind the shelf front
                 ck = rnd.random() < 0.3                                           # a few spines slightly cocked
                 place(o, co, (xs - dep, yy + ww / 2, zs), rnd.uniform(-0.03, 0.03) if ck else 0.0, rnd.uniform(-0.02, 0.02) if ck else 0.0); o.parent = room; yy += ww + GAP; i += 1; n_books += 1; last = (yy, hh)
             else:
@@ -651,7 +686,7 @@ def apply(B, room, el=None, az=None):
                 a = math.radians(rnd.uniform(10, 17)); sp = new_spec(rnd, ent)
                 if yn + min(last[1] if lean == 0 else h, h * 0.95) * math.tan(a) + w / math.cos(a) + 0.001 > yend: break      # the leaner must fit inside the case
                 o, co, L, bz, xc = make_book(f"BkUnder_book{k}_{i}", w, h, dep, sp, ent, None, rnd, shared, n_books, sag=rnd.uniform(0.002, 0.006), sun=1.3)   # sagging leaner
-                hn = last[1] if lean == 0 else h; xs = x0 + 0.012 + dep + 0.03
+                hn = last[1] if lean == 0 else h; xs = x0 + 0.252 - rnd.uniform(0.0, 0.02)
                 y_piv = yn + min(hn, h * 0.95) * math.tan(a); Rm = np.array(Matrix.Rotation(a, 4, "X"))[:3, :3]; wl = (Rm @ co.T).T
                 o.matrix_basis = Matrix.Translation((xs - dep, y_piv - wl[:, 1].min(), zs - wl[:, 2].min())) @ Matrix.Rotation(a, 4, "X")
                 o.parent = room; i += 1; n_books += 1; yn = y_piv + w / math.cos(a) + 0.001; yy = yn; last = (yn, h)
@@ -698,8 +733,12 @@ def apply(B, room, el=None, az=None):
     if fs is not None and "sag" in fs.S:
         for o in objs:
             if o.name.startswith("BkUnder_book1_") and o.parent == room: o.matrix_basis = Matrix.Translation((0, 0, -fs.S["sag"](o.matrix_basis.translation.y))) @ o.matrix_basis
+    shelf_boards(room, random.Random(31))
     Ri2 = room.matrix_world.inverted()
     for o in objs:
         if o.name.startswith(("BkUnder_book", "DeskBook")) and o.parent == room:
             q = [Ri2 @ (o.matrix_world @ Vector(c)) for c in o.bound_box]; assert y0 - 0.002 <= min(p.y for p in q) and max(p.y for p in q) <= y1 + 0.002 or o.name.startswith("DeskBook"), (o.name, min(p.y for p in q), max(p.y for p in q), y0, y1)
+    from collections import Counter
+    cnt = Counter(o.get("title") for o in objs if o.name.startswith("BkUnder_book") and o.get("title"))
+    assert cnt and max(cnt.values()) <= 2, cnt.most_common(3)
     print("books:", n_books, "bookcase + 3 desk; quality", "final" if FINE else "preview (proxy)")
