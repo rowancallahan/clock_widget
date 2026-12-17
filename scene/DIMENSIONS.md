@@ -5,7 +5,11 @@ Human reference: the camera eye is at 1.62 m (a standing adult). The horizontal 
 | Item | W | D | H | Placement | Blender objects |
 |---|---|---|---|---|---|
 | Room (interior) | 3.60 | 4.20 | 2.70 ceiling | corner room; window wall in front, south window on the left [layout:default,headon] | Floor,Ceiling |
-| Room, LAYOUT=headon2 | 3.80 | 3.40 | 3.10 ceiling | converted-cascina height; walnut wainscot to 1.10 (dado rail), warm lime plaster above, beams kept; window wall 3.80 long [layout:headon2] | Floor,Ceiling |
+| Room, LAYOUT=headon2 | 3.80 | 3.40 | 3.10 ceiling | converted-cascina height; WAINSCOT=a: limewash to the floor with a painted dado band to 1.10; WAINSCOT=b: panelling to 1.10 painted faded grey-green, chipped; no cornice; window wall 3.80 long [layout:headon2] | Floor,Ceiling |
+| Ceiling beams (travi), LAYOUT=headon2 | 3.56 | 0.20 | 0.245 | bbox incl. bow and adze relief; nominal section 0.18 W x 0.22 D; 4 hewn chestnut beams along the room depth at y = -1.38, -0.46, 0.46, 1.38; ends 0.08 into the walls; underside at 2.85 (bow/adze/checks from lookdev/hifi.py) [layout:headon2] | Beam_0 |
+| Ceiling planks (assi), LAYOUT=headon2 | — | 0.17–0.29 | 0.03 | across the beams (along y), 3–9 mm gaps, butt joints over beams, 2 nail heads per plank per beam (CeilNails) [layout:headon2] |  |
+| Cotto floor, LAYOUT=headon2 | 0.30 | 0.15 | 0.02 | running bond, 6 mm lime joints (Floor plane = mortar at z 0); tile tops +1.6–3.6 mm, ±3 mm outline jitter; ~5 % chipped, ~3.5 % repaired; waxed wear path door→chair→desk (lookdev/farm.py) [layout:headon2] |  |
+| Window glass, LAYOUT=headon2 | — | 0.004 | — | cylinder glass IOR 1.52, one pane per light (3 x 2), waviness 0.5–1.5 mm at 5–15 cm per pane, putty fillet outside [layout:headon2] |  |
 | Wall panelling | — | 0.02 | dado rail at 0.90, skirting 0.15 | stiles 0.10, panels 0.45–0.60 wide |  |
 | Main window (opening) | 1.50 | 0.30 reveal | 1.50 | sill top at 0.85, head at 2.35; mullions 0.05 |  |
 | Window sill board | 1.60 | 0.22 | 0.03 | [layout:default,headon] | Win_Sill |

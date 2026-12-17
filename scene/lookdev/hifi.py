@@ -122,4 +122,6 @@ def apply(room, quality):
         else: continue
         cnt[k] = cnt.get(k, 0) + 1
     print("hifi:", cnt, "verts:", sum(len(o.data.vertices) for o in objs))
-    assert cnt.get("beam", 0) == 6 and cnt.get("plaster", 0) >= 4 and cnt.get("panel", 0) > 0, cnt
+    import build as B
+    if B.HEADON2: assert cnt.get("beam", 0) == 4 and cnt.get("plaster", 0) >= 4 and (cnt.get("panel", 0) > 0) == (B.WAINSCOT == "b"), cnt
+    else: assert cnt.get("beam", 0) == 6 and cnt.get("plaster", 0) >= 4 and cnt.get("panel", 0) > 0, cnt

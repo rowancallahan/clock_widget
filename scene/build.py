@@ -18,6 +18,8 @@ from mathutils import Vector, Matrix, Euler
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import fetch  # noqa: E402
+sys.path.insert(0, os.path.join(HERE, "lookdev"))
+import farm  # noqa: E402
 
 ROOM_ROT = -15.0           # deg (CCW about Z): local -X wall normal -> azimuth 270 - ROOM_ROT = 285 (west window: afternoon sun, sunset)
 WALL_AZ = 285.0   # main window facing; --facing overrides (ROOM_ROT = 270 - WALL_AZ)
@@ -26,6 +28,8 @@ HEADON2 = LAYOUT == "headon2"
 HEADON = LAYOUT in ("headon", "headon2")
 RX, RY, H = (3.4, 3.8, 3.1) if HEADON2 else (3.6, 4.2, 2.7)  # room (DIMENSIONS.md): depth (x), width along the window wall (y), ceiling height
 DADO = 1.10 if HEADON2 else 0.90   # panelling (wainscot) height; headon2: warm lime plaster above
+WAINSCOT = os.environ.get("WAINSCOT", "a")   # headon2 only: "a" limewash to the floor + painted dado band, "b" panelling painted faded grey-green (lookdev/farm.py)
+assert WAINSCOT in ("a", "b"), WAINSCOT
 WALL_T = 0.6 if os.environ.get('LAYOUT') == 'headon2' else 0.3   # headon2: 0.60 m stone wall (docs/interior-style.md s4)
 ASPECT = 2880 / 1864       # 15-inch MacBook Air screen (2880 x 1864): render aspect for drafts and finals
 def _res_h(w):            # render height for width w at ASPECT
@@ -585,9 +589,7 @@ def deep_window(room, mats, nm, w, I, O, back_t, name_prefix, glass_axis):
         w.box(f"{name_prefix}_MullV{i}", tc - mw / 2, tc + mw / 2, R[2], R[3], df0 + 0.01, df1 - 0.01, cm, room)
     zm = R[2] + (R[3] - R[2]) * 0.58
     w.box(f"{name_prefix}_MullH", R[0], R[1], zm - mw / 2, zm + mw / 2, df0 + 0.01, df1 - 0.01, cm, room)
-    if A["quality"] == "final":
-        gl = w.box(f"{name_prefix}_Glass", R[0] + f, R[1] - f, R[2] + f, R[3] - f, (df0 + df1) / 2 - 0.004, (df0 + df1) / 2 + 0.004, glass_mat(f"{name_prefix}_Glass", glass_axis), room)
-        gl.visible_shadow = gl.visible_diffuse = gl.visible_transmission = False
+    farm.glass_panes(sys.modules[__name__], room, w, R, f, mw, zm, (df0 + df1) / 2, name_prefix)   # old cylinder glass, both qualities
     # stone sill (pietra di Langa): 0.45+ deep, 0.05 thick, top slopes 6 mm toward the room, sits in the jambs
     zt = I[2]; st0, st1 = I[0] - 0.04, I[1] + 0.04
     dF, dB = PAN, PAN - total + 0.15 + 0.0           # front flush with the plaster face; back at the frame
@@ -628,11 +630,13 @@ def build_room(room, mats):
     hx, hy = RX / 2, RY / 2
     for nm_, zz in (("Floor", 0.0), ("Ceiling", H)):   # zero-thickness planes so floor..ceiling measures exactly H
         pl_ = new_obj(nm_, mesh_from(nm_, [(-hx, -hy, zz), (hx, -hy, zz), (hx, hy, zz), (-hx, hy, zz)], [(0, 1, 2, 3) if nm_ == "Floor" else (0, 3, 2, 1)]), room)   # ceiling normal points down into the room
-        pl_.data.materials.append(mats["floor"] if nm_ == "Floor" else mats["ceiling"])
-    # coffered ceiling: crossing beams
-    for i, x in enumerate((-RX / 3, 0.0, RX / 3)):
+        pl_.data.materials.append((farm.mortar_mat() if HEADON2 else mats["floor"]) if nm_ == "Floor" else mats["ceiling"])
+    if HEADON2:   # farmhouse: travi e assi ceiling, cotto tiles (the Floor plane at z=0 is the mortar bed)
+        farm.ceiling(sys.modules[__name__], room); farm.floor(sys.modules[__name__], room)
+        if WAINSCOT == "a": mats["plasterup"] = farm.dado_band(sys.modules[__name__], mats["plasterup"])
+    for i, x in enumerate(()) if HEADON2 else enumerate in enumerate((-RX / 3, 0.0, RX / 3)):
         box(f"Beam_x{i}", (x, 0, H - 0.06), (0.16, RY, 0.12), mats["rail"], room)
-    for i, y in enumerate((-RY / 3, 0.0, RY / 3)):
+    for i, y in enumerate(() if HEADON2 else (-RY / 3, 0.0, RY / 3)):
         box(f"Beam_y{i}", (0, y, H - 0.05), (RX, 0.16, 0.10), mats["rail"], room)   # joists sit 2 cm higher than the girders: crossing soffits were coplanar (z-fight = black/white coffer squares)
     # plaster shell (window opening in the west wall)
     win = (WIN_Y0, WIN_Y1, SILL, WIN_TOP)
@@ -657,6 +661,10 @@ def build_room(room, mats):
     for k, w in walls.items():
         op = win if k == "W" else (win2 if k == "S" else None)
         L = 2 * w.half
+        if HEADON2 and WAINSCOT == "a":   # no panelling: limewashed plaster from the floor (dado band painted in the material)
+            for i, (t0, t1, a, b) in enumerate(cut(-w.half, w.half, 0, H, op)):
+                w.box(f"PlasterUp_{k}{i}", t0, t1, a, b, 0, PAN, mats["plasterup"], room)
+            continue
         # backing slab up to the top rail
         for i, (t0, t1, z0, z1) in enumerate(cut(-w.half, w.half, 0, DADO + 0.03 if HEADON2 else 2.5, op)):
             w.box(f"PanSlab_{k}{i}", t0, t1, z0, z1, 0, 0.012, mats["panel"], room)
@@ -696,7 +704,7 @@ def build_room(room, mats):
                 moulding(f"PanMould_{k}{j}_{zi}", w, ta, tb, z0, z1, 0.022,
                          [(0, 0.022 + 0.0), (0, 0.030), (0.004, 0.0345), (0.010, 0.036), (0.016, 0.0345), (0.021, 0.031), (0.027, 0.0245), (0.033, 0.0165)], mats["rail"], room)
         # cornice (stepped)
-        for ci, (z0, z1, dep) in enumerate(((2.5, 2.58, 0.06), (2.58, 2.65, 0.10), (2.65, 2.7, 0.14))):
+        for ci, (z0, z1, dep) in enumerate(() if HEADON2 else ((2.5, 2.58, 0.06), (2.58, 2.65, 0.10), (2.65, 2.7, 0.14))):   # no cornice under a beam ceiling
             z0, z1 = z0 + H - 2.7, z1 + H - 2.7   # cornice hangs from the ceiling
             w.box(f"Cornice_{k}{ci}", -w.half, w.half, z0, z1, 0, dep, mats["rail"], room)
     if not HEADON2:
@@ -1069,7 +1077,7 @@ def build_furniture(room, mats):
     ld = bpy.data.lights.new("CeilingLight", "AREA"); ld.shape = "SQUARE"; ld.energy, ld.size = 15.0 * RX * RY / 15.12, 3.0 * RX / 3.6
     ld.color = (1.0, 0.78, 0.55)   # ~3500 K
     ld.spread = math.radians(180)
-    new_obj("CeilingLight", ld, room, (0.0, 0.0, H - 0.14))   # points down (default -Z)
+    new_obj("CeilingLight", ld, room, (0.0, 0.0, H - (0.27 if HEADON2 else 0.14)))   # headon2: below the beams   # points down (default -Z)
     hh, mh, sh_ = [bpy.data.objects.get(n) for n in ("Clock_HourHand", "Clock_MinuteHand", "Clock_SecondHand")]
     h, mi = int(A["time"][:2]) % 12, int(A["time"][3:])
     t = h * 3600 + mi * 60
@@ -2199,7 +2207,8 @@ def main():
     }
     if "room" in parts:
         build_room(room, mats)
-        sys.path.insert(0, os.path.join(HERE, "lookdev")); import hifi; hifi.apply(room, a.quality)
+        import hifi; hifi.apply(room, a.quality)
+        if HEADON2 and WAINSCOT == "b": farm.paint_wainscot(sys.modules[__name__])
     if "furniture" in parts:
         build_furniture(room, mats)
     if "exterior" in parts:
