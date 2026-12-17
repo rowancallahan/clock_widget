@@ -12,7 +12,7 @@ for T in $TIMES; do N=$(echo $T | tr -d :)
   [ -f "$W/b_$N.blend" ] || python "$D/../relight/blend_tools.py" blank "$W/f_$N.blend" "$W/b_$N.blend"   # blank notes and dial: the player writes those
   [ -f "$W/f_$N.png" ] || HIDE_MOVING=1 python "$D/../render_blend.py" "$W/b_$N.blend" "$W/f_$N.png" 8 $FW $FH
   if [ "$LOOPS" = 1 ]; then
-    [ -f "$W/l_${N}_sun.png" ] || python "$D/../loops_bake.py" "$W/f_$N.blend" "$W/l_${N}_loops.png"
+    [ -f "$W/l_${N}_sun.png" ] || LAYOUT=headon2 python "$D/../loops_bake.py" "$W/f_$N.blend" "$W/l_${N}_loops.png"
     cp "$W/l_${N}_sun.png" "$O/s_$N.png"
     [ -f "$O/loops_mask.png" ] || { cp "$W/l_${N}_loops.png" "$O/loops_mask.png"; cp "$W/l_${N}_loops.json" "$O/loops_mask.json"; }
   fi

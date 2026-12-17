@@ -17,6 +17,7 @@ import json, math, re
 
 import bpy
 import numpy as np
+from mathutils import Vector
 
 # (name regex, stiffness k, class, href m): first match wins. Interior plants are explicitly static.
 CLASSES = [
@@ -29,8 +30,39 @@ CLASSES = [
     (r"^(Cirrus|Cloud|CuDraft)", 0.0, 6, 1.0),
     (r"^(LoopSill|SillStone)", 0.0, 5, 1.0),   # dapple receivers: inner sill board, outer stone sill (meadow)
 ]
+# Exterior materials that are meant to stay still (base names, ".001" suffix dropped). Any other exterior material
+# that matches no CLASSES regex fails the bake: add it to CLASSES (it moves) or here (it does not).
+STATIC = {
+    "Terrain", "GroundNE", "Alps_Range", "Alps_Hills0", "Alps_Hills1", "Alps_Hills2", "SunDisc",
+    "Plaster", "PlinthStone", "WallBelow",                                   # the house's outer wall
+    "MeadowGround", "MeadowGravel", "MeadowTrack", "DriedLeaf", "Terracotta", "Rust", "WeatheredWood",   # meadow: ground, litter, pot, fence
+    "Vine", "VineGround", "VineTrunk", "VineWire", "VineWood",                # vineyard: ground, stocks, posts, wires
+    "CedarTrunk", "jacaranda_tree_trunk", "pine_tree_01_bark", "pine_tree_01_trunk_a", "pine_tree_01_trunk_b", "tree_small_02_trunk",
+}
 SKY = (0.0, 7 / 8, 1.0)
 UMAX, VH, NH = 768.0, 512.0, 1024   # terrain height grid: u 0..UMAX, v -VH..VH, NH^2 texels (0.75-1 m)
+
+
+def exterior_materials(B):
+    """Materials on everything rendered outside the room box (instances included), by base name (".001" suffix dropped)."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    inv = bpy.data.objects["Room"].matrix_world.inverted()
+    hx, hy, m_ = B.RX / 2 + 0.05, B.RY / 2 + 0.05, 0.05
+    out = set()
+    for inst in dg.object_instances:
+        o = inst.object
+        if o.type not in ("MESH", "CURVES") or (not inst.is_instance and o.original.hide_render):
+            continue
+        c = np.array([tuple(inv @ inst.matrix_world @ Vector(v)) for v in o.bound_box])   # room-local bbox corners
+        lo, hi, mid = c.min(0), c.max(0), c.mean(0)
+        inside = -hx < mid[0] < hx and -hy < mid[1] < hy and -m_ < mid[2] < B.H + m_
+        far = max(-hx - lo[0], hi[0] - hx, -hy - lo[1], hi[1] - hy, -lo[2], hi[2] - B.H) > 1.0   # terrain, vine rows: origin in the room
+        if inside and not far:
+            continue
+        for ms in o.material_slots:
+            if ms.material:
+                out.add(re.sub(r"\.\d+$", "", ms.material.original.name))
+    return out
 
 
 def classify(name):
@@ -130,6 +162,10 @@ def _render(sc, path, mode):
 def render(B, out_png):
     """Two passes after the beauty: <out>_sun.png (per lighting key) then <out>_loops.png (per layout)."""
     sc = bpy.context.scene
+    fl = bpy.data.objects["Floor"].dimensions   # the build module's layout constants must be this .blend's (LAYOUT env)
+    assert abs(fl.x - B.RX) < 0.02 and abs(fl.y - B.RY) < 0.02, f"room {fl.x:.2f} x {fl.y:.2f} != layout {B.RX} x {B.RY}: set LAYOUT"
+    unmatched = sorted(m for m in exterior_materials(B) if m not in STATIC and not any(re.search(rx, m) for rx, *_ in CLASSES))
+    assert not unmatched, f"exterior materials in no CLASSES row and not in STATIC: {unmatched}"
     mats = [m for m in bpy.data.materials if m.users and m.node_tree]
     sill = bpy.data.objects["Win_Sill"]   # shares the frame material: give it its own class
     sill.data.materials[0] = sill.data.materials[0].copy(); sill.data.materials[0].name = "LoopSill"

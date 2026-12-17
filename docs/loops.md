@@ -54,7 +54,12 @@ The sway/class/depth mask does not depend on the sun: **one per camera/layout**,
 - **Sun mask:** every surface is white diffuse, the sun lamp alone runs at strength π (other lights off, world black, no bounces). That is the sun light group's direct diffuse divided by albedo and sun colour. It keeps alpha-cut leaf shadows (the geranium's shadow on the ledge is in it) and the mullion shadows, and replaces the earlier luma threshold.
 - **How:** each pass swaps every material's surface-shader leaves for one node (white diffuse, then the mask emission group). Mix and Transparent nodes stay, Add becomes a 50/50 mix, and Principled alpha is kept, so cutouts survive. Glass is hidden from camera and shadow. The view is Raw, with no denoise and no compositor. True Cycles AOVs would need a multilayer EXR reader in the web pipeline; 8-bit PNGs are what the browser texture gets anyway.
 - **Re-bake without the beauty:** open the saved `<out>.blend` and call `loops_aov.render(build, "<out>_loops.png")`.
-- Class names are matched by regex in `CLASSES` (`loops_aov.py`): a new exterior module must name its foliage materials to match (or add a row), otherwise it is static. `Win_Sill` gets its own material copy in the mask pass because it shares the frame material.
+- Class names are matched by regex in `CLASSES` (`loops_aov.py`).
+  - The bake collects every material on objects outside the room box. That includes instances, and large meshes whose origin is in the room (terrain, vine rows).
+  - It fails, listing the names, if any of them matches no `CLASSES` row and is not in the `STATIC` allowlist (base names; a `.001` suffix is ignored).
+  - So a new exterior material is either added to `CLASSES` (it moves) or to `STATIC` (it does not); it can no longer end up static silently.
+- The bake also asserts that the `.blend`'s floor size matches the build module's layout constants. That catches a missing `LAYOUT=headon2`, which would shift the terrain-height lookup.
+- `Win_Sill` (object name, hard-coded) gets its own material copy in the mask pass because it shares the frame material.
 
 **Wind** (shader, grass/vine/tree pixels):
 - Each pixel goes back on the ground plane from its depth and the hfov (lateral, forward in metres, camera frame).
