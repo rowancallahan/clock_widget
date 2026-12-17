@@ -16,11 +16,19 @@ VIEWS = {  # (camera pos, target, lens)
     "glass2": ((-0.80, 0.20, 0.92), (-1.18, 0.52, 0.79), 70),
     "glass3": ((-0.75, 0.62, 1.30), (-1.20, 0.52, 0.76), 50),
     "glass4": ((-1.20, 0.30, 1.35), (-1.2, 0.56, 0.75), 45),
-    "ink": ((-1.15, 1.05, 0.95), (-1.50, 1.30, 0.77), 60),
+    "dial": ((-0.80, -1.52, 1.74), (-1.40, -1.52, 1.70), 50),
+    "bob": ((-0.90, -1.52, 0.62), (-1.55, -1.52, 0.78), 40),
+    "lampv": ((-0.95, 0.10, 1.12), (-1.45, 0.57, 1.00), 50),
+    "ink": ((-1.10, 1.02, 0.93), (-1.48, 1.30, 0.77), 70),
     "rug": ((1.35, -0.5, 1.05), (-0.4, -0.2, 0.0), 35),
     "rug2": ((0.55, -0.1, 0.45), (-0.4, -0.1, 0.0), 50),
     "rug3": ((-0.05, -1.45, 0.20), (-0.4, -1.55, 0.0), 50),
 }
+if what.startswith("obj:"):   # obj:NAME:distance:azimuth_deg:elevation_deg[:lens] -> look at the object's room-local bbox centre
+    import math as _m
+    _, nm, dist, az_, el_, *rest = what.split(":"); o_ = bpy.data.objects[nm]; Ri_ = room.matrix_world.inverted(); pts_ = [Ri_ @ (o_.matrix_world @ Vector(c)) for c in o_.bound_box]
+    ctr = Vector([(min(p[i] for p in pts_) + max(p[i] for p in pts_)) / 2 for i in range(3)]); a_, e_ = _m.radians(float(az_)), _m.radians(float(el_))
+    VIEWS[what] = (tuple(ctr + Vector((_m.cos(e_) * _m.cos(a_), _m.cos(e_) * _m.sin(a_), _m.sin(e_))) * float(dist)), tuple(ctr), float(rest[0]) if rest else 60)
 p, t, lens = VIEWS[what]
 cam = bpy.data.objects.new("CropCam", bpy.data.cameras.new("CropCam")); sc.collection.objects.link(cam); cam.data.lens = lens; cam.parent = room
 d = Vector(t) - Vector(p); cam.location = p; cam.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
