@@ -6,3 +6,4 @@ scene/out/*.blend
 scene/out/*.blend1
 scene/out/*.png
 __pycache__/
+scene/texlab/out/
