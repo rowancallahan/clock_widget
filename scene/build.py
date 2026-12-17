@@ -1756,6 +1756,7 @@ def main():
     ap.add_argument("--ev", type=float, default=None)
     ap.add_argument("--atmos", action="store_true", help="final only: room sunbeam volume, dust motes, distance haze")
     ap.add_argument("--haze", type=float, default=0.000008)
+    ap.add_argument("--grime", type=float, nargs="?", const=1.0, default=0.0, help="opt-in dust/grime/smudges (lookdev/grime.py); optional strength, default 1.0")
     ap.add_argument("--parts", default="room,furniture,exterior,clouds")
     a = ap.parse_args()
     A.update(vars(a))
@@ -1826,6 +1827,8 @@ def main():
     if q == "final":
         finish_materials(room)
         build_compositor()
+    if a.grime:
+        sys.path.insert(0, os.path.join(HERE, "lookdev")); import grime; grime.apply(sc, a.grime)
     repair_images()
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.splitext(os.path.abspath(a.out))[0] + ".blend")
