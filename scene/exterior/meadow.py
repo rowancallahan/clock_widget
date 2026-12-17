@@ -306,15 +306,15 @@ def ground_mat(B, name, kind, sun):
         b.inputs["Roughness"].default_value = 0.8
     elif kind == "track":
         pebbles = N("ShaderNodeTexVoronoi"); pebbles.inputs["Scale"].default_value = 28.0; L(tc.outputs["Object"], pebbles.inputs["Vector"])
-        dirt = mix(noise(9.0), (0.15, 0.1, 0.055, 1), (0.22, 0.16, 0.09, 1))
-        stones = mix(rng_(pebbles.outputs["Distance"], 0.1, 0.16), (0.42, 0.32, 0.2, 1), dirt)
+        dirt = mix(noise(9.0), (0.09, 0.068, 0.042, 1), (0.16, 0.12, 0.072, 1))   # packed grey-ochre dirt (the aerial module's +1 stop exposure would blow it out)
+        stones = mix(rng_(pebbles.outputs["Distance"], 0.1, 0.16), (0.19, 0.15, 0.10, 1), dirt)
         wet = N("ShaderNodeAttribute"); wet.attribute_name = "Rut"
         col = mix(wet.outputs["Fac"], stones, (0.07, 0.048, 0.03, 1))
         col = mix(rng_(at.outputs["Fac"], 0.2, 0.6), (0.3, 0.2, 0.09, 1), col)   # verge: bare ochre (the grass is real tufts): blend to the straw ground
         hgt = pebbles.outputs["Distance"]; bs = 0.7
     else:   # meadow ground: straw / olive patches, dark cracks
         patch, mid, fine = noise(0.09, 3), noise(1.2), noise(14.0, 3)
-        base = mix(rng_(patch, 0.38, 0.62), (0.25, 0.18, 0.045, 1), (0.075, 0.105, 0.016, 1))   # vineyard.py alley grass: green with straw patches
+        base = mix(rng_(patch, 0.30, 0.50), (0.25, 0.18, 0.045, 1), (0.075, 0.105, 0.016, 1))   # vineyard.py alley grass: green with straw patches
         base = mix(0.35, base, mix(rng_(fine, 0.3, 0.7), (0.7, 0.7, 0.7, 1), (1.25, 1.2, 1.1, 1)), "MULTIPLY")
         cr = N("ShaderNodeTexVoronoi"); cr.feature = "DISTANCE_TO_EDGE"; cr.inputs["Scale"].default_value = 3.0; L(tc.outputs["Object"], cr.inputs["Vector"])
         col = mix(rng_(cr.outputs["Distance"], 0.005, 0.02), (0.04, 0.05, 0.015, 1), base)
@@ -674,6 +674,7 @@ def apply(B, room, el, az):
         u, v = pts[:, 0], pts[:, 1]; n = len(u)
         pos, rot, scl, _ = place(pts, 1, lo, hi, boost)
         pg = np.clip((gpatch(u, v) + 0.45) * 1.6, 0, 0.97)
+        pg = np.maximum(pg, np.where(rng.random(n) < 0.7, 1.0, 0.0)) if name in ("MeadowMid", "MeadowFar") else pg   # 70% of the beige dry tufts become green (they read as paper cut-outs); the straw comes from the ground patches
         idx = np.where(rng.random(n) < seedfrac, rng.choice(seed, n), np.where(rng.random(n) < pg, rng.choice(green, n), rng.choice(dry, n)))
         scl = scl * np.where(graze(u, v) > 0.62, 0.45, 1.0)[:, None] * (base[idx][:, None] if base is not None else 1.0)
         instancer(B, room, name, protos, idx.astype(np.int32), pos, rot, scl)
