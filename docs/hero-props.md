@@ -22,3 +22,12 @@ Materials only (no clock part moved): `Clock_Brass` (bob, weights), `Brass` (lam
 
 ## Credits
 Bodoni Moda (OFL 1.1); papers cited in `docs/rug-fuzz.md`; Blender/Cycles (GPL); numpy, scipy (BSD), Pillow (HPND).
+
+## Update: debossed spines, read-amount wear, paperbacks, open book (plug-in name list)
+Pass `--int books,rug,glass,brass,props`; every module has `apply(B, room, el=None, az=None)` (scene-layout hook). Tested on this branch only; `books` expects `BkUnder_back`, `DeskBook_*`, `Desk_Top`, `SHELF_*` from the build module.
+* **Debossed titles** (final): the spine mask is sampled per vertex (0.4 mm rows, ~0.5 mm arc pitch) and pressed 0.3 mm into the cover with soft walls; gilt sits in the indent, 25 % of cloth/leather books are blind-stamped (indent, no gilt). Raised bands as before; paperbacks print flat in a sans (Jost, SIL OFL 1.1, fetched at run time).
+* **`read_amount`** (0..1, custom property on each book; favourites Manzoni / almanacco / registro / libro mastro 0.85-1, half of the multi-volume sets 0-0.1, the rest Beta(2, 2.2)) drives: swell, board bow/twist, number and size of rubbed corners (geometry), page-block rounding and dog-ears, fore-edge soiling, crack amount, gilt dulling, sun fade, dust on upward faces (unread books dustier).
+* **Page block**: one column per 0.9 mm, rows per 1 mm; fore-edge with uneven leaf lengths, 4.5 mm signature bundles and slight fanning; layered top/bottom edges; varied page tints per book. Two ribbon markers (`*_ribbon`). Seven or so gaps and leaners on the shelf, flat stacks, 12 paperbacks (fictional or public-domain titles, plain text, no logos).
+* **Open book** `OpenBook` (+ `OpenBook_pencil`) on the first free spot of the desk top (ray-tested, glass corner and dip pen reserved).
+* **Rug** one corner (+x, -y) curls 18 mm (Rug height spec 0.021 m). **props**: efflorescence on the pot, one yellowing leaf.
+* Spine close-up at grazing light: `GRAZE=1 EV=1.5 FILL=0 python scene/interior/crops.py <blend> obj:BkUnder_book0_4:0.30:0:4:60 out.png`.

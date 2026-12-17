@@ -13,17 +13,17 @@ How to read the tables:
 
 | # | Detail | Payoff | Cost | Owner | Status |
 |---|---|---|---|---|---|
-| 1 | Surface wiring: twisted cloth flex on porcelain knobs under the cornice, round junction box, drop to a rotary switch | H (a 2.3 m line across the top of the frame) | M | D | done |
-| 2 | Wall calendar, July 1962 shop calendar on the old picture nail, 15th circled in red pencil, "rame + zolfo" note | H | M | D | done |
+| 1 | Surface wiring: twisted cloth flex on porcelain knobs high on the window wall (above the lintel; run height = highest with ≥3 mm clearance from everything, ray-cast checked), round junction box, drop beside the cork board to a rotary switch | H (a 3.6 m line across the top of the frame) | M | D | done |
+| 2 | Wall calendar: July 1974 stationer's calendar (scene-coherence: Monday 15 July 1974) on the old picture nail, today circled in red pencil | H | M | D | done |
 | 3 | Ghost of a removed frame (cleaner, less yellowed rectangle with a dust line on top) behind the calendar | M | S | D | done |
-| 4 | Enamel tin thermometer between the clock and the window | M | S | D | done |
+| 4 | Enamel tin thermometer between the clock and the window (unbranded face) | M | S | D | done |
 | 5 | Window espagnolette (cremonese): painted rod along the meeting stile with keepers, aged brass rosette and lever | M | S | D | done |
 | 6 | Sepia postcard on a pin, santino tucked behind the cork-board frame | M | S | D | done |
 | 7 | Hairline plaster cracks from the window-head (lintel) corners and from the cornice down the W/N corner | M | S | D | done |
 | 8 | Nail holes and lighter filler patches on the plaster | L–M | S | D | done |
-| 9 | Crumpled paper ball on the rug by the bookcase | M | S | D | done |
+| 9 | Fruit on the bookcase top: glazed terracotta bowl, white table grapes settled berry by berry, an apple; a cut apple with its slice beside it (no interpenetration, asserted) | M–H | M | D (fruit.py) | done |
 | 10 | Dip pen (lacquered holder, cork grip, steel nib) on the papers, with an ink blot | L–M | S | D | done |
-| 11 | Matchbox, tray half open, generic "Fiammiferi di sicurezza" label, two spent matches | L–M | S | D | done |
+| 11 | Matchbox, tray half open, generic "Fiammiferi di sicurezza · Monopolio di Stato" label (no price: a 1974 price is unverified), two spent matches | L–M | S | D | done |
 | 12 | Reading glasses, lenses down on the notebook, temples folded | L–M | S | D | done |
 | 13 | Clock winding crank on the bookcase top, with a faint glass ring beside it | L | S | D | done |
 | 14 | Wine-glass ring on the desk top | L | S | D | done |
@@ -134,7 +134,7 @@ How to read the tables:
 ### Rug, plant, pot
 | Detail | Build | Payoff | Owner |
 |---|---|---|---|
-| Paper ball on the rug | geo | M | D |
+| (paper ball removed at the user's request) | – | – | – |
 | Rug traffic wear, curled corner, fringe knots | geo + shader | M | →props |
 | Terracotta pot: efflorescence ring, saucer water stain, a fallen leaf | shader + geo | L | →props |
 | Plant: one yellowing leaf, dusty upper faces | shader | L | →props |
@@ -147,7 +147,8 @@ How to read the tables:
 
 ## What `details.py` does
 
-- Enable it with `build.py --int details` (headon2 only). The hook passes `apply(B, room, el, az)`.
+- Enable it with `build.py --int details` (headon2 only). The hook signature is `apply(B, room, el=None, az=None)`. Tested on scene-layout fdabfab with `--int furniture,details,coherence`; `assert_dimensions` passes.
+- The chair-back dents go on the N dado rail when there is panelling, and on the limewashed dado band at 0.92 m when there isn't (scene-layout `WAINSCOT=a`).
 - It adds only `Det_*` objects (about 250).
 - Surface heights and wall faces are found by ray casts, and every expected hit asserts (`Paper*`, `Desk*`, `Cork*`). If another agent moves an object, the build fails at that line instead of floating a prop.
 - Textures are committed in `scene/interior/details_tex/` and come from `details_tex.py` (PIL, Liberation Serif, Caveat). The build therefore needs no system fonts.
@@ -156,6 +157,7 @@ How to read the tables:
 Known limits:
 - Cobweb threads are 0.2–0.3 mm. At draft resolution they are almost invisible; at the 2880 GPU final they show as glints in the window backlight.
 - The floor-wear strip is mostly under the rug at the default camera.
+- Every turned (lathe) part is 0.3–1 % out of round; glossy porcelain, enamel, bakelite, lacquer and glass get roughness-only wear (wipes, polish).
 - `--int` hook: `build.py` calls `apply(B, room, el, az)`. `scene-hero-furniture` is merged into this branch, and `furniture.apply` is now `(B_, room, el=None, az=None)`. `--int furniture,details` and `--int details` both build and pass `assert_dimensions`.
 - `grime2.py` (called last by `details.apply`) copies a material before dusting it when the material is also used by an object that should stay clean (e.g. Walnut on the desk), and assigns the copy at object level.
 

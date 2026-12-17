@@ -905,7 +905,7 @@ def build_furniture(room, mats):
     hx, hy = RX / 2, RY / 2
     q = A["quality"]
     wall_w, wall_n = -hx + PAN, hy - PAN     # panelled wall surfaces (west = window wall, north = desk wall)
-    box("Rug", (-0.4, 0.0, 0.008) if HEADON2 else (-0.4, 0.3, 0.008), (RUG_W, RUG_D, 0.016), mats["rug"], room)
+    box("Rug", (-0.4, 0.0, 0.0105) if HEADON2 else (-0.4, 0.3, 0.0105), (RUG_W, RUG_D, 0.021), mats["rug"], room)
     # --- desk 1.40 x 0.70 x 0.75 against the north (right) wall, 0.02 gap
     seg0 = set(bpy.data.objects.keys())
     dx0 = wall_w + 0.02
@@ -1130,7 +1130,7 @@ def assert_dimensions(room):
         ("Note sheet 1", "Note_1", (0.279, 0.216), None),
         *((("Bookcase under window", "BkUnder_*", (round(WIN_Y1 - WIN_Y0, 2), 0.30), 2 * SHELF_PITCH + SHELF_T),
            *(() if HEADON2 else (("Bookcase tall", "BkTall_*", (0.75, 0.30), 6 * SHELF_PITCH + SHELF_T),))) if HEADON else (("Low shelf", "LowShelf", (1.20, 0.30), 0.55),)),
-        ("Rug", "Rug", (RUG_D, RUG_W), 0.016)]
+        ("Rug", "Rug", (RUG_D, RUG_W), 0.021)]
     for label, pats, foot, hh_ in SPEC:
         lo, hi = group(pats); d = hi - lo
         if hh_ is None:

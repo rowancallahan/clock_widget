@@ -6,6 +6,8 @@ hazed and the air above ~1200 m is nearly clear (<10 % of the floor density). Op
 tau = sigma(z_cam) * d * (1 - exp(-x)) / x, x = (z_hit - z_cam) / H; rays climbing out of the layer thin out, rays down into the
 valleys stay in it. Room floor = Z_ASL0 (La Morra knoll, hills.py observer).
   * near field untouched: tau ramps in from 0 at NEAR0 (300 m) to full at NEAR1 (1 km), so T = 1 within 300 m (asserted).
+  * AERIAL_RIDGE_BANDS=1 (off by default): matte-painting cheat, each band between hills.py's ladder crests (2.6/4.1/5.9/8.2 km)
+    is hazed flat at its crest distance x (1 + 0.12 k): flat value inside a ridge, an exaggerated step at each crest.
   * breakup: tau x (1 +- BREAK) from a low-frequency world-space noise (~2.5 km features), so the valley band is not one flat stripe.
 In-scatter: L = L_surface * T + L_horizon(azimuth) * (1 - T). L_horizon is the world's camera-ray colour just above the horizon,
 baked from a 720 x 4 equirectangular render of the final world (whatever sky module built it), then desaturated away from the
@@ -36,12 +38,27 @@ from mathutils import Vector
 Z_ASL0 = 500.0                                       # room floor, m asl (hills.py observer)
 Z_FLOOR = 250.0                                      # valley floor / plain, m asl
 H = float(os.environ.get("AERIAL_H", 400.0))         # haze scale height, m
-SIG_F = 3.912 / 12000.0                              # extinction at the valley floor (V = 12 km), 1/m
+V_DAY, V_EVE = 30000.0, 25000.0                     # visibility on the plain (m): 15:00 / 20:30 (Monviso must keep crest contrast)
+SIG_F = 3.912 / V_EVE                                # extinction at the valley floor (1/m); set per build by set_sun(el)
 NEAR0, NEAR1 = 300.0, 1000.0                         # haze ramps in between these distances (m)
 BREAK, BREAK_SCALE = 0.2, 1 / 2500.0                 # +-20 % density breakup, noise features ~2.5 km
 SAT_AWAY, SAT_SUN = 0.35, 0.6                        # in-scatter saturation away from / towards the sun
 GLOW_BREAK = 0.15                                    # +-15 % in-scatter brightness from the same noise (visible where T ~ 0)
+RIDGE_BANDS = os.environ.get("AERIAL_RIDGE_BANDS", "0") == "1"   # matte-painting value steps at hills.py's ridge ladder (off by default)
+RIDGES = (2600.0, 4100.0, 5900.0, 8200.0)            # hills.py height_enu ladder crests (m); band k = (crest k-1, crest k], first from 2000 m
+STEP, BAND_W = 0.12, 60.0                            # band k is hazed as if at crest_k * (1 + STEP * k); soft band edges +-BAND_W m
 HZ_W = 720                                           # horizon bake: 0.5 deg per texel
+
+
+def visibility(el):
+    k = min(1.0, max(0.0, el / 25.0)); k = k * k * (3 - 2 * k)
+    return V_EVE + (V_DAY - V_EVE) * k
+
+
+def set_sun(el):
+    """Visibility for this sun elevation (call before building any group)."""
+    global SIG_F
+    SIG_F = 3.912 / visibility(el)
 
 
 def sigma(z_asl):
@@ -60,14 +77,24 @@ def trans(d, dz=0.0, zc=0.0, b=1.0):
 
 
 ZC = 1.4                                             # camera eye height in the room
-_T = dict(lvl16=trans(1600, 0, ZC), lvl5=trans(5000, 0, ZC), lvl10=trans(10000, 0, ZC),
-          val5=trans(5000, Z_FLOOR - Z_ASL0 - ZC, ZC), val10=trans(10000, Z_FLOOR - Z_ASL0 - ZC, ZC))
-for k_, t_ in dict(lvl16=0.76, lvl5=0.42, lvl10=0.18, val5=0.30, val10=0.09).items():   # level rays at camera height / down to the plain
-    assert abs(_T[k_] - t_) < 0.05, (k_, _T[k_], t_)
-for d_ in range(0, 301, 10):                         # near field: T >= 0.97 and in-scatter share (1 - T) <= 2 %, any breakup / slope
-    t_ = trans(d_, -d_ * 0.3, ZC, 1 + BREAK)
-    assert t_ >= 0.97 and 1 - t_ <= 0.02, (d_, t_)
-assert sigma(1200.0) < 0.1 * SIG_F                   # nearly clear above ~1200 m
+
+
+def table(el):
+    set_sun(el)
+    return dict(lvl16=trans(1600, 0, ZC), lvl5=trans(5000, 0, ZC), lvl10=trans(10000, 0, ZC),
+                val5=trans(5000, Z_FLOOR - Z_ASL0 - ZC, ZC), val10=trans(10000, Z_FLOOR - Z_ASL0 - ZC, ZC),
+                monviso=trans(66800, 3841 - Z_ASL0 - ZC, ZC), alps_base=trans(60000, 1000 - Z_ASL0 - ZC, ZC))
+
+
+for el_ in (30.0, 5.0):                              # 15:00 (V 30 km) and 20:30 (V 25 km)
+    t_ = table(el_)
+    assert 0.2 <= t_["val10"] <= 0.4, t_            # T(10 km) down to the plain
+    assert t_["monviso"] >= 0.35 and t_["alps_base"] > 0.0, t_
+    for d_ in range(0, 301, 10):                     # near field: T >= 0.97 and in-scatter share (1 - T) <= 2 %, any breakup / slope
+        tn = trans(d_, -d_ * 0.3, ZC, 1 + BREAK)
+        assert tn >= 0.97 and 1 - tn <= 0.02, (d_, tn)
+    assert sigma(1200.0) < 0.1 * SIG_F               # nearly clear above ~1200 m
+_T = table(5.0)
 
 
 def _math(nt, op, a=None, b=None, clamp=False):
@@ -90,23 +117,35 @@ def _map(nt, x, a, b, c, d, smooth=False):
     return n.outputs[0]
 
 
-def t_group():
-    """Group "AerialT": T (transmittance along the view ray) and Direct (camera rays / rays straight through the glass)."""
-    g = bpy.data.node_groups.get("AerialT")
+def t_group(explicit=False):
+    """Group "AerialT": T (transmittance along the view ray), Direct (camera rays / rays straight through the glass), Break.
+    explicit=True: group "AerialTExplicit" with inputs Distance (real slant range, m) and Height (hit height, m asl), for
+    geometry that is not at its real distance (alps.py's forced-perspective range); the camera height is still geometric."""
+    name = "AerialTExplicit" if explicit else "AerialT"
+    g = bpy.data.node_groups.get(name)
     if g:
         return g
-    g = bpy.data.node_groups.new("AerialT", "ShaderNodeTree")
+    g = bpy.data.node_groups.new(name, "ShaderNodeTree")
+    if explicit:
+        g.interface.new_socket("Distance", in_out="INPUT", socket_type="NodeSocketFloat")
+        g.interface.new_socket("Height", in_out="INPUT", socket_type="NodeSocketFloat")
     g.interface.new_socket("T", in_out="OUTPUT", socket_type="NodeSocketFloat")
     g.interface.new_socket("Direct", in_out="OUTPUT", socket_type="NodeSocketFloat")
     g.interface.new_socket("Break", in_out="OUTPUT", socket_type="NodeSocketFloat")
     M = lambda *a, **k: _math(g, *a, **k)
     go = g.nodes.new("NodeGroupOutput")
-    d = g.nodes.new("ShaderNodeCameraData").outputs["View Distance"]
+    vd = g.nodes.new("ShaderNodeCameraData").outputs["View Distance"]
     gm = g.nodes.new("ShaderNodeNewGeometry")
     inc, pos = g.nodes.new("ShaderNodeSeparateXYZ"), g.nodes.new("ShaderNodeSeparateXYZ")
     g.links.new(gm.outputs["Incoming"], inc.inputs[0]); g.links.new(gm.outputs["Position"], pos.inputs[0])
-    dz = M("MULTIPLY", M("MULTIPLY", inc.outputs["Z"], d), -1.0)                       # camera = P + Incoming * d
-    zc = M("SUBTRACT", pos.outputs["Z"], dz)
+    dzg = M("MULTIPLY", M("MULTIPLY", inc.outputs["Z"], vd), -1.0)                    # camera = P + Incoming * d (geometric)
+    zc = M("SUBTRACT", pos.outputs["Z"], dzg)                                          # camera z, scene
+    if explicit:
+        gi = g.nodes.new("NodeGroupInput")
+        d = gi.outputs["Distance"]
+        dz = M("SUBTRACT", gi.outputs["Height"], M("ADD", zc, Z_ASL0))
+    else:
+        d, dz = vd, dzg
     sig_c = M("MULTIPLY", M("EXPONENT", M("DIVIDE", M("ADD", zc, Z_ASL0 - Z_FLOOR), -H)), SIG_F)
     x = M("DIVIDE", dz, H)
     x = M("ADD", x, M("MULTIPLY", M("LESS_THAN", M("ABSOLUTE", x), 1e-3), 1e-3))     # avoid 0/0 on level rays
@@ -115,7 +154,13 @@ def t_group():
     g.links.new(gm.outputs["Position"], nz.inputs["Vector"])
     brk = _map(g, nz.outputs["Fac"], 0.35, 0.65, 1 - BREAK, 1 + BREAK)
     g.links.new(brk, go.inputs["Break"])
-    tau = M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", d, f), sig_c), _map(g, d, NEAR0, NEAR1, 0.0, 1.0, smooth=True)), brk)
+    dh = d
+    if RIDGE_BANDS and not explicit:   # flat haze inside each ridge band, a step at each crest: d -> crest distance of its band (x 1 + STEP k)
+        lo = (2000.0,) + RIDGES[:-1]   # first band starts behind the village (1.6 km)
+        for k, (a, b) in enumerate(zip(lo, RIDGES), 1):
+            box = M("SUBTRACT", _map(g, d, a - BAND_W, a + BAND_W, 0.0, 1.0, smooth=True), _map(g, d, b - BAND_W, b + BAND_W, 0.0, 1.0, smooth=True))
+            dh = M("ADD", dh, M("MULTIPLY", box, M("SUBTRACT", b * (1 + STEP * k), d)))
+    tau = M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", dh, f), sig_c), _map(g, d, NEAR0, NEAR1, 0.0, 1.0, smooth=True)), brk)
     g.links.new(M("EXPONENT", M("MULTIPLY", tau, -1.0)), go.inputs["T"])
     lp = g.nodes.new("ShaderNodeLightPath").outputs
     through = M("MULTIPLY", lp["Is Transmission Ray"], M("LESS_THAN", M("ADD", lp["Diffuse Depth"], lp["Glossy Depth"]), 0.5))   # not translucent leaves
@@ -123,14 +168,30 @@ def t_group():
     return g
 
 
-def a_group(horizon, sun_dir):
-    """Group "Aerial": Surface -> hazed surface for direct views; unchanged for indirect rays."""
-    g = bpy.data.node_groups.new("Aerial", "ShaderNodeTree")
+def horizon_image():
+    """The shared in-scatter image (filled by the horizon bake in aerial's build_sky wrapper, so aerial must be in --ext)."""
+    return bpy.data.images.get("AerialHorizon") or bpy.data.images.new("AerialHorizon", HZ_W, 2, alpha=True, float_buffer=True)
+
+
+def a_group(horizon, sun_dir, explicit=False):
+    """Group "Aerial": Surface -> hazed surface for direct views; unchanged for indirect rays.
+    explicit=True: group "AerialExplicit", inputs Surface, Distance (real slant range, m), Height (hit height, m asl),
+    Direct (< 0: camera / through-glass rays as in "Aerial"; else used as given); output Shader."""
+    g = bpy.data.node_groups.new("AerialExplicit" if explicit else "Aerial", "ShaderNodeTree")
     g.interface.new_socket("Surface", in_out="INPUT", socket_type="NodeSocketShader")
+    if explicit:
+        g.interface.new_socket("Distance", in_out="INPUT", socket_type="NodeSocketFloat")
+        g.interface.new_socket("Height", in_out="INPUT", socket_type="NodeSocketFloat")
+        g.interface.new_socket("Direct", in_out="INPUT", socket_type="NodeSocketFloat").default_value = -1.0
     g.interface.new_socket("Shader", in_out="OUTPUT", socket_type="NodeSocketShader")
     N, L, M = g.nodes.new, g.links.new, (lambda *a, **k: _math(g, *a, **k))
     gi, go = N("NodeGroupInput"), N("NodeGroupOutput")
-    tg = N("ShaderNodeGroup"); tg.node_tree = t_group()
+    tg = N("ShaderNodeGroup"); tg.node_tree = t_group(explicit)
+    direct = tg.outputs["Direct"]
+    if explicit:
+        L(gi.outputs["Distance"], tg.inputs["Distance"]); L(gi.outputs["Height"], tg.inputs["Height"])
+        neg = M("LESS_THAN", gi.outputs["Direct"], 0.0)
+        direct = M("ADD", M("MULTIPLY", neg, direct), M("MULTIPLY", M("SUBTRACT", 1.0, neg), gi.outputs["Direct"]))
     # in-scatter: baked horizon colour at the view azimuth, u = atan2(x, y) / 2pi + 0.5 (view dir = -Incoming)
     inc = N("ShaderNodeSeparateXYZ"); L(N("ShaderNodeNewGeometry").outputs["Incoming"], inc.inputs[0])
     vx, vy = M("MULTIPLY", inc.outputs["X"], -1.0), M("MULTIPLY", inc.outputs["Y"], -1.0)
@@ -146,10 +207,18 @@ def a_group(horizon, sun_dir):
     em = N("ShaderNodeEmission"); L(hs.outputs["Color"], em.inputs["Color"])
     L(M("ADD", M("MULTIPLY", M("SUBTRACT", tg.outputs["Break"], 1.0), GLOW_BREAK / BREAK), 1.0), em.inputs["Strength"])
     # haze: fac = 1 - (1 - T) * Direct; Mix(fac, inscatter, surface)
-    fac = M("SUBTRACT", 1.0, M("MULTIPLY", M("SUBTRACT", 1.0, tg.outputs["T"]), tg.outputs["Direct"]))
+    fac = M("SUBTRACT", 1.0, M("MULTIPLY", M("SUBTRACT", 1.0, tg.outputs["T"]), direct))
     hz = N("ShaderNodeMixShader"); L(fac, hz.inputs[0]); L(em.outputs[0], hz.inputs[1]); L(gi.outputs["Surface"], hz.inputs[2])
     L(hz.outputs[0], go.inputs["Shader"])
     return g
+
+
+def explicit_group(B, el, az):
+    """For modules whose geometry is not at its real distance (alps.py): node group "AerialExplicit" (see a_group), built with
+    the same transmittance and in-scatter as the main haze. Needs aerial in --ext (it bakes the in-scatter image)."""
+    assert "aerial" in B.A["ext"].split(","), "AerialExplicit needs --ext ...,aerial (horizon bake)"
+    set_sun(el)
+    return bpy.data.node_groups.get("AerialExplicit") or a_group(horizon_image(), tuple(B.sun_vec(max(el, -3), az)), explicit=True)
 
 
 def bake_horizon(world, im, samples=32):
@@ -235,7 +304,9 @@ def apply(B, room, el, az):
     if alps_loaded and "Alps_Range" in bpy.data.objects:   # sky.py placeholder: one mountain range only
         bpy.data.objects.remove(bpy.data.objects["Alps_Range"], do_unlink=True)
     assert not (alps_loaded and "Alps_Range" in bpy.data.objects)
-    horizon = bpy.data.images.new("AerialHorizon", HZ_W, 2, alpha=True, float_buffer=True)
+    set_sun(el)
+    _T.update(table(el))
+    horizon = horizon_image()
     g = a_group(horizon, tuple(B.sun_vec(max(el, -3), az)))
     mats = exterior_materials(B, room, alps_loaded)
     assert not (alps_loaded and any(m.name.startswith("Alps_") for m in mats)), "alps.py materials must not be hazed twice"
@@ -259,7 +330,7 @@ def apply(B, room, el, az):
         t_a = trans(math.hypot(d_a, z_a), z_a - ZC, ZC)
         assert t_a >= 0.35, f"Alps peak line of sight T={t_a:.2f}"
         alps = f"Alps_Range peak {d_a / 1000:.0f} km, {z_a + Z_ASL0:.0f} m asl: T={t_a:.2f}"
-    print(f"aerial: {len(mats)} exterior materials, {nh} hazify mixes stripped; H={H:.0f} m, V(floor)=12 km; "
+    print(f"aerial: {len(mats)} exterior materials, {nh} hazify mixes stripped; H={H:.0f} m, V(floor)={visibility(el) / 1000:.0f} km; "
           + ", ".join(f"T_{k}={v:.2f}" for k, v in _T.items()) + f"; {alps}", flush=True)
     sky0, atm0 = B.build_sky, B.build_atmos
 
@@ -306,6 +377,21 @@ def selftest():
         print(f"d={d} dz={ky * d:.0f}: rendered T={got:.3f}, python T={trans(dd, ky * d):.3f} (breakup band {lo:.3f}..{hi:.3f})")
         assert lo - 0.01 <= got <= hi + 0.01, (d, r, got, lo, hi)
         assert d > NEAR0 or got >= 0.97, (d, got)
+    # explicit group: a plane at 2 km fed Distance = 66.8 km, Height = 3841 m asl must give trans() of that (Monviso) line of sight
+    me = bpy.data.materials.new("TE"); nt = me.node_tree; [nt.nodes.remove(n) for n in list(nt.nodes) if n.type != "OUTPUT_MATERIAL"]
+    te = nt.nodes.new("ShaderNodeGroup"); te.node_tree = t_group(True)
+    te.inputs["Distance"].default_value, te.inputs["Height"].default_value = 66800.0, 3841.0
+    em = nt.nodes.new("ShaderNodeEmission"); nt.links.new(te.outputs["T"], em.inputs["Strength"])
+    nt.links.new(em.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
+    for o in [o for o in bpy.data.objects if o.type == "MESH"]:
+        bpy.data.objects.remove(o)
+    bpy.ops.mesh.primitive_plane_add(size=4000, location=(0, 2000, 0), rotation=(math.pi / 2, 0, 0))
+    bpy.context.active_object.data.materials.append(me)
+    bpy.ops.render.render(write_still=True)
+    got = np.array(bpy.data.images.load(sc.render.filepath, check_existing=False).pixels[:]).reshape(32, 160, 4)[16, 80, 0]
+    lo, hi = trans(66800, 3841 - Z_ASL0, 0, 1 + BREAK), trans(66800, 3841 - Z_ASL0, 0, 1 - BREAK)
+    print(f"explicit Monviso: rendered T={got:.3f} (band {lo:.3f}..{hi:.3f})")
+    assert lo - 0.01 <= got <= hi + 0.01, (got, lo, hi)
     # bake mapping: a world coloured by direction must give (x, y) = (sin az, cos az) at u = az / 360 + 0.5
     w = bpy.data.worlds.new("Dir"); w.use_nodes = True; wt = w.node_tree
     wt.links.new(wt.nodes.new("ShaderNodeTexCoord").outputs["Object"], wt.nodes["Background"].inputs["Color"])

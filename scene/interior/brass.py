@@ -46,7 +46,9 @@ def mixc_val(nt, f, a, b):
 
 def apply(B, room, el=None, az=None):
     mats = bpy.data.materials
+    assert "Clock_Brass" in mats, "clock asset missing"
     for nm, axis, seed in (("Clock_Brass", "Y", 1), ("Brass", "Z", 2)):
+        if nm not in mats: continue                                      # furniture2 replaces the lamp brass with its own BrassAged
         m = mats[nm]; assert m.use_nodes; polish(m, axis, None, seed=seed)
     cb = mats["vintage_grandfather_clock_01"]; nt = cb.node_tree; metal = next(l.from_socket for l in next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED").inputs["Metallic"].links)
     polish(cb, "Y", mr(nt, metal, 0.4, 0.6, 0.0, 1.0), seed=3)                      # dial bezel / hardware: only where the clock's metal map says brass

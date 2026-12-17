@@ -265,8 +265,8 @@ def shade_mats(lit):
     ang = g.n("ShaderNodeMath", {0: sx.outputs["Y"], 1: sx.outputs["X"]}, operation="ARCTAN2").outputs[0]
     # dust: only within ~50 deg of up, sharp falloff band; clumped film + 1-3 mm specks and lint
     up = g.rng(g.n("ShaderNodeSeparateXYZ", {0: g.n("ShaderNodeNewGeometry").outputs["Normal"]}).outputs["Z"], 0.60, 0.70)
-    film = g.rng(g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 60.0, "Detail": 6.0, "Roughness": 0.7}).outputs["Fac"], 0.38, 0.62, 0.35, 0.85)
-    speck = g.rng(g.n("ShaderNodeTexVoronoi", {"Vector": ob, "Scale": 450.0, "Randomness": 1.0}).outputs["Distance"], 0.10, 0.22, 1.0, 0.0)
+    film = g.rng(g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 60.0, "Detail": 6.0, "Roughness": 0.7}).outputs["Fac"], 0.38, 0.62, 0.55, 0.9)
+    speck = g.rng(g.n("ShaderNodeTexVoronoi", {"Vector": ob, "Scale": 450.0, "Randomness": 1.0}).outputs["Distance"], 0.10, 0.22, 0.85, 0.55)
     lint = g.rng(g.m("ABSOLUTE", g.m("SUBTRACT", g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeMapping", {"Vector": ob, "Scale": (180.0, 15.0, 180.0)}).outputs[0], "Scale": 1.0, "Detail": 1.0}).outputs["Fac"], 0.5)), 0.0, 0.012, 1.0, 0.0)
     lint = g.m("MULTIPLY", lint, g.rng(g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 40.0}).outputs["Fac"], 0.6, 0.7))
     # two finger-wipe streaks from the rim upwards where the shade is adjusted
@@ -282,7 +282,7 @@ def shade_mats(lit):
     b.inputs["Coat Weight"].default_value = 0.35; b.inputs["Coat Roughness"].default_value = 0.12
     out = [n for n in gm.node_tree.nodes if n.type == "OUTPUT_MATERIAL"][0]
     fluff = g.n("ShaderNodeBump", {"Height": g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 2500.0, "Detail": 2.0}).outputs["Fac"], "Strength": 0.4, "Distance": 0.0002}).outputs[0]
-    dd = g.n("ShaderNodeBsdfPrincipled", {"Base Color": (0.325, 0.29, 0.235, 1), "Roughness": 0.9, "Normal": fluff}).outputs[0]   # warm grey-beige house dust #9a9285
+    dd = g.n("ShaderNodeBsdfPrincipled", {"Base Color": (0.37, 0.32, 0.25, 1), "Roughness": 0.9, "Normal": fluff}).outputs[0]   # warm grey-beige house dust #9a9285
     g.link(g.n("ShaderNodeMixShader", {0: du, 1: b.outputs[0], 2: dd}).outputs[0], out.inputs[0])
     gm.diffuse_color = (0.01, 0.12, 0.03, 1)
     om = bpy.data.materials.new("ShadeOpal"); om.use_nodes = True
@@ -382,6 +382,36 @@ def period_cover(k):
     p = os.path.join(tempfile.gettempdir(), f"period_cover_{k}.png"); im.save(p)
     img = bpy.data.images.load(p); img.pack()
     return img
+
+
+def thin_magazines(room):
+    """Poly Haven magazine_01 copies are ~10 mm: make them 4 mm (~40 pages), matte cream page block, no sheen, soft corner curl."""
+    for o in [o for o in bpy.data.objects if o.name.startswith("DeskBook_")]:
+        me = o.data.copy(); o.data = me
+        co = [v.co.copy() for v in me.vertices]
+        lo = Vector([min(c[i] for c in co) for i in range(3)]); hi = Vector([max(c[i] for c in co) for i in range(3)])
+        ext = hi - lo; t = min(range(3), key=lambda i: ext[i]); a, b = [i for i in range(3) if i != t]
+        f = 0.0032 / ext[t]
+        for md in o.modifiers:
+            if md.type == "DISPLACE":
+                md.strength *= 0.35      # the asset's page-waviness displacement adds ~3.5 mm
+        for v in me.vertices:
+            v.co[t] = lo[t] + (v.co[t] - lo[t]) * f
+            ca = max(0.0, (abs(v.co[a] - (lo[a] + hi[a]) / 2) / (ext[a] / 2) - 0.75) / 0.25)
+            cb = max(0.0, (abs(v.co[b] - (lo[b] + hi[b]) / 2) / (ext[b] / 2) - 0.75) / 0.25)
+            v.co[t] += 0.0012 * (ca * cb) ** 1.5            # corners curl up
+        m = me.materials[0].copy(); me.materials[0] = m
+        nt = m.node_tree; g = wood.G(nt); bs = nt.nodes["Principled BSDF"]
+        bc = nt.nodes["Base Color"]; grp = nt.nodes["Book Cover Tear"]
+        g.link(g.mul(bc.outputs["Color"], (0.93, 0.86, 0.70, 1)), grp.inputs["input_base_diffuse"])     # cream page block
+        rl = bs.inputs["Roughness"].links[0].from_socket
+        g.link(g.m("MAXIMUM", rl, 0.6), bs.inputs["Roughness"])
+        bs.inputs["Metallic"].default_value = 0.0; bs.inputs["Specular IOR Level"].default_value = 0.35; bs.inputs["Coat Weight"].default_value = 0.0
+    bpy.context.view_layer.update()
+    inv = room.matrix_world.inverted()
+    for o in [o for o in bpy.data.objects if o.name.startswith("DeskBook_")]:
+        zs = [(inv @ (o.matrix_world @ Vector(c))).z for c in o.bound_box]
+        assert max(zs) - min(zs) < 0.006, (o.name, max(zs) - min(zs))
 
 
 def restack_magazines(room):
@@ -531,6 +561,7 @@ def apply(B_, room, el=None, az=None):
                 if m and m.name.startswith("Brass") and m.name != "BrassAged":
                     o.data.materials[k] = brass_aged()
     period_covers()
+    thin_magazines(room)
     restack_magazines(room)
     pencils.build(B)
     print("furniture: hero pieces built (INT_QUALITY=%s)" % q, flush=True)

@@ -306,15 +306,15 @@ def ground_mat(B, name, kind, sun):
         b.inputs["Roughness"].default_value = 0.8
     elif kind == "track":
         pebbles = N("ShaderNodeTexVoronoi"); pebbles.inputs["Scale"].default_value = 28.0; L(tc.outputs["Object"], pebbles.inputs["Vector"])
-        dirt = mix(noise(9.0), (0.15, 0.1, 0.055, 1), (0.22, 0.16, 0.09, 1))
-        stones = mix(rng_(pebbles.outputs["Distance"], 0.1, 0.16), (0.42, 0.32, 0.2, 1), dirt)
+        dirt = mix(noise(9.0), (0.16, 0.12, 0.08, 1), (0.24, 0.185, 0.115, 1))   # packed grey-ochre dirt, albedo ~0.2. It renders near-white anyway: the whole exterior is lit hot (sky alone = display 0.45 on albedo 0.12; AgX at EV +1). The lever is exposure/sun, not albedo (see scene/exterior/check_path_albedo.py)
+        stones = mix(rng_(pebbles.outputs["Distance"], 0.1, 0.16), (0.22, 0.17, 0.11, 1), dirt)
         wet = N("ShaderNodeAttribute"); wet.attribute_name = "Rut"
         col = mix(wet.outputs["Fac"], stones, (0.07, 0.048, 0.03, 1))
         col = mix(rng_(at.outputs["Fac"], 0.2, 0.6), (0.3, 0.2, 0.09, 1), col)   # verge: bare ochre (the grass is real tufts): blend to the straw ground
         hgt = pebbles.outputs["Distance"]; bs = 0.7
     else:   # meadow ground: straw / olive patches, dark cracks
         patch, mid, fine = noise(0.09, 3), noise(1.2), noise(14.0, 3)
-        base = mix(rng_(patch, 0.38, 0.62), (0.25, 0.18, 0.045, 1), (0.075, 0.105, 0.016, 1))   # vineyard.py alley grass: green with straw patches
+        base = mix(rng_(patch, 0.30, 0.50), (0.25, 0.18, 0.045, 1), (0.075, 0.105, 0.016, 1))   # vineyard.py alley grass: green with straw patches
         base = mix(0.35, base, mix(rng_(fine, 0.3, 0.7), (0.7, 0.7, 0.7, 1), (1.25, 1.2, 1.1, 1)), "MULTIPLY")
         cr = N("ShaderNodeTexVoronoi"); cr.feature = "DISTANCE_TO_EDGE"; cr.inputs["Scale"].default_value = 3.0; L(tc.outputs["Object"], cr.inputs["Vector"])
         col = mix(rng_(cr.outputs["Distance"], 0.005, 0.02), (0.04, 0.05, 0.015, 1), base)
@@ -351,7 +351,7 @@ def scan_glow(B, m, dry):
     """Per-use copy of a Poly Haven plant material (its shader group already has Translucency, Dead Amount, Hue/Sat/Value inputs)."""
     m = m.copy(); m.name += "_dry" if dry else "_g"
     g = next(n for n in m.node_tree.nodes if n.type == "GROUP")
-    for k, v in (("Dead Amount", 1.0 if dry else 0.0), ("Translucency", 0.45 if dry else 0.15), ("Value", 0.8)):
+    for k, v in (("Dead Amount", 1.0 if dry else 0.0), ("Translucency", 0.45 if dry else 0.15), ("Value", 0.8), ("Saturation", 1.0 if dry else 0.75)):   # green 25% less saturated
         if k in g.inputs:
             g.inputs[k].default_value = v
     return m
@@ -623,8 +623,7 @@ def apply(B, room, el, az):
     dry_n = [("grass_medium_01", f"grass_medium_01_{k}_{lod}", h) for k, h in (("tall_b", 1.1), ("tall_c", 1.05), ("large_c", 1.0), ("mid_c", 1.0))]
     gre_n = [("grass_medium_01", f"grass_medium_01_{k}_{lod}", h) for k, h in (("tall_a", 1.1), ("large_a", 1.1), ("large_b", 1.0), ("mid_a", 1.0), ("mid_b", 1.0), ("small_a", 1.0))]
     scan_d, scan_g = [], []
-    for asset, nm_, h_ in dry_n:
-        scan_d += load_scans(B, asset, [nm_], True, qm, [h_])
+    # (the dry grass_medium_01 scans read as beige paper tulips: replaced below by thin-stemmed seed-head panicles)
     for asset, nm_, h_ in gre_n:
         scan_g += load_scans(B, asset, [nm_], False, qm, [h_])
     scan_g += load_scans(B, "weed_plant_02", [f"weed_plant_02_{k}_{lod if FIN else 'LOD2'}" for k in ("a", "c")], False, qm, [3.0, 3.0])
@@ -635,9 +634,29 @@ def apply(B, room, el, az):
         ph, d = rng.uniform(0, 6.28), rng.uniform(0, 6.28); h = rng.uniform(0.38, 0.62); dv = np.array([math.cos(d), math.sin(d), 0])
         ts_ = np.linspace(0, 1, 7); pts = [np.array([0.02 * math.cos(ph), 0.02 * math.sin(ph), 0]) + dv * 0.18 * t ** 3 + np.array([0, 0, h * t]) for t in ts_]
         sg.ribbon(pts, 0.0017 + 0.0045 * np.exp(-((ts_ - 0.93) / 0.07) ** 2), [-dv[1], dv[0], 0])
-    near = [o for o, _ in scan_d] + [o for o, _ in scan_g] + [sg.obj("NearSeed", mat_seedg)]
-    nbase = np.array([k for _, k in scan_d] + [k for _, k in scan_g] + [1.0])
-    n_dry, n_gre = list(range(len(scan_d))), list(range(len(scan_d), len(scan_d) + len(scan_g)))
+    def panicle(name, h, nbr, droop, spk):
+        """Wild oat / brome seed head: 1.6 mm stem, 1-2 mm branches, drooping spikelets (translucent brown)."""
+        pm = M()
+        for _ in range(3):   # a small tuft of 3 culms
+            ph, d = rng.uniform(0, 6.28), rng.uniform(0, 6.28); hh = h * rng.uniform(0.8, 1.15); dv = np.array([math.cos(d), math.sin(d), 0])
+            ts_ = np.linspace(0, 1, 8); base = np.array([0.025 * math.cos(ph), 0.025 * math.sin(ph), 0])
+            stem = [base + dv * 0.09 * t ** 3 + np.array([0, 0, hh * t]) for t in ts_]
+            sd_ = [-dv[1], dv[0], 0]
+            pm.ribbon(stem, [0.0008] * len(stem), sd_)
+            top = stem[-1]
+            for k in range(nbr):
+                a = rng.uniform(0, 6.28); bv = np.array([math.cos(a), math.sin(a), 0]); L_ = rng.uniform(0.05, 0.1)
+                bp = [stem[-1 - rng.integers(0, 3)] + bv * L_ * t + np.array([0, 0, -droop * L_ * t ** 2 + 0.01 * t]) for t in np.linspace(0, 1, 4)]
+                pm.ribbon(bp, [0.0005] * 4, [-bv[1], bv[0], 0])
+                for _ in range(spk):   # spikelet hanging at the branch tip
+                    sp = [bp[-1] + np.array([0, 0, -0.011 * t]) + bv * 0.004 * t for t in np.linspace(0, 1, 3)]
+                    pm.ribbon(sp, [0.0016, 0.0022, 0.0004], [-bv[1], bv[0], 0])
+        return pm.obj(name, mat_seedg)
+    seeds = [panicle("PanicleOat", 0.75, 9, 0.9, 2), panicle("PanicleBrome", 0.6, 7, 1.2, 3), panicle("PanicleTall", 0.95, 11, 0.7, 2)]
+    near = [o for o, _ in scan_g] + seeds + [sg.obj("NearSeed", mat_seedg)]
+    nbase = np.array([k for _, k in scan_g] + [1.0] * (len(seeds) + 1))
+    assert not any(t in o.name for o in near for t in ("tall_b", "tall_c", "large_c", "mid_c")), "tulip-shaped dry scan still in the near set"
+    n_gre = list(range(len(scan_g))); n_dry = list(range(len(scan_g), len(scan_g) + len(seeds)))
     mid = [cards("MidA", mats_card[0], 0.4, 0.42, 2), cards("MidB", mats_card[1], 0.4, 0.34, 2), cards("MidG", mats_card[3], 0.4, 0.3, 2)] + [cards(f"MidSeed{i}", m_, 0.4, 0.6, 2) for i, m_ in enumerate(mat_seeds)]
     far = [cards("FarA", mats_card[2], 1.0, 0.55, 2), cards("FarB", mats_card[2], 0.8, 0.45, 2), cards("FarG", mats_card[3], 0.8, 0.4, 2)] + [cards(f"FarSeed{i}", m_, 0.7, 0.8, 2) for i, m_ in enumerate(mat_seeds)]
 
@@ -679,6 +698,7 @@ def apply(B, room, el, az):
         u, v = pts[:, 0], pts[:, 1]; n = len(u)
         pos, rot, scl, _ = place(pts, 1, lo, hi, boost)
         pg = np.clip((gpatch(u, v) + 0.45) * 1.6, 0, 0.97)
+        pg = 0.75 + 0 * pg   # ~25% of the clumps are straw (near: thin-stemmed seed heads), chosen per clump, plus the ground's straw patches
         idx = np.where(rng.random(n) < seedfrac, rng.choice(seed, n), np.where(rng.random(n) < pg, rng.choice(green, n), rng.choice(dry, n)))
         scl = scl * np.where(graze(u, v) > 0.62, 0.45, 1.0)[:, None] * (base[idx][:, None] if base is not None else 1.0)
         instancer(B, room, name, protos, idx.astype(np.int32), pos, rot, scl)
@@ -686,9 +706,9 @@ def apply(B, room, el, az):
     K, UN, UM = (2.5, 22.0, 40.0) if FIN else (1.0, 9.0, 26.0)   # density factor; near / mid LOD boundaries (m)
     fr = sample(4000, 0.5, 12, -22, 18, lambda u, v: 1.0 * ((np.maximum.reduce([B_yard(u + a_, v + b_) for a_, b_ in ((0.8, 0), (-0.8, 0), (0, 0.8), (0, -0.8))]) > 0.5) & (np.minimum.reduce([B_yard(u + a_, v + b_) for a_, b_ in ((0.8, 0), (-0.8, 0), (0, 0.8), (0, -0.8))]) < 0.5)))   # weeds along the yard fringe
     wd = [i for i in n_gre if i >= len(scan_g) - 2 + len(scan_d)]
-    n_near = grass_set("MeadowNear", near, sample(int(1500 * K * UN / 9), 0.3, UN, -26, 20, meadow_density), 0.8, 1.35, 0.0, 0.0, n_gre, n_gre, [len(near) - 1], nbase * 0.35)   # green scans only: the straw fraction comes from the lawn tufts
-    n_mid = grass_set("MeadowMid", mid, sample(int(26000 * K * (UM - UN) / 17), UN, UM, -34, 34, meadow_density), 0.8, 1.4, 0.0, 0.012, [0, 1], [2], [3, 4, 5, 6])
-    n_far = grass_set("MeadowFar", far, sample(int(52000 * K * (76 - UM) / 36), UM, 76.0, -58, 58, meadow_density), 0.9, 1.5, 0.5, 0.01, [0, 1], [2], [3, 4, 5, 6])
+    n_near = grass_set("MeadowNear", near, sample(int(1500 * K * UN / 9), 0.3, UN, -26, 20, meadow_density), 0.8, 1.35, 0.0, 0.04, n_dry, n_gre, [len(near) - 1], nbase * 0.35)   # 25% panicle clumps (the dry list), 4% spiky heads   # green scans only: the straw fraction comes from the lawn tufts
+    n_mid = grass_set("MeadowMid", mid, sample(int(26000 * K * (UM - UN) / 17), UN, UM, -34, 34, meadow_density), 0.8, 1.4, 0.0, 0.05, [0, 1], [2], [3, 4, 5, 6])
+    n_far = grass_set("MeadowFar", far, sample(int(52000 * K * (76 - UM) / 36), UM, 76.0, -58, 58, meadow_density), 0.9, 1.5, 0.5, 0.04, [0, 1], [2], [3, 4, 5, 6])
     # ---- mown lawn carpet: instanced tufts of real blades (not cards), dense near the window, 8-20 cm
     mat_lawn = foliage(B, "LawnBlade", None, c0=(0.05, 0.075, 0.012), c1=(0.098, 0.137, 0.021), trans=0.35, rim=0.25, tint=0.5)
     lawn = [_blade_clump(rng, nb_, hr_, mat_lawn, f"Lawn{i}", w=0.0032, r0max=0.05) for i, (nb_, hr_) in enumerate(((34 if FIN else 22, (0.07, 0.18)), (30 if FIN else 20, (0.05, 0.14)), (36 if FIN else 24, (0.09, 0.21))))]

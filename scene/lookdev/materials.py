@@ -284,7 +284,37 @@ def curl(scene):
     for o in scene.objects:
         if o.type == "MESH" and o.name.startswith("Paper_") and not o.modifiers:
             s = o.modifiers.new("curl_sub", "SUBSURF"); s.subdivision_type = "SIMPLE"; s.levels = s.render_levels = 5
-            d = o.modifiers.new("curl", "SIMPLE_DEFORM"); d.deform_method = "BEND"; d.deform_axis = rnd.choice(("X", "Y")); d.angle = math.radians(rnd.uniform(3, 7)) * rnd.choice((-1, 1))
+            d = o.modifiers.new("curl", "SIMPLE_DEFORM"); d.deform_method = "BEND"; d.deform_axis = "Y"; d.angle = math.radians(4.0 + rnd.uniform(-0.3, 0.3))   # same bowl on every sheet so the stack nests
+    rest_papers(scene)
+
+
+def rest_papers(scene):
+    """Drop each curled sheet (in name order) onto whatever is under it: desk top, then the sheets already placed. 0.3 mm gap, asserted."""
+    from mathutils.bvhtree import BVHTree
+    from mathutils import Vector
+    dg = bpy.context.evaluated_depsgraph_get()
+    def tri(o):
+        e = o.evaluated_get(dg); m = e.to_mesh(); mw = o.matrix_world
+        vs = [mw @ v.co for v in m.vertices]; fs = [tuple(p.vertices) for p in m.polygons]; e.to_mesh_clear(); return vs, fs
+    support = [o for o in scene.objects if o.type == "MESH" and o.name.startswith("Desk_Top")]
+    assert support, "no Desk_Top* to rest papers on"
+    papers = sorted((o for o in scene.objects if o.type == "MESH" and o.name.startswith("Paper_")), key=lambda o: o.name)
+    for o in papers:
+        assert o.parent is None or abs(o.parent.matrix_world.to_3x3().determinant() - 1) < 1e-4, f"{o.name}: scaled parent"
+        V, F = [], []
+        for s in support:
+            vs, fs = tri(s); k = len(V); V += vs; F += [tuple(i + k for i in f) for f in fs]
+        bvh = BVHTree.FromPolygons(V, F)
+        dg.update(); vs, _ = tri(o)
+        lift = -1.0
+        for v in vs:
+            hit = bvh.ray_cast(v + Vector((0, 0, 0.08)), Vector((0, 0, -1)), 0.3)
+            assert hit[0] is not None, f"{o.name}: nothing under {tuple(round(c, 3) for c in v)}"
+            lift = max(lift, hit[0].z + 0.0003 - v.z)
+        o.location.z += lift
+        bpy.context.view_layer.update()   # matrix_world is stale until this; the next sheet reads it
+        support.append(o)
+    dg.update()
 
 
 # ----------------------------------------------------------------------------- rug

@@ -662,8 +662,8 @@ def apply(B, room, el, az):
                       m = len(ih_c)
                       sm = lambda w: np.convolve(rng.standard_normal(m + 8), np.ones(5) / 5, "same")[4:-4] * w
                       wj = np.clip(1 + sm(0.5), 0.75, 1.25)
-                      hj = 1.9 + np.clip(sm(0.12), -0.08, 0.1)
-                      dead = rng.random(m) < 0.02; hj[dead] = 1.3
+                      hj = 1.9 + np.clip(sm(0.2), -0.15, 0.15)
+                      dead = rng.random(m) < 0.10; hj[dead] = 1.3 + rng.uniform(0, 0.3, dead.sum())   # gaps 10%
                       lat = PROF[:, 0][None] * wj[:, None]
                       hh = np.where(PROF[:, 1][None] > 1.85, hj[:, None], PROF[:, 1][None])
                       u_ = P3[:, 0, None] + lat * Nn[:, 0, None]; v_ = P3[:, 1, None] + lat * Nn[:, 1, None]
@@ -771,18 +771,41 @@ def apply(B, room, el, az):
                         rp = dist(np.stack([pu, pv], 1))
                         NLp = (np.where(rp < 28, 560, 330) * (1.5 if FINAL else 1.0)).astype(int)
                         pi_ = np.repeat(np.arange(n_), NLp); NLt = len(pi_)
+                        sm1 = lambda w: np.convolve(rng.standard_normal(n_ + 8), np.ones(5) / 5, "same")[4:-4] * w   # smooth along the row
+                        hv = np.clip(sm1(0.25), -0.15, 0.15)[pi_]                    # canopy height varies +-15 cm along the row
+                        lean = np.clip(sm1(0.15), -0.06, 0.06)[pi_]                  # slight lean / sag between posts
+                        pf = rng.uniform(0.8, 1.2, n_)                               # brightness per plant, not per row
+                        thin = rng.random(n_) < 0.15                                 # thin or missing vines
                         side = rng.choice([-1.0, 1.0, 0.0], size=NLt, p=[0.4, 0.4, 0.2])    # 0 = top
                         lat_ = np.where(side == 0, rng.uniform(-0.22, 0.22, NLt), side * np.where(rng.random(NLt) < 0.4, rng.uniform(0.0, 0.17, NLt), rng.uniform(0.17, 0.30, NLt)))   # 40% inside the canopy
-                        hgt = np.where(side == 0, rng.uniform(1.75, 1.95, NLt), rng.uniform(0.62, 1.92, NLt))
-                        gap = ((side != 0) & (hgt > 0.65) & (hgt < 1.2) & (rng.random(NLt) < 0.6)) | (rng.random(NLt) < 0.08)   # leaf-stripped fruit zone
+                        h0 = rng.uniform(0.62, 1.92, NLt)
+                        hgt = np.where(side == 0, rng.uniform(1.75, 1.95, NLt) + hv, 0.62 + (h0 - 0.62) * (1 + hv / 1.3))
+                        lat_ = lat_ + lean * (hgt / 1.9)
+                        gap = ((side != 0) & (hgt > 0.65) & (hgt < 1.2) & (rng.random(NLt) < 0.6)) | (rng.random(NLt) < 0.10) | (thin[pi_] & (hgt < 1.4) & (rng.random(NLt) < 0.8)) | ((hgt < 0.95) & (rng.random(NLt) < 0.3))   # fruit zone, random gaps, thin vines, thinner low down
                         al = rng.uniform(-0.5, 0.5, NLt)
                         Nx, Ny = -ty[pi_], tx[pi_]
                         u_ = pu[pi_] + tx[pi_] * al + Nx * lat_; v_ = pv[pi_] + ty[pi_] * al + Ny * lat_
                         C = to_room(B, u_, v_, pz[pi_] + hgt)
-                        outp = np.stack([-(Nx * side), Ny * side, np.where(side == 0, 1.0, 0.25)], 1) + 0.35 * rng.standard_normal((NLt, 3))
-                        C, outp, side, hgt = C[~gap], outp[~gap], side[~gap], hgt[~gap]
-                        sh = (0.65 + 0.6 * rng.random(len(C)))[:, None].repeat(3, 1) * (0.8 + 0.3 * (hgt[:, None] / 1.9))
+                        outp = np.stack([-(Nx * side), Ny * side, np.where(side == 0, 1.0, 0.25)], 1) + 0.5 * rng.standard_normal((NLt, 3))
+                        kp = ~gap
+                        C, outp, side, hgt, lat_k, pf_k = C[kp], outp[kp], side[kp], hgt[kp], lat_[kp], pf[pi_][kp]
+                        inner = np.where(np.abs(lat_k) < 0.15, 0.45, 1.0)              # deep shadow inside the canopy
+                        sh = ((0.65 + 0.6 * rng.random(len(C))) * pf_k * inner)[:, None].repeat(3, 1) * (0.8 + 0.3 * (hgt[:, None] / 1.9))
                         Vl, Flf, cl_ = leaves(C, outp, rng.uniform(0.10, 0.16, len(C)), rng, sh)
+                        Lf.add(Vl, Flf, cl_)
+                        # unruly vertical shoots poking 20-40 cm above the top wire (1.95 m)
+                        nu = n_ * 2
+                        ui = rng.integers(0, n_, nu)
+                        su = to_room(B, pu[ui], pv[ui], pz[ui] + 1.85) + np.stack([ty[ui], tx[ui], 0 * tx[ui]], 1) * rng.uniform(-0.15, 0.15, nu)[:, None]
+                        tu = np.linspace(0, 1, 5)[None, :, None]
+                        Lu = rng.uniform(0.3, 0.5, nu)[:, None, None]
+                        wob = rng.normal(0, 0.12, (nu, 1, 3)) * np.array([1, 1, 0])
+                        Pu = su[:, None] + np.array([0, 0, 1.0]) * Lu * tu + wob * tu ** 2
+                        Vs2, Fs2 = tubes(Pu, 0.004)
+                        Tr.add(Vs2, Fs2, 1.0)
+                        lp2 = Pu[:, 2:].reshape(-1, 3)
+                        ln2 = np.array([0, 0, 0.8]) + 0.7 * rng.standard_normal((len(lp2), 3))
+                        Vl, Flf, cl_ = leaves(lp2, ln2, rng.uniform(0.11, 0.17, len(lp2)), rng, (0.8 + 0.5 * rng.random((len(lp2), 1))).repeat(3, 1))
                         Lf.add(Vl, Flf, cl_)
                         # ---- alley: mown cover crop (real blades, clover and dandelion leaves) and bare tilled clods under the row
                         pitch_ = p["pitch"]
