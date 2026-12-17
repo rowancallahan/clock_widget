@@ -26,7 +26,7 @@ HEADON2 = LAYOUT == "headon2"
 HEADON = LAYOUT in ("headon", "headon2")
 RX, RY, H = (3.4, 3.8, 3.1) if HEADON2 else (3.6, 4.2, 2.7)  # room (DIMENSIONS.md): depth (x), width along the window wall (y), ceiling height
 DADO = 1.10 if HEADON2 else 0.90   # panelling (wainscot) height; headon2: warm lime plaster above
-WALL_T = 0.3
+WALL_T = 0.6 if os.environ.get('LAYOUT') == 'headon2' else 0.3   # headon2: 0.60 m stone wall (docs/interior-style.md s4)
 ASPECT = 2880 / 1864       # 15-inch MacBook Air screen (2880 x 1864): render aspect for drafts and finals
 def _res_h(w):            # render height for width w at ASPECT
     return int(round(w / ASPECT))
@@ -536,6 +536,93 @@ def cut(t0, t1, z0, z1, op):
     return r
 
 
+REVEAL_R = 0.025   # plaster arris radius
+
+
+def deep_window(room, mats, nm, w, I, O, back_t, name_prefix, glass_axis):
+    """Splayed 0.6 m reveal: ONE welded plaster shell (outer face, splay with rounded arris, inner strip), stone sill, frame set 0.15 m in
+    from the outer face, 2x3 panes, folded scuri, timber lintel. w = Wall (t along the wall, d into the room), I/O = inner/outer opening (t0,t1,z0,z1)."""
+    import bmesh
+    T, r = WALL_T, REVEAL_R
+    total = T + PAN                       # depth from the plaster face to the outer face
+    lerp = lambda a, b, s: tuple(x + (y - x) * s for x, y in zip(a, b))
+    def rect(R, o):                       # expand sides + head by o (the sill edge stays put)
+        return [(R[0] - o, R[2]), (R[1] + o, R[2]), (R[1] + o, R[3] + o), (R[0] - o, R[3] + o)]
+    rings = []
+    for k in range(6):                    # quarter-round arris
+        th = math.radians(90 * k / 5); o, b = r * (1 - math.sin(th)), r * (1 - math.cos(th))
+        rings.append((b, rect(lerp(I, O, b / total), o)))
+    rings.append((total, rect(O, 0.0)))
+    bm = bmesh.new()
+    def ring_v(b, pts):
+        return [bm.verts.new(_wall_pt(w, t, z, PAN - b)) for t, z in pts]
+    rv = [ring_v(b, p) for b, p in rings]
+    bt = back_t
+    ringA = ring_v(PAN, rect(I, r - 0.002))      # short step back to the wall plane, 2 mm inside the plaster/wainscot cut edges (covers them)
+    bfront = ring_v(PAN, [(bt[0], bt[2]), (bt[1], bt[2]), (bt[1], bt[3]), (bt[0], bt[3])])
+    bback = ring_v(total, [(bt[0], bt[2]), (bt[1], bt[2]), (bt[1], bt[3]), (bt[0], bt[3])])
+    def strip(a, b):
+        for k in range(4): bm.faces.new((a[k], a[(k + 1) % 4], b[(k + 1) % 4], b[k]))
+    for a, b in zip(rv, rv[1:]): strip(a, b)
+    strip(rv[0], ringA); strip(ringA, bfront); strip(bfront, bback); strip(bback, rv[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(nm); bm.to_mesh(me); bm.free()
+    sh = new_obj(nm, me, room); sh.data.materials.append(mats["plaster"])
+    for p in me.polygons: p.use_smooth = True
+    sp = sh.modifiers.new("es", "EDGE_SPLIT"); sp.split_angle = math.radians(35)
+    # frame 0.15 m in from the outer face; rect there
+    sf = (total - 0.15) / total
+    R = lerp(I, O, sf); f, dd = 0.045, 0.07
+    df0, df1 = PAN - (total - 0.15) - dd / 2, PAN - (total - 0.15) + dd / 2
+    cm = mats["frame"]; zc = (R[2] + R[3]) / 2
+    w.box(f"{name_prefix}_Top", R[0], R[1], R[3] - f, R[3], df0, df1, cm, room)
+    w.box(f"{name_prefix}_Bot", R[0], R[1], R[2], R[2] + f, df0, df1, cm, room)
+    w.box(f"{name_prefix}_L", R[0], R[0] + f, R[2], R[3], df0, df1, cm, room)
+    w.box(f"{name_prefix}_R", R[1] - f, R[1], R[2], R[3], df0, df1, cm, room)
+    wl = R[1] - R[0]; mw = 0.045
+    for i in (1, 2):
+        tc = R[0] + wl * i / 3
+        w.box(f"{name_prefix}_MullV{i}", tc - mw / 2, tc + mw / 2, R[2], R[3], df0 + 0.01, df1 - 0.01, cm, room)
+    zm = R[2] + (R[3] - R[2]) * 0.58
+    w.box(f"{name_prefix}_MullH", R[0], R[1], zm - mw / 2, zm + mw / 2, df0 + 0.01, df1 - 0.01, cm, room)
+    if A["quality"] == "final":
+        gl = w.box(f"{name_prefix}_Glass", R[0] + f, R[1] - f, R[2] + f, R[3] - f, (df0 + df1) / 2 - 0.004, (df0 + df1) / 2 + 0.004, glass_mat(f"{name_prefix}_Glass", glass_axis), room)
+        gl.visible_shadow = gl.visible_diffuse = gl.visible_transmission = False
+    # stone sill (pietra di Langa): 0.45+ deep, 0.05 thick, top slopes 6 mm toward the room, sits in the jambs
+    zt = I[2]; st0, st1 = I[0] - 0.04, I[1] + 0.04
+    dF, dB = PAN, PAN - total + 0.15 + 0.0           # front flush with the plaster face; back at the frame
+    pts = []
+    for d, ztop in ((dF, zt - 0.003), (dB, zt + 0.003)):
+        for t in (st0, st1): pts += [(t, zt - 0.05, d), (t, ztop, d)]
+    v = [_wall_pt(w, t, z, d) for t, z, d in pts]
+    faces = [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)]
+    so = new_obj(f"{name_prefix}_Sill", mesh_from(f"{name_prefix}_Sill", v, faces), room)
+    so.data.materials.append(mats["stone"])
+    bm2 = bmesh.new(); bm2.from_mesh(so.data); bmesh.ops.recalc_face_normals(bm2, faces=bm2.faces); bm2.to_mesh(so.data); bm2.free()
+    # folded scuri: per side two 0.35 leaves stacked against the splayed jamb
+    ang = math.atan2(((O[0] - I[0]) if True else 0), total)
+    for side in (0, 1):
+        sg = 1 if side == 0 else -1
+        for leaf in range(2):
+            b0 = (total - 0.15 - 0.045) - 0.35 * 0 - 0.0   # frame back face
+            sm = (total - 0.15 - 0.04 - 0.175) / total     # leaf mid depth fraction along the splay
+            Rm = lerp(I, O, sm)
+            tj = Rm[0] if side == 0 else Rm[1]
+            thick = 0.026
+            off = (thick / 2 + 0.002 + leaf * (thick + 0.003)) * sg   # leaf 2 stacks on leaf 1 (folded)
+            tc = tj + off
+            dmid = PAN - (total - 0.15 - 0.04 - 0.175)
+            zlo, zhi = Rm[2] + 0.005, Rm[3] - 0.01
+            cx, cy = _wall_pt(w, tc, 0, dmid)[:2]
+            size = (0.35, thick, zhi - zlo) if w.axis == "x" else (thick, 0.35, zhi - zlo)
+            rz = (-sg if w.axis == "x" else sg) * ang * (1 if w.sgn > 0 else 1)
+            ob = box(f"{name_prefix.replace('Win', 'Scuro')}_{side}{leaf}", (cx, cy, (zlo + zhi) / 2), size, mats["rail"], room, rotz=rz)
+            ob["leaf"] = 1
+    # timber lintel on the plaster face above the head
+    w.box(f"Lintel_{name_prefix}", I[0] - 0.20, I[1] + 0.20, I[3] + r, I[3] + r + 0.14, PAN - 0.10, PAN + 0.012, mats["rail"], room)
+    return R
+
+
 def build_room(room, mats):
     rj = random.Random(3)
     hx, hy = RX / 2, RY / 2
@@ -550,14 +637,23 @@ def build_room(room, mats):
     # plaster shell (window opening in the west wall)
     win = (WIN_Y0, WIN_Y1, SILL, WIN_TOP)
     xw = -hx - WALL_T / 2
-    for i, (t0, t1, z0, z1) in enumerate(cut(-hy, hy, 0, H, win)):
+    if not HEADON2:
+      for i, (t0, t1, z0, z1) in enumerate(cut(-hy, hy, 0, H, win)):
         box(f"Shell_W{i}", (xw, (t0 + t1) / 2, (z0 + z1) / 2), (WALL_T, t1 - t0, z1 - z0), mats["plaster"], room)
     box("Shell_E", (hx + WALL_T / 2, 0, H / 2), (WALL_T, RY, H), mats["plaster"], room)
     box("Shell_N", (0, hy + WALL_T / 2, H / 2), (RX + 2 * WALL_T, WALL_T, H), mats["plaster"], room)
     win2 = (WIN2_X0, WIN2_X1, SILL, WIN2_TOP)
-    for i, (t0, t1, z0, z1) in enumerate(cut(-hx - WALL_T, hx + WALL_T, 0, H, win2)):
+    if not HEADON2:
+      for i, (t0, t1, z0, z1) in enumerate(cut(-hx - WALL_T, hx + WALL_T, 0, H, win2)):
         box(f"Shell_S{i}", ((t0 + t1) / 2, -hy - WALL_T / 2, (z0 + z1) / 2), (t1 - t0, WALL_T, z1 - z0), mats["plaster"], room)
     walls = {"W": Wall("x", -hx, +1, hy), "E": Wall("x", hx, -1, hy), "S": Wall("y", -hy, +1, hx), "N": Wall("y", hy, -1, hx)}
+    if HEADON2:   # deep splayed reveals (welded shells); wainscot/plaster cut around the arris-expanded openings
+        rr = REVEAL_R
+        outer1 = (WIN_Y0 + 0.135, WIN_Y1 - 0.135, SILL, SILL + 1.40)
+        outer2 = (WIN2_X0 + 0.07, WIN2_X1 - 0.07, SILL, WIN2_TOP - 0.10)
+        deep_window(room, mats, "Shell_W", walls["W"], win, outer1, (-hy, hy, 0, H), "Win", "Y")
+        deep_window(room, mats, "Shell_S", walls["S"], win2, outer2, (-hx - WALL_T, hx + WALL_T, 0, H), "Win2", "X")
+        win = (win[0] - rr, win[1] + rr, win[2], win[3] + rr); win2 = (win2[0] - rr, win2[1] + rr, win2[2], win2[3] + rr)
     for k, w in walls.items():
         op = win if k == "W" else (win2 if k == "S" else None)
         L = 2 * w.half
@@ -603,34 +699,37 @@ def build_room(room, mats):
         for ci, (z0, z1, dep) in enumerate(((2.5, 2.58, 0.06), (2.58, 2.65, 0.10), (2.65, 2.7, 0.14))):
             z0, z1 = z0 + H - 2.7, z1 + H - 2.7   # cornice hangs from the ceiling
             w.box(f"Cornice_{k}{ci}", -w.half, w.half, z0, z1, 0, dep, mats["rail"], room)
-    # window frame + mullions (no glass in draft)
-    f, wm = 0.07, mats["frame"]
-    cy, wl = (WIN_Y0 + WIN_Y1) / 2, WIN_Y1 - WIN_Y0
-    zc = (SILL + WIN_TOP) / 2
-    box("Win_Sill", (-hx + 0.01, cy, SILL - 0.015), (0.22, 1.6, 0.03), wm, room)
-    box("Win_Top", (-hx - 0.04, cy, WIN_TOP - f / 2), (0.1, wl, f), wm, room)
-    box("Win_L", (-hx - 0.04, WIN_Y0 + f / 2, zc), (0.1, f, WIN_TOP - SILL), wm, room)
-    box("Win_R", (-hx - 0.04, WIN_Y1 - f / 2, zc), (0.1, f, WIN_TOP - SILL), wm, room)
-    for i, yy in enumerate((WIN_Y0 + wl / 3, WIN_Y0 + 2 * wl / 3)):
-        box(f"Win_MullV{i}", (-hx - 0.04, yy, zc), (0.06, 0.05, WIN_TOP - SILL), wm, room)
-    box("Win_MullH", (-hx - 0.04, cy, zc + 0.1), (0.06, wl, 0.05), wm, room)
-    if A["quality"] == "final":
-        g = glass_mat("Win_Glass", "Y")
-        gl = box("Win_Glass", (-hx - 0.09, cy, zc), (0.01, wl, WIN_TOP - SILL), g, room)
-        gl.visible_shadow = gl.visible_diffuse = gl.visible_transmission = False   # sun and sky light pass straight in
-    # second window, south (left) wall (same frame and glass; own portal light is made in build_sky)
-    cx2, wl2 = (WIN2_X0 + WIN2_X1) / 2, WIN2_X1 - WIN2_X0
-    yw = -hy - 0.04
-    box("Win2_Sill", (cx2, -hy + 0.01, SILL - 0.015), (wl2 + 0.1 if HEADON2 else 1.6, 0.22, 0.03), wm, room)
-    box("Win2_Top", (cx2, yw, WIN2_TOP - f / 2), (wl2, 0.1, f), wm, room)
-    box("Win2_L", (WIN2_X0 + f / 2, yw, zc), (f, 0.1, WIN2_TOP - SILL), wm, room)
-    box("Win2_R", (WIN2_X1 - f / 2, yw, zc), (f, 0.1, WIN2_TOP - SILL), wm, room)
-    for i, xx in enumerate((WIN2_X0 + wl2 / 3, WIN2_X0 + 2 * wl2 / 3)):
-        box(f"Win2_MullV{i}", (xx, yw, zc), (0.05, 0.06, WIN2_TOP - SILL), wm, room)
-    box("Win2_MullH", (cx2, yw, zc + 0.1), (wl2, 0.06, 0.05), wm, room)
-    if A["quality"] == "final":
-        gl2 = box("Win2_Glass", (cx2, -hy - 0.09, zc), (wl2, 0.01, WIN2_TOP - SILL), glass_mat("Win2_Glass", "X"), room)
-        gl2.visible_shadow = gl2.visible_diffuse = gl2.visible_transmission = False
+    if not HEADON2:
+        # window frame + mullions (no glass in draft)
+        f, wm = 0.07, mats["frame"]
+        cy, wl = (WIN_Y0 + WIN_Y1) / 2, WIN_Y1 - WIN_Y0
+        zc = (SILL + WIN_TOP) / 2
+        box("Win_Sill", (-hx + 0.01, cy, SILL - 0.015), (0.22, 1.6, 0.03), wm, room)
+        box("Win_Top", (-hx - 0.04, cy, WIN_TOP - f / 2), (0.1, wl, f), wm, room)
+        box("Win_L", (-hx - 0.04, WIN_Y0 + f / 2, zc), (0.1, f, WIN_TOP - SILL), wm, room)
+        box("Win_R", (-hx - 0.04, WIN_Y1 - f / 2, zc), (0.1, f, WIN_TOP - SILL), wm, room)
+        for i, yy in enumerate((WIN_Y0 + wl / 3, WIN_Y0 + 2 * wl / 3)):
+            box(f"Win_MullV{i}", (-hx - 0.04, yy, zc), (0.06, 0.05, WIN_TOP - SILL), wm, room)
+        box("Win_MullH", (-hx - 0.04, cy, zc + 0.1), (0.06, wl, 0.05), wm, room)
+        if A["quality"] == "final":
+            g = glass_mat("Win_Glass", "Y")
+            gl = box("Win_Glass", (-hx - 0.09, cy, zc), (0.01, wl, WIN_TOP - SILL), g, room)
+            gl.visible_shadow = gl.visible_diffuse = gl.visible_transmission = False   # sun and sky light pass straight in
+        # second window, south (left) wall (same frame and glass; own portal light is made in build_sky)
+        cx2, wl2 = (WIN2_X0 + WIN2_X1) / 2, WIN2_X1 - WIN2_X0
+        yw = -hy - 0.04
+        box("Win2_Sill", (cx2, -hy + 0.01, SILL - 0.015), (wl2 + 0.1 if HEADON2 else 1.6, 0.22, 0.03), wm, room)
+        box("Win2_Top", (cx2, yw, WIN2_TOP - f / 2), (wl2, 0.1, f), wm, room)
+        box("Win2_L", (WIN2_X0 + f / 2, yw, zc), (f, 0.1, WIN2_TOP - SILL), wm, room)
+        box("Win2_R", (WIN2_X1 - f / 2, yw, zc), (f, 0.1, WIN2_TOP - SILL), wm, room)
+        for i, xx in enumerate((WIN2_X0 + wl2 / 3, WIN2_X0 + 2 * wl2 / 3)):
+            box(f"Win2_MullV{i}", (xx, yw, zc), (0.05, 0.06, WIN2_TOP - SILL), wm, room)
+        box("Win2_MullH", (cx2, yw, zc + 0.1), (wl2, 0.06, 0.05), wm, room)
+        if A["quality"] == "final":
+            gl2 = box("Win2_Glass", (cx2, -hy - 0.09, zc), (wl2, 0.01, WIN2_TOP - SILL), glass_mat("Win2_Glass", "X"), room)
+            gl2.visible_shadow = gl2.visible_diffuse = gl2.visible_transmission = False
+
+
 
 
 def fill_bookcase(e, shelf_blend, books, rnd, tops, flat_prob=0.12):
@@ -1012,7 +1111,7 @@ def assert_dimensions(room):
     def close(a, b):
         return abs(a - b) <= 0.02 * b + 0.003
     SPEC = [  # label, patterns, footprint (sorted, largest first), height (None = two largest sides compared)
-        ("Room", "Floor,Ceiling", (RY, RX), H), ("Window sill board", "Win_Sill", (1.60, 0.22), 0.03),
+        ("Room", "Floor,Ceiling", (RY, RX), H), ("Window sill board", "Win_Sill", (1.50, 0.48), 0.05) if HEADON2 else ("Window sill board", "Win_Sill", (1.60, 0.22), 0.03),
         ("Grandfather clock", "Clock_Body", (0.60, 0.28), 2.10), ("Desk", "Desk_*", (1.40, 0.70), 0.75),
         ("Desk lamp", "DeskLamp*", (0.18,), 0.50), ("Pen", "Pen", (0.008,), 0.14), ("Notebook A5", "Notebook_*", (0.21, 0.148), 0.015),
         ("Paper Letter", "Paper_0", (0.279, 0.216), None), ("Vase", "Vase_*", (0.10,), 0.25),
@@ -1643,15 +1742,15 @@ def build_sky(el, az):
     ld.color = (1.0, 0.55 + 0.42 * k, 0.30 + 0.58 * k)
     # portal area light filling the window opening: sky light into the room (needs the sky world)
     pl = bpy.data.lights.new("WindowPortal", "AREA")
-    pl.shape, pl.size, pl.size_y = "RECTANGLE", WIN_Y1 - WIN_Y0, WIN_TOP - SILL
+    pl.shape = "RECTANGLE"; pl.size, pl.size_y = (WIN_Y1 - WIN_Y0 - 0.27, 1.40) if HEADON2 else (WIN_Y1 - WIN_Y0, WIN_TOP - SILL)
     pl.energy = 0.0
     pl.cycles.is_portal = True
-    po = new_obj("WindowPortal", pl, bpy.data.objects.get("Room"), (-RX / 2 - 0.12, (WIN_Y0 + WIN_Y1) / 2, (SILL + WIN_TOP) / 2), (0, -math.pi / 2, 0))
+    po = new_obj("WindowPortal", pl, bpy.data.objects.get("Room"), (-RX / 2 - WALL_T - 0.02, (WIN_Y0 + WIN_Y1) / 2, (SILL + WIN_TOP) / 2), (0, -math.pi / 2, 0))
     p2 = bpy.data.lights.new("WindowPortal2", "AREA")
-    p2.shape, p2.size, p2.size_y = "RECTANGLE", WIN2_X1 - WIN2_X0, WIN2_TOP - SILL
+    p2.shape = "RECTANGLE"; p2.size, p2.size_y = (WIN2_X1 - WIN2_X0 - 0.14, WIN2_TOP - 0.10 - SILL) if HEADON2 else (WIN2_X1 - WIN2_X0, WIN2_TOP - SILL)
     p2.energy = 0.0
     p2.cycles.is_portal = True
-    new_obj("WindowPortal2", p2, bpy.data.objects.get("Room"), ((WIN2_X0 + WIN2_X1) / 2, -RY / 2 - 0.12, (SILL + WIN2_TOP) / 2), (math.pi / 2, 0, 0))
+    new_obj("WindowPortal2", p2, bpy.data.objects.get("Room"), ((WIN2_X0 + WIN2_X1) / 2, -RY / 2 - WALL_T - 0.02, (SILL + WIN2_TOP) / 2), (math.pi / 2, 0, 0))
     if el > -1:   # visible solar disc for camera rays only (the Sun lamp itself is not drawn); hides behind the hills
         bpy.ops.mesh.primitive_uv_sphere_add(radius=5000 * math.radians(0.53) / 2 * 1.6, location=tuple(sun_vec(el, az) * 5000), segments=16, ring_count=8)
         dsc = bpy.context.active_object; dsc.name = "SunDisc"
@@ -2092,6 +2191,7 @@ def main():
         "rail_vx": pbr("RailVX", "dark_wood", 0.6, (2.6, 4.6, 5.2), color=(0.3, 0.18, 0.1), vary=True, rot=(math.radians(90), 0, 0)),
         "rail_vy": pbr("RailVY", "dark_wood", 0.6, (2.6, 4.6, 5.2), color=(0.3, 0.18, 0.1), vary=True, rot=(0, math.radians(90), 0)),
         "frame": plain("Frame", (0.88, 0.86, 0.8), 0.5),
+        "stone": plain("Stone", (0.5, 0.37, 0.24), 0.85),
         "frame_dark": plain("FrameDark", (0.2, 0.12, 0.07), 0.5),
         "desk": pbr("Desk", "wood_table_worn", 0.6, (0.7, 0.62, 0.55), color=(0.4, 0.3, 0.2)),
         "cork": cork_mat(),

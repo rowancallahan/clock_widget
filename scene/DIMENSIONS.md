@@ -9,6 +9,8 @@ Human reference: the camera eye is at 1.62 m (a standing adult). The horizontal 
 | Wall panelling | — | 0.02 | dado rail at 0.90, skirting 0.15 | stiles 0.10, panels 0.45–0.60 wide |  |
 | Main window (opening) | 1.50 | 0.30 reveal | 1.50 | sill top at 0.85, head at 2.35; mullions 0.05 |  |
 | Window sill board | 1.60 | 0.22 | 0.03 | | Win_Sill |
+| Window sill, LAYOUT=headon2 (pietra di Langa stone) | 1.50 | 0.48 | 0.05 | top at 0.75, slopes 6 mm toward the room; sits in the jambs; front flush with the plaster face | Win_Sill |
+| Window wall, LAYOUT=headon2 | — | 0.60 | — | stone wall (WALL_T 0.60, docs/interior-style.md s4); splayed opening: outer face 1.15 x 1.40, inner face 1.42 x 1.50; south window 0.71 x 1.50 outer, 0.85 x 1.60 inner; frame set 0.15 m in from the outer face (0.45 inner reveal), mullions 0.045, 6 panes (3 x 2); plaster returns with 25 mm rounded arris; 2 scuri leaves of 0.35 per side folded in the reveal; timber lintel on the face (Lintel_*) | Shell_W,Shell_S |
 | Grandfather clock | 0.60 | 0.28 | 2.10 | back 0.015 from the wall; dial Ø 0.30 centred at 1.70 | Clock_Body |
 | Desk | 1.40 | 0.70 | 0.75 | against the right wall, 0.02 gap | Desk_* |
 | Desk lamp | 0.18 base | — | 0.50 | | DeskLamp* |

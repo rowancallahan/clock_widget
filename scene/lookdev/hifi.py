@@ -115,9 +115,10 @@ def apply(room, quality):
     for i, o in enumerate(sorted(objs, key=lambda o: o.name)):
         nm = o.name
         if fnmatch.fnmatch(nm, "Beam_*"): hewn_beam(o, i); k = "beam"
-        elif fnmatch.fnmatch(nm, "PlasterUp_*"): wavy_plaster(o); k = "plaster"
+        elif fnmatch.fnmatch(nm, "Lintel_*"): hewn_beam(o, i + 3); k = "lintel"
+        elif fnmatch.fnmatch(nm, "PlasterUp_*") or fnmatch.fnmatch(nm, "Shell_[WS]"): wavy_plaster(o); k = "plaster"
         elif fnmatch.fnmatch(nm, "PanRaised_*"): cupped_panel(o); k = "panel"
-        elif any(fnmatch.fnmatch(nm, p) for p in ("PanMould_*", "Rail_*", "Stile_*", "Cornice_*", "Win_*", "Win2_*")) and "Glass" not in nm: worn_wood(o); k = "wood"
+        elif any(fnmatch.fnmatch(nm, p) for p in ("PanMould_*", "Rail_*", "Stile_*", "Cornice_*", "Win_*", "Win2_*", "Scuro*")) and "Glass" not in nm: worn_wood(o); k = "wood"
         else: continue
         cnt[k] = cnt.get(k, 0) + 1
     print("hifi:", cnt, "verts:", sum(len(o.data.vertices) for o in objs))
