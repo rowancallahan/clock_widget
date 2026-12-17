@@ -1,13 +1,16 @@
-"""Antique Persian rug (2.0 x 3.0 m, name "Rug") with real knotted-pile geometry, plain-weave kilim ends and twisted fringe ("RugFringe").
-apply(B, room): B is the build module. Pile: 4 mm knots, one vertex every 2 mm displaced by the knot height (corroded dark dyes lower,
-worn patches lower, selvedge cord higher) + a tuft dome; a 1 mm/px bump and colour map add the tuft detail; sheen gives the wool lustre."""
+"""Antique hand-knotted wool rug (2.0 x 3.0 m, name "Rug"): short dense pile (8 mm), worn lower in traffic zones with the warp showing, corded
+selvedge, kilim ends, twisted fringe ("RugFringe"), gentle waves. INT_QUALITY=preview: coarse proxy mesh (proxy=True). final: 2 mm displaced pile
++ "RugFuzz" (sparse stray fibre tips, Principled Hair) and RUG_FIBRES=1 adds a full strand pile "RugFibres" (see docs/rug-fuzz.md).
+apply(B, room): B is the build module."""
 import math, os
 import bpy, numpy as np
 from PIL import Image
 
 W_, D_, KN, PX = 2.0, 3.0, 0.004, 4                  # rug size, knot size, texture px per knot
 NX, NY = round(W_ / KN), round(D_ / KN)
-HP, DOME = 0.0066, 0.0010                             # mean pile height, tuft dome amplitude
+HP, DOME = 0.0080, 0.0005
+FINE = os.environ.get("INT_QUALITY", "preview") == "final"
+assert os.environ.get("INT_QUALITY", "preview") in ("preview", "final")                             # mean pile height, tuft dome amplitude
 _dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cache", "interior")
 C = {"red": (122, 30, 24), "red2": (104, 24, 22), "ind": (26, 38, 78), "ivo": (212, 196, 156), "och": (190, 138, 56), "sage": (92, 108, 74), "brn": (46, 28, 20)}
 C = {k: np.array(v, float) for k, v in C.items()}
@@ -58,27 +61,36 @@ def pattern():
     # ---- kilim ends: flat plain-weave stripes
     kil = ay > D_ / 2 - 0.028; stripe = np.floor((D_ / 2 - ay) / 0.006) % 4
     img[kil] = np.where((stripe == 0)[kil][:, None], C["ivo"], np.where((stripe == 2)[kil][:, None], C["ind"], C["red"])); ht[kil] = 0.0024
-    # ---- dye corrosion (dark dyes sit lower), selvedge cord, wear
+    # ---- dye corrosion (dark dyes sit lower), corded selvedge, traffic wear, waves
     dark = (img.sum(-1) < 190); ht -= 0.0007 * dark
-    ht += 0.0006 * (d < 0.010) * ~kil
+    sel = (d < 0.010) & ~kil; ht += 0.0010 * sel                                    # bound selvedge: overcast wrap stitches on a cord
+    img[sel] = np.where((tri((Y + 0.6 * ax) / 0.0045) > 0.5)[sel][:, None], C["ind"], C["red2"] * 0.8)
     img *= (1 + 0.11 * smooth_noise(NY, 1, 40, 1, 5))[:, :, None] * (1 + 0.05 * smooth_noise(NY, NX, 6, 4, 6))[:, :, None]   # abrash: weft-wise dye variation
     img *= rng.uniform(0.93, 1.07, (NY, NX, 1))
-    wear = np.clip((smooth_noise(NY, NX, 14, 9, 8) + 0.35 * smooth_noise(NY, NX, 90, 60, 9) + 0.2 * smooth_noise(NY, NX, 400, 250, 10) - 0.15) * 2.2, 0, 1) * 0.8 * (~kil)
-    wear = np.maximum(wear, np.clip((0.03 - d) / 0.03, 0, 1) * 0.7 * (~kil))
-    ht += rng.normal(0, 0.0003, (NY, NX)).clip(-0.0006, 0.0006); ht -= 0.0030 * wear
+    patch = np.clip((smooth_noise(NY, NX, 14, 9, 8) + 0.35 * smooth_noise(NY, NX, 90, 60, 9) + 0.2 * smooth_noise(NY, NX, 400, 250, 10) - 0.25) * 2.2, 0, 1) * 0.55
+    traffic = (0.8 * np.exp(-(X / 0.45) ** 2) + 0.7 * np.exp(-(((X + 0.35) / 0.4) ** 2 + ((Y - 0.55) / 0.55) ** 2)) + 0.6 * np.exp(-(((X - 0.45) / 0.35) ** 2 + ((Y + 0.8) / 0.5) ** 2))) \
+        * np.clip(0.55 + 0.9 * smooth_noise(NY, NX, 30, 20, 11), 0, 1)
+    wear = np.clip(patch + traffic * 0.8, 0, 1) * (~kil)
+    wear = np.maximum(wear, np.clip((0.03 - d) / 0.03, 0, 1) * 0.5 * (~kil))
+    warp = np.clip((wear - 0.62) / 0.25, 0, 1) * (d > 0.02)                            # pile worn through: warp threads show
+    ht += rng.normal(0, 0.0003, (NY, NX)).clip(-0.0006, 0.0006); ht -= 0.0042 * wear + 0.0012 * warp
     img = img * (1 - 0.4 * wear[:, :, None]) + (np.array([196, 172, 132]) * (0.6 + 0.4 * wear[:, :, None])) * 0.35 * wear[:, :, None]
-    return np.clip(img, 0, 255), ht, wear
+    tx = np.clip((W_ / 2 - ax) / 0.06, 0, 1); ty = np.clip((D_ / 2 - ay - 0.15) / 0.25, 0, 1)
+    und = 0.0045 * (0.5 + 0.5 * smooth_noise(NY, NX, 5, 4, 21)) * tx * ty + 0.003 * (0.5 + 0.5 * smooth_noise(NY, NX, 11, 8, 22)) * tx * ty   # gently wavy, never below the floor
+    return np.clip(img, 0, 255), ht, wear, warp, und
 
 
-def make_maps(img, ht, wear):
+def make_maps(img, ht, wear, warp):
     os.makedirs(_dir, exist_ok=True); rng = np.random.default_rng(4)
     big = np.repeat(np.repeat(img, PX, 0), PX, 1)
     u = (np.arange(PX) + 0.5) / PX - 0.5; r2 = (u[:, None] ** 2 + u[None, :] ** 2) * 4         # tuft dome inside each knot
     dome = np.tile(np.clip(1 - 0.85 * r2, 0.12, 1), (NY, NX))
     gap = np.tile(np.clip(1 - 0.5 * (np.abs(u[:, None]) > 0.4), 0, 1), (NY, NX))
     fib = rng.normal(0, 0.04, big.shape[:2])
-    col = big * (0.62 + 0.38 * dome)[:, :, None] * (1 + fib)[:, :, None]
-    hb = np.repeat(np.repeat((ht - ht.min()) / (ht.max() - ht.min()), PX, 0), PX, 1); hmap = np.clip(0.5 * dome + 0.5 * hb + fib * 0.6, 0, 1)
+    col = big * (0.8 + 0.2 * dome)[:, :, None] * (1 + fib)[:, :, None]
+    wb = np.repeat(np.repeat(warp, PX, 0), PX, 1)[:, :, None]; stripe = rng.uniform(0.0, 1.0, big.shape[1])[None, :, None]   # warp threads: pale undyed wool, ~1 mm pitch
+    col = col * (1 - wb) + wb * np.array([204, 190, 156])[None, None, :] * (0.62 + 0.38 * stripe)
+    hb = np.repeat(np.repeat((ht - ht.min()) / (ht.max() - ht.min()), PX, 0), PX, 1); hmap = np.clip(0.5 * dome * (1 - 0.6 * wb[:, :, 0]) + 0.5 * hb + fib * 0.6 + wb[:, :, 0] * 0.15 * stripe[:, :, 0], 0, 1)
     cp, hp = os.path.join(_dir, "rug_col.png"), os.path.join(_dir, "rug_bump.png")
     Image.fromarray(np.flipud(col).clip(0, 255).astype(np.uint8)).save(cp); Image.fromarray(np.flipud(hmap * 255).astype(np.uint8)).save(hp)
     ci = bpy.data.images.load(cp); ci.pack(); hi = bpy.data.images.load(hp); hi.colorspace_settings.name = "Non-Color"; hi.pack()
@@ -96,27 +108,39 @@ def rug_material(ci, hi):
     nt.links.new(add.outputs[0], bp.inputs["Height"]); nt.links.new(bp.outputs[0], b.inputs["Normal"])
     nt.links.new(c.outputs["Color"], b.inputs["Base Color"])
     b.inputs["Roughness"].default_value = 0.88; b.inputs["Specular IOR Level"].default_value = 0.15
-    b.inputs["Sheen Weight"].default_value = 0.3; b.inputs["Sheen Roughness"].default_value = 0.35; b.inputs["Sheen Tint"].default_value = (0.75, 0.55, 0.42, 1)
+    b.inputs["Sheen Weight"].default_value = 0.6; b.inputs["Sheen Roughness"].default_value = 0.3; b.inputs["Sheen Tint"].default_value = (0.85, 0.68, 0.55, 1)
+    # asperity scattering stand-in (Koenderink & Pont 2003): a microfibre sheen lobe, strongest at grazing, tinted by the dye, mixed over the pile BSDF
+    sh = nt.nodes.new("ShaderNodeBsdfSheen"); sh.distribution = "MICROFIBER"; sh.inputs["Roughness"].default_value = 0.35
+    tint = nt.nodes.new("ShaderNodeMix"); tint.data_type = "RGBA"; tint.inputs[0].default_value = 0.6; tint.inputs[6].default_value = (1, 1, 1, 1); nt.links.new(c.outputs["Color"], tint.inputs[7]); nt.links.new(tint.outputs[2], sh.inputs["Color"])
+    mx = nt.nodes.new("ShaderNodeMixShader"); mx.inputs[0].default_value = 0.3; nt.links.new(b.outputs[0], mx.inputs[1]); nt.links.new(sh.outputs[0], mx.inputs[2]); nt.links.new(mx.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
     m.diffuse_color = (0.3, 0.06, 0.04, 1); return m
 
 
-def pile_mesh(ht):
-    PITCH = KN / 2; nx, ny = NX * 2, NY * 2
-    xs = np.linspace(-W_ / 2, W_ / 2, nx + 1); ys = np.linspace(-D_ / 2, D_ / 2, ny + 1); XX, YY = np.meshgrid(xs, ys)
-    fi = (XX + W_ / 2) / KN; fj = (YY + D_ / 2) / KN; ii = np.clip(fi.astype(int), 0, NX - 1); jj = np.clip(fj.astype(int), 0, NY - 1); fx, fy = fi - ii, fj - jj
-    dome = np.clip(1 - 2 * ((fx - 0.5) ** 2 + (fy - 0.5) ** 2) * 2, 0, 1)
-    z = ht[jj, ii] + DOME * dome * (ht[jj, ii] > 0.004)
-    z = np.clip(z, 0.0012, None)
+def surf_z(ht, und, X, Y):
+    """Pile top height at arbitrary points: knot height + tuft dome + low waves."""
+    from scipy.ndimage import map_coordinates
+    fi = (X + W_ / 2) / KN; fj = (Y + D_ / 2) / KN; ii = np.clip(fi.astype(int), 0, NX - 1); jj = np.clip(fj.astype(int), 0, NY - 1); fx, fy = fi - ii, fj - jj
+    dome = np.clip(1 - 4 * ((fx - 0.5) ** 2 + (fy - 0.5) ** 2), 0, 1)
+    hs = map_coordinates(ht, [fj - 0.5, fi - 0.5], order=1, mode="nearest")            # bilinear between knot centres: no stair-steps
+    z = np.clip(hs + DOME * dome * (hs > 0.004), 0.0012, None)
+    return z + map_coordinates(und, [fj - 0.5, fi - 0.5], order=1, mode="nearest")
+
+
+def pile_mesh(ht, und, reg=(0, NX, 0, NY), sub=2.0, under=1.0):
+    """Displaced pile grid over knot region reg, `sub` vertices per knot (2 = 2 mm). under < 1 gives a low underlay for real fibres."""
+    ix0, ix1, iy0, iy1 = reg; nx, ny = max(2, round((ix1 - ix0) * sub)), max(2, round((iy1 - iy0) * sub))
+    xs = -W_ / 2 + KN * np.linspace(ix0, ix1, nx + 1); ys = -D_ / 2 + KN * np.linspace(iy0, iy1, ny + 1); XX, YY = np.meshgrid(xs, ys)
+    z = surf_z(ht, und, XX, YY) * under
     co = np.stack([XX, YY, z], -1).reshape(-1, 3)
     vid = np.arange((nx + 1) * (ny + 1)).reshape(ny + 1, nx + 1)
     top = np.stack([vid[:-1, :-1], vid[:-1, 1:], vid[1:, 1:], vid[1:, :-1]], -1).reshape(-1, 4)
-    base = len(co); co = np.concatenate([co, np.array([[-W_ / 2, -D_ / 2, 0], [W_ / 2, -D_ / 2, 0], [W_ / 2, D_ / 2, 0], [-W_ / 2, D_ / 2, 0]])])
+    base = len(co)
     # skirt: edge vertices dropped to z = 0
     ring = [vid[0, :], vid[:, -1], vid[-1, ::-1], vid[::-1, 0]]; sk = []; pts = [co]; off = len(co)
     for r in ring:
         low = co[r].copy(); low[:, 2] = 0; pts.append(low); lid = np.arange(off, off + len(r)); off += len(r)
         sk.append(np.stack([r[:-1], r[1:], lid[1:], lid[:-1]], -1))
-    co = np.concatenate(pts); faces = np.concatenate([top] + sk + [np.array([[base + 3, base + 2, base + 1, base]])]) if False else np.concatenate([top] + sk)
+    co = np.concatenate(pts); faces = np.concatenate([top] + sk)
     uv = np.stack([(co[:, 0] + W_ / 2) / W_, (co[:, 1] + D_ / 2) / D_], -1)
     me = bpy.data.meshes.new("Rug")
     me.vertices.add(len(co)); me.vertices.foreach_set("co", co.astype(np.float32).ravel())
@@ -129,9 +153,9 @@ def pile_mesh(ht):
     return me
 
 
-def fringe(rnd, mat):
+def fringe(rnd, mat, n_b=250, seg=36):
     """Twisted two-strand tassels from each short end, lying on the floor with a gentle random wander."""
-    n_b, seg, sides, L = 250, 36, 5, 0.075; r_t = 0.0007; verts, quads = [], []
+    sides, L = 5, 0.075; r_t = 0.0007; verts, quads = [], []
     for end in (-1, 1):
         for k in range(n_b):
             x0 = -W_ / 2 + 0.006 + k * (W_ - 0.012) / (n_b - 1); amp = rnd.uniform(0.0, 0.012); fr = rnd.uniform(1.0, 2.5); ph = rnd.uniform(0, 6.28); lean = rnd.uniform(-0.01, 0.01); ln = L * rnd.uniform(0.85, 1.0)
@@ -163,13 +187,67 @@ def fringe_mat():
     b.inputs["Roughness"].default_value = 0.85; b.inputs["Sheen Weight"].default_value = 0.5; m.diffuse_color = (0.5, 0.4, 0.27, 1); return m
 
 
+def hair_mat(ci, name="RugFibre", tip_fade=0.0):
+    """Wool fibre: Principled Hair (Chiang). Wool: IOR ~1.55, scaly cuticle (high radial roughness), lanolin coat ~0.1. Colour from the rug image at the fibre root."""
+    m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree
+    for n in list(nt.nodes):
+        if n.type != "OUTPUT_MATERIAL": nt.nodes.remove(n)
+    h = nt.nodes.new("ShaderNodeBsdfHairPrincipled"); h.model = "CHIANG"; h.parametrization = "COLOR"; nt.links.new(h.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
+    uv = nt.nodes.new("ShaderNodeUVMap"); uv.uv_map = "surface_uv_coordinate"
+    im = nt.nodes.new("ShaderNodeTexImage"); im.image = ci; im.interpolation = "Linear"; nt.links.new(uv.outputs[0], im.inputs[0])
+    g = nt.nodes.new("ShaderNodeGamma"); g.inputs[1].default_value = 0.85; nt.links.new(im.outputs["Color"], g.inputs[0]); nt.links.new(g.outputs[0], h.inputs["Color"])
+    for k, v in (("Roughness", 0.5), ("Radial Roughness", 0.7), ("Coat", 0.10), ("IOR", 1.55), ("Offset", math.radians(3)), ("Random Roughness", 0.25)): h.inputs[k].default_value = v
+    return m
+
+
+def curves_obj(name, P, rad, uv, mat):
+    N, K, _ = P.shape
+    cv = bpy.data.hair_curves.new(name); cv.add_curves([K] * N); cv.position_data.foreach_set("vector", P.astype(np.float32).ravel())
+    cv.attributes.new("radius", "FLOAT", "POINT").data.foreach_set("value", np.broadcast_to(rad, (N, K)).astype(np.float32).ravel())
+    cv.attributes.new("surface_uv_coordinate", "FLOAT2", "CURVE").data.foreach_set("vector", uv.astype(np.float32).ravel())
+    cv.materials.append(mat); o = bpy.data.objects.new(name, cv); bpy.context.scene.collection.objects.link(o); assert len(cv.curves) == N
+    sc = bpy.context.scene; sc.cycles_curves.shape = "THICK"; sc.cycles_curves.subdivisions = 1
+    return o
+
+
+def strays(ht, und, wear, reg, density, seed=7):
+    """Sparse stray fibre tips (1.5-5 mm) standing out of the pile: fewer where worn. Returns (points (N,3,3), uv)."""
+    rng = np.random.default_rng(seed); ix0, ix1, iy0, iy1 = reg; area = (ix1 - ix0) * (iy1 - iy0) * KN * KN; N = int(density * area)
+    X = -W_ / 2 + KN * rng.uniform(ix0, ix1, N); Y = -D_ / 2 + KN * rng.uniform(iy0, iy1, N)
+    jj = np.clip(((Y + D_ / 2) / KN).astype(int), 0, NY - 1); ii = np.clip(((X + W_ / 2) / KN).astype(int), 0, NX - 1); keep = rng.random(N) < (1 - 0.75 * wear[jj, ii]); X, Y, jj, ii = X[keep], Y[keep], jj[keep], ii[keep]; N = len(X)
+    z0 = surf_z(ht, und, X, Y) - 0.0006; L = rng.uniform(0.0012, 0.0038, N); th = np.radians(rng.uniform(5, 70, N)); ph = rng.uniform(0, 2 * np.pi, N)
+    d = np.stack([np.sin(th) * np.cos(ph), np.sin(th) * np.sin(ph), np.cos(th)], -1); t = np.array([0.0, 0.5, 1.0])[None, :, None]
+    P = np.stack([X, Y, z0], -1)[:, None, :] + d[:, None, :] * L[:, None, None] * t + (np.array([0, 0, -1.0])[None, :] * (0.45 * L * np.sin(th) ** 2)[:, None] + np.stack([rng.normal(0, 0.5, N) * L, rng.normal(0, 0.5, N) * L, 0 * L], -1))[:, None, :] * t ** 2
+    return P, np.stack([(X + W_ / 2) / W_, (Y + D_ / 2) / D_], -1)
+
+
+def fibres(ht, und, reg, per_knot=6, seed=9):
+    """Strand pile: per_knot strands per knot cell, rooted at the base, ending at the pile top, leaning outward from the tuft centre."""
+    rng = np.random.default_rng(seed); ix0, ix1, iy0, iy1 = reg; I, J = np.meshgrid(np.arange(ix0, ix1), np.arange(iy0, iy1)); I = np.repeat(I.ravel(), per_knot); J = np.repeat(J.ravel(), per_knot); N = len(I)
+    fx, fy = rng.uniform(0.02, 0.98, N), rng.uniform(0.02, 0.98, N); X = -W_ / 2 + (I + fx) * KN; Y = -D_ / 2 + (J + fy) * KN
+    zt = surf_z(ht, und, X, Y) * rng.uniform(0.9, 1.08, N); z0 = 0.0006 + 0.0 * zt
+    lean = 0.0022 * (zt / HP); ox, oy = (fx - 0.5), (fy - 0.5); nrm = np.hypot(ox, oy) + 1e-6; ox, oy = ox / nrm, oy / nrm
+    t = np.linspace(0, 1, 4)[None, :]; curl = rng.normal(0, 0.0006, (N, 2))
+    P = np.stack([X[:, None] + (lean * ox)[:, None] * t ** 2 + curl[:, 0:1] * np.sin(3 * t), Y[:, None] + (lean * oy)[:, None] * t ** 2 + curl[:, 1:2] * np.sin(3 * t), z0[:, None] + (zt - z0)[:, None] * t], -1)
+    return P, np.stack([(X + W_ / 2) / W_, (Y + D_ / 2) / D_], -1)
+
+
 def apply(B, room):
     old = bpy.data.objects["Rug"]; loc = old.location.copy(); assert abs(old.dimensions.x - W_) < 1e-3 and abs(old.dimensions.y - D_) < 1e-3, "rug footprint differs from DIMENSIONS.md"
     bpy.data.objects.remove(old, do_unlink=True)
-    img, ht, wear = pattern(); ci, hi = make_maps(img, ht, wear)
-    me = pile_mesh(ht); me.materials.append(rug_material(ci, hi))
+    img, ht, wear, warp, und = pattern(); ci, hi = make_maps(img, ht, wear, warp); full = (0, NX, 0, NY); real = FINE and os.environ.get("RUG_FIBRES") == "1"
+    me = pile_mesh(ht, und, full, 2.0 if FINE else 0.5, 0.45 if real else 1.0); me.materials.append(rug_material(ci, hi))
     o = bpy.data.objects.new("Rug", me); bpy.context.scene.collection.objects.link(o); o.parent = room; o.location = (loc.x, loc.y, 0.0)
-    f = fringe(np.random.default_rng(1) if False else __import__("random").Random(2), fringe_mat()); f.parent = room; f.location = (loc.x, loc.y, 0.0)
+    if not FINE: o["proxy"] = True
+    f = fringe(__import__("random").Random(2), fringe_mat(), 250 if FINE else 60, 36 if FINE else 8); f.parent = room; f.location = (loc.x, loc.y, 0.0)
+    if FINE:
+        hm = hair_mat(ci)
+        P, uv = strays(ht, und, wear, full, float(os.environ.get("RUG_FUZZ", 300000))); fz = curves_obj("RugFuzz", P, np.array([4e-5, 3e-5, 1e-5]), uv, hm); fz.parent = room; fz.location = (loc.x, loc.y, 0.0)
+        print("fuzz curves", len(P))
+        if real:
+            P, uv = fibres(ht, und, full, int(os.environ.get("RUG_PER_KNOT", 6))); fb = curves_obj("RugFibres", P, np.array([7e-5, 6e-5, 5e-5, 3e-5]), uv, hm); fb.parent = room; fb.location = (loc.x, loc.y, 0.0)
+            print("fibre curves", len(P))
     bpy.context.view_layer.update()
-    assert abs(o.dimensions.x - W_) < 1e-4 and abs(o.dimensions.y - D_) < 1e-4 and o.dimensions.z <= 0.0100 + 0.003, o.dimensions[:]
-    print("rug: %d faces, pile top %.4f m, wear %.0f %%" % (len(me.polygons), o.dimensions.z, 100 * wear.mean()))
+    assert abs(o.dimensions.x - W_) < 1e-4 and abs(o.dimensions.y - D_) < 1e-4 and o.dimensions.z <= 0.0200, o.dimensions[:]
+    assert min(v.co.z for v in me.vertices) >= -1e-6, "pile below the floor"
+    print("rug: %d faces, pile top %.4f m, wear %.0f %%, warp showing %.1f %%" % (len(me.polygons), o.dimensions.z, 100 * wear.mean(), 100 * (warp > 0.5).mean()))
