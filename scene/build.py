@@ -1455,7 +1455,7 @@ def scatter_trees(room):
     print(f"trees: {n} placed")
 
 
-def _backdrop(name, R, th0, th1, elev_deg, col, haze_frac, el, base=-300.0, strength=0.4, nth=500, snow_from=None):
+def _backdrop(name, R, th0, th1, elev_deg, col, haze_frac, el, base=-300.0, strength=0.4, nth=500, snow_from=None, str_ab=None):
     """Distant ridge curtain at distance R (bearing th0..th1 deg from the window normal) whose skyline is elev_deg(th)
     above the horizon. Emission-only so it reads as a hazy backdrop; colour already mixed towards the haze."""
     th = np.radians(np.linspace(th0, th1, nth))
@@ -1478,6 +1478,7 @@ def _backdrop(name, R, th0, th1, elev_deg, col, haze_frac, el, base=-300.0, stre
     nt_.links.new(at_.outputs["Color"], b.inputs["Emission Color"]); b.inputs["Emission Strength"].default_value = strength
     o = new_obj(name, me, room_obj()); o.data.materials.append(m)
     o.visible_shadow = False
+    o["haze_frac"] = haze_frac; o["haze_el0"] = el; o["str_ab"] = str_ab or (strength, 0.0)   # gpurender/timeofday.py re-tints and re-lights these per frame
     return o
 
 
@@ -1496,7 +1497,7 @@ def alps(room, el):
                                                      (2600, 1.35, 0.7, 2.4, (0.19, 0.26, 0.12), 0.20)]):
         f = lambda t, R=R, base_e=base_e, amp=amp, ph=ph: np.maximum(0.15, base_e + amp * np.sin(t / 5.5 + ph) * np.sin(t / 2.3 + 2 * ph)
                                                               + 0.5 * np.sin(t / 11 + ph) - 1.0 * notch(t) * (base_e - 0.4) / base_e)
-        _backdrop(f"Alps_Hills{i}", R, -20, 90, f, col, hz, el, strength=0.35 + 0.35 * kk)
+        _backdrop(f"Alps_Hills{i}", R, -20, 90, f, col, hz, el, strength=0.35 + 0.35 * kk, str_ab=(0.35, 0.35))
     # Alps: elevation profile from peaks (Gaussians in bearing), kept below 1 deg in the sunset notch
     def alp(t):
         e = 2.7 + 0.4 * np.sin(t / 3.1) * np.sin(t / 1.3 + 1) + 0.22 * np.abs(np.sin(t * 1.7 + 1)) + 0.12 * np.abs(np.sin(t * 4.3)) + 0.06 * np.abs(np.sin(t * 11.3 + 2))
@@ -1504,7 +1505,7 @@ def alps(room, el):
             e = e + h * np.exp(-(((t - c) / w) ** 2)) ** 0.8
         return np.maximum(e - 1.3 * notch(t) * np.clip(e, 0, 1.6), 0.2)
     R = 45000.0
-    _backdrop("Alps_Range", R, -25, 90, alp, (0.10, 0.17, 0.38), 0.12, el, base=-500.0, strength=0.30 + 0.25 * kk, nth=1400, snow_from=5.2)
+    _backdrop("Alps_Range", R, -25, 90, alp, (0.10, 0.17, 0.38), 0.12, el, base=-500.0, strength=0.30 + 0.25 * kk, nth=1400, snow_from=5.2, str_ab=(0.30, 0.25))
 
 
 def build_clouds(preset):

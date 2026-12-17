@@ -1,36 +1,47 @@
-# GPU time budget for the key frames: ~95 % of the GPU time goes to the exterior plate, ~5 % to interior + matte.
-# Inputs are seconds per sample at FINAL size measured by preflight (the plate figure already includes SS^2 and the window-only border).
-import json
-PRICE = {"L4": 0.80, "4090": 0.55}      # $/h: README (g6.xlarge on-demand; RunPod/Vast 4090 midpoint of 0.40-0.70)
-SPEED = {"L4": 1.0, "4090": 3.0}        # Cycles OptiX speed relative to the L4. ASSUMPTION (not measured here): override with SPEED_4090=...
-KEYS, SHARE, MATTE_SPP, MIN_INT_SPP = 8, 0.95, 64, 32
+# GPU time budget (hours) of the one-time render: SHARE (95 %) goes to the exterior plates, the rest to the interior keys + the (static) matte.
+# Inputs are seconds per sample at FINAL size, measured by preflight on the GPU it runs on (the plate figure includes SS^2 and the window-only border).
+# Live and daily parts (sprites, relight passes) are NOT in this budget.
+PRICE = {"L4": 0.80, "4090": 0.55}                  # $/h: g6.xlarge on-demand; RunPod/Vast RTX 4090 midpoint of the 0.40-0.70 range
+PRICE_RANGE = {"L4": (0.80, 0.80), "4090": (0.40, 0.70)}
+SPEED = {"L4": 1.0, "4090": 3.0}                    # Cycles OptiX speed relative to the L4. ASSUMPTION (not measured here): override with SPEED_4090=...
+SHARE, MATTE_SPP, MIN_PLATE_SPP, MIN_INT_SPP = 0.95, 64, 16, 16
+OVH_TILE_S, OVH_INT_S = 1.0, 2.0                    # ASSUMED fixed seconds per plate tile / interior frame (time-of-day sync, denoise setup, EXR write)
+ASSUMED_L4_SEC_PER_SPP = {"plate": 0.20, "interior": 0.40, "matte": 0.05}   # ASSUMED placeholders for the printout; `run.sh preflight` replaces them by measurements
 
 
-def split(sec_per_spp, budget_usd, kind):
-    """sec_per_spp: dict plate/interior/matte measured on `kind`. -> spp per key frame so the plate gets SHARE of the GPU time."""
-    key_s = budget_usd / PRICE[kind] * 3600 / KEYS
-    matte_s = sec_per_spp["matte"] * MATTE_SPP
-    t_plate, t_int = SHARE * key_s, (1 - SHARE) * key_s
-    ni = int((t_int - matte_s) / sec_per_spp["interior"])
-    assert ni >= MIN_INT_SPP, f"interior would get {ni} spp (< {MIN_INT_SPP}): budget too small for the 95/5 split"
-    npl = int(t_plate / sec_per_spp["plate"])
-    return {"kind": kind, "key_s": round(key_s), "plate_spp": npl, "interior_spp": ni, "matte_spp": MATTE_SPP,
-            "plate_s": round(npl * sec_per_spp["plate"]), "interior_s": round(ni * sec_per_spp["interior"]), "matte_s": round(matte_s),
-            "plate_share": round(npl * sec_per_spp["plate"] / (npl * sec_per_spp["plate"] + ni * sec_per_spp["interior"] + matte_s), 3)}
+def plan(sec, hours, n_plate, n_int, kind, tiles=6, measured="L4", speed=None):
+    """sec: dict plate/interior/matte seconds per sample measured on `measured`. -> spp per plate frame / interior key so that plates get SHARE of `hours`."""
+    sp = {**SPEED, **(speed or {})}; r = sp[measured] / sp[kind]
+    s = {p: v * r for p, v in sec.items()}
+    total = hours * 3600
+    matte_s = s["matte"] * MATTE_SPP
+    t_plate = SHARE * total / n_plate - tiles * OVH_TILE_S
+    t_int = ((1 - SHARE) * total - matte_s) / n_int - OVH_INT_S
+    npl, ni = int(t_plate / s["plate"]), int(t_int / s["interior"])
+    assert npl >= MIN_PLATE_SPP, f"plate would get {npl} spp (< {MIN_PLATE_SPP}): budget too small for {n_plate} frames"
+    assert ni >= MIN_INT_SPP, f"interior would get {ni} spp (< {MIN_INT_SPP}) for {n_int} keys: budget too small for the 95/5 split"
+    plate_h = n_plate * (npl * s["plate"] + tiles * OVH_TILE_S) / 3600
+    int_h = (n_int * (ni * s["interior"] + OVH_INT_S) + matte_s) / 3600
+    lo, hi = PRICE_RANGE[kind]
+    return {"kind": kind, "hours": round(hours, 2), "usd": (round(hours * lo, 2), round(hours * hi, 2)), "usd_nominal": round(hours * PRICE[kind], 2),
+            "plate_spp": npl, "interior_spp": ni, "matte_spp": MATTE_SPP, "plate_s_per_frame": round(t_plate + tiles * OVH_TILE_S, 1),
+            "interior_s_per_key": round(ni * s["interior"] + OVH_INT_S, 1), "plate_h": round(plate_h, 2), "interior_h": round(int_h, 2),
+            "plate_share": round(plate_h / (plate_h + int_h), 3), "n_plate": n_plate, "n_int": n_int}
 
 
-def estimate(sec_per_spp, measured_kind, budget_usd=5.0, speed=None):
-    """Scale the measurement from the GPU it was taken on to every GPU in PRICE."""
-    sp = {**SPEED, **(speed or {})}; assert measured_kind in sp
-    out = {}
-    for k in PRICE:
-        r = sp[measured_kind] / sp[k]
-        out[k] = split({p: v * r for p, v in sec_per_spp.items()}, budget_usd, k)
-    return out
+def show_plans(plans, hours, sizes=None):
+    """plans: {(option, kind): plan dict}."""
+    print(f"budget {hours:g} GPU-h, {SHARE:.0%} plates / {1 - SHARE:.0%} interior keys + matte (sprites and relight passes are separate). "
+          f"Timings: see the line below (ASSUMED until `run.sh preflight` measures them).")
+    opt = None
+    for (o, k), p in plans.items():
+        if o != opt:
+            print(f"\nOption {o}: {p['n_plate']} plate frames, {p['n_int']} interior keys" + ("" if o == "B" else "  (per minute 06:00-21:30, for comparison)"))
+            if sizes:
+                z = sizes(p["n_plate"]); print(f"  sizes (estimates): EXR {z['exr_MB_per_frame']:.0f} MB/frame = {z['exr_GB_total']:.1f} GB, 16-bit PNG {z['png16_GB_total']:.1f} GB, "
+                                                f"HEVC 10-bit {z['hevc10_MB_total']:.0f} MB, AV1 10-bit {z['av1_10_MB_total']:.0f} MB")
+            opt = o
+        print(f"  {k:5s} {p['hours']:g} h  ${p['usd'][0]:.2f}" + (f"-{p['usd'][1]:.2f}" if p['usd'][0] != p['usd'][1] else "") +
+              f" (nominal ${p['usd_nominal']:.2f}) | plate {p['plate_spp']} spp x SS = {p['plate_s_per_frame']:.0f} s/frame ({p['plate_h']:.2f} h), "
+              f"interior {p['interior_spp']} spp = {p['interior_s_per_key']:.0f} s/key + matte {p['matte_spp']} spp once ({p['interior_h']:.2f} h), plate share {p['plate_share']:.0%}")
 
-
-def show(est, budget_usd):
-    print(f"budget ${budget_usd:g} for {KEYS} key frames, {SHARE:.0%} of GPU time on the plate (sprites not included)")
-    for k, e in est.items():
-        print(f"  {k:5s} ${PRICE[k]:.2f}/h -> {budget_usd / PRICE[k]:.1f} h, {e['key_s'] / 60:.0f} min per key: plate {e['plate_spp']} spp "
-              f"({e['plate_s'] / 60:.1f} min), interior {e['interior_spp']} spp ({e['interior_s'] / 60:.1f} min) + matte {e['matte_spp']} spp ({e['matte_s']} s); plate share {e['plate_share']:.0%}")

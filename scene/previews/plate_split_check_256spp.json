@@ -1,0 +1,32 @@
+{
+ "blocks3x4_max_abs_mean_diff": {
+  "split_vs_full": 2.3,
+  "noise_floor": 0.73
+ },
+ "signed_mean_diff_split_minus_full": -0.101,
+ "signed_mean_diff_seed1_minus_seed0": 0.121,
+ "time": "20:30",
+ "W": 192,
+ "H": 124,
+ "spp": 256,
+ "split_vs_full_8bit": {
+  "max": 140.2,
+  "mean": 7.401,
+  "p99.9": 75.9
+ },
+ "noise_floor_seed0_vs_seed1_8bit": {
+  "max": 166.7,
+  "mean": 7.492,
+  "p99.9": 74.4
+ },
+ "lowpass8_split_vs_full": {
+  "max": 8.2,
+  "mean": 1.4,
+  "p99.9": 7.5
+ },
+ "lowpass8_noise_floor": {
+  "max": 7.3,
+  "mean": 1.017,
+  "p99.9": 6.5
+ }
+}

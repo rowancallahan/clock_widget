@@ -3,7 +3,7 @@
 #   interior out = multilayer EXR with the relight passes; out[:-4]+"_beauty.exr" = plain linear RGBA (the exterior is black)
 #   matte    EXR RGBA, rgb = transmittance T of dirt + room volume towards the exterior
 #   full     the unsplit scene, linear RGBA (reference for the split check)
-# Env: GPU=1, DENOISE=1, ADAPTIVE=1, SEED=0 (the split check sets DENOISE=0 ADAPTIVE=0). The compositor is off: composite.py applies it once.
+# Env: TOD=HH:MM (time of day, via timeofday.apply), GPU=1, DENOISE=1, ADAPTIVE=1, SEED=0 (the split check sets DENOISE=0 ADAPTIVE=0). The compositor is off: composite.py applies it once.
 import bpy, sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from gpurender import splitlib as L
@@ -12,6 +12,8 @@ ss = int(sys.argv[7]) if len(sys.argv) > 7 else 1
 assert part in ("plate", "interior", "matte", "full") and n > 0 and w > 0 and h > 0 and ss in (1, 2, 3, 4)
 assert part == "plate" or ss == 1, "supersampling is for the plate"
 bpy.ops.wm.open_mainfile(filepath=blend); S = bpy.context.scene
+if os.environ.get("TOD"):   # move the scene (built once) to another time of day: the same code path as the movie render
+    from gpurender import timeofday; timeofday.apply(S, os.environ["TOD"])
 if os.environ.get("GPU") == "1":
     from gpurender import gpu; gpu.enable(S)
 S.render.resolution_x, S.render.resolution_y, S.render.resolution_percentage = w * ss, h * ss, 100

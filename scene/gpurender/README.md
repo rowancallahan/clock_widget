@@ -6,6 +6,30 @@ One run makes everything the live wallpaper needs. Later changes don't need anot
 
 Defaults are the approved ones: `LAYOUT=headon2` (run.sh refuses anything else) and the fixed camera `CAM_POSE_DEFAULT` in `scene/build.py`. Don't set `CAM_POSE`.
 
+## The movie (one-time render, `BUDGET_H` GPU-hours, default 5)
+The background is a movie of path-traced frames, one per local clock time on 15 July 2026 (CEST), named `frame_HHMM.exr`. The live player puts clock hands, notes, dial sectors and beam dust on top.
+
+| | |
+|---|---|
+| **Option B (default)** | per minute 05:50–08:00 and 19:00–21:15, every 10 min 08:10–18:50, two lamp-lit night frames (22:00, 00:00): **334 frames**. Other minutes are a crossfade of two frames (`frames.json` → `blend`: minute → `[a, b, w]`; linear in time by day, linear in sky radiance while the sky fades, so dusk does not stay too bright). |
+| Option A (comparison) | per minute 06:00–21:30: 931 frames, ≈ 18 s of plate time each in 5 h. `SCHED=A` renders it. |
+| Budget | `BUDGET_H=5` GPU-hours: 95 % exterior plates, 5 % interior keys + matte. `run.sh preflight` times the three parts on the GPU and prints spp, hours and $ for L4 (0.80 $/h) and 4090 (0.40–0.70 $/h; its speed is an assumption, `SPEED_4090`) for B and A, and writes `scene/out/budget.json`. `run.sh plan` prints the same with ASSUMED timings, no GPU needed. Sprites and relight passes are separate. |
+| Interior | not per frame: the room's lighting changes slowly, so it is rendered every 10 min (96 keys) and blended; the beam polygon in `frames.json` carries the fast part. The matte (window dirt + room volume transmittance) does not depend on the sun: **rendered once**. |
+
+Build once, change only sun and sky: `timeofday.py` moves the scene built at 15:00 to any time (sky/haze sun direction, Sun lamp power and colour, sun disc, ridge tint and glow, desk lamp below 8°, exposure; below −3° the sky, haze and ridges fade with `sky_fade(el)` so night is dark; exposure is a smooth curve instead of build.py's steps). The camera and geometry are never touched (asserted per frame; `frames.json.camera.sha1` is the same for all). Each stage is one Blender session with `use_persistent_data`.
+No shimmer: one fixed seed per pass for every frame (plate 1, interior 2, matte 3), no animated seed, adaptive sampling off (it would change the per-pixel sample count from frame to frame), static film grain image in the post chain.
+Sun: `sun.py` is the NOAA/Meeus solar calculator with refraction (apparent position is rendered); `python scene/gpurender/sun.py` checks it against pvlib's SPA (max 0.003°) — the old `docs/sun_langhe_2026-07-15.csv` differs by up to 0.2°. Sunrise 05:58, sunset 21:10.
+
+`run.sh movie [stage]` (stages: `frames matte interiors plates compose post encode`, default all; re-running resumes):
+1. build once (`base.blend`), `check_dims.py`, then the **quality gate**: `gate.py` calls `gpurender/quality_gate.run(scene)` when that module exists (branch `scene-object-audit`) and is a no-op otherwise; `preflight.py` calls it before timing too.
+2. `frames.json`: time → `file`, `sun` az/el, `beam.polygons` (screen-space hull of the sunlight entering each window), `beam.patches`, `overlay.clock_face|board` (`mask` PNG in `masks/`, `lit` share, `lit_polygon`, `in_beam` share), `state` (exposure, lamp, sky fade), `video_index`; plus `camera`, `static` polygons (clock face, board, notes) and the `blend` table. Pixels, origin top-left, 2880×1864. Not modelled: shadows of exterior trees/terrain in the room; the sun is hidden below the ridge line of the distant backdrops.
+3. `plates`: each plate is rendered in 3×2 tiles over the window box (margin 48 px of denoiser context, cropped), each tile box-filtered from SS=2 to final size and written atomically — a preempted run loses at most one tile. Interiors and the matte checkpoint per key / once.
+4. `compose` → `exr/frame_HHMM.exr` (scene-linear half float, `interior + T × plate`), `post` → `png16/` (glare, vignette, grain, AgX, per-frame exposure), `encode` → `movie_hevc10.mp4`, `movie_av1_10.mp4` (10-bit, GOP 12). `run.sh movie-verify` asserts everything.
+
+Sizes (ESTIMATES, `schedule.py`; not measured): B ≈ 18 MB/frame EXR → 5.9 GB for 334 frames, 16-bit PNG 6.5 GB, HEVC 10-bit ≈ 17 MB, AV1 10-bit ≈ 12 MB (A: 16.5 GB EXR, 49 / 34 MB). Plates + parts on disk add ≈ 4 GB.
+
+`scene/previews/plate_split_check.png`: the production split (tiled plate + interior + matte at 20:30, a time the scene was not built for) against one full render, tiny CPU test (`python scene/gpurender/split_check.py`); numbers in `plate_split_check.json`.
+
 ## Split render: exterior plate + interior (95 % / 5 % of the GPU time)
 The view out of the window never changes except with the time of day, so it gets almost all the samples. `build.py` tags every exterior object (terrain, trees, cedar, Alps, clouds, sun disc, distance haze, `--ext` modules) with `o["exterior"]`; `EXT_QUALITY=final` is exported for the exterior modules. Per key time, linear and before the compositor (glare, vignette, grain, AgX run once on the result):
 
@@ -62,7 +86,9 @@ Env: `NP`/`NI`/`MS`/`SS` (plate, interior, matte spp, plate supersampling; defau
 | `run.sh keys` | 8 times of day: plate + interior + matte, composite, EXR passes (`out/gpu/parts/` holds the parts and `<k>.beauty.exr`, the linear composite for relighting) |
 | `run.sh sprites` | live clock layers at 15:00 (N/4 samples each crop) |
 | `run.sh all` | keys + sprites + verify + `~/study_render.tgz` |
-| `run.sh day` | every 10 min of daylight (102 frames; many hours) |
+| `run.sh plan` | frame schedule + spp / hours / $ for L4 and 4090, option B vs A (`BUDGET_H=5`) |
+| `run.sh movie [stage]` | the movie (above) |
+| `run.sh day` | (old) every 10 min of daylight, one full split render each (102 frames; many hours) |
 | `run.sh verify` / `upload` | see above |
 
 Resumable: finished frames and crops are skipped; partial renders are written as `.part` and renamed when complete.
