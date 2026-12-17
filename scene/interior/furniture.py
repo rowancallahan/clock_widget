@@ -265,8 +265,8 @@ def shade_mats(lit):
     ang = g.n("ShaderNodeMath", {0: sx.outputs["Y"], 1: sx.outputs["X"]}, operation="ARCTAN2").outputs[0]
     # dust: only within ~50 deg of up, sharp falloff band; clumped film + 1-3 mm specks and lint
     up = g.rng(g.n("ShaderNodeSeparateXYZ", {0: g.n("ShaderNodeNewGeometry").outputs["Normal"]}).outputs["Z"], 0.60, 0.70)
-    film = g.rng(g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 60.0, "Detail": 6.0, "Roughness": 0.7}).outputs["Fac"], 0.38, 0.62, 0.35, 0.85)
-    speck = g.rng(g.n("ShaderNodeTexVoronoi", {"Vector": ob, "Scale": 450.0, "Randomness": 1.0}).outputs["Distance"], 0.10, 0.22, 1.0, 0.0)
+    film = g.rng(g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 60.0, "Detail": 6.0, "Roughness": 0.7}).outputs["Fac"], 0.38, 0.62, 0.55, 0.9)
+    speck = g.rng(g.n("ShaderNodeTexVoronoi", {"Vector": ob, "Scale": 450.0, "Randomness": 1.0}).outputs["Distance"], 0.10, 0.22, 0.85, 0.55)
     lint = g.rng(g.m("ABSOLUTE", g.m("SUBTRACT", g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeMapping", {"Vector": ob, "Scale": (180.0, 15.0, 180.0)}).outputs[0], "Scale": 1.0, "Detail": 1.0}).outputs["Fac"], 0.5)), 0.0, 0.012, 1.0, 0.0)
     lint = g.m("MULTIPLY", lint, g.rng(g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 40.0}).outputs["Fac"], 0.6, 0.7))
     # two finger-wipe streaks from the rim upwards where the shade is adjusted
@@ -282,7 +282,7 @@ def shade_mats(lit):
     b.inputs["Coat Weight"].default_value = 0.35; b.inputs["Coat Roughness"].default_value = 0.12
     out = [n for n in gm.node_tree.nodes if n.type == "OUTPUT_MATERIAL"][0]
     fluff = g.n("ShaderNodeBump", {"Height": g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 2500.0, "Detail": 2.0}).outputs["Fac"], "Strength": 0.4, "Distance": 0.0002}).outputs[0]
-    dd = g.n("ShaderNodeBsdfPrincipled", {"Base Color": (0.325, 0.29, 0.235, 1), "Roughness": 0.9, "Normal": fluff}).outputs[0]   # warm grey-beige house dust #9a9285
+    dd = g.n("ShaderNodeBsdfPrincipled", {"Base Color": (0.37, 0.32, 0.25, 1), "Roughness": 0.9, "Normal": fluff}).outputs[0]   # warm grey-beige house dust #9a9285
     g.link(g.n("ShaderNodeMixShader", {0: du, 1: b.outputs[0], 2: dd}).outputs[0], out.inputs[0])
     gm.diffuse_color = (0.01, 0.12, 0.03, 1)
     om = bpy.data.materials.new("ShadeOpal"); om.use_nodes = True
