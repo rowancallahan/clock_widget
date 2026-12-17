@@ -119,6 +119,54 @@ def _ridged(E, N, s, seed):
     return 1.0 - np.abs(2.0 * _vnoise(E, N, s, seed) - 1.0)
 
 
+ORTHO_WMS = "https://geomap.reteunitaria.piemonte.it/mapproxy/service"
+ORTHO_LAYER = "rp_ortofoto_2010"          # Regione Piemonte colour orthophoto 2010 (CSI Piemonte). Licence not stated in GetCapabilities (AccessConstraints none, Fees None); open data, CC-BY 4.0 UNVERIFIED
+ORTHO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cache", "hills", "ortho")
+ORTHO_PX = 1.2                            # m per pixel of the fetched tiles
+
+
+def _ortho_mosaic(center, box_latlon):
+    """Fetch (politely, <= 2 req/s, cached) the WMS tiles that cover box_latlon = (lat0, lat1, lon0, lon1); -> (rgb uint8 [h, w, 3], lat1, lon0, dlat, dlon)."""
+    import time, io, requests
+    from PIL import Image
+    lat0, lat1, lon0, lon1 = box_latlon
+    latc = 0.5 * (lat0 + lat1)
+    dlat, dlon = ORTHO_PX / dem.M_LAT, ORTHO_PX / (dem.M_LAT * math.cos(math.radians(latc)))
+    TW, TH_ = 1200, 800
+    nx_, ny_ = int(math.ceil((lon1 - lon0) / (dlon * TW))), int(math.ceil((lat1 - lat0) / (dlat * TH_)))
+    mos = np.zeros((ny_ * TH_, nx_ * TW, 3), np.uint8)
+    os.makedirs(ORTHO_DIR, exist_ok=True)
+    from requests.adapters import HTTPAdapter
+    from urllib3.util.retry import Retry
+    sess = requests.Session()
+    sess.mount('https://', HTTPAdapter(max_retries=Retry(total=8, connect=8, read=8, backoff_factor=3, status_forcelist=(429, 500, 502, 503, 504))))   # polite retries on resets
+    for ty in range(ny_):
+        for tx in range(nx_):
+            t_lat1, t_lon0 = lat1 - ty * dlat * TH_, lon0 + tx * dlon * TW
+            t_lat0, t_lon1 = t_lat1 - dlat * TH_, t_lon0 + dlon * TW
+            fn = os.path.join(ORTHO_DIR, f"{ORTHO_LAYER}_{t_lat0:.5f}_{t_lon0:.5f}_{ORTHO_PX}.jpg")
+            if not os.path.exists(fn):
+                time.sleep(0.6)
+                r = sess.get(ORTHO_WMS, params=dict(service="WMS", version="1.3.0", request="GetMap", layers=ORTHO_LAYER, styles="", crs="EPSG:4326",
+                                                         bbox=f"{t_lat0:.6f},{t_lon0:.6f},{t_lat1:.6f},{t_lon1:.6f}", width=TW, height=TH_, format="image/jpeg"),
+                                 headers={"User-Agent": "clock-widget-scene/1.0 (render study)"}, timeout=120)
+                assert r.status_code == 200 and r.headers["content-type"].startswith("image/"), (r.status_code, r.text[:200])
+                open(fn, "wb").write(r.content)
+            mos[ty * TH_:(ty + 1) * TH_, tx * TW:(tx + 1) * TW] = np.asarray(Image.open(fn).convert("RGB"))
+    return mos, lat1, lon0, dlat, dlon
+
+
+def _box_blur(a, rad):
+    """Separable box blur by cumulative sums (edge-clamped)."""
+    out = a.astype(np.float32)
+    for ax in (0, 1):
+        c = np.cumsum(np.pad(out, [(rad + 1, rad) if i == ax else (0, 0) for i in range(out.ndim)], mode="edge"), axis=ax)
+        n = out.shape[ax]
+        hi = np.take(c, np.arange(2 * rad + 1, 2 * rad + 1 + n), axis=ax)
+        lo = np.take(c, np.arange(0, n), axis=ax)
+        out = (hi - lo) / (2 * rad + 1)
+    return out
+
 _CACHE = {}
 
 
@@ -168,16 +216,17 @@ def apply(B, room, el, az):
             ring = ((1, 0), (-1, 0), (0, 1), (0, -1), (0.7, 0.7), (-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7))
             hs = (h + sum(raw_h(E + sx * sm, N + sy * sm) for sx, sy in ring) + sum(raw_h(E + 2 * sx * sm, N + 2 * sy * sm) for sx, sy in ring) * 0.5) / 13.0
             h = h * (1 - ws) + hs * ws
-        lad = 0.0                                                   # added ridges at 2.5-8 km: a value ladder of receding ridgelines
-        lat = _vnoise(E, N, 3200.0, 41)
-        for rk, ak, wk in ((2600.0, 38.0, 420.0), (4100.0, 58.0, 520.0), (5900.0, 70.0, 650.0), (8200.0, 80.0, 800.0)):
-            lad = lad + ak * np.exp(-(((d - rk) / wk) ** 2)) * (0.55 + 0.9 * _vnoise(E + 900 * rk, N, 1800.0, int(rk) % 97))
-        h = h + lad * (0.7 + 0.6 * lat)
         near_d = np.clip((500.0 - d) / 300.0, 0, 1)
         det = ((_vnoise(E, N, 47.0, 2) - 0.5) * 1.6 + (_vnoise(E, N, 15.0, 3) - 0.5) * 0.8) * near_d
         near = np.clip(1.0 - d / 250.0, 0, 1) * (3.0 if FIN else 1.0)
         det = det + micro * near * ((_vnoise(E, N, 4.0, 6) - 0.5) * 0.5 + (_vnoise(E, N, 1.1, 7) - 0.5) * 0.14 + (_vnoise(E, N, 0.3, 8) - 0.5) * 0.04)
-        return _ex2(h + det) - ex_house + B.HOUSE_Z - d ** 2 * cur
+        z = _ex2(h + det) - ex_house + B.HOUSE_Z - d ** 2 * cur
+        # ridge ladder: four crests lifted to rising elevation angles seen from the window, so each is visibly higher in frame than the one before
+        lat = _vnoise(E, N, 2600.0, 41)
+        for rk, ang_k, wk in ((2600.0, -3.0, 450.0), (4100.0, -2.15, 600.0), (5900.0, -1.45, 750.0), (8200.0, -0.9, 900.0)):
+            zt = 1.4 + rk * math.tan(math.radians(ang_k)) * (1.0 - 0.0)
+            z = z + np.exp(-(((d - rk) / wk) ** 2)) * np.maximum(0.0, zt - z) * (0.55 + 0.45 * _vnoise(E + 900 * rk, N, 1500.0, int(rk) % 97)) * (0.7 + 0.3 * lat)
+        return z
 
     def terrain_height(x, y, micro=True):
         """micro=False drops the sub-4 m clod/tussock octaves (smooth ground for long thin objects such as vine rows)."""
@@ -239,7 +288,7 @@ def apply(B, room, el, az):
     U, V = RR * np.cos(TH), RR * np.sin(TH)                              # outward from the wall, lateral
     X = x0 - U
     Z = terrain_height(X, V)
-    Z = Z - 0.6 * st_(RR, 150.0, 300.0) * (1 - st_(RR, 5000.0, 5300.0))   # underlay beneath the screen-space grid (HillsNear) built below
+    Z = Z - 0.6 * st_(RR, 200.0, 350.0) * (1 - st_(RR, 5000.0, 5300.0))   # underlay beneath the screen-space grid (HillsNear) built below
     E, N, D = enu(X, V)
     hh = raw_h(E, N)
     sl, south = slope_aspect(X, V)
@@ -313,9 +362,12 @@ def apply(B, room, el, az):
         wood = np.where(okS, np.maximum(wood, 0.6 * wd_img * st(D, 80.0, 400.0)), wood)
         vine_ok = vine_ok * (1 - 0.6 * wd_img) * (1 - fld_img * 0.5) * np.where(okS, 1.0, 1.0)
         field_w = fld_img * okS * (1 - wd_img)
-        return col, wood, vine_ok, field_w, okS, wd_img, fld_img, cloud, snow
+        hz_p = st(_vnoise(E, N, 230.0, 51), 0.605, 0.645)                   # hazelnut orchards (noccioleti): about 12% of the parcels, cooler and higher ground
+        hazel = hz_p * st(hh, 300.0, 380.0) * (1 - np.clip(wood * 1.5, 0, 1)) * (1 - 0.7 * vine_ok) * st(D, 150.0, 400.0)
+        col = col * (1 - 0.75 * hazel[..., None]) + np.array([0.026, 0.050, 0.014]) * 0.75 * hazel[..., None]
+        return col, wood, vine_ok, field_w, okS, wd_img, fld_img, cloud, snow, hazel
 
-    col, wood, vine_ok, field_w, okS, wd_img, fld_img, cloud, snow = cover_map(E, N, D, hh, sl, south)
+    col, wood, vine_ok, field_w, okS, wd_img, fld_img, cloud, snow, hazel_v = cover_map(E, N, D, hh, sl, south)
     print(f"cover: imagery {okS.mean():.2f} wood-img {wd_img.mean():.2f} field-img {fld_img.mean():.2f} cloud {cloud.mean():.3f}")
     print(f"cover: vine {vine_ok.mean():.2f} wood {wood.mean():.2f} snow-px {(snow > 0.3).mean():.4f}; peak {hh.max():.0f} m")
 
@@ -336,14 +388,58 @@ def apply(B, room, el, az):
             Eg, Ng, Dg = enu(Xg, Vg)
             hg = raw_h(Eg, Ng)
             slg, sog = slope_aspect(Xg, Vg)
-            c_, w_, v_, f_ = cover_map(Eg, Ng, Dg, hg, slg, sog, blur=False)[:4]
+            cm_ = cover_map(Eg, Ng, Dg, hg, slg, sog, blur=False)
+            c_, w_, v_, f_, hz_ = cm_[0], cm_[1], cm_[2], cm_[3], cm_[9]
             mc[r0:r0 + 192, :, :3] = c_; mc[r0:r0 + 192, :, 3] = 1
-            mw[r0:r0 + 192, :, 0], mw[r0:r0 + 192, :, 1], mw[r0:r0 + 192, :, 2], mw[r0:r0 + 192, :, 3] = w_, v_, f_, 1
+            mw[r0:r0 + 192, :, 0], mw[r0:r0 + 192, :, 1], mw[r0:r0 + 192, :, 2], mw[r0:r0 + 192, :, 3] = w_, v_, f_, hz_
         for fn_, arr_ in ((f_col, mc), (f_cov, mw)):
             im_ = bpy.data.images.new("tmp", MW, MH, alpha=True, float_buffer=True)
             im_.colorspace_settings.name = "Non-Color"; im_.pixels.foreach_set(arr_.ravel()); im_.filepath_raw = fn_; im_.file_format = "OPEN_EXR"; im_.save(); bpy.data.images.remove(im_)
         print("hills: cover map written", f_col)
     assert os.path.exists(f_col) and os.path.exists(f_cov)
+
+    # ---- ORTHO map (0.25-6 km of the view cone): Regione Piemonte 2010 orthophoto, colour-graded to the scene (baked shadows and haze removed,
+    # albedo matched to the palette); a guide, mixed with the art-directed colour in the shader
+    OU0, OU1, OV0, OV1, OPX = 200.0, 6200.0, -3300.0, 4900.0, 1.25
+    ow, oh = int((OV1 - OV0) / OPX), int((OU1 - OU0) / OPX)
+    f_ortho = os.path.join(mdir, f"ortho_graded_{key}.png")
+    if not os.path.exists(f_ortho):
+        corners = [(u_, v_) for u_ in (OU0, OU1) for v_ in (OV0, OV1)]
+        Ec, Nc, _ = enu(*zip(*[(x0 - u_, v_) for u_, v_ in corners]))
+        Ec, Nc = np.array(Ec), np.array(Nc)
+        pad = 60.0
+        la = [center[0] + (Nc.min() - pad) / dem.M_LAT, center[0] + (Nc.max() + pad) / dem.M_LAT]
+        lo = [center[1] + (Ec.min() - pad) / (dem.M_LAT * math.cos(math.radians(center[0]))), center[1] + (Ec.max() + pad) / (dem.M_LAT * math.cos(math.radians(center[0])))]
+        mos, mlat1, mlon0, dlat_, dlon_ = _ortho_mosaic(center, (la[0], la[1], lo[0], lo[1]))
+        from PIL import Image
+        out = np.zeros((oh, ow, 4), np.uint8)
+        usx, vsx = OU0 + (np.arange(oh) + 0.5) * OPX, OV0 + (np.arange(ow) + 0.5) * OPX
+        for r0 in range(0, oh, 256):
+            Ug, Vg = np.meshgrid(usx[r0:r0 + 256], vsx, indexing="ij")
+            Eg, Ng, _ = enu(x0 - Ug, Vg)
+            lat = center[0] + Ng / dem.M_LAT
+            lon = center[1] + Eg / (dem.M_LAT * np.cos(np.radians(lat)))
+            py, px = (mlat1 - lat) / dlat_ - 0.5, (lon - mlon0) / dlon_ - 0.5
+            okp = (py >= 0) & (px >= 0) & (py < mos.shape[0] - 1.001) & (px < mos.shape[1] - 1.001)
+            i0, j0 = np.floor(np.where(okp, py, 0)).astype(int), np.floor(np.where(okp, px, 0)).astype(int)
+            ty_, tx_ = np.where(okp, py - i0, 0)[..., None], np.where(okp, px - j0, 0)[..., None]
+            c = (mos[i0, j0] * (1 - ty_) * (1 - tx_) + mos[i0, j0 + 1] * (1 - ty_) * tx_ + mos[i0 + 1, j0] * ty_ * (1 - tx_) + mos[i0 + 1, j0 + 1] * ty_ * tx_) / 255.0
+            out[r0:r0 + 256, :, :3] = np.clip(c * 255, 0, 255).astype(np.uint8)
+            out[r0:r0 + 256, :, 3] = (okp * 255).astype(np.uint8)
+        # grade: linear, remove low-frequency baked shading (shadows, vignetting, haze), match the palette albedo, compress highlights
+        lin = (out[..., :3] / 255.0) ** 2.2
+        Y = 0.3 * lin[..., 0] + 0.59 * lin[..., 1] + 0.11 * lin[..., 2]
+        low = _box_blur(Y, 48)                                           # about 60 m
+        gain = np.clip(0.075 / np.maximum(low, 0.01), 0.5, 1.8) ** 0.6
+        lin = lin * gain[..., None]
+        okm = out[..., 3] > 0
+        lin = lin * (np.array([0.066, 0.078, 0.040]) / lin[okm].mean(0))      # white balance to the palette (the 2010 ortho has a cyan cast)
+        lin = 0.62 * lin / (1.0 + 3.5 * lin)
+        lin = np.minimum(lin, 0.14)
+        out[..., :3] = np.clip((lin ** (1 / 2.2)) * 255, 0, 255).astype(np.uint8)
+        Image.fromarray(out, "RGBA").save(f_ortho)
+        print("hills: ortho map written", f_ortho, out.shape)
+    assert os.path.exists(f_ortho)
 
     # ---- mesh (foreach_set, no python lists)
     me = bpy.data.meshes.new("Hills")
@@ -392,6 +488,7 @@ def apply(B, room, el, az):
 
     def map_img(fn_):
         t_ = N_("ShaderNodeTexImage"); t_.image = bpy.data.images.load(fn_, check_existing=True); t_.image.colorspace_settings.name = "Non-Color"
+        t_.image.alpha_mode = "CHANNEL_PACKED"
         t_.interpolation, t_.extension = "Linear", "EXTEND"
         nt.links.new(uvc.outputs["Vector"], t_.inputs["Vector"])
         return t_
@@ -399,6 +496,25 @@ def apply(B, room, el, az):
     mfar = N_("ShaderNodeMapRange"); mfar.inputs["From Min"].default_value, mfar.inputs["From Max"].default_value = 9000.0, 12000.0
     mfar.inputs["To Min"].default_value, mfar.inputs["To Max"].default_value = 1.0, 0.0
     nt.links.new(cam.outputs["View Distance"], mfar.inputs["Value"])
+    ouvx = N_("ShaderNodeMath"); ouvx.operation = "MULTIPLY_ADD"; ouvx.inputs[1].default_value, ouvx.inputs[2].default_value = 1.0 / (OV1 - OV0), -OV0 / (OV1 - OV0)
+    nt.links.new(osep.outputs["Y"], ouvx.inputs[0])
+    ouvy = N_("ShaderNodeMath"); ouvy.operation = "MULTIPLY_ADD"; ouvy.inputs[1].default_value, ouvy.inputs[2].default_value = -1.0 / (OU1 - OU0), -(wall + OU0) / (OU1 - OU0)
+    nt.links.new(osep.outputs["X"], ouvy.inputs[0])
+    ouvc = N_("ShaderNodeCombineXYZ"); nt.links.new(ouvx.outputs[0], ouvc.inputs["X"]); nt.links.new(ouvy.outputs[0], ouvc.inputs["Y"])
+    t_o = N_("ShaderNodeTexImage"); t_o.image = bpy.data.images.load(f_ortho, check_existing=True); t_o.image.colorspace_settings.name = "sRGB"
+    t_o.image.alpha_mode = "CHANNEL_PACKED"; t_o.interpolation, t_o.extension = "Linear", "CLIP"
+    nt.links.new(ouvc.outputs["Vector"], t_o.inputs["Vector"])
+    oin = N_("ShaderNodeMapRange"); oin.inputs["From Min"].default_value, oin.inputs["From Max"].default_value = 250.0, 450.0
+    oin.inputs["To Min"].default_value, oin.inputs["To Max"].default_value = 0.0, 1.0
+    nt.links.new(cam.outputs["View Distance"], oin.inputs["Value"])
+    oout = N_("ShaderNodeMapRange"); oout.inputs["From Min"].default_value, oout.inputs["From Max"].default_value = 5200.0, 6000.0
+    oout.inputs["To Min"].default_value, oout.inputs["To Max"].default_value = 1.0, 0.0
+    nt.links.new(cam.outputs["View Distance"], oout.inputs["Value"])
+    ofac = N_("ShaderNodeMath"); ofac.operation = "MULTIPLY"; ofac.inputs[1].default_value = 0.0
+    oa = N_("ShaderNodeMath"); oa.operation = "MULTIPLY"; nt.links.new(t_o.outputs["Alpha"], oa.inputs[0]); nt.links.new(oin.outputs["Result"], oa.inputs[1])
+    ob = N_("ShaderNodeMath"); ob.operation = "MULTIPLY"; nt.links.new(oa.outputs[0], ob.inputs[0]); nt.links.new(oout.outputs["Result"], ob.inputs[1])
+    oc = N_("ShaderNodeMath"); oc.operation = "MULTIPLY"; oc.inputs[1].default_value = 0.7
+    nt.links.new(ob.outputs[0], oc.inputs[0])
     colmix, covmix = N_("ShaderNodeMix"), N_("ShaderNodeMix")
     for mx_, im_, an_ in ((colmix, img_col, "Col"), (covmix, img_cov, "Cover")):
         mx_.data_type = "RGBA"
@@ -418,7 +534,9 @@ def apply(B, room, el, az):
     gain = N_("ShaderNodeMath"); gain.operation = "MULTIPLY_ADD"; gain.inputs[1].default_value, gain.inputs[2].default_value = 1.1, 0.45
     nt.links.new(lum.outputs["Result"], gain.inputs[0])
     mx = N_("ShaderNodeMix"); mx.data_type = "RGBA"; mx.blend_type = "MULTIPLY"
-    nt.links.new(mr.outputs["Result"], mx.inputs["Factor"]); nt.links.new(colmix.outputs["Result"], mx.inputs["A"]); nt.links.new(gain.outputs["Value"], mx.inputs["B"])
+    nt.links.new(mr.outputs["Result"], mx.inputs["Factor"]); omix = N_("ShaderNodeMix"); omix.data_type = "RGBA"
+    nt.links.new(oc.outputs[0], omix.inputs["Factor"]); nt.links.new(colmix.outputs["Result"], omix.inputs["A"]); nt.links.new(t_o.outputs["Color"], omix.inputs["B"])
+    nt.links.new(omix.outputs["Result"], mx.inputs["A"]); nt.links.new(gain.outputs["Value"], mx.inputs["B"])
     # real ground photo scans (Poly Haven, CC0), box-projected on object coords; luminance normalised so the vertex albedo keeps the colour
     ca_n = N_("ShaderNodeAttribute"); ca_n.attribute_name = "Cover"
 
@@ -480,7 +598,7 @@ def apply(B, room, el, az):
     bm = N_("ShaderNodeMath"); bm.operation = "MULTIPLY"; bm.inputs[1].default_value = 0.16
     nt.links.new(snB.outputs[0], bm.inputs[0])
     bm2 = N_("ShaderNodeMath"); bm2.operation = "MULTIPLY"; nt.links.new(bm.outputs[0], bm2.inputs[0]); nt.links.new(bam.outputs[0], bm2.inputs[1])
-    vm = N_("ShaderNodeMath"); vm.operation = "MULTIPLY"; vm.inputs[1].default_value = 0.55
+    vm = N_("ShaderNodeMath"); vm.operation = "MULTIPLY"; vm.inputs[1].default_value = 0.3
     nt.links.new(alley.outputs[0], vm.inputs[0])
     vm2 = N_("ShaderNodeMath"); vm2.operation = "MULTIPLY"; nt.links.new(vm.outputs[0], vm2.inputs[0]); nt.links.new(vamt.outputs[0], vm2.inputs[1])
     vgain = N_("ShaderNodeMath"); vgain.operation = "SUBTRACT"; vgain.inputs[0].default_value = 1.0
@@ -560,9 +678,24 @@ def apply(B, room, el, az):
     hfade.inputs["To Min"].default_value, hfade.inputs["To Max"].default_value = 1.0, 0.0
     nt.links.new(cam.outputs["View Distance"], hfade.inputs["Value"])
     hedge = mth("SUBTRACT", 1.0, mth("MULTIPLY", mth("MULTIPLY", edge, hfade.outputs["Result"]), mth("SUBTRACT", 1.0, gsep.outputs["Red"])))   # not inside woods
-    hedge = mth("MULTIPLY_ADD", hedge, 0.8, 0.2)
+    hedge = mth("MULTIPLY_ADD", hedge, 0.0, 1.0)                    # hedgerow lines removed (they read as drawn lines); amplitude 0
     detail = mth("MULTIPLY", mth("MULTIPLY", patch, fmod), hedge)
-    allm2 = mth("MULTIPLY", allm_b.outputs[0], detail)
+    # hazelnut orchards: regular grid (5.2 m) aligned with the contour, round dark crowns on lighter ground; fades out with distance
+    perp = N_("ShaderNodeCombineXYZ"); ngx = mth("MULTIPLY", dsep.outputs["Y"], -1.0)
+    nt.links.new(ngx, perp.inputs["X"]); nt.links.new(dsep.outputs["X"], perp.inputs["Y"])
+    pdot = N_("ShaderNodeVectorMath"); pdot.operation = "DOT_PRODUCT"
+    nt.links.new(pxy.outputs["Vector"], pdot.inputs[0]); nt.links.new(perp.outputs["Vector"], pdot.inputs[1])
+    gx_ = mth("FRACT", mth("MULTIPLY", dot.outputs["Value"], 2.0 / 5.2))        # Dir is 0.5-scaled
+    gy_ = mth("FRACT", mth("MULTIPLY", pdot.outputs["Value"], 2.0 / 5.2))
+    rad = mth("SQRT", mth("ADD", mth("POWER", mth("SUBTRACT", gx_, 0.5), 2.0), mth("POWER", mth("SUBTRACT", gy_, 0.5), 2.0)))   # cell units, 0..0.7
+    crown = mth("SUBTRACT", 1.0, mth("MINIMUM", mth("MAXIMUM", mth("MULTIPLY", mth("SUBTRACT", rad, 0.22), 1.0 / 0.12), 0.0), 1.0))   # 1 inside the crown
+    hfd = N_("ShaderNodeMapRange"); hfd.inputs["From Min"].default_value, hfd.inputs["From Max"].default_value = 120.0, 1400.0
+    hfd.inputs["To Min"].default_value, hfd.inputs["To Max"].default_value = 1.0, 0.0
+    nt.links.new(cam.outputs["View Distance"], hfd.inputs["Value"])
+    hzw = mth("MULTIPLY", img_cov.outputs["Alpha"], hfd.outputs["Result"])
+    hzmod = mth("ADD", mth("MULTIPLY", hzw, mth("SUBTRACT", mth("MULTIPLY", crown, -0.5), -0.1)), 1.0)    # crowns 0.6x, ground 1.1x inside orchards
+    allm_c = mth("MULTIPLY", allm_b.outputs[0], hzmod)
+    allm2 = mth("MULTIPLY", allm_c, detail)
     fin = N_("ShaderNodeMix"); fin.data_type = "RGBA"; fin.blend_type = "MULTIPLY"; fin.inputs["Factor"].default_value = 1.0
     nt.links.new(tcol2.outputs["Result"], fin.inputs["A"]); nt.links.new(allm2, fin.inputs["B"])
     nt.links.new(fin.outputs["Result"], bs.inputs["Base Color"])
@@ -580,7 +713,8 @@ def apply(B, room, el, az):
         dn = N_("ShaderNodeDisplacement"); dn.inputs["Scale"].default_value, dn.inputs["Midlevel"].default_value = 3.0, 0.5
         nt.links.new(ch.outputs[0], dn.inputs["Height"]); nt.links.new(dn.outputs["Displacement"], nt.nodes["Material Output"].inputs["Displacement"])
     o.data.materials.append(m)
-    B.hazify(m, float(os.environ.get("HILLS_HAZE_L", 15000.0)), gain=float(os.environ.get("HILLS_HAZE_GAIN", 1.0)), cap=0.88)
+    if os.environ.get("HILLS_HAZE", "1") != "0":
+      B.hazify(m, float(os.environ.get("HILLS_HAZE_L", 15000.0)), gain=float(os.environ.get("HILLS_HAZE_GAIN", 1.0)), cap=0.88)
     plate = os.environ.get("HILLS_PLATE")                                # camera-projection matte test: 2-8 km band as an emission plate (linear EXR) seen through Window coords
     if plate:
         out_ = nt.nodes["Material Output"]
@@ -604,7 +738,7 @@ def apply(B, room, el, az):
     ths = np.radians(np.arange(-35.0, 35.0 + 1e-9, step))
     phs = np.radians(np.arange(-22.0, 0.6 + 1e-9, step))
     assert (np.degrees(np.cos(phs[0]) * np.diff(ths).mean()) / np.degrees(np.diff(phs).mean())) < 4.0 and np.degrees(np.diff(phs).mean()) / (np.degrees(np.diff(ths).mean()) * np.cos(phs[-1])) < 4.0   # screen-space cell aspect
-    rs = np.arange(250.0, 5001.0, 4.0)
+    rs = np.arange(100.0, 5001.0, 3.0)
     TG, RG = np.meshgrid(ths, rs, indexing="ij")                        # [col, r]
     XG, YG = ox - RG * np.cos(TG), oy + RG * np.sin(TG)
     ZG = terrain_height(XG, YG)
@@ -625,7 +759,7 @@ def apply(B, room, el, az):
     # silhouettes: quads spanning a depth jump are dropped (the underlay shows through, always behind)
     r_ = np.where(good, hit_r, 1.0)
     jump = np.maximum.reduce([np.abs(np.log(r_[:-1, :-1] / r_[1:, :-1])), np.abs(np.log(r_[:-1, :-1] / r_[:-1, 1:])), np.abs(np.log(r_[1:, 1:] / r_[1:, :-1])), np.abs(np.log(r_[1:, 1:] / r_[:-1, 1:]))])
-    keep = good[:-1, :-1] & good[1:, :-1] & good[:-1, 1:] & good[1:, 1:] & (jump < 0.12)
+    keep = good[:-1, :-1] & good[1:, :-1] & good[:-1, 1:] & good[1:, 1:] & (jump < 0.3)
     nr, nc = hit_r.shape
     ii = np.arange(nr * nc).reshape(nr, nc)
     qd = np.stack([ii[:-1, :-1], ii[:-1, 1:], ii[1:, 1:], ii[1:, :-1]], -1)[keep]
