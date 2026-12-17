@@ -164,6 +164,11 @@ def apply(B, room, el, az):
             ring = ((1, 0), (-1, 0), (0, 1), (0, -1), (0.7, 0.7), (-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7))
             hs = (h + sum(raw_h(E + sx * sm, N + sy * sm) for sx, sy in ring) + sum(raw_h(E + 2 * sx * sm, N + 2 * sy * sm) for sx, sy in ring) * 0.5) / 13.0
             h = h * (1 - ws) + hs * ws
+        lad = 0.0                                                   # added ridges at 2.5-8 km: a value ladder of receding ridgelines
+        lat = _vnoise(E, N, 3200.0, 41)
+        for rk, ak, wk in ((2600.0, 38.0, 420.0), (4100.0, 58.0, 520.0), (5900.0, 70.0, 650.0), (8200.0, 80.0, 800.0)):
+            lad = lad + ak * np.exp(-(((d - rk) / wk) ** 2)) * (0.55 + 0.9 * _vnoise(E + 900 * rk, N, 1800.0, int(rk) % 97))
+        h = h + lad * (0.7 + 0.6 * lat)
         near_d = np.clip((500.0 - d) / 300.0, 0, 1)
         det = ((_vnoise(E, N, 47.0, 2) - 0.5) * 1.6 + (_vnoise(E, N, 15.0, 3) - 0.5) * 0.8) * near_d
         near = np.clip(1.0 - d / 250.0, 0, 1) * (3.0 if FIN else 1.0)
@@ -230,20 +235,22 @@ def apply(B, room, el, az):
     print(f"hills: {ny}x{nx} = {ny * nx / 1e6:.2f} M verts, Z {Z.min():.0f}..{Z.max():.0f} m")
 
     # ---- land cover from slope / aspect / elevation (linear sRGB-ish albedos)
+    st = lambda x, a_, b_: np.clip((x - a_) / (b_ - a_), 0, 1)          # soft step: no jagged parcel edges on the mesh
     n1, n2, n3 = _vnoise(E, N, 450.0, 11), _vnoise(E, N, 110.0, 12), _vnoise(E, N, 22.0, 13)
     parcel = _vnoise(E, N, 90.0, 14)
     low = np.clip((520 - hh) / 120, 0, 1)                                # Langhe zone
     flat = np.clip(1 - sl / 0.10, 0, 1)                                  # valley floors, ridge tops
-    vine_ok = np.clip((south - 0.0) / 0.5, 0, 1) * np.clip((sl - 0.04) / 0.06, 0, 1) * np.clip(1 - (sl - 0.30) / 0.15, 0, 1) * low * np.clip((n1 - 0.30) / 0.2, 0, 1)
+    vine_ok = np.clip((south - 0.0) / 0.5, 0, 1) * np.clip((sl - 0.04) / 0.06, 0, 1) * np.clip(1 - (sl - 0.30) / 0.15, 0, 1) * low * st(_vnoise(E, N, 260.0, 31), 0.22, 0.32)
     wood = np.clip(np.clip((-south + 0.1) / 0.5, 0, 1) * np.clip((sl - 0.06) / 0.08, 0, 1) + np.clip((sl - 0.30) / 0.15, 0, 1) + 0.9 * np.clip((n1 - 0.78) / 0.1, 0, 1), 0, 1)
     wood = np.clip(wood * (0.75 + 0.5 * n2), 0, 1)
     wood = np.maximum(wood, np.clip((hh - 600) / 400, 0, 1) * np.clip((1750 - hh) / 250, 0, 1))
     c_green, c_hay, c_maize, c_till = (np.array(c) for c in ([0.040, 0.075, 0.012], [0.150, 0.115, 0.040], [0.050, 0.090, 0.014], [0.125, 0.090, 0.050]))
-    st = lambda x, a_, b_: np.clip((x - a_) / (b_ - a_), 0, 1)          # soft step: no jagged parcel edges on the mesh
     w_hay, w_maize, w_till = (1 - st(parcel, 0.28, 0.38)) * np.clip(D / 400.0 - 0.1, 0, 1), st(parcel, 0.28, 0.38) * (1 - st(parcel, 0.50, 0.60)), st(parcel, 0.64, 0.70) * (1 - st(parcel, 0.76, 0.82))
     w_green = 1 - w_hay - w_maize - w_till
     fc = c_hay * w_hay[..., None] + c_maize * w_maize[..., None] + c_till * w_till[..., None] + c_green * w_green[..., None]
-    vine_c = np.array([0.085, 0.105, 0.032]) * (0.8 + 0.4 * n3[..., None]) * 1.0 + np.array([0.04, 0.03, 0.01]) * (parcel[..., None] > 0.5)
+    q = np.floor(_vnoise(E, N, 170.0, 32) * 4.0).clip(0, 3).astype(int)         # art-directed vineyard parcels: deep green, olive, grassy, tilled ochre
+    pal = np.array([[0.040, 0.078, 0.018], [0.068, 0.092, 0.028], [0.100, 0.110, 0.045], [0.140, 0.100, 0.060]])
+    vine_c = pal[q] * (0.85 + 0.3 * n3[..., None])
     col = fc * (0.85 + 0.3 * n3[..., None])
     col = col * (1 - vine_ok[..., None]) + vine_c * vine_ok[..., None]
     wood_c = np.array([0.026, 0.045, 0.017]) * (0.7 + 0.6 * n3[..., None])
@@ -286,9 +293,10 @@ def apply(B, room, el, az):
     Y = (0.3 * lin[..., 0] + 0.59 * lin[..., 1] + 0.11 * lin[..., 2])[..., None]
     lin = lin * (1 - 0.7 * fld_img[..., None]) + 0.7 * fld_img[..., None] * Y * np.array([1.25, 1.0, 0.55])   # stubble/hay: warm straw, not the pink of the stretched TCI
     lin = np.minimum(lin, 0.16) * (1 - 0.4 * wd_img[..., None])           # clamp highlights; woods clearly darker than vineyards
-    col = col * (1 - wS[..., None]) + lin * wS[..., None]
-    wood = np.where(okS, wood * 0.3 * (1 - st(D, 80.0, 400.0)) + wd_img * st(D, 80.0, 400.0) + wood * 0.2 * (1 - wd_img), wood)
-    vine_ok = vine_ok * (1 - wd_img) * (1 - fld_img * 0.7) * np.where(okS, 1.0, 1.0)
+    wA = wS * (0.3 + 0.7 * st(D, 5000.0, 9000.0))                        # art-directed map leads, the imagery only inspires it
+    col = col * (1 - wA[..., None]) + lin * wA[..., None]
+    wood = np.where(okS, np.maximum(wood, 0.6 * wd_img * st(D, 80.0, 400.0)), wood)
+    vine_ok = vine_ok * (1 - 0.6 * wd_img) * (1 - fld_img * 0.5) * np.where(okS, 1.0, 1.0)
     field_w = fld_img * okS * (1 - wd_img)
     print(f"cover: imagery {okS.mean():.2f} wood-img {wd_img.mean():.2f} field-img {fld_img.mean():.2f} cloud {cloud.mean():.3f}")
     print(f"cover: vine {vine_ok.mean():.2f} wood {wood.mean():.2f} snow-px {(snow > 0.3).mean():.4f}; peak {hh.max():.0f} m")
