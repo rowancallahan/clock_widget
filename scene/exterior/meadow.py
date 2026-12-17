@@ -299,7 +299,7 @@ def ground_mat(B, name, kind, sun):
     if kind == "gravel":
         vo = N("ShaderNodeTexVoronoi"); vo.inputs["Scale"].default_value = 45.0; vo.inputs["Randomness"].default_value = 1.0; L(tc.outputs["Object"], vo.inputs["Vector"])
         bw = N("ShaderNodeRGBToBW"); L(vo.outputs["Color"], bw.inputs[0])
-        pal = mix(rng_(bw.outputs[0], 0.2, 0.8), (0.55, 0.35, 0.15, 1), (0.34, 0.23, 0.11, 1))
+        pal = mix(rng_(bw.outputs[0], 0.2, 0.8), (0.7, 0.5, 0.26, 1), (0.42, 0.3, 0.15, 1))
         pal = mix(rng_(noise(1.3), 0.4, 0.7), pal, (0.5, 0.3, 0.12, 1))
         col = mix(rng_(vo.outputs["Distance"], 0.15, 0.55), pal, (0.1, 0.085, 0.065, 1))   # dark dusty gaps between stones
         hgt = vo.outputs["Distance"]; bs = 1.4
@@ -520,7 +520,7 @@ def apply(B, room, el, az):
     sill.rotation_euler[1] = -0.05   # slopes outward (drains)
     drip = B.box("MeadowSillDrip", (X0 - 0.30, (B.WIN_Y0 + B.WIN_Y1) / 2, B.SILL - 0.01), (0.04, B.WIN_Y1 - B.WIN_Y0 + 0.30, 0.09), stone, room); B.bev(drip, 0.01, 2)
     if FIN:
-        ph_surface(B, mats["gravel"], "gravel_ground_01", 0.6, disp=0.05, want="8k")
+        ph_surface(B, mats["gravel"], "gravel_ground_01", 0.6, replace=True, tint=(1.5, 1.1, 0.65), disp=0.05, want="8k")
         ph_surface(B, mats["track"], "dry_ground_rocks", 0.5, disp=0.06)
         ph_surface(B, mats["ground"], "dry_ground_rocks", 0.3, disp=0.04)
         ph_surface(B, stone, "old_sandstone_02", 1.2, replace=True, disp=0.025, want="8k", tint=(1.25, 1.0, 0.75))
@@ -531,6 +531,13 @@ def apply(B, room, el, az):
     if FIN:
         ph_surface(B, plinth.data.materials[0], "sandstone_blocks_08", 0.5, replace=True, tint=(1.2, 1.0, 0.8)); deform(plinth, 6, 0.02, 3.0)
 
+    soil_m = principled("WallSoil", (0.1, 0.07, 0.04), 0.95, noise=0.5, noise_scale=25.0, bump=0.8)
+    su, sv = np.meshgrid(np.arange(11.7, 13.4, 0.1 if FIN else 0.25), np.arange(-25.0, -2.5, 0.1 if FIN else 0.25), indexing="ij")
+    grid_obj("MeadowWallSoil", su, sv, 0.06, soil_m, {})   # damp dark soil line at the wall base
+    mortar_m = principled("WallMortar", (0.35, 0.3, 0.22), 0.95, noise=0.4, noise_scale=30.0, bump=0.5)
+    zc_ = float(th(12.5, -14.0))
+    mort = B.box("MeadowWallCore", (X0 - 12.5, -13.75, zc_ + 0.4), (0.36, 22.5, 0.8), mortar_m, room)
+    mort.rotation_euler[1] = 0.0
     pot_m = principled("Terracotta", (0.62, 0.27, 0.12), 0.8, noise=0.45, noise_scale=7.0, bump=0.35)
     ptn = pot_m.node_tree; pb = ptn.nodes["Principled BSDF"]; PN, PL = ptn.nodes.new, ptn.links.new
     ptc = PN("ShaderNodeTexCoord"); psp = PN("ShaderNodeSeparateXYZ"); PL(ptc.outputs["Object"], psp.inputs[0])
@@ -594,9 +601,9 @@ def apply(B, room, el, az):
     stexs = [tex_seed("g_seed_" + st, 256, 512, i, st) for i, st in enumerate(("rye", "brome", "dactylis", "avena"))]
     gm_card = foliage(B, "GrassCard", None, trans=0.4, rim=0.3, tint=0.9)
     mats_card = [foliage(B, f"GrassCard{i}", t, trans=0.4, rim=0.3, tint=0.9) for i, t in enumerate(gtex)]
-    mat_seeds = [foliage(B, "SeedCard" + str(i), t, trans=0.45, rim=0.3, tint=0.7) for i, t in enumerate(stexs)]
+    mat_seeds = [foliage(B, "SeedCard" + str(i), t, trans=0.65, rim=0.55, tint=0.7) for i, t in enumerate(stexs)]
     mat_blade = foliage(B, "GrassBlade", None, c0=(0.07, 0.09, 0.025), c1=(0.38, 0.32, 0.12), trans=0.4, rim=0.3, tint=0.9)
-    mat_seedg = foliage(B, "SeedGeo", None, c0=(0.3, 0.24, 0.1), c1=(0.55, 0.42, 0.2), trans=0.45, rim=0.4, tint=0.3)
+    mat_seedg = foliage(B, "SeedGeo", None, c0=(0.3, 0.24, 0.1), c1=(0.55, 0.42, 0.2), trans=0.65, rim=0.55, tint=0.3)
 
     def cards(name, mat, w, h, ncross, bend=0.05):
         m = M()
@@ -608,7 +615,7 @@ def apply(B, room, el, az):
         return m.obj(name, mat)
     # real scans for the near field: Poly Haven CC0 grass_medium_01 (green) / grass_bermuda_01 dead (dry) / weed_plant_02, scaled to real heights
     qm = "final" if FIN else "draft"; lod = "LOD0" if FIN else "LOD1"
-    dry_n = [("grass_medium_01", f"grass_medium_01_{k}_{lod}", h) for k, h in (("tall_b", 1.6), ("tall_c", 1.5), ("large_c", 1.5), ("mid_c", 1.4))]
+    dry_n = [("grass_medium_01", f"grass_medium_01_{k}_{lod}", h) for k, h in (("tall_b", 1.1), ("tall_c", 1.05), ("large_c", 1.0), ("mid_c", 1.0))]
     gre_n = [("grass_medium_01", f"grass_medium_01_{k}_{lod}", h) for k, h in (("tall_a", 1.1), ("large_a", 1.1), ("large_b", 1.0), ("mid_a", 1.0), ("mid_b", 1.0), ("small_a", 1.0))]
     scan_d, scan_g = [], []
     for asset, nm_, h_ in dry_n:
@@ -617,7 +624,7 @@ def apply(B, room, el, az):
         scan_g += load_scans(B, asset, [nm_], False, qm, [h_])
     scan_g += load_scans(B, "weed_plant_02", [f"weed_plant_02_{k}_{lod if FIN else 'LOD2'}" for k in ("a", "c")], False, qm, [3.0, 3.0])
     tall = [(_blade_clump(rng, 28 if FIN else 16, (0.2, 0.42), mat_blade, "NearA"), 0.8), (_blade_clump(rng, 24 if FIN else 14, (0.12, 0.3), mat_blade, "NearB"), 0.8)]
-    scan_d += tall
+    n_tall = [o for o, _ in tall]
     sg = M()   # near seed heads: stems ending in a spiky spike (ribbons)
     for _ in range(7):
         ph, d = rng.uniform(0, 6.28), rng.uniform(0, 6.28); h = rng.uniform(0.38, 0.62); dv = np.array([math.cos(d), math.sin(d), 0])
@@ -626,7 +633,7 @@ def apply(B, room, el, az):
     near = [o for o, _ in scan_d] + [o for o, _ in scan_g] + [sg.obj("NearSeed", mat_seedg)]
     nbase = np.array([k for _, k in scan_d] + [k for _, k in scan_g] + [1.0])
     n_dry, n_gre = list(range(len(scan_d))), list(range(len(scan_d), len(scan_d) + len(scan_g)))
-    mid = [cards("MidA", mats_card[0], 0.4, 0.62, 2), cards("MidB", mats_card[1], 0.4, 0.5, 2), cards("MidG", mats_card[3], 0.4, 0.4, 2)] + [cards(f"MidSeed{i}", m_, 0.4, 0.85, 2) for i, m_ in enumerate(mat_seeds)]
+    mid = [cards("MidA", mats_card[0], 0.4, 0.42, 2), cards("MidB", mats_card[1], 0.4, 0.34, 2), cards("MidG", mats_card[3], 0.4, 0.3, 2)] + [cards(f"MidSeed{i}", m_, 0.4, 0.6, 2) for i, m_ in enumerate(mat_seeds)]
     far = [cards("FarA", mats_card[2], 1.0, 0.55, 2), cards("FarB", mats_card[2], 0.8, 0.45, 2), cards("FarG", mats_card[3], 0.8, 0.4, 2)] + [cards(f"FarSeed{i}", m_, 0.7, 0.8, 2) for i, m_ in enumerate(mat_seeds)]
 
     # ---- scatter points
@@ -672,9 +679,16 @@ def apply(B, room, el, az):
         instancer(B, room, name, protos, idx.astype(np.int32), pos, rot, scl)
         return n
     K, UN, UM = (2.5, 22.0, 40.0) if FIN else (1.0, 9.0, 26.0)   # density factor; near / mid LOD boundaries (m)
-    n_near = grass_set("MeadowNear", near, sample(int(9000 * K * UN / 9), 0.3, UN, -26, 20, meadow_density), 0.8, 1.35, 0.0, 0.07, n_dry, n_gre, [len(near) - 1], nbase)
-    n_mid = grass_set("MeadowMid", mid, sample(int(26000 * K * (UM - UN) / 17), UN, UM, -34, 34, meadow_density), 0.8, 1.4, 0.0, 0.07, [0, 1], [2], [3, 4, 5, 6])
-    n_far = grass_set("MeadowFar", far, sample(int(52000 * K * (76 - UM) / 36), UM, 76.0, -58, 58, meadow_density), 0.9, 1.5, 0.5, 0.06, [0, 1], [2], [3, 4, 5, 6])
+    fr = sample(1500, 0.5, 14, -22, 18, lambda u, v: np.clip(B_yard(u, v) * (1 - B_yard(u, v)) * 4, 0, 1))   # weeds along the yard fringe
+    wd = [i for i in n_gre if i >= len(scan_g) - 2 + len(scan_d)]
+    n_near = grass_set("MeadowNear", near, sample(int(9000 * K * UN / 9), 0.3, UN, -26, 20, meadow_density), 0.8, 1.35, 0.0, 0.025, n_dry, n_gre, [len(near) - 1], nbase)
+    n_mid = grass_set("MeadowMid", mid, sample(int(26000 * K * (UM - UN) / 17), UN, UM, -34, 34, meadow_density), 0.8, 1.4, 0.0, 0.03, [0, 1], [2], [3, 4, 5, 6])
+    n_far = grass_set("MeadowFar", far, sample(int(52000 * K * (76 - UM) / 36), UM, 76.0, -58, 58, meadow_density), 0.9, 1.5, 0.5, 0.03, [0, 1], [2], [3, 4, 5, 6])
+    tl = np.concatenate([sample(900, 10.5, 15.0, -25, -2.5, lambda u, v: np.where(np.abs(u - 12.5) < 2.2, 1.0, 0.0) * meadow_density(u, v) * 2.5),   # along the wall
+                         sample(1200, 14, UN + 6, -34, 34, lambda u, v: np.clip((np.abs(v) - 22) / 8.0, 0, 1) * meadow_density(u, v) * 2.0)])   # field edge
+    pos, rot, scl, _ = place(tl, 1, 0.8, 1.3, 0.0)
+    instancer(B, room, "MeadowTall", n_tall + [near[-1]], rng.choice([0, 1, 2, 2], len(tl)).astype(np.int32), pos, rot, scl)
+    grass_set("MeadowYardWeeds", near, fr, 0.9, 1.5, 0.0, 0.0, n_dry, wd, [len(near) - 1], nbase)
     pu = sample(int(5000 * K * UN / 9), 0.3, UN, -26, 20, meadow_density)
     grass_set("MeadowUnder", near, pu, 0.55, 0.9, 0.0, 0.0, n_dry[-2:], n_gre, [len(near) - 1], nbase)   # dense short green + dead straw underneath
     grass_set("MeadowUnderMid", mid, sample(int(12000 * K * (UM - UN) / 17), UN, UM, -34, 34, meadow_density), 0.5, 0.8, 0.0, 0.0, [0], [2], [3])
@@ -768,13 +782,13 @@ def apply(B, room, el, az):
     sp = []
     for _ in range(4):
         n, mm = 12, 8
-        e = 0.42; verts, faces = [], []
+        e = 0.62; verts, faces = [], []
         sg_ = lambda a, ex: np.sign(math.cos(a)) * abs(math.cos(a)) ** ex
         ss_ = lambda a, ex: np.sign(math.sin(a)) * abs(math.sin(a)) ** ex
         for i in range(mm + 1):
             psi = -math.pi / 2 + math.pi * i / mm
             for j in range(n):
-                t_ = 2 * math.pi * j / n; jit = 1 + rng.normal(0, 0.05)
+                t_ = 2 * math.pi * j / n; jit = 1 + rng.normal(0, 0.11)
                 verts.append((0.5 * sg_(psi, e) * sg_(t_, e) * jit, 0.5 * sg_(psi, e) * ss_(t_, e) * jit, 0.5 * ss_(psi, e) * (1 + rng.normal(0, 0.04))))
         faces = [(i * n + j, i * n + (j + 1) % n, (i + 1) * n + (j + 1) % n, (i + 1) * n + j) for i in range(mm) for j in range(n)]
         sp.append(bpy.data.objects.new("Stone", B.mesh_from("Stone", verts, faces, smooth=True)))
@@ -788,7 +802,7 @@ def apply(B, room, el, az):
             vc = v + ln / 2
             if vc < -3.4:
                 zg = float(th(wall_u, vc))
-                pos.append((X0 - wall_u + rng.normal(0, 0.02), vc, zg - 0.08 + course * 0.19 + ht / 2)); rot.append((0, 0, rng.normal(0, 0.06))); scl.append((dp, ln * 1.03, ht * 1.1))
+                pos.append((X0 - wall_u + rng.normal(0, 0.02), vc, zg - 0.08 + course * 0.19 + ht / 2)); rot.append((rng.normal(0, 0.08), rng.normal(0, 0.08), rng.normal(0, 0.14))); scl.append((dp, ln * 0.93, ht * 1.0))
             v += ln * 0.97
     nst = len(pos)
     if FIN:
