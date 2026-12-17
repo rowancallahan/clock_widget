@@ -31,21 +31,21 @@ ASPECT = 2880 / 1864       # 15-inch MacBook Air screen (2880 x 1864): render as
 def _res_h(w):            # render height for width w at ASPECT
     return int(round(w / ASPECT))
 if HEADON2:   # along the 3.8 m wall: clock | 0.20 | window 1.30 | desk + board; window kept at the same 0.20 gap from the clock
-    WIN_Y0, WIN_Y1, SILL, WIN_TOP = -1.02, 0.28, 0.85, 2.25
+    WIN_Y0, WIN_Y1, SILL, WIN_TOP = -1.04, 0.38, 0.75, 2.25
 elif HEADON:   # main window along local y: 1.30 wide x 1.40 high, sill top 0.85 (head 2.25)
     WIN_Y0, WIN_Y1, SILL, WIN_TOP = -0.95, 0.35, 0.85, 2.25
 else:        # 1.5 wide x 1.5 high, sill top 0.85
     WIN_Y0, WIN_Y1, SILL, WIN_TOP = -0.85, 0.65, 0.85, 2.35
 WIN2_TOP = 2.35            # south window head (unchanged by LAYOUT)
 SHELF_PITCH, SHELF_T, SHELF_D = 0.33, 0.03, 0.30   # library bookcase: board pitch, board thickness, depth
-WIN2_X0, WIN2_X1 = (0.0, 0.85) if HEADON2 else (0.1, 1.6)   # second window on the left (south) wall, behind/left of the camera
+WIN2_X0, WIN2_X1 = (-0.42, 0.43) if HEADON2 else (0.1, 1.6)   # second window on the left (south) wall, behind/left of the camera
 PAN = 0.03                 # panelling build-up from the wall surface (furniture stands off this surface)
 CAM_BASE_INSET = 0.43      # base standing spot: this far from both walls of the SE corner (m)
 CAM_FWD = 1.4              # wanted walk toward the clock from the base spot (about 2 steps); reduced if the framing needs it
 CAM_YAW0, CAM_PITCH0 = 26.0, 6.0   # deg: base look (yaw from -X towards +Y, pitch down)
-CAM_POSE_DEFAULT = (1.62, -0.5, 1.40, 6.0, 0.0, 76.0) if HEADON2 else (-0.379, -1.583, 1.55, 45.36, 1.82, 88.0)   # room x, y, eye z, yaw, pitch(down), hfov
+CAM_POSE_DEFAULT = (1.62, -0.5, 1.40, 6.0, 0.0, 82.0) if HEADON2 else (-0.379, -1.583, 1.55, 45.36, 1.82, 88.0)   # room x, y, eye z, yaw, pitch(down), hfov
 EYE_Z = 1.62               # standing adult eye height (DIMENSIONS.md)
-HFOV_MIN, HFOV_MAX, PITCH_MAX = 65.0, 80.0, 8.0   # horizontal field of view limits (deg), max look-down (deg)
+HFOV_MIN, HFOV_MAX, PITCH_MAX = 65.0, 84.0, 8.0   # horizontal field of view limits (deg), max look-down (deg)
 CLOCK_Y = -1.52 if HEADON2 else -1.45            # clock centre along the window wall (left of the window)
 DOX, DOY = -(RX / 2 - 1.8), RY / 2 - 2.1   # shift of the desk-top props authored for the old 3.6 x 4.2 room
 RUG_W, RUG_D = 2.0, 3.0    # rug footprint (x, y), DIMENSIONS.md
@@ -972,7 +972,7 @@ def assert_dimensions(room):
         ("Paper Letter", "Paper_0", (0.279, 0.216), None), ("Vase", "Vase_*", (0.10,), 0.25),
         ("Cork board + frame", "CorkBoard,BoardFrame_*", (1.20, 0.03), 0.90), ("Note sheet 0", "Note_0", (0.279, 0.216), None),
         ("Note sheet 1", "Note_1", (0.279, 0.216), None),
-        *((("Bookcase under window", "BkUnder_*", (1.30, 0.30), 2 * SHELF_PITCH + SHELF_T),
+        *((("Bookcase under window", "BkUnder_*", (round(WIN_Y1 - WIN_Y0, 2), 0.30), 2 * SHELF_PITCH + SHELF_T),
            *(() if HEADON2 else (("Bookcase tall", "BkTall_*", (0.75, 0.30), 6 * SHELF_PITCH + SHELF_T),))) if HEADON else (("Low shelf", "LowShelf", (1.20, 0.30), 0.55),)),
         ("Rug", "Rug", (RUG_D, RUG_W), 0.01)]
     for label, pats, foot, hh_ in SPEC:
