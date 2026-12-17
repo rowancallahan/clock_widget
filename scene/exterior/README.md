@@ -6,24 +6,28 @@ One file per component, each with `apply(B, room, el, az)`:
 A module may delete or replace built-in objects; say so in its docstring.
 Order matters: ground/terrain first, then vegetation, then distant features.
 
-## vineyard.py (`--ext vineyard`, `EXT_QUALITY=final` for the heavy setting)
-Procedural Guyot vineyards (parcels follow contours, hedge / leaf / berry / post / wire / rose geometry, LOD by distance).
-Assets, fetched at build time into `scene/cache/acg/` (not committed):
-| Asset | Use | Licence |
-|---|---|---|
-| ambientCG `Grass004` (2K preview, 8K final): https://ambientcg.com/a/Grass004 | alley lawn colour and normals | CC0 |
-| ambientCG `Ground109` (2K preview, 8K final): https://ambientcg.com/a/Ground109 | clay soil with stones under the vines and in the wheel tracks | CC0 |
-Everything else (leaf shape and veins, bunches, berries, posts, wires, roses) is procedural. Poly Haven has no vine, grape or vine-leaf asset; no Objaverse model was used (no per-object licence check done).
+## settlements.py (`--ext settlements`, `EXT_QUALITY=preview|final`)
+Village (needs `--ext hills` first; ground is `hills.terrain_height`), cascine, contour-following roads with retaining walls, pilone, poles. Facades: shutters, balconies, chimneys, aerials, laundry. Walls, roofs and brick are photo textures multiplied into the vertex colours; geometry is
+displaced by smooth position noise (out-of-plumb walls, wavy eaves), roof ridges sag, coppi rows are separate bumped strips.
+Roads, windows, glass and the ridge-mound ground colours are procedural (no good CC0 asset fits at 2 km).
+`EXT_QUALITY=final`: 0.4 m coppi rows, 18-segment ridges, full detail on every cascina, 4k textures + displacement maps,
+true displacement on the ridge mound with a 2x finer grid, 40 ciabot, 3x cypresses.
 
-### Reference photos (NOT yet matched)
-These Wikimedia Commons file pages were found by category listing. Their image hosts (`upload.wikimedia.org`, `thumb.wikimedia.org`) are blocked from the build sandbox, so none was downloaded or viewed: canopy density, leaf colour, post colour and the 100 m / 500 m / 2 km row look have not been checked against them, and `ext_vineyard_vs_ref.png` does not exist. Licences are on each page.
-- https://commons.wikimedia.org/wiki/File:Barbaresco_vineyard.jpg
-- https://commons.wikimedia.org/wiki/File:Barolo_-_view_from_La_Morra_in_Piemonte,_Italy.jpg
-- https://commons.wikimedia.org/wiki/File:Bricco_del_viole_vigna_pinot_vineyard_GD_Vajra_nebbiolo_planted_1931.jpg
-- https://commons.wikimedia.org/wiki/File:Carema_Vigneti_01.JPG
-- https://commons.wikimedia.org/wiki/File:Carema_Vigneti_02.JPG
-- https://commons.wikimedia.org/wiki/File:Elvio_cogno_ravera_michet_block_planted_1961_nebbiolo.jpg
-- https://commons.wikimedia.org/wiki/File:Early_morning_fog_in_Nebbiolo_vineyard.jpg
-- https://commons.wikimedia.org/wiki/File:Belvedere_di_La_Morra.jpg
-- https://commons.wikimedia.org/wiki/File:Langhe_La_Morra_1.jpg
-- https://commons.wikimedia.org/wiki/File:Langhe_da_Novello.jpg
+| Asset | Source | Licence | Used for |
+|---|---|---|---|
+| plastered_wall_02 | Poly Haven | CC0 | house, church, castle walls |
+| roof_tiles | Poly Haven | CC0 | coppi roofs |
+| red_brick | Poly Haven | CC0 | bell tower, barn walls and pillars |
+## hills.py (`--ext hills`)
+Landform, far layers, Alps. See its docstring for what it replaces. `EXT_QUALITY=final` (default `preview`): 2.5x denser mesh (0.04 deg columns, half radial step), 4k scans, 3x micro-relief amplitude, true Cycles displacement (material displacement BOTH). Preview stays under 3 min on CPU.
+Assets: DEM from AWS Terrain Tiles (public dataset, mixed open sources incl. SRTM/EU-DEM; attribution per https://github.com/tilezen/joerd/blob/master/docs/attribution.md). Ground photo scans from Poly Haven, CC0: `aerial_grass_rock` (meadow/fields), `forest_floor` (woods). No satellite colour is draped yet: Sentinel-2 reachability on *.amazonaws.com was not tested.
+## sky.py (`--ext sky`)
+- `SKY_MODE=proc` (default: Nishita + procedural gradient/clouds) or `hdri` (optional photo sky for the evening, grey-pink in practice). `EXT_QUALITY=preview|final`: final downloads the largest HDRI (16-24k), uses 7 haze layers, volume step rate 0.5, 1024 steps.
+- HDRIs (Poly Haven, **CC0**, downloaded on first use into `scene/cache/hdri/`, not committed): `kloppenheim_06` (sunset altocumulus; 8k preview, 16k final) for the evening (`cloud_layers` was tried for 15:00 but looked grey; 15:00 uses the Nishita sky). Rotated/tilted so the HDRI's sun lands on the Sun lamp; its own sun is clamped and replaced by our orange limb-darkened disc; room lighting still uses the approved Nishita sky.
+- Interface for other modules: `sky.SKY` dict (`sun_dir`, `sun_color`, `horizon_rgb`, `mode`, `world`), filled by build_sky. Clouds in the world shader are off in hdri mode; the clouds agent can add geometry/volumes in front of it.
+- Lighting: the approved interior Sun is kept for the room only (light linking, collection `IntLit`). A second, ~2.5x stronger deep-orange `SunExt` (transmittance at airmass ~9) lights the exterior (`ExtLit`: objects by name prefix or lying beyond the window wall; override strength with `SUN_EXT`). Long raking shadows come from this. Haze begins 2.5 km out (`NEAR_CLEAR`), so the near field is clear.
+- Not done: real sunset photo comparison (`ext_sky_vs_ref.png`): Openverse image hosts (flickr) are blocked by the proxy and Wikimedia Commons rate-limits (429).
+- Update: procedural sky clouds are off by default (`SKY_CLOUDS=1` re-enables; the cloud agents own clouds). Sun disc is a real 0.53 deg disc (radiance 60) that clips white with an orange aureole. `SunExt` ~2500 K, `SkyFillExt` (blue, exterior-only) fills shade, haze has its own unshadowed sun copy (`SunFog`). A faint vertical band near x=210 in the 20:30 close-up is not yet explained.
+
+## Merged stack (scene-layout)
+Order matters: `--ext sky,vineyard,hills,settlements,meadow` (sky first; vineyard before hills). Needs pyproj + rasterio for the hills Sentinel drape.

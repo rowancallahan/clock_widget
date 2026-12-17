@@ -6,3 +6,5 @@ scene/out/*.blend
 scene/out/*.blend1
 scene/out/*.png
 __pycache__/
+scene/previews/*.blend
+scene/previews/*.blend1
