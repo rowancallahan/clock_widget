@@ -21,14 +21,16 @@ import fetch  # noqa: E402
 
 ROOM_ROT = 55.0            # deg: local -X wall normal -> azimuth 285 (west window: afternoon sun, sunset)
 WALL_AZ = 285.0   # main window facing; --facing overrides (ROOM_ROT = WALL_AZ - 230)
-RX, RY, H = 4.5, 5.0, 3.0  # room: depth (x), width along window wall (y), height
+RX, RY, H = 3.6, 4.2, 2.7  # room (DIMENSIONS.md): depth (x), width along the window wall (y), ceiling height
 WALL_T = 0.3
-WIN_Y0, WIN_Y1, SILL, WIN_TOP = 0.15, 2.25, 0.85, 2.5   # window along local y (2.55 wide, 1.8 high)
-WIN2_X0, WIN2_X1 = -0.9, 1.3   # second window on the left (south) wall, local x range: nearer the camera than the clock, out of frame
-PAN = 0.06                 # panelling build-up from the wall surface
-CAM_POS = (0.6, 0.45, 1.5)
-CAM_YAW = 8.0              # deg clockwise from above, from straight-at-the-window-wall
-LENS = 22.0
+WIN_Y0, WIN_Y1, SILL, WIN_TOP = -0.85, 0.65, 0.85, 2.35   # main window along local y: 1.5 wide x 1.5 high, sill top 0.85
+WIN2_X0, WIN2_X1 = -0.9, 0.6   # second window on the left (south) wall, behind/left of the camera
+PAN = 0.03                 # panelling build-up from the wall surface (furniture stands off this surface)
+CAM_POS = (1.37, -1.67, 1.62)   # eye height 1.62 m, 0.43 m from both walls of the SE corner (0.61 m on the diagonal)
+CAM_YAW = 26.0             # deg from -X (window wall direction) towards +Y
+CAM_PITCH = 6.0           # deg looking down
+HFOV = 82.0                # horizontal field of view, deg
+LENS = 18.0 / math.tan(math.radians(HFOV / 2))
 A = {}  # args
 
 
@@ -94,29 +96,36 @@ def rod(name, p0, p1, r, mat, parent, seg=12):
 
 
 def desk_lamp(parent, loc, rotz, el):
-    """Clean two-segment articulated desk lamp (replaces the rigged asset, whose arm vanished): ~0.55 m tall."""
+    """Clean articulated desk lamp: base 0.18 across, 0.50 tall, shade over the base. Scaled to those exact sizes."""
     import bmesh
     paint = plain("LampPaint", (0.75, 0.22, 0.05), 0.35, metal=0.3)
     steel = brass_mat()
     e = new_obj("DeskLamp", None, parent, loc, (0, 0, rotz))
-    cyl("LampBase", (0, 0, 0.012), 0.085, 0.024, paint, e, seg=32)
-    cyl("LampBaseTop", (0, 0, 0.03), 0.03, 0.02, steel, e, seg=16)
-    p1, p2, p3 = (0, 0, 0.04), (0.11, 0, 0.30), (0.27, 0, 0.47)
-    for i, (a, b) in enumerate(((p1, p2), (p2, p3))):
-        rod(f"LampArm{i}", a, b, 0.006, paint, e)
-        d = (Vector(b) - Vector(a)); n = Vector((0, 1, 0)).cross(d).normalized() * 0.012
-        rod(f"LampArmB{i}", Vector(a) + n, Vector(b) + n, 0.003, steel, e, seg=8)   # parallelogram bar
+    cyl("DeskLampBase", (0, 0, 0.012), 0.09, 0.024, paint, e, seg=32)
+    cyl("DeskLampBaseTop", (0, 0, 0.03), 0.03, 0.02, steel, e, seg=16)
+    p1, p2, p3 = (0, 0, 0.04), (-0.03, 0, 0.26), (0.0, 0, 0.42)
+    for i, (a_, b_) in enumerate(((p1, p2), (p2, p3))):
+        rod(f"DeskLampArm{i}", a_, b_, 0.006, paint, e)
+        d = (Vector(b_) - Vector(a_)); n = Vector((0, 1, 0)).cross(d).normalized() * 0.012
+        rod(f"DeskLampArmB{i}", Vector(a_) + n, Vector(b_) + n, 0.003, steel, e, seg=8)
     for i, p in enumerate((p1, p2, p3)):
-        o = cyl(f"LampJoint{i}", p, 0.014, 0.03, steel, e, rot=(math.radians(90), 0, 0), seg=16)
+        cyl(f"DeskLampJoint{i}", p, 0.014, 0.03, steel, e, rot=(math.radians(90), 0, 0), seg=16)
     bm = bmesh.new()
-    bmesh.ops.create_cone(bm, cap_ends=False, segments=32, radius1=0.075, radius2=0.025, depth=0.11)
-    me = bpy.data.meshes.new("LampShade"); bm.to_mesh(me); bm.free()
-    sh = new_obj("LampShade", me, e, (p3[0] + 0.028, 0, p3[2] - 0.021), (0, math.radians(-53), 0))
+    bmesh.ops.create_cone(bm, cap_ends=False, segments=32, radius1=0.07, radius2=0.025, depth=0.10)
+    me = bpy.data.meshes.new("DeskLampShade"); bm.to_mesh(me); bm.free()
+    sh = new_obj("DeskLampShade", me, e, (p3[0] + 0.02, 0, p3[2] - 0.005), (0, math.radians(-35), 0))
     for p_ in me.polygons:
         p_.use_smooth = True
     sh.data.materials.append(paint)
     bulb = plain("LampBulb", (1.0, 0.85, 0.6), 0.3, emit=(3.0 if el < 8 else 0.0))
-    bo = cyl("LampBulb", (p3[0] + 0.048, 0, p3[2] - 0.036), 0.022, 0.05, bulb, e, rot=(0, math.radians(-53), 0), seg=12)
+    cyl("DeskLampBulb", (p3[0] + 0.045, 0, p3[2] - 0.045), 0.02, 0.05, bulb, e, rot=(0, math.radians(-35), 0), seg=12)
+    # exact overall size from the children's local boxes
+    pts = [c.matrix_basis @ Vector(cc) for c in e.children for cc in c.bound_box]
+    lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+    hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    e.scale = (min(1.0, 0.18 / (hi.x - lo.x)), 0.18 / (hi.y - lo.y), 0.50 / (hi.z - lo.z))
+    cxl = (lo.x + hi.x) / 2
+    e.location = (loc[0] - cxl * e.scale[0], loc[1], loc[2] - lo.z * e.scale[2])
     return e
 
 
@@ -325,7 +334,7 @@ def glass_mat(name, uaxis):
     smudge = rng_(nz.outputs["Fac"], 0.42, 0.7, 0.0, 1.0)
     base = mth("ADD", mth("ADD", mth("MULTIPLY", bottom, 0.45), edges), mth("MULTIPLY", corner, 0.5))
     fac = mth("ADD", mth("MULTIPLY", mth("ADD", base, 0.15), mth("ADD", 0.35, mth("MULTIPLY", smudge, 0.65))), 0.03, clamp=True)
-    fac = mth("MULTIPLY", fac, 0.5, clamp=True)
+    fac = mth("MULTIPLY", fac, 0.3, clamp=True)
     mx = nt.nodes.new("ShaderNodeMixShader")
     nt.links.new(fac, mx.inputs[0]); nt.links.new(gl.outputs[0], mx.inputs[1]); nt.links.new(dd.outputs[0], mx.inputs[2])
     nt.links.new(mx.outputs[0], out.inputs["Surface"])
@@ -350,8 +359,8 @@ def rug_mat():
     nt.links.new(tc.outputs["Object"], sp.inputs[0])
     ax = nt.nodes.new("ShaderNodeMath"); ax.operation = "ABSOLUTE"
     ay = nt.nodes.new("ShaderNodeMath"); ay.operation = "ABSOLUTE"
-    sx = nt.nodes.new("ShaderNodeMath"); sx.operation = "DIVIDE"; sx.inputs[1].default_value = 1.5
-    sy = nt.nodes.new("ShaderNodeMath"); sy.operation = "DIVIDE"; sy.inputs[1].default_value = 1.0
+    sx = nt.nodes.new("ShaderNodeMath"); sx.operation = "DIVIDE"; sx.inputs[1].default_value = 1.0
+    sy = nt.nodes.new("ShaderNodeMath"); sy.operation = "DIVIDE"; sy.inputs[1].default_value = 1.5
     mx = nt.nodes.new("ShaderNodeMath"); mx.operation = "MAXIMUM"
     nt.links.new(sp.outputs[0], ax.inputs[0]); nt.links.new(sp.outputs[1], ay.inputs[0])
     nt.links.new(ax.outputs[0], sx.inputs[0]); nt.links.new(ay.outputs[0], sy.inputs[0])
@@ -365,8 +374,8 @@ def rug_mat():
     for p, c in cols[1:]:
         e = ramp.color_ramp.elements.new(p); e.color = (*c, 1)
     nt.links.new(mx.outputs[0], ramp.inputs[0])
-    ck = nt.nodes.new("ShaderNodeTexChecker"); ck.inputs["Scale"].default_value = 24
-    ck.inputs["Color1"].default_value = (1, 1, 1, 1); ck.inputs["Color2"].default_value = (0.8, 0.8, 0.8, 1)
+    ck = nt.nodes.new("ShaderNodeTexChecker"); ck.inputs["Scale"].default_value = 90
+    ck.inputs["Color1"].default_value = (1, 1, 1, 1); ck.inputs["Color2"].default_value = (0.93, 0.93, 0.93, 1)
     nt.links.new(tc.outputs["Object"], ck.inputs["Vector"])
     mu = nt.nodes.new("ShaderNodeMix"); mu.data_type, mu.blend_type = "RGBA", "MULTIPLY"; mu.inputs[0].default_value = 1
     nt.links.new(ramp.outputs[0], mu.inputs[6]); nt.links.new(ck.outputs["Color"], mu.inputs[7])
@@ -442,12 +451,13 @@ def cut(t0, t1, z0, z1, op):
 def build_room(room, mats):
     rj = random.Random(3)
     hx, hy = RX / 2, RY / 2
-    box("Floor", (0, 0, -0.05), (RX, RY, 0.1), mats["floor"], room)
-    box("Ceiling", (0, 0, H + 0.05), (RX, RY, 0.1), mats["ceiling"], room)
+    for nm_, zz in (("Floor", 0.0), ("Ceiling", H)):   # zero-thickness planes so floor..ceiling measures exactly H
+        pl_ = new_obj(nm_, mesh_from(nm_, [(-hx, -hy, zz), (hx, -hy, zz), (hx, hy, zz), (-hx, hy, zz)], [(0, 1, 2, 3)]), room)
+        pl_.data.materials.append(mats["floor"] if nm_ == "Floor" else mats["ceiling"])
     # coffered ceiling: crossing beams
-    for i, x in enumerate((-1.5, 0.0, 1.5)):
+    for i, x in enumerate((-1.2, 0.0, 1.2)):
         box(f"Beam_x{i}", (x, 0, H - 0.06), (0.16, RY, 0.12), mats["rail"], room)
-    for i, y in enumerate((-1.6, -0.55 * 0 + 0.0, 1.6)):
+    for i, y in enumerate((-1.4, 0.0, 1.4)):
         box(f"Beam_y{i}", (0, y, H - 0.06), (RX, 0.16, 0.12), mats["rail"], room)
     # plaster shell (window opening in the west wall)
     win = (WIN_Y0, WIN_Y1, SILL, WIN_TOP)
@@ -463,25 +473,26 @@ def build_room(room, mats):
     for k, w in walls.items():
         op = win if k == "W" else (win2 if k == "S" else None)
         L = 2 * w.half
-        # backing slab, floor to 2.65
-        for i, (t0, t1, z0, z1) in enumerate(cut(-w.half, w.half, 0, 2.65, op)):
-            w.box(f"PanSlab_{k}{i}", t0, t1, z0, z1, 0, 0.03, mats["panel"], room)
-        # traditional layout: moulded skirting, thin chair rail, narrow stiles, tall raised panels in two tiers
+        # backing slab up to the top rail
+        for i, (t0, t1, z0, z1) in enumerate(cut(-w.half, w.half, 0, 2.5, op)):
+            w.box(f"PanSlab_{k}{i}", t0, t1, z0, z1, 0, 0.012, mats["panel"], room)
+        # traditional layout: moulded skirting (0.15), dado rail at 0.90, stiles 0.10, tall raised panels 0.45-0.60 wide, two tiers
         vm = mats["rail_vx"] if w.axis == "x" else mats["rail_vy"]
-        for rn, (z0, z1, dep) in {"skirt": (0, 0.14, 0.04), "skirtcap": (0.14, 0.165, 0.052), "chair": (0.94, 0.985, 0.05),
-                                  "chaircap": (0.985, 1.01, 0.062), "top": (2.55, 2.65, 0.06)}.items():
+        for rn, (z0, z1, dep) in {"skirt": (0, 0.15, 0.022), "skirtcap": (0.15, 0.17, 0.03), "chair": (0.875, 0.915, 0.024),
+                                  "chaircap": (0.915, 0.93, 0.03), "top": (2.42, 2.5, 0.03)}.items():
             for i, (t0, t1, a, b) in enumerate(cut(-w.half, w.half, z0, z1, op)):
-                bev(w.box(f"Rail_{k}_{rn}{i}", t0, t1, a, b, 0, dep, mats["rail"], room), 0.006, 2)
-        n = max(3, round(L / 0.62))
-        sw = 0.075
+                bev(w.box(f"Rail_{k}_{rn}{i}", t0, t1, a, b, 0, dep, mats["rail"], room), 0.004, 2)
+        n = max(3, round(L / 0.6))
+        sw = 0.10
+        zones = ((0.17, 0.875), (0.93, 2.42))
         for j in range(n + 1):
             t = -w.half + j * L / n
-            for zi, (z0, z1) in enumerate(((0.165, 0.94), (1.01, 2.55))):
+            for zi, (z0, z1) in enumerate(zones):
                 for i, (t0, t1, a, b) in enumerate(cut(t - sw / 2, t + sw / 2, z0, z1, op)):
-                    bev(w.box(f"Stile_{k}{j}_{zi}{i}", max(t0, -w.half), min(t1, w.half), a, b, 0, 0.045, vm, room), 0.005, 2)
+                    bev(w.box(f"Stile_{k}{j}_{zi}{i}", max(t0, -w.half), min(t1, w.half), a, b, 0, 0.022, vm, room), 0.004, 2)
         for j in range(n):
             ta, tb = -w.half + j * L / n + sw / 2, -w.half + (j + 1) * L / n - sw / 2
-            for zi, (z0, z1) in enumerate(((0.165, 0.94), (1.01, 2.55))):
+            for zi, (z0, z1) in enumerate(zones):
                 if op and op[1] > ta and op[0] < tb and op[3] > z0 and op[2] < z1:
                     if zi == 0 and op[2] - 0.04 - z0 >= 0.30:
                         z1 = op[2] - 0.04
@@ -489,20 +500,20 @@ def build_room(room, mats):
                         continue
                 if tb - ta < 0.3:
                     continue
-                dj = rj.uniform(-0.002, 0.002)
-                ins, bw = 0.05, 0.022
-                bev(w.box(f"PanRaised_{k}{j}_{zi}", ta + ins, tb - ins, z0 + ins, z1 - ins, 0, 0.05 + dj, vm, room), 0.012, 3)
+                dj = rj.uniform(-0.001, 0.001)
+                ins, bw = 0.045, 0.02
+                bev(w.box(f"PanRaised_{k}{j}_{zi}", ta + ins, tb - ins, z0 + ins, z1 - ins, 0, 0.028 + dj, vm, room), 0.008, 3)
                 for nm_, (t0, t1, a, b) in {"l": (ta, ta + bw, z0, z1), "r": (tb - bw, tb, z0, z1),
                                             "b": (ta + bw, tb - bw, z0, z0 + bw), "t": (ta + bw, tb - bw, z1 - bw, z1)}.items():
-                    bev(w.box(f"PanBead_{k}{j}_{zi}{nm_}", t0, t1, a, b, 0, 0.042 + dj, mats["rail"], room), 0.006, 2)
+                    bev(w.box(f"PanBead_{k}{j}_{zi}{nm_}", t0, t1, a, b, 0, 0.02 + dj, mats["rail"], room), 0.004, 2)
         # cornice (stepped)
-        for ci, (z0, z1, dep) in enumerate(((2.65, 2.78, 0.10), (2.78, 2.9, 0.17), (2.9, 3.0, 0.25))):
+        for ci, (z0, z1, dep) in enumerate(((2.5, 2.58, 0.06), (2.58, 2.65, 0.10), (2.65, 2.7, 0.14))):
             w.box(f"Cornice_{k}{ci}", -w.half, w.half, z0, z1, 0, dep, mats["rail"], room)
     # window frame + mullions (no glass in draft)
     f, wm = 0.07, mats["frame"]
     cy, wl = (WIN_Y0 + WIN_Y1) / 2, WIN_Y1 - WIN_Y0
     zc = (SILL + WIN_TOP) / 2
-    box("Win_Sill", (-hx + 0.05, cy, SILL - 0.02), (0.30, wl + 0.2, 0.04), wm, room)
+    box("Win_Sill", (-hx + 0.01, cy, SILL - 0.015), (0.22, 1.6, 0.03), wm, room)
     box("Win_Top", (-hx - 0.04, cy, WIN_TOP - f / 2), (0.1, wl, f), wm, room)
     box("Win_L", (-hx - 0.04, WIN_Y0 + f / 2, zc), (0.1, f, WIN_TOP - SILL), wm, room)
     box("Win_R", (-hx - 0.04, WIN_Y1 - f / 2, zc), (0.1, f, WIN_TOP - SILL), wm, room)
@@ -516,7 +527,7 @@ def build_room(room, mats):
     # second window, south (left) wall (same frame and glass; own portal light is made in build_sky)
     cx2, wl2 = (WIN2_X0 + WIN2_X1) / 2, WIN2_X1 - WIN2_X0
     yw = -hy - 0.04
-    box("Win2_Sill", (cx2, -hy + 0.05, SILL - 0.02), (wl2 + 0.2, 0.30, 0.04), wm, room)
+    box("Win2_Sill", (cx2, -hy + 0.01, SILL - 0.015), (1.6, 0.22, 0.03), wm, room)
     box("Win2_Top", (cx2, yw, WIN_TOP - f / 2), (wl2, 0.1, f), wm, room)
     box("Win2_L", (WIN2_X0 + f / 2, yw, zc), (f, 0.1, WIN_TOP - SILL), wm, room)
     box("Win2_R", (WIN2_X1 - f / 2, yw, zc), (f, 0.1, WIN_TOP - SILL), wm, room)
@@ -575,44 +586,43 @@ def fill_bookcase(e, shelf_blend, books, rnd, tops, flat_prob=0.12):
             x += w + 0.002
 
 
-def desk_props(room, dcx, dy, zt):
-    """Pencils, a pen and a small closed notebook (own RNG: leaves the layout stream untouched)."""
-    r2 = random.Random(99)
+def desk_props(room, zt):
+    """Pencils, a pen in a cup, a black pen and a closed A5 notebook (own RNG: leaves the layout stream untouched)."""
     wood = plain("PencilYellow", (0.85, 0.62, 0.08), 0.4)
     tipm = plain("PencilWood", (0.75, 0.55, 0.35), 0.8)
     lead = plain("PencilLead", (0.03, 0.03, 0.03), 0.5)
     eras = plain("PencilEraser", (0.8, 0.45, 0.45), 0.8)
     ferr = brass_mat()
     L = 0.175
+    import bmesh
     def pencil(name, x, y, rz, col=wood):
-        e = new_obj(name, None, room, (x, y, zt + 0.0035), (0, 0, math.radians(rz)))
-        cyl(name + "_body", (0, 0, 0), 0.0035, L, col, e, rot=(0, math.radians(90), 0), seg=6)
-        import bmesh
-        bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, segments=6, radius1=0.0035, radius2=0.0004, depth=0.016)
+        e = new_obj(name, None, room, (x, y, zt + 0.004), (0, 0, math.radians(rz)))
+        cyl(name + "_body", (0, 0, 0), 0.004, L, col, e, rot=(0, math.radians(90), 0), seg=6)
+        bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, segments=6, radius1=0.004, radius2=0.0004, depth=0.016)
         me = bpy.data.meshes.new(name + "_tip"); bm.to_mesh(me); bm.free()
         t = new_obj(name + "_tip", me, e, (L / 2 + 0.008, 0, 0), (0, math.radians(90), 0)); t.data.materials.append(tipm)
         cyl(name + "_lead", (L / 2 + 0.0165, 0, 0), 0.0006, 0.003, lead, e, rot=(0, math.radians(90), 0), seg=6)
-        cyl(name + "_ferr", (-L / 2 - 0.002, 0, 0), 0.0037, 0.006, ferr, e, rot=(0, math.radians(90), 0), seg=8)
-        cyl(name + "_eras", (-L / 2 - 0.007, 0, 0), 0.0033, 0.006, eras, e, rot=(0, math.radians(90), 0), seg=8)
-    pencil("Pencil_0", dcx - 0.02, dy - 0.27, 12)
-    pencil("Pencil_1", dcx + 0.03, dy - 0.255, 28, plain("PencilBlue", (0.1, 0.25, 0.5), 0.4))
-    pencil("Pencil_2", dcx - 0.08, dy - 0.24, -5, plain("PencilRed", (0.6, 0.1, 0.08), 0.4))
-    # a black fountain pen next to them
+        cyl(name + "_ferr", (-L / 2 - 0.002, 0, 0), 0.0042, 0.006, ferr, e, rot=(0, math.radians(90), 0), seg=8)
+        cyl(name + "_eras", (-L / 2 - 0.007, 0, 0), 0.0038, 0.006, eras, e, rot=(0, math.radians(90), 0), seg=8)
+    pencil("Pencil_0", -0.90, 1.44, 10)
+    pencil("Pencil_1", -0.89, 1.47, 22, plain("PencilBlue", (0.1, 0.25, 0.5), 0.4))
+    pencil("Pencil_2", -0.91, 1.41, -6, plain("PencilRed", (0.6, 0.1, 0.08), 0.4))
     pen = plain("PenBlack", (0.02, 0.02, 0.03), 0.25)
-    e = new_obj("Pen_Black", None, room, (dcx + 0.13, dy - 0.2, zt + 0.007), (0, 0, math.radians(-20)))
-    cyl("Pen_body", (0, 0, 0), 0.007, 0.14, pen, e, rot=(0, math.radians(90), 0), seg=16)
-    cyl("Pen_cap", (0.045, 0, 0), 0.0078, 0.05, brass_mat(), e, rot=(0, math.radians(90), 0), seg=16)
-    cyl("Pen_nib", (-0.08, 0, 0), 0.003, 0.02, brass_mat(), e, rot=(0, math.radians(90), 0), seg=8)
-    # small closed notebook (leather cover, cream page block, elastic band)
-    nb = new_obj("Notebook", None, room, (dcx - 0.32, dy - 0.12, zt), (0, 0, math.radians(15)))
-    cov = plain("NotebookCover", (0.07, 0.18, 0.12), 0.55)
+    e = new_obj("PenBlack", None, room, (-0.60, 1.43, zt + 0.0045), (0, 0, math.radians(-20)))
+    cyl("PenBlack_body", (0, 0, 0), 0.0045, 0.14, pen, e, rot=(0, math.radians(90), 0), seg=16)
+    cyl("PenBlack_cap", (0.045, 0, 0), 0.0049, 0.05, brass_mat(), e, rot=(0, math.radians(90), 0), seg=16)
+    # pen standing in a small cup: "Pen" is 0.008 across and 0.14 tall
+    cyl("PenCup", (-1.06, 1.93, zt + 0.045), 0.04, 0.09, plain("PenCupGlaze", (0.15, 0.2, 0.3), 0.3), room, seg=24)
+    cyl("Pen", (-1.06, 1.93, zt + 0.07), 0.004, 0.14, plain("PenGoldBody", (0.7, 0.55, 0.15), 0.3, metal=1.0), room, seg=16)
+    # A5 notebook 0.148 x 0.21 x 0.015
     cov = pbr("NotebookCover", "brown_leather", 1.5, (0.20, 0.60, 0.42), gain=4.0, rough=0.55)
     pag = plain("NotebookPages", (0.85, 0.8, 0.65), 0.9)
-    box("NB_bottom", (0, 0, 0.002), (0.15, 0.21, 0.004), cov, nb)
-    box("NB_top", (0, 0, 0.0158), (0.15, 0.21, 0.004), cov, nb)
-    box("NB_spine", (-0.073, 0, 0.009), (0.006, 0.21, 0.018), cov, nb)
-    box("NB_pages", (0.002, 0, 0.009), (0.142, 0.2, 0.012), pag, nb)
-    box("NB_band", (0.045, 0, 0.0095), (0.012, 0.215, 0.0215), plain("NotebookBand", (0.02, 0.02, 0.02), 0.5), nb)
+    nb = new_obj("Notebook", None, room, (-1.45, 1.55, zt), (0, 0, 0))
+    box("Notebook_bottom", (0, 0, 0.0015), (0.148, 0.21, 0.003), cov, nb)
+    box("Notebook_top", (0, 0, 0.0135), (0.148, 0.21, 0.003), cov, nb)
+    box("Notebook_spine", (-0.071, 0, 0.0075), (0.006, 0.21, 0.015), cov, nb)
+    box("Notebook_pages", (0.002, 0, 0.0075), (0.14, 0.2, 0.009), pag, nb)
+    box("Notebook_band", (0.045, 0, 0.0075), (0.012, 0.21, 0.015), plain("NotebookBand", (0.02, 0.02, 0.02), 0.5), nb)
 
 
 def build_furniture(room, mats):
@@ -620,94 +630,112 @@ def build_furniture(room, mats):
     r2 = random.Random(41)
     hx, hy = RX / 2, RY / 2
     q = A["quality"]
-    # rug with pattern, armchair
-    box("Rug", (0.0, 0.5, 0.006), (3.0, 2.0, 0.012), mats["rug"], room, rotz=math.radians(0))
-    # --- desk on the RIGHT (north) wall, side-on to the camera
-    dx0, dx1 = -2.15, -1.0
-    dy = hy - PAN - 0.37
+    wall_w, wall_n = -hx + PAN, hy - PAN     # panelled wall surfaces (west = window wall, north = desk wall)
+    box("Rug", (0.1, 0.2, 0.005), (2.0, 3.0, 0.01), mats["rug"], room)
+    # --- desk 1.40 x 0.70 x 0.75 against the north (right) wall, 0.02 gap
+    dx0 = wall_w + 0.02
+    dx1 = dx0 + 1.40
+    dy = wall_n - 0.02 - 0.35
     dcx = (dx0 + dx1) / 2
-    box("Desk_Top", (dcx, dy, 0.745), (dx1 - dx0, 0.74, 0.05), mats["desk"], room)
+    box("Desk_Top", (dcx, dy, 0.725), (1.40, 0.70, 0.05), mats["desk"], room)
     for sx, nm in ((dx0 + 0.2, "L"), (dx1 - 0.2, "R")):
-        box(f"Desk_Ped{nm}", (sx, dy, 0.36), (0.4, 0.66, 0.72), mats["desk"], room)
-    box("Desk_Modesty", (dcx, dy + 0.3, 0.45), (dx1 - dx0 - 0.4, 0.03, 0.5), mats["desk"], room)
-    zt = 0.77
+        box(f"Desk_Ped{nm}", (sx, dy, 0.35), (0.4, 0.66, 0.70), mats["desk"], room)
+    box("Desk_Modesty", (dcx, dy + 0.3, 0.45), (1.0, 0.03, 0.5), mats["desk"], room)
+    zt = 0.75
     paper = plain("Paper", (0.9, 0.88, 0.8), 0.9)
-    for i in range(5):
-        box(f"Paper_{i}", (dcx + rnd.uniform(-0.2, 0.2), dy - 0.1 + rnd.uniform(-0.15, 0.1), zt + 0.0015 * i),
-            (0.21, 0.297, 0.001), paper, room, rotz=math.radians(rnd.uniform(-30, 30)))
-    desk_lamp(room, (dx0 + 0.25, dy + 0.15, zt), 0.0, sun_at(A["time"])[0])
+    for i in range(5):   # US Letter 0.216 x 0.279; Paper_0 square to the desk
+        rr_ = rnd.uniform(-30, 30); ox_, oy_ = rnd.uniform(-0.2, 0.2), rnd.uniform(-0.15, 0.1)
+        box(f"Paper_{i}", (-1.20 + (0.012 * i if i else 0), 1.62 + (0.01 * i if i else 0), zt + 0.0015 * i + 0.0005), (0.216, 0.279, 0.001), paper, room,
+            rotz=0.0 if i == 0 else math.radians(rr_ / 6))
+    desk_lamp(room, (dx0 + 0.15, dy + 0.15, zt), 0.0, sun_at(A["time"])[0])
     bs = append_objs(fetch.fetch_model("decorative_book_set_01", q), lambda n: "cover" in n)
     for i in range(3):    # stack of books on the desk
-        s = bs[i * 7 % len(bs)]
-        o = s.copy(); bpy.context.scene.collection.objects.link(o)
-        lo, hi = world_bbox([s])
+        s_ = bs[i * 7 % len(bs)]
+        o = s_.copy(); bpy.context.scene.collection.objects.link(o)
         o.parent = None
         o.rotation_euler = (0, math.radians(-90), 0)
-        M = Matrix.LocRotScale(s.location, o.rotation_euler, s.scale)
-        pts = [M @ Vector(c) for c in s.bound_box]
+        M = Matrix.LocRotScale(s_.location, o.rotation_euler, s_.scale)
+        pts = [M @ Vector(c) for c in s_.bound_box]
         mn = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
-        o.location = s.location + Vector((dx1 - 0.55 - (mn.x + 0.12), dy - 0.05 - (mn.y + 0.08), zt + 0.03 * i - mn.z))
+        o.location = s_.location + Vector((-1.02 - mn.x, 1.60 - mn.y, zt + 0.03 * i - mn.z))
         o.parent = room
+        o.name = f"DeskBook_{i}"
     bs_t = bs
     pl = append_objs(fetch.fetch_model("potted_plant_02", q))
-    place_fit(pl, "DeskPlant", room, (dx1 - 0.12, dy + 0.22, zt), 0.0, 0.40)
-    cyl("Inkwell", (dcx + 0.35, dy + 0.18, zt + 0.03), 0.035, 0.06, plain("Ink", (0.02, 0.02, 0.05), 0.2, metal=0.4), room)
-    cyl("Pen", (dcx + 0.2, dy + 0.1, zt + 0.006), 0.006, 0.15, plain("Pen", (0.7, 0.55, 0.15), 0.3, metal=1.0), room, rot=(0, math.radians(90), math.radians(35)))
+    pe = place_fit(pl, "DeskPlant", room, (dx1 - 0.2, dy + 0.15, zt), 0.0, 0.45)
+    for k_, o in enumerate(pl):
+        o.name = f"DeskPlant_{k_}"
+    cyl("Inkwell", (-0.86, 1.93, zt + 0.03), 0.035, 0.06, plain("Ink", (0.02, 0.02, 0.05), 0.2, metal=0.4), room)
     vase = append_objs(fetch.fetch_model("brass_vase_01", q))
-    place_fit(vase, "Vase", room, (dcx - 0.1, dy + 0.28, zt), 0.0, 0.25)
-    desk_props(room, dcx, dy, zt)
-    # --- cork board with 7 post-its on the north wall above the desk
-    bx, bz = dcx + 0.08, 1.62
-    by = hy - PAN - 0.012
-    box("CorkBoard", (bx, by, bz), (1.25, 0.024, 0.85), mats["cork"], room)
-    box("BoardFrame_T", (bx, by, bz + 0.44), (1.3, 0.04, 0.03), mats["frame_dark"], room)
-    box("BoardFrame_B", (bx, by, bz - 0.44), (1.3, 0.04, 0.03), mats["frame_dark"], room)
-    box("BoardFrame_L", (bx - 0.645, by, bz), (0.03, 0.04, 0.85), mats["frame_dark"], room)
-    box("BoardFrame_R", (bx + 0.645, by, bz), (0.03, 0.04, 0.85), mats["frame_dark"], room)
-    cols = [(1.0, 0.92, 0.35), (0.98, 0.6, 0.7), (0.5, 0.85, 0.95), (0.7, 0.95, 0.55), (1.0, 0.75, 0.3), (1.0, 0.92, 0.35), (0.98, 0.6, 0.7)]
+    ve = place_fit(vase, "Vase", room, (-1.32, 1.93, zt), 0.0, 0.25)
+    ve.scale = (ve.scale[0] * 0.10 / 0.082 * 1.0, ve.scale[1] * 0.10 / 0.082 * 1.0, ve.scale[2])   # 0.10 wide x 0.25 tall
+    for k_, o in enumerate(vase):
+        o.name = f"Vase_{k_}"
+    desk_props(room, zt)
+    # --- cork board with its frame 1.20 x 0.90 (centre 1.60 above the floor) on the north wall above the desk, 4 Letter sheets
+    bx, bz = dcx, 1.60
+    by = wall_n - 0.015
+    box("CorkBoard", (bx, by, bz), (1.14, 0.02, 0.84), mats["cork"], room)
+    box("BoardFrame_T", (bx, by, bz + 0.435), (1.2, 0.03, 0.03), mats["frame_dark"], room)
+    box("BoardFrame_B", (bx, by, bz - 0.435), (1.2, 0.03, 0.03), mats["frame_dark"], room)
+    box("BoardFrame_L", (bx - 0.585, by, bz), (0.03, 0.03, 0.84), mats["frame_dark"], room)
+    box("BoardFrame_R", (bx + 0.585, by, bz), (0.03, 0.03, 0.84), mats["frame_dark"], room)
     for _ in range(12):   # keep the rnd stream identical to the older 12-note layout (the shelf books depend on it)
         rnd.uniform(-0.03, 0.03); rnd.uniform(-0.03, 0.03)
-    cols = cols * 2
-    # 4 notes, 0.33 m (~2.2x the first layout), deeper colours; all inside the visible part of the board (board-local x -0.60..0.45)
-    note_pos = [(-0.36, 0.17, 3.0), (0.06, 0.19, -4.0), (-0.33, -0.19, -3.0), (0.09, -0.17, 5.0)]
-    note_col = [(0.70, 0.42, 0.02), (0.72, 0.20, 0.14), (0.04, 0.34, 0.37), (0.30, 0.46, 0.22)]   # deep yellow, coral, teal, sage
+    # 4 sheets of US Letter paper (0.216 x 0.279 m, portrait), pinned at the top, gently curled; UV "UV" 0..1, V up
+    note_pos = [(-0.43, 0.04, 0.0), (-0.145, -0.03, 1.5), (0.14, 0.05, -1.5), (0.425, -0.02, 1.0)]
+    note_col = [(0.80, 0.77, 0.66), (0.82, 0.72, 0.42), (0.58, 0.68, 0.74), (0.80, 0.60, 0.56)]   # warm white, legal yellow, pale blue, pale rose
+    pin_m = plain("PinHead", (0.75, 0.08, 0.06), 0.3)
+    nface = by - 0.01 - 0.0015
     for i in range(12):
         rr = rnd.uniform(-8, 8)
         if i >= 4:
             continue
         dxx, dz, rd = note_pos[i]
-        s_ = 0.33
-        v = [(-s_ / 2, 0, -s_ / 2), (s_ / 2, 0, -s_ / 2), (s_ / 2, 0, s_ / 2), (-s_ / 2, 0, s_ / 2)]   # BL, BR, TR, TL; faces -Y (into the room)
-        me_ = mesh_from(f"Note_{i}", v, [(0, 1, 2, 3)])
+        sw_, sh_n = 0.216, 0.279
+        nu, nv = 8, 12
+        ph = (i * 1.7, i * 0.9)
+        pts = {}
+        for jv in range(nv + 1):
+            for iu in range(nu + 1):
+                u_, v_ = iu / nu, jv / nv
+                curl = 0.018 * (1 - v_) ** 2.5 * (1.0 + 0.5 * (u_ - 0.5) * (-1 if i % 2 else 1))
+                wav = 0.002 * (1 + math.sin(u_ * 4.5 + ph[0]) * math.sin(v_ * 3.2 + ph[1])) / 2 * (1 - v_)
+                pts[(iu, jv)] = (-sw_ / 2 + u_ * sw_, -(curl + wav), -sh_n / 2 + v_ * sh_n, u_, v_)
+        order = [(0, 0), (nu, 0), (nu, nv), (0, nv)] + [k_ for k_ in pts if k_ not in ((0, 0), (nu, 0), (nu, nv), (0, nv))]   # BL, BR, TR, TL first
+        idx_ = {k_: n_ for n_, k_ in enumerate(order)}
+        verts_ = [pts[k_][:3] for k_ in order]
+        faces_ = [(idx_[(iu, jv)], idx_[(iu + 1, jv)], idx_[(iu + 1, jv + 1)], idx_[(iu, jv + 1)]) for jv in range(nv) for iu in range(nu)]
+        me_ = mesh_from(f"Note_{i}", verts_, faces_, smooth=True)
         uv = me_.uv_layers.new(name="UV")
-        for li, uvc in zip(me_.polygons[0].loop_indices, ((0, 0), (1, 0), (1, 1), (0, 1))):
-            uv.data[li].uv = uvc
-        o = new_obj(f"Note_{i}", me_, room, (bx + dxx, by - 0.0135, bz + dz), (0, 0, math.radians(rd)))
+        for lp in me_.loops:
+            uv.data[lp.index].uv = pts[order[lp.vertex_index]][3:5]
+        o = new_obj(f"Note_{i}", me_, room, (bx + dxx, nface, bz + dz), (0, 0, math.radians(rd)))
         o.data.materials.append(note_mat(i, note_col[i]))   # NoteInk_i: swap Base Color for a text texture (UV "UV", 0..1)
-    # --- bookcases: A on the west wall left of the clock (partly out of frame), B on the north wall right of the desk
-    shelf_blend = fetch.fetch_model("wooden_bookshelf_worn", q)
+        px_ = bx + dxx + math.sin(math.radians(rd)) * 0.12
+        cyl(f"Pin_{i}", (px_, nface - 0.004, bz + dz + 0.12), 0.0065, 0.004, pin_m, room, rot=(math.radians(90), 0, 0), seg=12)
+        cyl(f"PinShaft_{i}", (px_, nface - 0.0015, bz + dz + 0.12), 0.0012, 0.004, brass_mat(), room, rot=(math.radians(90), 0, 0), seg=6)
+    # --- no bookcases: panelled walls only
     enc = append_objs(fetch.fetch_model("book_encyclopedia_set_01", q), lambda n: "book" in n)
-    books = enc * 1 + bs_t * 2        # weight to the decorative (varied, colourful) set
-    tops = [0.11, 0.39, 0.67, 0.96, 1.28, 1.66]
-    cases = []   # no bookcases: panelled walls only
-    for nm, loc, rz in cases:
-        e = new_obj(nm, None, room, loc, (0, 0, rz))
-        fill_bookcase(e, shelf_blend, books, rnd, tops)
     for o in enc + bs_t:
         o.hide_render = o.hide_viewport = True
-    # brass vase + oil lamp on top of case B
-    # low shelf of small books under the window
-    sx = -hx + PAN + 0.17
-    box("LowShelf", (sx, (WIN_Y0 + WIN_Y1) / 2, 0.25), (0.32, WIN_Y1 - WIN_Y0 - 0.2, 0.5), mats["desk"], room)
+    # low shelf under the window: 1.20 x 0.30 x 0.55, books 0.20-0.27 tall and 0.02-0.05 thick standing on it
+    cyw = (WIN_Y0 + WIN_Y1) / 2
+    sx = wall_w + 0.015 + 0.15
+    box("LowShelf", (sx, cyw, 0.275), (0.30, 1.20, 0.55), mats["desk"], room)
     bcol = [(0.3, 0.05, 0.04), (0.06, 0.15, 0.08), (0.06, 0.08, 0.2), (0.35, 0.22, 0.08), (0.45, 0.38, 0.25)]
-    yy = WIN_Y0 + 0.2
-    while yy < WIN_Y1 - 0.25:
-        w, hb = rnd.uniform(0.03, 0.06), rnd.uniform(0.14, 0.22)
+    yy = cyw - 0.6 + 0.03
+    while True:
+        w, hb = rnd.uniform(0.02, 0.05), rnd.uniform(0.20, 0.27)
+        if yy + w > cyw + 0.6 - 0.03:
+            break
         bc_ = rnd.choice(bcol)
-        bk = box("SmallBook", (sx + 0.02, yy + w / 2, 0.5 + hb / 2), (0.18, w, hb), book_mat(bc_, r2.random() < 0.6), room)
+        bk = box("SmallBook", (sx + 0.02, yy + w / 2, 0.55 + hb / 2), (0.18, w, hb), book_mat(bc_, r2.random() < 0.6), room)
         bev(bk, 0.003, 1)
+        bk.name = f"SmallBook_{len(_MC)}_{int(yy * 1000)}"
         yy += w + 0.004
-    # --- grandfather clock flat against the west wall, left of the window, facing +X
+    # --- grandfather clock against the west wall, left of the window, facing +X, back 0.015 from the panelled wall.
+    # Asset 0.626 x 0.426 x 2.19 -> uniform in the dial plane (H 2.10, no dial distortion), depth squeezed to 0.28.
     clk = A['clock']
     with bpy.data.libraries.load(clk) as (src, dst):
         dst.objects = list(src.objects)
@@ -715,7 +743,10 @@ def build_furniture(room, mats):
     for o in co:
         bpy.context.scene.collection.objects.link(o)
         o.parent = None
-    place_fit_clock = new_obj("Clock", None, room, (-hx + PAN + 0.32, -0.55, 0), (0, 0, math.radians(90 + 28)))
+    sc_ = 2.10 / 2.191
+    sy_ = 0.28 / 0.426
+    place_fit_clock = new_obj("Clock", None, room, (wall_w + 0.015 + 0.188 * sy_, -1.45, 0), (0, 0, math.radians(90)))
+    place_fit_clock.scale = (sc_, sy_, sc_)
     tex_dir = os.path.join(os.path.dirname(fetch.fetch_model('vintage_grandfather_clock_01', q)), 'textures')
     for im in bpy.data.images:
         if 'vintage_grandfather_clock' in im.filepath:
@@ -750,6 +781,58 @@ def build_furniture(room, mats):
             else:
                 mx.inputs[6].default_value = inp.default_value
             nt.links.new(mx.outputs[2], inp)
+
+
+def assert_dimensions(room):
+    """Measure room-space bounding boxes and assert (1) the DIMENSIONS.md sizes within 2 % (+3 mm), (2) nothing pokes into a wall,
+    (3) no two furniture groups overlap by more than 5 mm."""
+    import fnmatch
+    bpy.context.view_layer.update()
+    inv = room.matrix_world.inverted()
+    meshes = [o for o in bpy.data.objects if o.type == "MESH" and not o.hide_render]
+    def group(pats):
+        obs = [o for o in meshes if any(fnmatch.fnmatch(o.name, p) for p in pats.split(","))]
+        assert obs, f"no objects for {pats}"
+        pts = [inv @ (o.matrix_world @ Vector(c)) for o in obs for c in o.bound_box]
+        lo = Vector([min(p[i] for p in pts) for i in range(3)]); hi = Vector([max(p[i] for p in pts) for i in range(3)])
+        return lo, hi
+    def close(a, b):
+        return abs(a - b) <= 0.02 * b + 0.003
+    SPEC = [  # label, patterns, footprint (sorted, largest first), height (None = two largest sides compared)
+        ("Room", "Floor,Ceiling", (RY, RX), 2.70), ("Window sill board", "Win_Sill", (1.60, 0.22), 0.03),
+        ("Grandfather clock", "Clock_Body", (0.60, 0.28), 2.10), ("Desk", "Desk_*", (1.40, 0.70), 0.75),
+        ("Desk lamp", "DeskLamp*", (0.18,), 0.50), ("Pen", "Pen", (0.008,), 0.14), ("Notebook A5", "Notebook_*", (0.21, 0.148), 0.015),
+        ("Paper Letter", "Paper_0", (0.279, 0.216), None), ("Vase", "Vase_*", (0.10,), 0.25),
+        ("Cork board + frame", "CorkBoard,BoardFrame_*", (1.20, 0.03), 0.90), ("Note sheet 0", "Note_0", (0.279, 0.216), None),
+        ("Note sheet 1", "Note_1", (0.279, 0.216), None), ("Note sheet 2", "Note_2", (0.279, 0.216), None), ("Note sheet 3", "Note_3", (0.279, 0.216), None),
+        ("Low shelf", "LowShelf", (1.20, 0.30), 0.55), ("Rug", "Rug", (3.0, 2.0), 0.01)]
+    for label, pats, foot, hh_ in SPEC:
+        lo, hi = group(pats); d = hi - lo
+        if hh_ is None:
+            got = sorted(d, reverse=True)[:2]; want = list(foot)
+        else:
+            got = sorted([d.x, d.y], reverse=True)[:len(foot)]; want = list(foot)
+            assert close(d.z, hh_), f"{label}: height {d.z:.3f} != {hh_}"
+        print(f"DIM {label:20s} {[round(v, 3) for v in got]} h {d.z:.3f}")
+        assert all(close(a, b) for a, b in zip(got, want)), f"{label}: footprint {got} != {want}"
+    GROUPS = {"Clock": "Clock_*", "Desk": "Desk_*", "Lamp": "DeskLamp*", "Board": "CorkBoard,BoardFrame_*", "Shelf": "LowShelf",
+              "SmallBooks": "SmallBook_*", "DeskBooks": "DeskBook_*", "Plant": "DeskPlant_*", "Vase": "Vase_*", "PenCup": "PenCup,Pen",
+              "Ink": "Inkwell", "Notebook": "Notebook_*", "Papers": "Paper_*", "Pencils": "Pencil_*", "PenBlack": "PenBlack_*"}
+    box_ = {k: group(v) for k, v in GROUPS.items()}
+    for k_, (l_, h_) in box_.items():
+        print(f"BOX {k_:10s} x {l_.x:.2f}..{h_.x:.2f} y {l_.y:.2f}..{h_.y:.2f} z {l_.z:.2f}..{h_.z:.2f}")
+    tol = 0.005
+    hx, hy = RX / 2, RY / 2
+    for k, (lo, hi) in box_.items():   # inside the room, clear of the panelled walls
+        assert lo.x >= -hx + PAN - tol and hi.x <= hx - PAN + tol and lo.y >= -hy + PAN - tol and hi.y <= hy - PAN + tol, f"{k} pokes into a wall {tuple(lo)} {tuple(hi)}"
+        assert lo.z >= -tol and hi.z <= H, f"{k} outside floor/ceiling"
+    ks = list(box_)
+    for i, a in enumerate(ks):
+        for b in ks[i + 1:]:
+            (l1, h1), (l2, h2) = box_[a], box_[b]
+            ov = [min(h1[j], h2[j]) - max(l1[j], l2[j]) for j in range(3)]
+            assert not all(v > tol for v in ov), f"{a} intersects {b}: overlap {[round(v, 3) for v in ov]}; {a} {[round(v, 3) for v in l1]}..{[round(v, 3) for v in h1]} {b} {[round(v, 3) for v in l2]}..{[round(v, 3) for v in h2]}"
+    print("assert_dimensions: all sizes within 2 %, no wall or object intersections")
 
 
 # ----------------------------------------------------------------------------- exterior
@@ -1312,7 +1395,8 @@ def build_camera(room):
     cd.lens, cd.sensor_width, cd.clip_end = LENS, 36, 300000
     co = new_obj("Camera", cd, room, CAM_POS)
     yaw = math.radians(CAM_YAW)
-    d = Vector((-math.cos(yaw), math.sin(yaw), 0.0))   # -X (window wall), turned clockwise-from-above towards +Y
+    pit = math.radians(CAM_PITCH)
+    d = Vector((-math.cos(yaw) * math.cos(pit), math.sin(yaw) * math.cos(pit), -math.sin(pit)))   # -X (window wall), turned towards +Y, looking down
     co.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
     bpy.context.scene.camera = co
     return co
@@ -1323,7 +1407,7 @@ def lamp_light(room, el):
     ld.energy = 60.0 if el < 8 else 0.0
     ld.color = (1.0, 0.75, 0.45)
     ld.shadow_soft_size = 0.05
-    new_obj("DeskLampLight", ld, room, (-1.9, RY / 2 - 0.45, 1.15))
+    new_obj("DeskLampLight", ld, room, (-1.55, 1.75, 1.0))
 
 
 # ----------------------------------------------------------------------------- surface imperfection
@@ -1582,6 +1666,8 @@ def main():
         plan_view(room, el, az, cam)
         sc.view_settings.view_transform = "Standard"
         sc.view_settings.exposure = 0
+    if "furniture" in parts and "room" in parts:
+        assert_dimensions(room)
     if q == "final":
         finish_materials(room)
         build_compositor()

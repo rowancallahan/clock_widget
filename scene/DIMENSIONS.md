@@ -4,20 +4,22 @@ Human reference: the camera eye is at 1.62 m (a standing adult). The horizontal 
 
 | Item | W | D | H | Placement | Blender objects |
 |---|---|---|---|---|---|
-| Room (interior) | 3.60 | 4.20 | 2.70 ceiling | corner room; window wall in front, south window on the left | Floor |
+| Room (interior) | 3.60 | 4.20 | 2.70 ceiling | corner room; window wall in front, south window on the left | Floor,Ceiling |
 | Wall panelling | — | 0.02 | dado rail at 0.90, skirting 0.15 | stiles 0.10, panels 0.45–0.60 wide |  |
 | Main window (opening) | 1.50 | 0.30 reveal | 1.50 | sill top at 0.85, head at 2.35; mullions 0.05 |  |
 | Window sill board | 1.60 | 0.22 | 0.03 | | Win_Sill |
-| Grandfather clock | 0.50 | 0.28 | 2.10 | back 0.015 from the wall; dial Ø 0.30 centred at 1.70 | Clock_Body |
+| Grandfather clock | 0.60 | 0.28 | 2.10 | back 0.015 from the wall; dial Ø 0.30 centred at 1.70 | Clock_Body |
 | Desk | 1.40 | 0.70 | 0.75 | against the right wall, 0.02 gap | Desk_* |
 | Desk lamp | 0.18 base | — | 0.50 | | DeskLamp* |
 | Pen / pencil | 0.008 Ø | — | 0.14 / 0.19 long | lying on the desk | Pen |
 | Notebook (A5) | 0.148 | 0.21 | 0.015 | | Notebook* |
 | Paper on desk (Letter) | 0.216 | 0.279 | — | | Paper_0 |
 | Vase | 0.10 | — | 0.25 | | Vase* |
-| Plant pot + plant | 0.20 | — | 0.45 | | DeskPlant* |
+| Plant pot + plant | 0.375 | 0.35 | 0.45 | | DeskPlant* |
 | Cork board + frame | 1.20 | 0.03 | 0.90 | centre 1.60 above floor on the right wall, ≥0.12 above the desk | CorkBoard,BoardFrame_* |
 | Note sheets (US Letter) | 0.216 | — | 0.279 | 4 sheets, portrait, pinned at the top | Note_0 |
 | Low book shelf (under window) | 1.20 | 0.30 | 0.55 | books 0.20–0.28 tall, 0.02–0.05 thick | LowShelf |
 | Armchair (later) | 0.80 | 0.85 | 1.00 (seat 0.45) | |  |
 | Rug | 2.00 | 3.00 | 0.01 | | Rug |
+
+Notes (build.py): the clock asset is 0.626 wide x 2.19 tall, so at H 2.10 uniform in the dial plane W is 0.60 (squeezing W to 0.50 would make the dial oval and shear the hands); depth is squeezed to 0.28. The plant's leaves spread to 0.375 (0.20 is the pot). Floor and Ceiling are zero-thickness planes so floor..ceiling measures exactly 2.70. "Pen" stands in a cup (0.008 across, 0.14 tall); pencils and the black pen lie on the desk.
