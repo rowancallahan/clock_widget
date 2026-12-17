@@ -109,7 +109,6 @@ def stem(D, name, base, g, rnd):
 def cut_apple(D, g, skin, flesh, rnd):
     """Apple with a 40-degree wedge removed toward +x (the camera) and the wedge lying beside it, cut face down."""
     me = apple_mesh("Det_AppleCut", 11)
-    ztop = max(v.co.z for v in me.vertices)
     ap = D.reg(D.B.new_obj("Det_AppleCut", me, g)); ap.data.materials.append(skin)
     h = 0.2; a = math.radians(22.5)   # a 1/8 wedge (45 deg); the gap in the apple is the same cutter
     cv = [(-0.004, 0, -h), (0.2 * math.cos(a), 0.2 * math.sin(a), -h), (0.2 * math.cos(a), -0.2 * math.sin(a), -h),
@@ -128,7 +127,6 @@ def cut_apple(D, g, skin, flesh, rnd):
     bpy.data.objects.remove(cut)
     assert len(out["slice"].polygons) > 20 and len(out["apple"].polygons) > len(me.polygons) // 2, "boolean failed"
     ap.data = out["apple"]
-    stem(D, "Det_AppleCutStem", (0, 0, ztop - 0.012), g, rnd)
     sl = out["slice"]
     Tr = Matrix.Rotation(math.radians(90), 4, "Y")   # skin (+x) down, core edge up: lying on its skin, both cut faces showing
     zmin = min((Tr @ v.co).z for v in sl.vertices)
