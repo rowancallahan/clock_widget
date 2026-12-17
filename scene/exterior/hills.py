@@ -7,7 +7,7 @@ from the window normal, finest in the view) carries ground, Langhe ridges and th
     alpine pasture/rock above 1700/2300 m, snow only above ~3000 m (July)
   * earth curvature with refraction k=0.13, aerial perspective via B.hazify
 REPLACES built-ins: object "Terrain" (near mesh + its vineyard shader) and "Alps_Hills0-2", "Alps_Range" (deleted).
-RE-SEATS (not removed): VineRows, Cedar, Tree_* are moved vertically onto the new ground.
+REMOVES VineRows too (vineyard.py replaces it). RE-SEATS (not removed): Cedar, Tree_* are moved vertically onto the new ground.
 
 terrain_height(x, y): ground z (room-local, same frame as B.new_obj(..., room)) at room-local x, y (numpy arrays ok; -x is out of the
 window). Valid after apply(); near the house it equals the built-in HOUSE_Z so walls still meet the ground.
@@ -25,7 +25,8 @@ QUALITY = os.environ.get("EXT_QUALITY", "preview")      # "final": 2.5x denser m
 assert QUALITY in ("preview", "final"), QUALITY
 FIN = QUALITY == "final"
 GROUND_TEX = {"grass": "aerial_grass_rock", "wood": "forest_floor"}   # Poly Haven, CC0
-EXAG, BASE = 1.3, 200.0                 # Langhe relief stretch about BASE m a.s.l.
+EXAG, BASE = 1.3, 200.0
+DROP = 38.0                             # m the near ground is lowered over 12..82 m from the house (ridge-crest cascina)                 # Langhe relief stretch about BASE m a.s.l.
 
 
 def _ex2(h):
@@ -33,7 +34,8 @@ def _ex2(h):
     h = np.asarray(h, float)
     w = np.clip((h - 900.0) / 700.0, 0, 1)
     w = w * w * (3 - 2 * w)
-    return (BASE + (h - BASE) * EXAG) * (1 - w) + h * w
+    hi = h + 0.075 * np.maximum(h - 2000.0, 0)                          # the 109 m DEM rounds off peaks (Monviso 3712 vs 3841 m)
+    return (BASE + (h - BASE) * EXAG) * (1 - w) + hi * w
 
 
 def _vnoise(E, N, s, seed):
@@ -90,6 +92,8 @@ def apply(B, room, el, az):
         # blend to the built-in level at the house so walls, meadow edge and window sills stay where build.py put them
         w = np.clip((d - 6.0) / 40.0, 0, 1)
         w = w * w * (3 - 2 * w)
+        dd = np.clip((d - 12.0) / 70.0, 0, 1)                         # the ground falls away below the sill: look down and out
+        z = z - DROP * dd * dd * (3 - 2 * dd)
         return B.HOUSE_Z * (1 - w) + z * w
 
     def slope_aspect(x, y):
@@ -113,7 +117,9 @@ def apply(B, room, el, az):
             x, y = o.location.x, o.location.y
             o.location.z += float(terrain_height(x, y, micro=False)) - float(B.terrain_h(x0 - x, y))
     vr = bpy.data.objects.get("VineRows")
-    if vr is not None:
+    if vr is not None:   # hidden: the vineyard module replaces the built-in rows
+        bpy.data.objects.remove(vr, do_unlink=True)
+    if False:
         v = np.empty(len(vr.data.vertices) * 3, np.float32)
         vr.data.vertices.foreach_get("co", v)
         v = v.reshape(-1, 3)
@@ -124,7 +130,7 @@ def apply(B, room, el, az):
     # ---- polar mesh: rows = radius from the window wall (u), cols = bearing from the window normal
     r = [0.5]
     while r[-1] < 95000:
-        r.append(r[-1] + (min(r[-1] * 0.0100, 40.0) if r[-1] < 1000 else min(r[-1] * 0.0058, 200.0)) / (2.0 if FIN else 1.0))
+        r.append(r[-1] + (min(r[-1] * 0.0100, 40.0) if r[-1] < 1000 else min(r[-1] * 0.0058, 110.0)) / (2.0 if FIN else 1.0))
     r = np.array(r)
     th = np.radians(np.concatenate([np.arange(-90, -50, 0.5), np.arange(-50, 40, 0.04 if FIN else 0.1), np.arange(40, 110.01, 0.5)]))
     RR, TH = np.meshgrid(r, th, indexing="ij")
