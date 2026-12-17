@@ -186,100 +186,194 @@ def grape_mat(D):
     return m
 
 
+def _rdir(a, b, d, n):
+    """Ellipsoid (half-length a along d, half-width b) 'radius' toward unit direction n (near-spherical approximation)."""
+    c = min(1.0, abs(d.dot(n)))
+    return 1.0 / math.sqrt(c * c / (a * a) + (1 - c * c) / (b * b))
+
+
+def _gap(p, q):
+    v = q["c"] - p["c"]; L = v.length; n = v / L
+    return L - _rdir(p["a"], p["b"], p["d"], n) - _rdir(q["a"], q["b"], q["d"], -n)
+
+
 def grape_bunch(D, g, rnd, apos, ar):
-    """Branched bunch lying in the bowl: main rachis (shoulder -> tip) with tapered laterals, every berry on its own pedicel.
-    Berries are ovals 15-22 mm long (+-15 %, a few shrivelled). The whole bunch is dropped rigidly onto the bowl/apple, then each
-    berry sags along gravity (up to 7 mm, its pedicel bending) until it rests. Collision spheres use the berry half-length."""
+    """Compact conical bunch of white table grapes lying on its side in the bowl.
+    Structure: tapered main rachis + short shoulder laterals; every berry hangs on a 4-8 mm pedicel. Berries are packed best-of-K so
+    neighbours touch; the bunch is dropped, then slumps section by section to follow the bowl, then each berry swings on its pedicel.
+    Asserted: no interpenetration (berries, rachis, bowl, apple), >= 70 % of berries have a neighbour within 1 mm, >= 8 berries rest on
+    the bowl/apple, envelope <= 1.6x the berry cluster box, peduncle <= 25 mm and resting on the rim."""
+    Z = Vector((0, 0, 1)); APC = apos + Vector((0, 0, 0.031))
+    S, E = Vector((-0.024, 0.084, 0.10)), Vector((-0.036, -0.044, 0.10))   # shoulder near the +y rim, tip toward the bowl centre
+    ax = (E - S).normalized(); u = ax.cross(Z).normalized(); w = u.cross(ax)
+
     def attempt(rnd):
-        Z = Vector((0, 0, 1))
-        A, T = Vector((-0.022, 0.068, 0.11)), Vector((-0.036, -0.066, 0.11))   # lies on its side across the camera view, shoulder toward the +y rim
-        ax = (T - A).normalized(); u = ax.cross(Z).normalized(); w = u.cross(ax)
-        main = [A + (T - A) * t + w * 0.004 * math.sin(t * 3) for t in [i / 12 for i in range(13)]]
-        segs = [(main[i], main[i + 1]) for i in range(12)]
-        lats, berries = [], []   # berries: [centre, half-length a, half-width b, lateral tip, shrivelled]
-        def ok(c, a, own):
-            return all((c - q[0]).length >= a + q[1] + 0.0004 for q in berries) and \
-                   all(_seg_dist(c, s0, s1) >= a + 0.0012 for k, (s0, s1) in enumerate(segs) if k != own)
-        for i in range(13):
-            t = 0.04 + 0.9 * i / 12
-            base = A + (T - A) * t + w * 0.004 * math.sin(t * 3)
-            L = 0.022 * (1 - t) ** 0.9 + 0.004                       # shoulders wide, tip narrow
-            for j in range(4 if t < 0.5 else 3):
-                th = rnd.uniform(0, 6.283)
-                d = (u * math.cos(th) + w * math.sin(th) * 0.8 - Z * 0.25 + ax * 0.45).normalized()   # laterals droop
-                lt = base + d * L
-                segs.append((base, lt)); own = len(segs) - 1; lats.append((base, lt))
-                for k in range(rnd.randint(2, 4)):
-                    a = rnd.uniform(0.0075, 0.011) * (1 - 0.12 * t); shr = rnd.random() < 0.07
-                    if shr: a *= 0.62
-                    for _ in range(8):   # a few pedicel directions until one has room
-                        pd = (d + Vector([rnd.uniform(-0.9, 0.9) for _ in range(3)])).normalized()
-                        c = lt + pd * (0.004 + a)
-                        if ok(c, a, own):
-                            berries.append([c, a, a * (0.80 if not shr else 0.70), lt, shr]); break
-        assert len(berries) >= 30, len(berries)
-        pts = [p for s0, s1 in segs for p in (s0, s1, (s0 + s1) / 2)]
-        def rigid_ok(dz):
-            off = Vector((0, 0, dz))
-            if not all(_support_free(c + off, a, apos, ar) for c, a, _, _, _ in berries):
+        NM = 13
+        main = [S + (E - S) * (i / (NM - 1)) for i in range(NM)]
+        for i, q in enumerate(main):   # the stalk follows the bowl curve at a constant height so the bunch underside conforms to it
+            main[i] = Vector((q.x, q.y, z_in(min(math.hypot(q.x, q.y), BOWL_R)) + 0.026))
+        rad_main = [0.0018 - 0.001 * i / (NM - 1) for i in range(NM)]
+        segs = [(main[i], main[i + 1], i) for i in range(NM - 1)]            # (p, q, section = main point index)
+        lats = []
+        pc = (main[0], main[0] - ax * 0.022 + Z * 0.006, 0)                          # corridor kept free for the peduncle
+        segs.append(pc)
+        for i in range(1, 6):                                                      # shoulder laterals, 2-8 mm
+            t = i / (NM - 1)
+            for k in range(3):
+                th = rnd.uniform(0, 6.283) + k * 2.09
+                dl = (u * math.cos(th) + w * math.sin(th) + ax * 0.5).normalized()
+                L = 0.008 * (1 - t / 0.45) + 0.002
+                lats.append((main[i], main[i] + dl * L, i)); segs.append(lats[-1])
+        bases = [(main[i] + (main[i + 1] - main[i]) * f, (main[i + 1] - main[i]).normalized(), i, i / (NM - 1)) for i in range(NM - 1) for f in (0.0, 0.3)]
+        bases += [(q, (q - p).normalized(), sec, 0.2) for p, q, sec in lats] + [((p + q) / 2, (q - p).normalized(), sec, 0.2) for p, q, sec in lats]
+        berries = []
+        def valid(nb, own=None):
+            if not _support_free(nb["c"], nb["a"], apos, ar):
                 return False
-            return all(q.z + dz > z_in(min(math.hypot(q.x, q.y), BOWL_R)) + 0.002 and (q + off - (apos + Vector((0, 0, 0.031)))).length > ar + 0.003 for q in pts)
-        dz = 0.0
-        while rigid_ok(dz - 0.001):
-            dz -= 0.001
-        assert dz < -0.01, "bunch did not drop"
-        off = Vector((0, 0, dz))
-        main = [p + off for p in main]; lats = [(a_ + off, b_ + off) for a_, b_ in lats]; segs = [(a_ + off, b_ + off) for a_, b_ in segs]
-        for bb in berries:
-            bb[0] += off; bb[3] += off
-        # per-berry sag along gravity: pedicels bend, berries settle onto the bowl/apple/each other
-        for bb in sorted(berries, key=lambda q: q[0].z):
-            c, a = bb[0], bb[1]
-            Lp = (c - bb[3]).length
-            for _ in range(40):   # swing on the pedicel (fixed length, may stretch 3 mm) until the berry rests
-                n = c - Vector((0, 0, 0.0006))
-                n = bb[3] + (n - bb[3]).normalized() * min(Lp + 0.003, (n - bb[3]).length)
-                if (c - n).length < 1e-5 or not _support_free(n, a, apos, ar):
-                    break
-                if not all((n - q[0]).length >= a + q[1] + 0.0004 for q in berries if q is not bb):
-                    break
-                if not all(_seg_dist(n, s0, s1) >= a + 0.0012 for s0, s1 in segs if (s1 - bb[3]).length > 1e-9):
-                    break
-                c = n
-            bb[0] = c
-        rest = [bb for bb in berries if not _support_free(bb[0] - Vector((0, 0, 0.0015)), bb[1], apos, ar)]
-        return len(rest), (Z, ax, main, segs, lats, berries)
-    # several bunch layouts (seeds); keep the first that rests on >= 3 berries (a stable 3-point support on the bowl/apple)
-    for k in range(16):
-        nrest, st = attempt(random.Random(rnd.random()))
-        if nrest >= 3:
-            break
-    assert nrest >= 3, f"no bunch layout rests on 3 berries (best try {nrest})"
-    Z, ax, main, segs, lats, berries = st
+            for q in berries:
+                if q is not own and _gap(nb, q) < 0.0002:
+                    return False
+            for p0, p1, _ in segs:
+                if _seg_dist(nb["c"], p0, p1) < nb["a"] + 0.0012 and _seg_dist(nb["base"], p0, p1) > 1e-6:
+                    return False
+            att = nb["c"] - nb["d"] * nb["a"]
+            for s_ in (0.25, 0.5, 0.75):                                          # pedicel clear of other berries
+                m = nb["base"] + (att - nb["base"]) * s_
+                if any(q is not own and (m - q["c"]).length < q["b"] + 0.0006 for q in berries):
+                    return False
+            return True
+        fails = 0
+        while fails < 60 and len(berries) < 70:
+            best = None
+            for _ in range(40):
+                base, tan, sec, t = bases[rnd.randrange(len(bases))]
+                d = Vector([rnd.gauss(0, 1) for _ in range(3)]); d -= tan * d.dot(tan) * 0.7; d.normalize()
+                a = rnd.uniform(0.0078, 0.0105) * (1 - 0.15 * t); shr = rnd.random() < 0.05
+                if shr: a *= 0.62
+                p = rnd.uniform(0.004, 0.008)
+                nb = dict(c=base + d * (p + a), a=a, b=a * (0.85 if not shr else 0.75), d=d, base=base.copy(), sec=sec, shr=shr)
+                if not valid(nb):
+                    continue
+                gmin = min((_gap(nb, q) for q in berries), default=0.0)
+                score = gmin + 0.15 * (nb["c"] - (base - tan * tan.dot(base - main[0]))).length * 0   # tightest fit to a neighbour
+                if best is None or score < best[0]:
+                    best = (score, nb)
+            if best is None:
+                fails += 1; continue
+            berries.append(best[1]); fails = 0
+        # rigid drop, then section-wise slump (rachis bends at most 6 mm per segment), then per-berry swing on the pedicel
+        def sup_ok(nb):
+            return _support_free(nb["c"], nb["a"], apos, ar)
+        def pt_ok(q):
+            return q.z > z_in(min(math.hypot(q.x, q.y), BOWL_R)) + 0.0025 and (q - APC).length > ar + 0.003
+        def shift(sec_set, dz):
+            off = Vector((0, 0, dz))
+            for i in range(NM):
+                if i in sec_set: main[i] = main[i] + off   # never in place: vectors are shared with laterals and bases
+            for j, (p, q, sec) in enumerate(lats):
+                if sec in sec_set: lats[j] = (p + off, q + off, sec)
+            for nb in berries:
+                if nb["sec"] in sec_set: nb["c"] = nb["c"] + off; nb["base"] = nb["base"] + off
+        def rebuild():
+            segs[:] = [(main[i], main[i + 1], i) for i in range(NM - 1)] + lats + [(main[0], main[0] - ax * 0.022 + Z * 0.006, 0)]
+            for nb in berries:   # bases ride with their section; re-anchor to the moved structure
+                pass
+        allsec = set(range(NM))
+        def rach_ok():
+            return all(_seg_dist(nb["c"], p0, p1) >= nb["a"] + 0.0009 for nb in berries for p0, p1, _ in segs if _seg_dist(nb["base"], p0, p1) > 0.0035)
+        while True:
+            shift(allsec, -0.001)
+            rebuild()
+            if all(sup_ok(nb) for nb in berries) and all(pt_ok(q) for q in main + [q for _, q, _ in lats]):
+                continue
+            shift(allsec, 0.001); rebuild(); break
+        for _ in range(30):
+            moved = False
+            for sec in sorted(allsec):
+                shift({sec}, -0.0005); rebuild()
+                okk = all(sup_ok(nb) for nb in berries if nb["sec"] == sec) and all(pt_ok(q) for q in main + [q for _, q, _ in lats]) \
+                      and all(abs(main[i + 1].z - main[i].z) < 0.005 for i in range(NM - 1)) \
+                      and all(_gap(p, q) >= 0.0002 for p in berries if p["sec"] == sec for q in berries if q["sec"] != sec) and rach_ok()
+                if okk:
+                    moved = True
+                else:
+                    shift({sec}, 0.0005); rebuild()
+            if not moved:
+                break
+        # main points moved by section; berry bases were moved with them; laterals too. Per-berry swing (pedicel 4-8 mm):
+        steps = [Vector(v).normalized() * 0.0005 for v in ((0, 0, -1), (*(u * 0.8).xy, -1), (*(-u * 0.8).xy, -1), (*(ax * 0.6).xy, -1), (*(-ax * 0.6).xy, -1))]
+        for _pass in range(3):   # berries swing (down, or down and sideways) on their 4-8 mm pedicels until they rest
+            for nb in sorted(berries, key=lambda q: q["c"].z):
+                for _ in range(40):
+                    moved = False
+                    for st_ in steps:
+                        v = nb["c"] + st_ - nb["base"]
+                        p = max(0.004, min(0.008, v.length - nb["a"])); d = v.normalized()
+                        cand = dict(nb, c=nb["base"] + d * (p + nb["a"]), d=d)
+                        if cand["c"].z < nb["c"].z - 1e-5 and sup_ok(cand) and valid(cand, own=nb):
+                            nb.update(cand); moved = True; break
+                    if not moved:
+                        break
+        rest = sum(1 for nb in berries if not _support_free(nb["c"] - Vector((0, 0, 0.0015)), nb["a"], apos, ar))
+        near = [min(_gap(p, q) for q in berries if q is not p) for p in berries]
+        tight = sum(1 for x in near if x <= 0.001) / len(berries)
+        okall = rach_ok() and all(pt_ok(q) for q in main + [q for _, q, _ in lats])
+        return (rest if okall else -1), tight, (main, rad_main, lats, berries), peduncle(main, berries)
+
+    def peduncle(main, berries):
+        """From the shoulder up onto the rim top (resting on it) and just past it: (ok, rim point, end point, length)."""
+        s0 = main[0]; ang = math.atan2(s0.y, s0.x)
+        rim = Vector(((BOWL_R - 0.002) * math.cos(ang), (BOWL_R - 0.002) * math.sin(ang), BOWL_H + 0.002 + 0.0021))
+        out = rim + Vector((math.cos(ang), math.sin(ang), 0)) * 0.003 + Vector((0, 0, -0.0008))
+        L = (rim - s0).length + (out - rim).length
+        ok = L <= 0.025
+        for t in [i / 10 for i in range(1, 10)]:
+            q = s0 + (rim - s0) * t
+            ok = ok and q.z > min(z_in(min(math.hypot(q.x, q.y), BOWL_R)), BOWL_H + 0.002) + 0.0022 and all((q - nb["c"]).length > nb["a"] + 0.0022 for nb in berries)
+        return ok, rim, out, L
+
+    best = None
+    for k in range(20):
+        rest, tight, st, pdn = attempt(random.Random(rnd.random()))
+        print(f"fruit: bunch try {k}: {len(st[3])} berries, rest {rest}, tight {tight:.2f}, peduncle ok {pdn[0]} {pdn[3] * 1000:.0f} mm", flush=True)
+        if rest >= 8 and tight >= 0.70 and pdn[0]:
+            best = st; break
+    assert best is not None, "no compact bunch layout met rest >= 8, tight >= 70 % and a <= 25 mm peduncle on the rim"
+    main, rad_main, lats, berries = best
+    _, rim, out, ped_len = pdn
+    s0 = main[0]
+    assert ped_len <= 0.025, f"peduncle {ped_len * 1000:.0f} mm > 25 mm"
+    assert abs((rim.z - 0.0021) - (BOWL_H + 0.002)) < 0.0005, "peduncle not resting on the rim"
+    for t in [i / 10 for i in range(1, 10)]:
+        q = s0 + (rim - s0) * t
+        assert q.z > min(z_in(min(math.hypot(q.x, q.y), BOWL_R)), BOWL_H + 0.002) + 0.0022, f"peduncle dips into the bowl at {tuple(round(c, 3) for c in q)}"
+        assert all((q - nb["c"]).length > nb["a"] + 0.0022 for nb in berries), "peduncle runs through a berry"
+    # envelope check
+    bpts = [nb["c"] + Vector((sx, sy, sz)) * nb["a"] for nb in berries for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]
+    apts = bpts + main + [q for _, q, _ in lats] + [rim, out]
+    vol = lambda P: (max(p.x for p in P) - min(p.x for p in P)) * (max(p.y for p in P) - min(p.y for p in P)) * (max(p.z for p in P) - min(p.z for p in P))
+    assert vol(apts) <= 1.6 * vol(bpts), f"bunch envelope {vol(apts) / vol(bpts):.2f}x the berry box"
+    # final no-interpenetration check over the settled bunch
+    for i, p in enumerate(berries):
+        assert _support_free(p["c"], p["a"], apos, ar), "berry inside the bowl/apple"
+        for q in berries[i + 1:]:
+            assert _gap(p, q) >= 0.0001, f"berries overlap ({_gap(p, q) * 1000:.2f} mm)"
+        segs_ = [(main[k], main[k + 1]) for k in range(len(main) - 1)] + [(a_, b_) for a_, b_, _ in lats]
+        assert all(_seg_dist(p["c"], s0, s1) >= p["a"] + 0.0008 for s0, s1 in segs_ if _seg_dist(p["base"], s0, s1) > 0.0035), "rachis runs through a berry"
+    top_b = max(nb["c"].z + nb["a"] for nb in berries)
+    assert max(p.z for p in main + [q for _, q, _ in lats]) < top_b + 0.005, "rachis stands up"
+    # build
     grape, dry = grape_mat(D), D.M("GrapeDry", (0.42, 0.32, 0.10), 0.6, sheen=0.2)
     stalk = D.M("GrapeStalk", (0.26, 0.24, 0.10), 0.7, patina=(0.22, 0.15, 0.07))
-    peds = []
-    for i, (c, a, b, lt, shr) in enumerate(berries):
-        dirv = (c - lt).normalized()
-        o = D.ball(f"Det_Grape{i}", tuple(c), b, dry if shr else grape, g, sub=3, sz=a / b)
-        o.rotation_euler = dirv.to_track_quat("Z", "Y").to_euler()
-        att = c - dirv * a * 0.97
-        peds.append(([tuple(lt), tuple(lt + (att - lt) * 0.5 + Vector((0, 0, 0.0008))), tuple(att)], 0.0006, 0.0011))   # flared brown-green receptacle at the berry
-    # peduncle lies from the shoulder over the bowl rim and droops outside it
-    xr = main[0].x
-    rim_in = Vector((xr, math.sqrt((BOWL_R - 0.003) ** 2 - xr * xr), BOWL_H + 0.002 + 0.0021 + 0.0015))   # rim top + stalk radius + 1.5 mm
-    rim_out = Vector((xr - 0.004, math.sqrt((BOWL_R + 0.022) ** 2 - xr * xr), BOWL_H - 0.008))
-    mid = (main[0] + rim_in) / 2 + Vector((0, 0, 0.004))
-    peduncle = [rim_out, rim_in, mid, main[0]]
-    for t in [i / 10 for i in range(11)]:
-        q = main[0] + (mid - main[0]) * t if t < 0.5 else mid + (rim_in - mid) * (t * 2 - 1)
-        assert q.z > min(z_in(min(math.hypot(q.x, q.y), BOWL_R)), BOWL_H + 0.002) + 0.0025, f"peduncle dips into the bowl at {tuple(round(c, 3) for c in q)}"
-    top_b = max(c.z + a for c, a, _, _, _ in berries)
-    hi = max(p.z for p in main + [q for l in lats for q in l])
-    assert hi < top_b + 0.005, f"rachis stands up: {hi:.3f} vs top berry {top_b:.3f}"
-    polys = [([tuple(p) for p in peduncle + main[1:]], 0.0021, 0.0008)] + [([tuple(a_), tuple(b_)], 0.0010, 0.0007) for a_, b_ in lats] + peds
+    polys = [([tuple(p) for p in [out, rim] + main], 0.0021, 0.0008)] + [([tuple(p), tuple(q)], 0.0010, 0.0007) for p, q, _ in lats]
+    for i, nb in enumerate(berries):
+        o = D.ball(f"Det_Grape{i}", tuple(nb["c"]), nb["b"], dry if nb["shr"] else grape, g, sub=3, sz=nb["a"] / nb["b"])
+        o.rotation_euler = nb["d"].to_track_quat("Z", "Y").to_euler()
+        att = nb["c"] - nb["d"] * nb["a"] * 0.97
+        polys.append(([tuple(nb["base"]), tuple((nb["base"] + att) / 2), tuple(att)], 0.0006, 0.0011))
     _curves(D, "Det_GrapeRachis", polys, stalk, g)
-    return [(c, a) for c, a, _, _, _ in berries]
+    print(f"fruit: bunch {len(berries)} berries, peduncle {ped_len * 1000:.0f} mm", flush=True)
+    return [(nb["c"], nb["a"]) for nb in berries]
 
 
 def flesh_mat(D, zc=0.031):
