@@ -2094,7 +2094,7 @@ def main():
     cy.device = "CPU"
     cy.samples = a.samples or (12 if q == "draft" else 512)
     cy.use_denoising = True
-    cy.max_bounces = 4 if q == "draft" else 12
+    cy.max_bounces = max(4 if q == "draft" else 12, A.get("min_bounces", 0))   # interior modules (glass: MNEE caustics) may raise it
     cy.use_adaptive_sampling = True
     sc.render.resolution_x, sc.render.resolution_y = (int(os.environ.get("RES_W", 960)), int(os.environ.get("RES_H") or _res_h(int(os.environ.get("RES_W", 960))))) if q == "draft" else (2880, _res_h(2880))
     sc.render.resolution_percentage = 100
