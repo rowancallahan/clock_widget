@@ -34,3 +34,4 @@ for line in open(SPEC):
     bad += not ok
     print(f"{c[0]:32} {str((w, d, h)):22} {str([round(v, 3) for v in foot] + [round(sz.z, 3)]):22} {'ok' if ok else 'WRONG'}")
 print("mismatches:", bad)
+assert bad == 0, f"{bad} dimension mismatches"

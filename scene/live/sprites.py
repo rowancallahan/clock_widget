@@ -1,6 +1,6 @@
 # Pre-render live clock layers: base (no hands/pendulum), then pendulum, hour, minute, second sprites
 # with their shadows (Cycles shadow catcher). usage: python sprites.py scene.blend outdir samples [quick]
-import bpy, sys, math, json, os
+import bpy, sys, math, json, os, time
 from mathutils import Vector
 from bpy_extras.object_utils import world_to_camera_view as w2c
 blend, od, N = sys.argv[1], sys.argv[2], int(sys.argv[3]); quick = len(sys.argv) > 4
@@ -35,7 +35,17 @@ for k, (nm, angs) in LAYERS.items():
 # 1) base: everything except the moving parts
 for nm in MOV: O[nm].hide_render = True
 S.render.use_border = False; S.render.film_transparent = False
-S.render.filepath = f"{od}/base.png"; bpy.ops.render.render(write_still=True); print("BASE", flush=True)
+T0 = time.time(); NEW = 0   # resumable: finished files are skipped; a render goes to .part.png and is renamed when complete
+def done(f): return os.path.getsize(f) > 0 if os.path.exists(f) else False
+def shoot(f):
+    global NEW
+    if done(f): return
+    S.render.filepath = f[:-4] + ".part.png"; bpy.ops.render.render(write_still=True); os.replace(S.render.filepath, f); NEW += 1
+TOTAL = 1 + sum(len(a) for _, a in LAYERS.values()); DONE = 0
+def prog(what):
+    el = time.time() - T0; eta = el / NEW * (TOTAL - DONE) if NEW else 0
+    print(f"[{DONE}/{TOTAL}] {what} | elapsed {el/60:.1f}m | ETA {eta/60:.1f}m", flush=True)
+shoot(f"{od}/base.png"); DONE = 1; prog("base")
 # 2) sprites: full scene with only this moving part; alpha comes later from the difference to base (post.py)
 S.render.use_border = True; S.render.use_crop_to_border = True
 for k, (nm, angs) in LAYERS.items():
@@ -44,6 +54,7 @@ for k, (nm, angs) in LAYERS.items():
     S.render.border_min_x, S.render.border_max_x = x0 / W, x1 / W
     S.render.border_min_y, S.render.border_max_y = 1 - y1 / H, 1 - y0 / H
     for i, a in enumerate(angs):
-        setang(nm, a); S.render.filepath = f"{od}/{k}_{i:03d}.png"; bpy.ops.render.render(write_still=True)
-    print("LAYER", k, len(angs), flush=True)
+        setang(nm, a); shoot(f"{od}/{k}_{i:03d}.png"); DONE += 1
+        if i % 10 == 9: prog(f"{k} {i+1}/{len(angs)}")
+    prog(f"layer {k} done")
 json.dump(meta, open(f"{od}/meta.json", "w"), indent=1)
