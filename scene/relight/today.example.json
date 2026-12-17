@@ -1,0 +1,45 @@
+{
+ "date": "2026-12-17",
+ "events": [
+  {
+   "start": "09:00",
+   "end": "10:30",
+   "title": "Example standup",
+   "color": "#d94f38"
+  },
+  {
+   "start": "11:00",
+   "end": "11:45",
+   "title": "Example dentist",
+   "color": "#2a8fa8"
+  },
+  {
+   "start": "13:00",
+   "end": "14:00",
+   "title": "Example review",
+   "color": "#2a8fa8"
+  },
+  {
+   "start": "15:30",
+   "end": "17:30",
+   "title": "Example workshop",
+   "color": "#6a9e3f"
+  },
+  {
+   "start": "11:30",
+   "end": "13:30",
+   "title": "Example lunch",
+   "color": "#d9a421"
+  }
+ ],
+ "todos": [
+  "call the vet",
+  "pay rent",
+  "buy stamps",
+  "email Marta",
+  "water plants",
+  "train tickets",
+  "olive oil",
+  "fix shelf"
+ ]
+}
