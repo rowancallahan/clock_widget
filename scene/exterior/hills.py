@@ -27,7 +27,7 @@ assert QUALITY in ("preview", "final"), QUALITY
 FIN = QUALITY == "final"
 GROUND_TEX = {"grass": "aerial_grass_rock", "wood": "forest_floor"}   # Poly Haven, CC0
 EXAG, BASE = 1.15, 200.0
-RMAX = 20000.0                          # mesh ends here: the Alps skyline (>20 km) belongs to the alps module
+RMAX = float(os.environ.get('HILLS_RMAX', 60000.0))   # mesh ends here (real DEM: Langhe, Roero, the Cuneo plain); the Alps skyline above it belongs to the alps module
 NEAR_SLOPE = float(os.environ.get("HILLS_NEAR_SLOPE", 0.09))   # >0: designed near profile (rise/run) instead of the DROP bench below
 DROP, DROP_SLOPE = float(os.environ.get("HILLS_DROP", 14.0)), float(os.environ.get("HILLS_DROP_SLOPE", 0.14))                             # m the near ground is lowered at slope 0.45 from 8 m (a bench at 40 m) from the house (ridge-crest cascina)                 # Langhe relief stretch about BASE m a.s.l.
 RIDGES = ((2600.0, -2.0, 450.0), (4100.0, -1.5, 600.0), (5900.0, -1.05, 750.0), (8200.0, -0.6, 900.0))   # (distance m, crest elevation angle deg from the window, half width m)
@@ -309,6 +309,10 @@ def apply(B, room, el, az):
         wood = np.clip(np.clip((-south + 0.1) / 0.5, 0, 1) * np.clip((sl - 0.06) / 0.08, 0, 1) + np.clip((sl - 0.30) / 0.15, 0, 1) + 0.9 * np.clip((n1 - 0.78) / 0.1, 0, 1), 0, 1)
         wood = np.clip(wood * (0.75 + 0.5 * n2), 0, 1)
         wood = np.maximum(wood, np.clip((hh - 600) / 400, 0, 1) * np.clip((1750 - hh) / 250, 0, 1))
+        rm_ = np.zeros_like(wood)
+        for rk_, _a, wk_ in RIDGES:                                          # the ladder crests are wooded: dark value steps against the lighter fields behind
+            rm_ = np.maximum(rm_, np.exp(-(((D - rk_) / (0.9 * wk_)) ** 2)))
+        wood = np.maximum(wood, 0.65 * rm_ * st(hh, 150.0, 250.0))
         c_green, c_hay, c_maize, c_till = (np.array(c) for c in ([0.040, 0.075, 0.012], [0.150, 0.115, 0.040], [0.050, 0.090, 0.014], [0.125, 0.090, 0.050]))
         w_hay, w_maize, w_till = (1 - st(parcel, 0.10, 0.18)) * np.clip(D / 400.0 - 0.1, 0, 1), st(parcel, 0.10, 0.18) * (1 - st(parcel, 0.30, 0.38)) * 0.6, st(parcel, 0.80, 0.86) * 0.5
         w_green = 1 - w_hay - w_maize - w_till
@@ -444,6 +448,46 @@ def apply(B, room, el, az):
         print("hills: ortho map written", f_ortho, out.shape)
     assert os.path.exists(f_ortho)
 
+    # ---- FAR map (8-60 km, ~28 m/px): the Cuneo plain as a field mosaic (parcels 150-380 m, green / maize / ochre stubble / olive), poplar and hedge
+    # rows as dark dashes on parcel edges, town specks, wooded Roero/Langhe ridges from the DEM classes. Sampled by world XY like the cover maps.
+    FU0, FU1, FV0, FV1, FW, FH = 0.0, 60000.0, -42000.0, 42000.0, 3072, 2048
+    f_far = os.path.join(mdir, f"cover_far_{key}.exr")
+    if not os.path.exists(f_far):
+        mf = np.zeros((FH, FW, 4), np.float32)
+        fu_, fv_ = FU0 + (np.arange(FH) + 0.5) * (FU1 - FU0) / FH, FV0 + (np.arange(FW) + 0.5) * (FV1 - FV0) / FW
+        hsh = lambda a, b, sd: (((a * 73856093) ^ (b * 19349663) ^ (sd * 83492791)) & 0xFFFF) / 65535.0
+        for r0 in range(0, FH, 128):
+            Ug, Vg = np.meshgrid(fu_[r0:r0 + 128], fv_, indexing="ij")
+            Eg, Ng, Dg = enu(x0 - Ug, Vg)
+            hg = raw_h(Eg, Ng)
+            slg, sog = slope_aspect(x0 - Ug, Vg)
+            col_f = cover_map(Eg, Ng, Dg, hg, slg, sog, blur=False)[0]
+            flatw = np.clip((0.05 - slg) / 0.03, 0, 1) * np.clip((330.0 - hg) / 60.0, 0, 1)
+            Ew = Eg + 90.0 * (_vnoise(Eg, Ng, 700.0, 61) - 0.5) * 2
+            Nw = Ng + 90.0 * (_vnoise(Eg, Ng, 700.0, 62) - 0.5) * 2
+            ps = 160.0 + 220.0 * _vnoise(Eg, Ng, 5000.0, 63)
+            cx, cy = np.floor(Ew / ps).astype(np.int64), np.floor(Nw / (ps / 1.3)).astype(np.int64)
+            h1, h2, h3 = hsh(cx, cy, 1), hsh(cx, cy, 2), hsh(cx, cy, 3)
+            pal_ = np.array([[0.050, 0.088, 0.020], [0.045, 0.082, 0.016], [0.150, 0.112, 0.052], [0.075, 0.095, 0.030]])
+            pc = pal_[np.digitize(h1, [0.38, 0.58, 0.80])] * (0.85 + 0.3 * h2[..., None])
+            fx, fy = Ew / ps - cx, Nw / (ps / 1.3) - cy
+            edge = np.minimum(np.minimum(fx, 1 - fx) * ps, np.minimum(fy, 1 - fy) * ps / 1.3)
+            dash = (edge < 10.0) & (h3 < 0.45) & (hsh(np.floor(Ew / 40.0).astype(np.int64), np.floor(Nw / 40.0).astype(np.int64), 4) < 0.8)
+            pc = pc * (1 - 0.55 * dash[..., None])                                                      # poplar / hedge rows
+            tx_, ty_ = np.floor(Eg / 3000.0).astype(np.int64), np.floor(Ng / 3000.0).astype(np.int64)
+            tp = hsh(tx_, ty_, 5) < 0.45
+            tcx, tcy = (tx_ + 0.2 + 0.6 * hsh(tx_, ty_, 6)) * 3000.0, (ty_ + 0.2 + 0.6 * hsh(tx_, ty_, 7)) * 3000.0
+            trad = 120.0 + 200.0 * hsh(tx_, ty_, 8)
+            tw = np.clip(1 - np.hypot(Eg - tcx, Ng - tcy) / trad, 0, 1) ** 0.5 * 0.85 * tp
+            town = np.array([0.20, 0.145, 0.115])
+            pc = pc * (1 - tw[..., None]) + town * tw[..., None]
+            col_f = col_f * (1 - flatw[..., None]) + pc * flatw[..., None]
+            mf[r0:r0 + 128, :, :3] = col_f; mf[r0:r0 + 128, :, 3] = 1
+        im_ = bpy.data.images.new("tmp", FW, FH, alpha=True, float_buffer=True)
+        im_.colorspace_settings.name = "Non-Color"; im_.pixels.foreach_set(mf.ravel()); im_.filepath_raw = f_far; im_.file_format = "OPEN_EXR"; im_.save(); bpy.data.images.remove(im_)
+        print("hills: far map written", f_far)
+    assert os.path.exists(f_far)
+
     # ---- mesh (foreach_set, no python lists)
     me = bpy.data.meshes.new("Hills")
     idx = np.arange(ny * nx).reshape(ny, nx)
@@ -537,8 +581,21 @@ def apply(B, room, el, az):
     gain = N_("ShaderNodeMath"); gain.operation = "MULTIPLY_ADD"; gain.inputs[1].default_value, gain.inputs[2].default_value = 1.1, 0.45
     nt.links.new(lum.outputs["Result"], gain.inputs[0])
     mx = N_("ShaderNodeMix"); mx.data_type = "RGBA"; mx.blend_type = "MULTIPLY"
-    nt.links.new(mr.outputs["Result"], mx.inputs["Factor"]); omix = N_("ShaderNodeMix"); omix.data_type = "RGBA"
-    nt.links.new(oc.outputs[0], omix.inputs["Factor"]); nt.links.new(colmix.outputs["Result"], omix.inputs["A"]); nt.links.new(t_o.outputs["Color"], omix.inputs["B"])
+    nt.links.new(mr.outputs["Result"], mx.inputs["Factor"]); fuvx = N_("ShaderNodeMath"); fuvx.operation = "MULTIPLY_ADD"; fuvx.inputs[1].default_value, fuvx.inputs[2].default_value = 1.0 / (FV1 - FV0), -FV0 / (FV1 - FV0)
+    nt.links.new(osep.outputs["Y"], fuvx.inputs[0])
+    fuvy = N_("ShaderNodeMath"); fuvy.operation = "MULTIPLY_ADD"; fuvy.inputs[1].default_value, fuvy.inputs[2].default_value = -1.0 / (FU1 - FU0), -(wall + FU0) / (FU1 - FU0)
+    nt.links.new(osep.outputs["X"], fuvy.inputs[0])
+    fuvc = N_("ShaderNodeCombineXYZ"); nt.links.new(fuvx.outputs[0], fuvc.inputs["X"]); nt.links.new(fuvy.outputs[0], fuvc.inputs["Y"])
+    t_f = N_("ShaderNodeTexImage"); t_f.image = bpy.data.images.load(f_far, check_existing=True); t_f.image.colorspace_settings.name = "Non-Color"
+    t_f.image.alpha_mode = "CHANNEL_PACKED"; t_f.interpolation, t_f.extension = "Linear", "EXTEND"
+    nt.links.new(fuvc.outputs["Vector"], t_f.inputs["Vector"])
+    farw = N_("ShaderNodeMapRange"); farw.inputs["From Min"].default_value, farw.inputs["From Max"].default_value = 9000.0, 16000.0
+    farw.inputs["To Min"].default_value, farw.inputs["To Max"].default_value = 0.0, 1.0
+    nt.links.new(cam.outputs["View Distance"], farw.inputs["Value"])
+    farmix = N_("ShaderNodeMix"); farmix.data_type = "RGBA"
+    nt.links.new(farw.outputs["Result"], farmix.inputs["Factor"]); nt.links.new(colmix.outputs["Result"], farmix.inputs["A"]); nt.links.new(t_f.outputs["Color"], farmix.inputs["B"])
+    omix = N_("ShaderNodeMix"); omix.data_type = "RGBA"
+    nt.links.new(oc.outputs[0], omix.inputs["Factor"]); nt.links.new(farmix.outputs["Result"], omix.inputs["A"]); nt.links.new(t_o.outputs["Color"], omix.inputs["B"])
     nt.links.new(omix.outputs["Result"], mx.inputs["A"]); nt.links.new(gain.outputs["Value"], mx.inputs["B"])
     # real ground photo scans (Poly Haven, CC0), box-projected on object coords; luminance normalised so the vertex albedo keeps the colour
     ca_n = N_("ShaderNodeAttribute"); ca_n.attribute_name = "Cover"
@@ -794,22 +851,21 @@ def apply(B, room, el, az):
         a_.data.foreach_set("color", np.concatenate([arr_.reshape(-1, 3), np.ones((nr * nc, 1))], -1).astype(np.float32).ravel())
     o2 = B.new_obj("HillsNear", me2, room)
     o2.data.materials.append(m)
-    # ---- verify the ridge ladder: crest elevation angle of each ridge seen from the window, strictly increasing with distance and above the nearer ground
-    rr_ = np.arange(150.0, 9500.0, 5.0)
-    med = []
-    for rk, ang_k, wk in RIDGES:
-        cr = []
-        for th_d in (-20.0, -10.0, 0.0, 10.0, 20.0):
-            tt = math.radians(th_d)
-            zz = terrain_height(ox - rr_ * math.cos(tt), oy + rr_ * math.sin(tt))
-            an = np.degrees(np.arctan2(zz - oz, rr_))
+    # ---- verify the ridge ladder from the camera: crest silhouette of each ridge must be visible (above all nearer terrain by >= 0.05 deg) over >= 30% of the window columns
+    rr_ = np.arange(150.0, 12000.0, 5.0)
+    ths_ = np.arange(-25.0, 25.01, 1.0)
+    vis = np.zeros((len(RIDGES), len(ths_)), bool)
+    crest = np.zeros((len(RIDGES), len(ths_)))
+    for j, th_d in enumerate(ths_):
+        tt = math.radians(th_d)
+        an = np.degrees(np.arctan2(terrain_height(ox - rr_ * math.cos(tt), oy + rr_ * math.sin(tt)) - oz, rr_))
+        for k, (rk, ang_k, wk) in enumerate(RIDGES):
             win = (rr_ > rk - 1.5 * wk) & (rr_ < rk + 1.5 * wk)
-            near_ = an[rr_ < rk - 1.5 * wk].max()
-            cr.append((an[win].max(), near_))
-        med.append((float(np.median([c[0] for c in cr])), float(np.median([c[1] for c in cr]))))
-    print("ridge crests (deg from the window, nearer-ground max):", [(round(a, 2), round(b, 2)) for a, b in med])
-    crest = [a for a, _ in med]
-    assert all(crest[i + 1] > crest[i] + 0.15 for i in range(len(crest) - 1)), crest        # strictly rising, 0.15 deg apart (about 9 px at 2880)
-    assert all(a > b for a, b in med), med                                                 # every crest rises above all nearer terrain
+            crest[k, j] = an[win].max()
+            vis[k, j] = crest[k, j] > an[rr_ < rk - 1.5 * wk].max() + 0.05
+    frac = vis.mean(1)
+    print("ridge ladder: median crest angle", np.round(np.median(crest, 1), 2).tolist(), "visible fraction of columns", np.round(frac, 2).tolist())
+    assert (frac >= 0.30).all(), frac
+    assert (np.diff(np.median(crest, 1)) > 0.15).all(), np.median(crest, 1)
     print(f"HillsNear: {nr}x{nc} = {nr * nc / 1e6:.2f} M verts, {len(qd)} quads kept of {(nr - 1) * (nc - 1)}")
     return o
