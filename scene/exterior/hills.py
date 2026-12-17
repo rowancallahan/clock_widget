@@ -1,7 +1,7 @@
 """Landform and far layers from the real DEM (scene/terrain/langhe_dem.npz): `--ext hills`.
 
-Observer = La Morra ridge knoll (DEM centre 44.64155 N 7.93264 E, 500 m). One polar mesh (0.5 m .. 95 km, bearing -90..+110 deg
-from the window normal, finest in the view) carries ground, Langhe ridges and the Alps (Monviso at 272.4 deg, real silhouette).
+Observer = La Morra ridge knoll (DEM centre 44.64155 N 7.93264 E, 500 m). One polar mesh (0.5 m .. 20 km, bearing -90..+110 deg
+from the window normal, finest in the view) carries ground and the Langhe ridgelines to 20 km; no Alps (scene-ext-alps owns the skyline above ~20 km).
   * relief: heights below 1000 m are stretched x1.3 about 200 m (Langhe only; the Alps keep their real height)
   * colour from slope/aspect: vineyards on south slopes, woods on north/steep slopes, fields (hay/maize) in the valleys;
     alpine pasture/rock above 1700/2300 m, snow only above ~3000 m (July)
@@ -26,6 +26,7 @@ assert QUALITY in ("preview", "final"), QUALITY
 FIN = QUALITY == "final"
 GROUND_TEX = {"grass": "aerial_grass_rock", "wood": "forest_floor"}   # Poly Haven, CC0
 EXAG, BASE = 1.3, 200.0
+RMAX = 20000.0                          # mesh ends here: the Alps skyline (>20 km) belongs to the alps module
 DROP = 38.0                             # m the near ground is lowered over 12..82 m from the house (ridge-crest cascina)                 # Langhe relief stretch about BASE m a.s.l.
 
 
@@ -129,7 +130,7 @@ def apply(B, room, el, az):
 
     # ---- polar mesh: rows = radius from the window wall (u), cols = bearing from the window normal
     r = [0.5]
-    while r[-1] < 95000:
+    while r[-1] < RMAX:
         r.append(r[-1] + (min(r[-1] * 0.0100, 40.0) if r[-1] < 1000 else min(r[-1] * 0.0058, 110.0)) / (2.0 if FIN else 1.0))
     r = np.array(r)
     th = np.radians(np.concatenate([np.arange(-90, -50, 0.5), np.arange(-50, 40, 0.04 if FIN else 0.1), np.arange(40, 110.01, 0.5)]))
