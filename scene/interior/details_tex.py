@@ -194,21 +194,103 @@ def calendar():
 
 
 def santino():
-    """Holy card: gilt border, Madonna in blue mantle as soft litho shapes, caption; corners rounded and rubbed."""
-    W, H = 390, 660
-    im = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-    d.rounded_rectangle((0, 0, W - 1, H - 1), 18, fill=(232, 220, 190, 255))
-    d.rounded_rectangle((14, 14, W - 15, H - 15), 12, outline=(190, 150, 70, 255), width=8)
-    for y in range(40, 520):
-        t = (y - 40) / 480; d.line((40, y, W - 40, y), fill=(int(240 - 40 * t), int(215 - 30 * t), int(150 - 20 * t)))
-    d.ellipse((W / 2 - 70, 70, W / 2 + 70, 210), fill=(250, 235, 170))                   # halo
-    d.ellipse((W / 2 - 38, 105, W / 2 + 38, 190), fill=(225, 190, 160))                  # face
-    d.polygon([(W / 2, 95), (W / 2 - 120, 500), (W / 2 + 120, 500)], fill=(45, 75, 140))  # mantle
-    d.polygon([(W / 2, 200), (W / 2 - 50, 500), (W / 2 + 50, 500)], fill=(170, 55, 55))   # robe
-    d.ellipse((W / 2 - 38, 105, W / 2 + 38, 190), fill=(225, 190, 160))
-    d.text((W / 2, 580), "MADONNA DEL CARMINE", fill=(90, 50, 30), font=ImageFont.truetype(SERIFB, 26), anchor="mm")
-    d.text((W / 2, 615), "prega per noi", fill=(90, 50, 30), font=ImageFont.truetype(SERIF, 24), anchor="mm")
-    save(im.filter(ImageFilter.GaussianBlur(0.7)), "santino")
+    """Chromolithograph holy card (Madonna del Carmine): soft faded litho colours, stochastic litho grain + slight plate misregistration,
+    embossed-gilt border (separate metallic mask santino_gilt), rubbed and frayed bottom-right corner."""
+    W, H = 780, 1320; rnd = random.Random(31)
+    im = Image.new("RGB", (W, H), (236, 226, 200)); d = ImageDraw.Draw(im)
+    for y in range(90, 1060):   # night-blue to rose sky
+        t = (y - 90) / 970; d.line((80, y, W - 80, y), fill=(int(70 + 150 * t), int(90 + 100 * t), int(150 + 40 * t)))
+    for _ in range(60):
+        x, y = rnd.uniform(90, W - 90), rnd.uniform(100, 500); d.ellipse((x - 3, y - 3, x + 3, y + 3), fill=(250, 240, 200))
+    for k in range(5):           # clouds at the feet
+        x = 150 + k * 120; d.ellipse((x - 110, 900, x + 110, 1060), fill=(232, 222, 215))
+    cx = W / 2
+    d.ellipse((cx - 150, 140, cx + 150, 440), fill=(250, 232, 160))                       # halo
+    for k in range(12):          # crown of stars
+        t = math.pi * (0.1 + 0.8 * k / 11); x, y = cx - 175 * math.cos(t), 300 - 175 * math.sin(t)
+        d.polygon([(x + 12 * math.cos(a_), y + 12 * math.sin(a_)) for a_ in np.linspace(0, 6.283, 6)[:-1]], fill=(240, 210, 110))
+    d.polygon([(cx, 200), (cx - 260, 960), (cx + 260, 960)], fill=(45, 80, 150))           # mantle
+    for k in range(7):           # mantle folds
+        x0 = cx - 200 + 65 * k; d.line((cx + (x0 - cx) * 0.15, 330, x0, 950), fill=(30, 60, 120), width=10)
+    d.polygon([(cx, 330), (cx - 110, 960), (cx + 110, 960)], fill=(175, 90, 80))           # rose robe
+    for k in range(4):
+        d.line((cx - 60 + 40 * k, 420, cx - 80 + 55 * k, 950), fill=(150, 70, 65), width=6)
+    d.ellipse((cx - 72, 210, cx + 72, 370), fill=(232, 200, 175))                         # face
+    d.pieslice((cx - 95, 190, cx + 95, 420), 180, 360, fill=(230, 225, 215))              # white veil
+    d.ellipse((cx - 58, 235, cx + 58, 365), fill=(232, 200, 175))
+    for sx in (-1, 1): d.arc((cx + sx * 26 - 14, 280, cx + sx * 26 + 14, 296), 0, 180, fill=(120, 80, 60), width=3)   # lowered eyes
+    d.line((cx - 10, 340, cx + 10, 340), fill=(170, 90, 90), width=4)
+    d.ellipse((cx - 45, 520, cx + 45, 600), fill=(232, 200, 175))                         # joined hands
+    d.rectangle((cx - 30, 610, cx + 30, 700), fill=(110, 70, 40))                         # scapular
+    for k, x in enumerate((180, 300, 480, 600)):                                          # roses at the clouds
+        d.ellipse((x - 22, 1000 - 10 * k % 2, x + 22, 1044), fill=(200, 70, 80)); d.ellipse((x - 9, 1012, x + 9, 1030), fill=(150, 40, 50))
+    f = ImageFont.truetype(SERIFB, 46); d.text((cx, 1140), "MADONNA DEL CARMINE", fill=(95, 55, 35), font=f, anchor="mm")
+    d.text((cx, 1205), "Ora pro nobis", fill=(95, 55, 35), font=ImageFont.truetype(SERIF, 42), anchor="mm")
+    # gilt frame: outer band + inner bead line + corner fleurons
+    gm = Image.new("L", (W, H)); dg = ImageDraw.Draw(gm)
+    dg.rounded_rectangle((20, 20, W - 21, H - 21), 34, outline=255, width=26)
+    dg.rectangle((80, 90, W - 80, 1060), outline=255, width=8)
+    for x, y in ((80, 90), (W - 80, 90), (80, 1060), (W - 80, 1060)): dg.ellipse((x - 24, y - 24, x + 24, y + 24), fill=255)
+    for k in range(0, W, 26): dg.ellipse((k, 1075, k + 10, 1085), fill=255)
+    im = im.filter(ImageFilter.GaussianBlur(2.4))   # litho stones: soft painted transitions, no vector edges
+    yy, xx = np.mgrid[0:H, 0:W]
+    shade = 0.80 + 0.28 * np.exp(-(((xx - W * 0.42) / (W * 0.35)) ** 2 + ((yy - H * 0.35) / (H * 0.4)) ** 2))   # light from upper left
+    a = np.asarray(im, float) * shade[..., None]
+    g = np.asarray(gm, float)[..., None] / 255
+    a = a * (1 - g) + np.array([200, 160, 80]) * g
+    # fade: desaturate 35 %, lift, yellow the paper; litho: CMY misregistration + stochastic grain
+    lum = a.mean(-1, keepdims=True); a = lum + (a - lum) * 0.65; a = a * 0.86 + np.array([30, 26, 12])
+    a[..., 0] = np.roll(a[..., 0], 2, 1); a[..., 2] = np.roll(a[..., 2], -2, 0)
+    a *= (0.90 + 0.10 * np.random.default_rng(3).random((H, W)))[..., None] * (0.94 + 0.06 * noise(W, H, 12, rnd, 3))[..., None]
+    al = np.ones((H, W)) * 255
+    yy, xx = np.mgrid[0:H, 0:W]
+    r = np.hypot(np.clip(xx - (W - 70), 0, None), np.clip(yy - (H - 70), 0, None))         # rubbed, rounded corner
+    al[r > 70] = 0
+    wear = np.clip(1 - np.hypot(xx - W, yy - H) / 220, 0, 1) * (0.6 + 0.4 * np.random.default_rng(4).random((H, W)))
+    a = a * (1 - wear[..., None] * 0.7) + np.array([245, 240, 228]) * wear[..., None] * 0.7  # fibres showing through
+    mask = np.zeros((H, W), bool); mask[:, :] = True
+    al[(xx < 1) | (yy < 1)] = 255
+    im = Image.fromarray(np.dstack([np.clip(a, 0, 255), al]).astype(np.uint8), "RGBA").filter(ImageFilter.GaussianBlur(0.6))
+    save(im, "santino")
+    gm = Image.fromarray((g[..., 0] * (1 - wear) * 255).astype(np.uint8)).convert("RGBA")
+    save(gm, "santino_gilt")
+
+
+def soot():
+    """Faint grey-brown plume of decades of lamp/heat staining on plaster above the desk lamp (0.40 x 1.0 m)."""
+    W, H = 256, 640; rnd = random.Random(17)
+    yy, xx = np.mgrid[0:H, 0:W] / np.array([H, W])[:, None, None]
+    t = 1 - yy                      # 0 at the bottom (lamp), 1 at the top
+    wid = 0.10 + 0.28 * t
+    a = np.exp(-((xx - 0.5 - 0.04 * np.sin(t * 5)) / wid) ** 2) * np.clip(t * 6, 0, 1) * (1 - 0.55 * t) * (0.6 + 0.6 * noise(W, H, 4, rnd))
+    rgb = np.ones((H, W, 3)) * np.array([70, 60, 50])
+    save(Image.fromarray(np.dstack([rgb, np.clip(a * 0.32, 0, 1) * 255]).astype(np.uint8), "RGBA"), "soot")
+
+
+def grease():
+    """Hand-grease halo round a switch (0.16 m): darker, shinier band biased to the hand side, with a few finger smears."""
+    S = 384; rnd = random.Random(23)
+    yy, xx = np.mgrid[0:S, 0:S] / S - 0.5
+    r = np.hypot(xx * 1.1, yy)
+    a = np.clip(1 - np.abs(r - 0.17) / 0.17, 0, 1) * (0.55 + 0.45 * np.clip(-xx * 3 + 0.4, 0, 1)) * (0.6 + 0.6 * noise(S, S, 6, rnd))
+    im = Image.fromarray(np.dstack([np.ones((S, S, 3)) * np.array([95, 78, 55]), np.clip(a * 0.45, 0, 1) * 255]).astype(np.uint8), "RGBA")
+    d = ImageDraw.Draw(im)
+    for _ in range(6):
+        x, y = rnd.uniform(40, 160), rnd.uniform(120, 260); d.line((x, y, x + rnd.uniform(25, 60), y + rnd.uniform(-10, 10)), fill=(80, 64, 45, 70), width=14)
+    save(im.filter(ImageFilter.GaussianBlur(3)), "grease")
+
+
+def dents():
+    """Chair-back dents and scuffs on a dado rail (0.30 x 0.04 m strip): crescent dents (alpha = depth), crushed lighter paint, dark rubs."""
+    W, H = 1200, 160; rnd = random.Random(29)
+    im = Image.new("RGBA", (W, H)); d = ImageDraw.Draw(im)
+    for k in range(4):   # shallow, irregular dents where the chair's crest rail hits: soft ovals, not crescents
+        x = 180 + k * 260 + rnd.uniform(-90, 90); y = rnd.uniform(60, 100); w, h = rnd.uniform(22, 45), rnd.uniform(8, 16)
+        d.ellipse((x - w, y - h, x + w, y + h), fill=(85, 60, 42, rnd.randint(90, 150)))
+        d.line((x - w * 0.6, y + h * 0.7, x + w * 0.5, y + h * 0.9), fill=(190, 160, 120, 70), width=2)
+    for _ in range(8):   # dark rubs
+        x, y = rnd.uniform(0, W), rnd.uniform(30, H - 30); d.line((x, y, x + rnd.uniform(30, 90), y + rnd.uniform(-4, 4)), fill=(40, 30, 22, 60), width=3)
+    save(im.filter(ImageFilter.GaussianBlur(1.5)), "dents")
 
 
 def postcard():
@@ -264,4 +346,4 @@ def thermo():
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    crack(1); crack(2, n=2); ghost(); hole(); floorwear(); ink(); ring(); calendar(); santino(); postcard(); matchlabel(); thermo()
+    crack(1); crack(2, n=2); ghost(); hole(); floorwear(); ink(); ring(); calendar(); santino(); postcard(); soot(); grease(); dents(); matchlabel(); thermo()
