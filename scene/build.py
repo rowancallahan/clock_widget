@@ -156,7 +156,7 @@ def rug_mat():
     m.use_nodes = True
     nt = m.node_tree
     b = nt.nodes["Principled BSDF"]
-    b.inputs["Roughness"].default_value = 0.95
+    b.inputs["Roughness"].default_value = 0.95; b.inputs["Specular IOR Level"].default_value = 0.0
     tc = nt.nodes.new("ShaderNodeTexCoord")
     sp = nt.nodes.new("ShaderNodeSeparateXYZ")
     nt.links.new(tc.outputs["Object"], sp.inputs[0])
@@ -503,13 +503,13 @@ def build_terrain(room):
     quad = np.stack([idx[:-1, :-1], idx[:-1, 1:], idx[1:, 1:], idx[1:, :-1]], -1).reshape(-1, 4)
     me = mesh_from("Terrain", verts.tolist(), quad.tolist(), smooth=True)
     vine = ((U > 4) & (U < 520) & (V > -420) & (V < 380)).astype(float)
-    haze = 0.7 * np.clip((U - 600) / 1000.0, 0, 1)
-    soil, grass, blue = np.array([0.42, 0.26, 0.12]), np.array([0.30, 0.38, 0.10]), np.array([0.38, 0.47, 0.58])
+    haze = 0.55 * np.clip((U - 700) / 1100.0, 0, 1)
+    soil, grass, blue = np.array([0.22, 0.12, 0.05]), np.array([0.26, 0.28, 0.05]), np.array([0.22, 0.34, 0.60])
     patch = 0.5 + 0.5 * np.sin(U / 37.0 + 2 * np.sin(V / 53.0)) * np.sin(V / 41.0 - U / 90.0)
     gr = grass * (0.8 + 0.4 * patch[..., None]) + np.array([0.12, 0.08, 0.0]) * (patch[..., None] > 0.7)
     col = vine[..., None] * soil + (1 - vine[..., None]) * gr
     col = col * (1 - haze[..., None]) + blue * haze[..., None]
-    col = np.concatenate([col, np.ones(col.shape[:2] + (1,))], -1).reshape(-1, 4)
+    col = np.concatenate([col, vine[..., None]], -1).reshape(-1, 4)
     attr = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
     attr.data.foreach_set("color", col.flatten())
     o = new_obj("Terrain", me, room)
@@ -517,7 +517,7 @@ def build_terrain(room):
     m.use_nodes = True
     nt = m.node_tree
     b = nt.nodes["Principled BSDF"]
-    b.inputs["Roughness"].default_value = 0.95
+    b.inputs["Roughness"].default_value = 0.95; b.inputs["Specular IOR Level"].default_value = 0.0
     a = nt.nodes.new("ShaderNodeAttribute"); a.attribute_name = "Col"
     if A["quality"] == "final":   # real grass texture multiplied into the colours
         maps = fetch.fetch_texture("grass_ground", "final")
@@ -527,37 +527,99 @@ def build_terrain(room):
         nt.links.new(tc.outputs["Object"], mp.inputs[0]); nt.links.new(mp.outputs[0], d.inputs[0])
         mx = nt.nodes.new("ShaderNodeMix"); mx.data_type, mx.blend_type = "RGBA", "MULTIPLY"; mx.inputs[0].default_value = 0.5
         nt.links.new(a.outputs["Color"], mx.inputs[6]); nt.links.new(d.outputs["Color"], mx.inputs[7])
-        nt.links.new(mx.outputs[2], b.inputs["Base Color"])
+        base_sock = mx.outputs[2]
     else:
-        nt.links.new(a.outputs["Color"], b.inputs["Base Color"])
+        base_sock = a.outputs["Color"]
+    # row stripes (2.2 m pitch, along the same direction as the VineRows geometry) so distant rows read as fine lines
+    dd = np.array([0.40, 1.0]); dd /= np.linalg.norm(dd)
+    nn = np.array([dd[1], -dd[0]])
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    dot = nt.nodes.new("ShaderNodeVectorMath"); dot.operation = "DOT_PRODUCT"
+    dot.inputs[1].default_value = (-nn[0], nn[1], 0.0)
+    off = nt.nodes.new("ShaderNodeMath"); off.operation = "ADD"; off.inputs[1].default_value = nn[0] * x0
+    off2 = nt.nodes.new("ShaderNodeMath"); off2.operation = "MULTIPLY"; off2.inputs[1].default_value = 1 / 2.2
+    off3 = nt.nodes.new("ShaderNodeMath"); off3.operation = "ADD"; off3.inputs[1].default_value = 0.5
+    wr = nt.nodes.new("ShaderNodeMath"); wr.operation = "WRAP"; wr.inputs[1].default_value = 1.0; wr.inputs[2].default_value = 0.0
+    ab = nt.nodes.new("ShaderNodeMath"); ab.operation = "SUBTRACT"; ab.inputs[1].default_value = 0.5
+    ab2 = nt.nodes.new("ShaderNodeMath"); ab2.operation = "ABSOLUTE"
+    mr = nt.nodes.new("ShaderNodeMapRange"); mr.inputs["From Min"].default_value = 0.10; mr.inputs["From Max"].default_value = 0.16
+    mr.inputs["To Min"].default_value = 1.0; mr.inputs["To Max"].default_value = 0.0
+    nt.links.new(tc.outputs["Object"], dot.inputs[0]); nt.links.new(dot.outputs["Value"], off.inputs[0])
+    nt.links.new(off.outputs[0], off2.inputs[0]); nt.links.new(off2.outputs[0], off3.inputs[0]); nt.links.new(off3.outputs[0], wr.inputs[0])
+    nt.links.new(wr.outputs[0], ab.inputs[0]); nt.links.new(ab.outputs[0], ab2.inputs[0]); nt.links.new(ab2.outputs[0], mr.inputs[0])
+    mk = nt.nodes.new("ShaderNodeMath"); mk.operation = "MULTIPLY"
+    nt.links.new(mr.outputs[0], mk.inputs[0]); nt.links.new(a.outputs["Alpha"], mk.inputs[1])
+    sm = nt.nodes.new("ShaderNodeMix"); sm.data_type = "RGBA"
+    sm.inputs[7].default_value = (0.02, 0.07, 0.012, 1)
+    nt.links.new(mk.outputs[0], sm.inputs[0]); nt.links.new(base_sock, sm.inputs[6])
+    nt.links.new(sm.outputs[2], b.inputs["Base Color"])
     m.diffuse_color = (0.3, 0.38, 0.1, 1)
     o.data.materials.append(m)
 
-    # vine rows (draft: dark-green ridge ribbons draped on the terrain; final hook: denser/finer ribbons
-    # and later a real vine instance). Rows run diagonally across the slope.
+    # vine rows: real hedge-profile rows (1.2 m tall, 0.5 m wide, 2.2 m apart) near the house; further out the
+    # terrain shader paints the same row pattern (stripe texture), so the rows recede as fine lines.
     d = np.array([0.40, 1.0]); d /= np.linalg.norm(d)
     n = np.array([d[1], -d[0]])
     spacing = 2.2
-    step = 5.0 if A["quality"] == "draft" else 2.5
+    step = 2.0 if A["quality"] == "draft" else 1.0
+    umax = 140.0 if A["quality"] == "draft" else 230.0
+    rng = np.random.default_rng(5)
     ks = np.arange(-60, 340) * spacing
-    ts_ = np.arange(-700, 700, step)
-    rv, rf = [], []
+    prof = [(-0.27, 0.0), (-0.30, 0.55), (-0.17, 1.05), (0.17, 1.05), (0.30, 0.55), (0.27, 0.0)]   # (lateral, height)
+    NP = len(prof)
+    allv, allf = [], []
+    nv = 0
     for k in ks:
-        pts = np.array([k * n + t * d for t in ts_])
-        ok = (pts[:, 0] > 5) & (pts[:, 0] < 510) & (pts[:, 1] > -410) & (pts[:, 1] < 370)
+        t0 = np.arange(-700, 700, step)
+        pts = np.array([k * n + t * d for t in t0])
+        ok = (pts[:, 0] > 5) & (pts[:, 0] < umax) & (pts[:, 1] > -410) & (pts[:, 1] < 370)
         if ok.sum() < 3:
             continue
         pts = pts[ok]
+        m = len(pts)
         z = terrain_h(pts[:, 0], pts[:, 1])
-        w = 0.55 * n
-        base = len(rv)
-        for (pu, pv), zz in zip(pts, z):
-            rv += [(x0 - (pu + w[0]), pv + w[1], zz + 0.02), (x0 - pu, pv, zz + 1.5), (x0 - (pu - w[0]), pv - w[1], zz + 0.02)]
-        for i in range(len(pts) - 1):
-            a0, a1 = base + 3 * i, base + 3 * (i + 1)
-            rf += [(a0, a1, a1 + 1, a0 + 1), (a0 + 1, a1 + 1, a1 + 2, a0 + 2)]
-    vo = new_obj("VineRows", mesh_from("VineRows", rv, rf), room)
-    vo.data.materials.append(plain("Vine", (0.07, 0.20, 0.03), 0.8))
+        hj = 0.75 + 0.5 * rng.random((m, 1)) * rng.random((m, 1)) ** 0.3 + 0.0   # broken top height
+        hj = np.clip(hj + 0.15 * np.sin(np.arange(m)[:, None] * 0.37 + rng.random() * 6), 0.55, 1.3)
+        wj = 0.85 + 0.3 * rng.random((m, NP))
+        vv = np.zeros((m, NP, 3))
+        for j, (lat, hh) in enumerate(prof):
+            lat_j = lat * wj[:, j:j + 1]
+            ph = hh * (hj if hh > 0.1 else 1.0) * 1.15 + 0.02
+            pu = pts[:, 0:1] + lat_j * n[0]
+            pv = pts[:, 1:2] + lat_j * n[1]
+            vv[:, j, 0] = (x0 - pu)[:, 0]
+            vv[:, j, 1] = pv[:, 0]
+            vv[:, j, 2] = z + (ph if np.ndim(ph) == 0 else ph[:, 0])
+        allv.append(vv.reshape(-1, 3))
+        ii = np.arange(m - 1)[:, None] * NP + np.arange(NP - 1)[None, :]
+        q = np.stack([ii, ii + 1, ii + 1 + NP, ii + NP], -1).reshape(-1, 4) + nv
+        allf.append(q)
+        nv += m * NP
+    rv = np.concatenate(allv); rf = np.concatenate(allf)
+    me2 = mesh_from("VineRows", rv.tolist(), rf.tolist(), smooth=True)
+    prof_shade = np.array([0.25, 0.5, 0.95, 0.95, 0.6, 0.3])
+    shade = np.concatenate([np.tile(prof_shade, len(v) // NP) * (0.75 + 0.45 * rng.random()) for v in allv])
+    vc = me2.color_attributes.new("Shade", "FLOAT_COLOR", "POINT")
+    vc.data.foreach_set("color", np.stack([shade, shade, shade, np.ones_like(shade)], -1).flatten())
+    vo = new_obj("VineRows", me2, room)
+    vm = bpy.data.materials.new("Vine"); vm.use_nodes = True
+    nt2 = vm.node_tree
+    bs = nt2.nodes["Principled BSDF"]; bs.inputs["Roughness"].default_value = 0.8; bs.inputs["Specular IOR Level"].default_value = 0.0
+    tc2 = nt2.nodes.new("ShaderNodeTexCoord")
+    nz = nt2.nodes.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 9.0; nz.inputs["Detail"].default_value = 6
+    cr = nt2.nodes.new("ShaderNodeValToRGB")
+    cr.color_ramp.elements[0].color = (0.015, 0.06, 0.01, 1); cr.color_ramp.elements[1].color = (0.06, 0.15, 0.02, 1)
+    nt2.links.new(tc2.outputs["Object"], nz.inputs["Vector"]); nt2.links.new(nz.outputs["Fac"], cr.inputs[0])
+    sh = nt2.nodes.new("ShaderNodeAttribute"); sh.attribute_name = "Shade"
+    mxs = nt2.nodes.new("ShaderNodeMix"); mxs.data_type, mxs.blend_type = "RGBA", "MULTIPLY"; mxs.inputs[0].default_value = 1.0
+    nt2.links.new(cr.outputs["Color"], mxs.inputs[6]); nt2.links.new(sh.outputs["Color"], mxs.inputs[7])
+    nt2.links.new(mxs.outputs[2], bs.inputs["Base Color"])
+    bp = nt2.nodes.new("ShaderNodeBump"); bp.inputs["Strength"].default_value = 0.8
+    nz2 = nt2.nodes.new("ShaderNodeTexNoise"); nz2.inputs["Scale"].default_value = 25.0; nz2.inputs["Detail"].default_value = 3
+    nt2.links.new(tc2.outputs["Object"], nz2.inputs["Vector"]); nt2.links.new(nz2.outputs["Fac"], bp.inputs["Height"])
+    nt2.links.new(bp.outputs["Normal"], bs.inputs["Normal"])
+    vm.diffuse_color = (0.1, 0.25, 0.04, 1)
+    vo.data.materials.append(vm)
     return o
 
 
@@ -568,29 +630,29 @@ def cedar(room, u, v, height=20.0):
     z0 = float(terrain_h(u, v)) - 0.3
     x = -RX / 2 - WALL_T - u
     e = new_obj("Cedar", None, room, (x, v, z0))
-    mt, ml = plain("CedarTrunk", (0.18, 0.12, 0.08), 0.9), plain("CedarFoliage", (0.06, 0.18, 0.08), 0.9)
+    mt, ml = plain("CedarTrunk", (0.18, 0.12, 0.08), 0.9), plain("CedarFoliage", (0.02, 0.08, 0.06), 0.9)
     seg = 24 if A["quality"] == "draft" else 64
     bm = bmesh.new()
-    bmesh.ops.create_cone(bm, cap_ends=True, segments=12, radius1=0.04 * height, radius2=0.02 * height, depth=height * 0.5)
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=12, radius1=0.05 * height, radius2=0.025 * height, depth=height * 0.6)
     me = bpy.data.meshes.new("CedarTrunk"); bm.to_mesh(me); bm.free()
     new_obj("CedarTrunk", me, e, (0, 0, height * 0.25)).data.materials.append(mt)
     rng = random.Random(11)
-    tiers = [(0.35, 0.50, 0.050), (0.47, 0.50, 0.050), (0.58, 0.45, 0.045), (0.68, 0.39, 0.042), (0.78, 0.32, 0.04), (0.88, 0.23, 0.038), (0.96, 0.13, 0.04)]
+    tiers = [(0.40, 0.30, 0.035), (0.50, 0.37, 0.04), (0.60, 0.43, 0.04), (0.70, 0.47, 0.04), (0.79, 0.45, 0.04), (0.87, 0.36, 0.035), (0.93, 0.22, 0.03)]
     for i, (zf, rf_, thick) in enumerate(tiers):
         bm = bmesh.new()
         bmesh.ops.create_uvsphere(bm, u_segments=seg, v_segments=max(8, seg // 2), radius=1.0)
         me = bpy.data.meshes.new(f"Tier{i}"); bm.to_mesh(me); bm.free()
         for p in me.polygons:
             p.use_smooth = True
-        r = rf_ * height * 0.7
+        r = rf_ * height
         o = new_obj(f"CedarTier{i}", me, e, (rng.uniform(-0.03, 0.03) * height, rng.uniform(-0.03, 0.03) * height, zf * height),
                     (0, 0, rng.uniform(0, 3)))
-        o.scale = (r * rng.uniform(1.0, 1.15), r * rng.uniform(0.9, 1.05), thick * height * 1.2)
+        o.scale = (r * rng.uniform(1.0, 1.15), r * rng.uniform(0.9, 1.05), thick * height * 1.4)
         o.data.materials.append(ml)
         if A["quality"] == "final":
             sm = o.modifiers.new("sub", "SUBSURF"); sm.levels = sm.render_levels = 2
             tx = bpy.data.textures.new("cedarnoise", "CLOUDS"); tx.noise_scale = 0.35
-            dm = o.modifiers.new("disp", "DISPLACE"); dm.texture = tx; dm.strength = 0.6
+            dm = o.modifiers.new("disp", "DISPLACE"); dm.texture = tx; dm.strength = 0.25
     return e
 
 
@@ -657,7 +719,7 @@ def build_sky(el, az):
     sk.sky_type = "MULTIPLE_SCATTERING" if A["quality"] == "final" else "SINGLE_SCATTERING"
     sk.sun_disc = False                       # direct light comes from the Sun lamp
     sk.sun_direction = sun_vec(max(el, -3), az)
-    sk.air_density, sk.aerosol_density = 1.0, 1.2
+    sk.air_density, sk.aerosol_density, sk.ozone_density = 3.0, 0.3, 1.5
     bg = nt.nodes.new("ShaderNodeBackground")
     nt.links.new(sk.outputs[0], bg.inputs[0])
     nt.links.new(bg.outputs[0], nt.nodes["World Output"].inputs[0])
@@ -666,6 +728,12 @@ def build_sky(el, az):
     ld.energy = 6.0 * max(0.0, math.sin(math.radians(el))) ** 0.6 if el > 0 else 0.0
     k = min(1, max(0, el / 25.0)); k = k * k * (3 - 2 * k)
     ld.color = (1.0, 0.55 + 0.42 * k, 0.30 + 0.58 * k)
+    # portal area light filling the window opening: sky light into the room (needs the sky world)
+    pl = bpy.data.lights.new("WindowPortal", "AREA")
+    pl.shape, pl.size, pl.size_y = "RECTANGLE", WIN_Y1 - WIN_Y0, WIN_TOP - SILL
+    pl.energy = 0.0
+    pl.cycles.is_portal = True
+    po = new_obj("WindowPortal", pl, bpy.data.objects.get("Room"), (-RX / 2 - 0.12, (WIN_Y0 + WIN_Y1) / 2, (SILL + WIN_TOP) / 2), (0, -math.pi / 2, 0))
     so = new_obj("Sun", ld)
     sv = sun_vec(el, az)
     so.rotation_euler = sv.to_track_quat("Z", "Y").to_euler()
@@ -796,10 +864,7 @@ def main():
     cy.use_adaptive_sampling = True
     sc.render.resolution_x, sc.render.resolution_y = (960, 600) if q == "draft" else (3840, 2400)
     sc.render.resolution_percentage = 100
-    try:
-        sc.view_settings.view_transform = "AgX"
-    except Exception:
-        pass
+    sc.view_settings.view_transform = "AgX"
     sc.view_settings.exposure = a.ev if a.ev is not None else (0.4 if el > 20 else (0.8 if el > 3 else 1.8))
     if a.plan:
         plan_view(room, el, az, cam)
