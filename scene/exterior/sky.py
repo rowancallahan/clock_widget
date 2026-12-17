@@ -284,7 +284,7 @@ def _world(B, el, az):
     cm = N.math("MAXIMUM", lp.outputs["Is Camera Ray"], lp.outputs["Is Transmission Ray"])
     tone = N.vmath("SCALE", cam_rgb); tone.inputs["Scale"].default_value = float(os.environ.get("HDRI_GAIN", 0.14)) if hdri else 0.03 + 0.07 * k
     tone = N.vmath("ADD", tone.outputs[0], sun_vis.outputs[0])   # the sun is not toned down: it must stay far above the sky
-    lightsky = N.vmath("SCALE", _room_sky(B, N, nt, dn, sv)); lightsky.inputs["Scale"].default_value = FILL * (1 - low) + low * FILL_LOW if False else (1 - low) + low * FILL_LOW; lightsky = lightsky.outputs[0]
+    lightsky = N.vmath("SCALE", _room_sky(B, N, nt, dn, sv)); lightsky.inputs["Scale"].default_value = 1.0 - (1.0 - FILL_LOW) * low * _ss((el + 1.0) / 4.0); lightsky = lightsky.outputs[0]   # full sky fill again once the sun is down: twilight must not be black
     fin = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MIX")
     nt.links.new(cm, fin.inputs[0]); nt.links.new(lightsky, fin.inputs[6]); nt.links.new(tone.outputs[0], fin.inputs[7])
     bg = N.node("ShaderNodeBackground")
@@ -472,7 +472,7 @@ def _golden_sun(B, room, el, az):
     so.rotation_euler = old.rotation_euler
     so.light_linking.receiver_collection = ce
     # blue-violet shade: a soft sky-blue fill that lights only the exterior
-    fl = bpy.data.lights.new("SkyFillExt", "SUN"); fl.angle = math.radians(70); fl.energy = 2.2 * (0.5 + 0.5 * low) if el > 0 else 0.0
+    fl = bpy.data.lights.new("SkyFillExt", "SUN"); fl.angle = math.radians(70); fl.energy = 2.2 * (0.5 + 0.5 * low) if el > 0 else 2.2 * 0.5 * _ss((el + 7.0) / 7.0)   # dusk: fades out by -7 deg
     fl.color = (0.30, 0.45, 1.0)
     fo = bpy.data.objects.new("SkyFillExt", fl); bpy.context.scene.collection.objects.link(fo)
     fo.rotation_euler = (math.radians(15), 0, 0)
@@ -516,9 +516,10 @@ def apply(B, room, el, az):
 
     def build_sky(el_, az_):
         orig_sky(el_, az_)                                      # Sun lamp, window portals, the lamp aim assert
-        d = bpy.data.objects.get("SunDisc")
-        assert d is not None
-        bpy.data.objects.remove(d, do_unlink=True)             # the disc is drawn in the world shader instead
+        d = bpy.data.objects.get("SunDisc")                     # build_sky only makes it for el > -1
+        assert d is not None or el_ <= -1, "SunDisc missing above the horizon"
+        if d is not None:
+            bpy.data.objects.remove(d, do_unlink=True)         # the disc is drawn in the world shader instead
         _world(B, el_, az_)
         n = _strip_hazify(bpy.data.materials)
         names = _volume_layers(B, room, el_, az_) if HAZE else []   # haze now belongs to aerial.py; SKY_HAZE=1 brings the volume back
