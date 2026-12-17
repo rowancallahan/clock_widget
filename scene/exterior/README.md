@@ -7,7 +7,7 @@ A module may delete or replace built-in objects; say so in its docstring.
 Order matters: ground/terrain first, then vegetation, then distant features.
 
 ## settlements.py (`--ext settlements`, `EXT_QUALITY=preview|final`)
-Village, cascine, roads, pilone, poles. Walls, roofs and brick are photo textures multiplied into the vertex colours; geometry is
+Village (needs `--ext hills` first; ground is `hills.terrain_height`), cascine, contour-following roads with retaining walls, pilone, poles. Facades: shutters, balconies, chimneys, aerials, laundry. Walls, roofs and brick are photo textures multiplied into the vertex colours; geometry is
 displaced by smooth position noise (out-of-plumb walls, wavy eaves), roof ridges sag, coppi rows are separate bumped strips.
 Roads, windows, glass and the ridge-mound ground colours are procedural (no good CC0 asset fits at 2 km).
 `EXT_QUALITY=final`: 0.4 m coppi rows, 18-segment ridges, full detail on every cascina, 4k textures + displacement maps,

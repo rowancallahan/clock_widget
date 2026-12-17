@@ -1,16 +1,16 @@
 """Human structures in the window view (--ext settlements).
 
-Adds: a hilltop village ~2.1 km out on a ridge (brick bell tower, church facade, 3-4 storey ochre/cream/pink houses with
+Adds: a hilltop village ~1.6 km out on a knoll it adds to the real ridge (hills.terrain_height is the ground for everything) (brick bell tower, church facade, 3-4 storey ochre/cream/pink houses with
 coppi roofs, castle block, lit windows at dusk), 6 isolated cascine (L plan, loggia arches, hay barn, cypress pairs), white
 gravel + asphalt ridge roads, a pilone votivo at a crossroads, sparse power poles, scattered ciabot huts.
-Textures (CC0, Poly Haven): plastered_wall_02 walls, roof_tiles coppi, red_brick tower/barn; roads, windows, the ridge mound stay procedural (README).
+Textures (CC0, Poly Haven): plastered_wall_02 walls, roof_tiles coppi, red_brick tower/barn; roads, windows, the village knoll stay procedural (README).
 Geometry is never a perfect box: every vertex is displaced by a smooth position noise (walls out of plumb, wavy eaves),
 roof ridges sag and coppi rows are separate bumped strips.
 EXT_QUALITY=final: coppi rows at 0.4 m (not 1.5), ridges in 18 segments, every cascina at full detail, 4k textures + displacement
-maps, true displacement on the ridge mound with a 2x finer grid, 40 ciabot instead of 14, 3x the cypresses.
+maps, a 2x finer village knoll grid, 40 ciabot instead of 14.
 Detail is cut by distance: windows/arches/pillars only inside LOD_HI metres, cascine and cypresses are instanced meshes.
 
-Removes nothing built-in. It only adds objects named "Settle_*" (and a "Settle_Ridge" mound beyond the built-in terrain
+Removes nothing built-in. Needs --ext hills first (ground = hills.terrain_height); it only adds objects named "Settle_*".
 edge at u=1600, u = distance out from the window wall). Ground under cascine/roads comes from a ray cast on the existing
 "Terrain" object (analytic B.terrain_h beyond it). Runs last: it needs the terrain.
 Geometry is built in a (X=v, Y=u, Z) frame and mapped to room-local (x0-Y, X, Z).
@@ -26,12 +26,12 @@ FINAL = QUALITY == "final"
 LOD_HI = 1e9 if FINAL else 1500.0
 STRIP = 0.4 if FINAL else 1.5       # coppi row pitch (m) in the roof geometry
 RIDGE_SEG = 18 if FINAL else 6
-UC0, VC = 2100.0, -240.0           # ridge crest distance and lateral position of the village
+UC0, VC = 1620.0, -200.0           # village crest distance (bearing -7 deg, 1.63 km) and lateral position
 C = {}
 
 
 def UC(v):
-    return UC0 + 80 * np.sin(np.asarray(v, float) / 260 + 0.5)
+    return UC0 + 35 * np.sin(np.asarray(v, float) / 220 + 0.5)
 
 
 def jit(base, rnd, j=0.12):
@@ -112,7 +112,7 @@ def pyramid(m, t, w, d, z1, h, rc, ov=0.5, a0=0.0, b0=0.0):
         m.face([t(p[0], p[1], z1), t(q[0], q[1], z1), t(*ap)], tuple(np.array(rc) * (1.0, 0.92, 0.85, 0.95)[i]), 3)
 
 
-def wins(m, t, t0, t1, z0, floors, fh, pos, rnd, lit, door=False, ww=1.1, wh=1.7, pitch=3.0):
+def wins(m, t, t0, t1, z0, floors, fh, pos, rnd, lit, door=False, ww=1.1, wh=1.7, pitch=3.0, hi_shutters=True):
     """Windows on one wall: pos(tc, z) -> (a, b, z) point on the wall plane (pushed 8 cm out)."""
     n = max(1, int((t1 - t0) / pitch))
     for i in range(n):
@@ -126,9 +126,14 @@ def wins(m, t, t0, t1, z0, floors, fh, pos, rnd, lit, door=False, ww=1.1, wh=1.7
                 if mat == 2:
                     w_, hh = w_ * 1.5, hh * 1.2   # glow bleeds past the frame
             m.face([t(*pos(tc - w_ / 2, zz)), t(*pos(tc + w_ / 2, zz)), t(*pos(tc + w_ / 2, zz + hh)), t(*pos(tc - w_ / 2, zz + hh))], (0.02, 0.02, 0.025), mat)
+            if hi_shutters and not (door and f == 0 and i == n // 2) and rnd.random() < 0.8:   # persiane, green or brown, open beside the window
+                sc_ = (0.05, 0.12, 0.06) if rnd.random() < 0.6 else (0.12, 0.06, 0.03)
+                for sg_ in (-1, 1):
+                    c0_, c1_ = (tc + sg_ * ww / 2, tc + sg_ * (ww / 2 + 0.5))
+                    m.face([t(*pos(c0_, zz)), t(*pos(c1_, zz)), t(*pos(c1_, zz + hh)), t(*pos(c0_, zz + hh))], sc_)
 
 
-def house(m, t, w, d, fl, wc, rc, rnd, hi, lit, fh=3.1, a0=0.0, b0=0.0, door=True):
+def house(m, t, w, d, fl, wc, rc, rnd, hi, lit, fh=3.1, a0=0.0, b0=0.0, door=True, extras=True, laundry=False):
     h = fl * fh
     block(m, t, w, d, -6.0, h, wc, a0=a0, b0=b0)
     gable(m, t, w, d, h, d * 0.19, rc, wc, a0=a0, b0=b0)
@@ -137,7 +142,26 @@ def house(m, t, w, d, fl, wc, rc, rnd, hi, lit, fh=3.1, a0=0.0, b0=0.0, door=Tru
         wins(m, t, a0 - w / 2 + 0.8, a0 + w / 2 - 0.8, 0.0, fl, fh, lambda tc, z: (tc, yf, z), rnd, lit, door)
         for sg in (-1, 1):
             if d > 8:
-                wins(m, t, b0 - d / 2 + 1.5, b0 + d / 2 - 1.5, 0.0, fl, fh, lambda tc, z, sg=sg: (a0 + sg * (w / 2 + ys), tc, z), rnd, lit * 0.5)
+                wins(m, t, b0 - d / 2 + 1.5, b0 + d / 2 - 1.5, 0.0, fl, fh, lambda tc, z, sg=sg: (a0 + sg * (w / 2 + ys), tc, z), rnd, lit * 0.5, hi_shutters=False)
+    if hi and extras:
+        iron = (0.03, 0.03, 0.03)
+        if fl >= 2 and (laundry or rnd.random() < 0.3):   # balcony on the first floor: slab, railing, optionally washing on the line
+            ba = a0 + rnd.uniform(-w / 4, w / 4); bb = b0 - d / 2 - 0.5
+            block(m, t, 2.6, 1.0, fh - 0.05, fh + 0.12, (0.4, 0.36, 0.3), top=True, a0=ba, b0=bb)
+            block(m, t, 2.6, 0.05, fh + 0.12, fh + 1.05, iron, top=True, a0=ba, b0=bb - 0.5)
+            for sg in (-1, 1):
+                block(m, t, 0.05, 1.0, fh + 0.12, fh + 1.05, iron, top=True, a0=ba + sg * 1.3, b0=bb)
+            if laundry:
+                for k in range(7):
+                    c = [(0.9, 0.9, 0.88), (0.15, 0.25, 0.6), (0.7, 0.12, 0.1), (0.85, 0.8, 0.3)][k % 4]
+                    x0_ = ba - 1.2 + k * 0.4
+                    Q(m, t, [(x0_, bb - 0.6, fh + 0.2), (x0_ + 0.3, bb - 0.6, fh + 0.2), (x0_ + 0.3, bb - 0.6, fh + 1.0), (x0_, bb - 0.6, fh + 1.0)], c)
+        if rnd.random() < 0.55:   # chimney, brick
+            block(m, t, 0.7, 0.7, h + d * 0.1, h + d * 0.19 + 1.3, (0.3, 0.12, 0.07), top=True, a0=a0 + rnd.uniform(-w / 3, w / 3), b0=b0 + d * 0.12, mat=4)
+        if rnd.random() < 0.12:   # TV aerial
+            aa = a0 + rnd.uniform(-w / 3, w / 3)
+            block(m, t, 0.05, 0.05, h + d * 0.19 - 0.3, h + d * 0.19 + 2.6, iron, top=True, a0=aa, b0=b0)
+            block(m, t, 1.2, 0.04, h + d * 0.19 + 2.3, h + d * 0.19 + 2.35, iron, top=True, a0=aa, b0=b0)
 
 
 def arch(m, t, ac, z0, w, h, col=(0.02, 0.02, 0.025), yy=0.0):
@@ -161,82 +185,103 @@ def cypress(rnd, hgt=13.0):
 
 # ------------------------------------------------------------------ ground
 def bumps(u, v):
+    """The village knoll added on top of the real ground (zero a few hundred metres away)."""
     u, v = np.asarray(u, float), np.asarray(v, float)
-    r = 135 * np.exp(-((u - UC(v)) / 200) ** 2) * np.exp(-((v - VC) / 700) ** 2)
-    r = r + 55 * np.exp(-(((u - 2450) / 180) ** 2 + ((v - 480) / 220) ** 2)) + 45 * np.exp(-(((u - 2500) / 200) ** 2 + ((v + 900) / 250) ** 2))
-    th = np.degrees(np.arctan2(v - 0.45, u + 3.15))
-    return r * (1 - 0.7 * np.exp(-(((th - 15.0) / 10.0) ** 2)))   # keep the sunset notch open
+    return 34.0 * np.exp(-((u - UC(v)) / 85.0) ** 2) * np.exp(-((v - VC) / 300.0) ** 2)
 
 
 def ground(u, v):
-    B = C["B"]
-    if u < 1550:
-        hit, loc, _, _ = C["terrain"].ray_cast((C["x0"] - u, v, 900.0), (0, 0, -1))
-        assert hit, (u, v)
-        return loc.z
-    return float(B.terrain_h(u, v) + bumps(u, v) + 0.6)
+    return float(C["hills"].terrain_height(C["x0"] - u, v)) + float(bumps(u, v))
 
 
 def visible(u, v, z):
-    """Roof-height point (z + 12) seen from both the default camera and the window close-up camera, i.e. not behind the near hills."""
+    """Roof-height point (z + 12) seen from both the default camera and the window close-up camera (line of sight over the ground)."""
     for c in ((1.62, -0.5, 1.4), (-1.45, -0.33, 1.3)):
-        d = Vector((C["x0"] - u, v, z + 12.0)) - Vector(c)
-        if C["terrain"].ray_cast(Vector(c), d.normalized(), distance=d.length - 1.0)[0]:
+        p0, p1 = np.array(c), np.array([C["x0"] - u, v, z + 12.0])
+        f = np.linspace(0.02, 0.97, 80)[:, None]
+        P = p0 + (p1 - p0) * f
+        if (C["hills"].terrain_height(P[:, 0], P[:, 1]) > P[:, 2] + 0.5).any():
             return False
     return True
 
 
-def ridge_mound(room):
+def village_hill(room):
     B = C["B"]
-    us = np.concatenate([np.arange(1590, 2500, 9.0 if FINAL else 18.0), np.arange(2500, 3401, 22.0 if FINAL else 45.0)])
-    vs = np.concatenate([np.arange(-1700, -560, 40.0), np.arange(-560, 100, 7.0 if FINAL else 14.0), np.arange(100, 1401, 40.0)])
+    step = 4.0 if FINAL else 8.0
+    us = np.arange(UC0 - 330, UC0 + 260, step); vs = np.arange(VC - 800, VC + 800, step)
     U, V = np.meshgrid(us, vs, indexing="ij")
-    Z = B.terrain_h(U, V) + bumps(U, V) + 0.6
-    rng = np.random.default_rng(5)
+    X = C["x0"] - U
+    bp = bumps(U, V)
+    Z = C["hills"].terrain_height(X, V) + bp + 0.3 - 1.5 * (1 - np.clip(bp / 2.0, 0, 1))   # sinks under the real ground where the knoll fades out
     pal = np.array([(0.16, 0.15, 0.04), (0.34, 0.26, 0.08), (0.09, 0.1, 0.03), (0.05, 0.065, 0.025), (0.22, 0.14, 0.07), (0.15, 0.16, 0.04), (0.3, 0.25, 0.1)])
-    cid = (np.floor(U / 90 + 0.4 * np.sin(V / 170)).astype(int) * 7919 + np.floor(V / 70).astype(int) * 104729) % len(pal)
-    col = pal[cid] * (1 + 0.12 * rng.standard_normal(U.shape)[..., None])
+    cid = (np.floor(U / 40 + 0.4 * np.sin(V / 90)).astype(int) * 7919 + np.floor(V / 32).astype(int) * 104729) % len(pal)
+    col = pal[cid] * (1 + 0.12 * np.random.default_rng(5).standard_normal(U.shape)[..., None])
     col = np.concatenate([col, 1.0 - np.isin(cid, (0, 5))[..., None]], -1)   # alpha = 1 - vineyard mask (stripes in the shader)
-    verts = np.stack([C["x0"] - U, V, Z], -1).reshape(-1, 3)
+    verts = np.stack([X, V, Z], -1).reshape(-1, 3)
     W = len(vs)
     idx = np.arange(len(us) * W).reshape(len(us), W)
     quad = np.stack([idx[:-1, :-1], idx[:-1, 1:], idx[1:, 1:], idx[1:, :-1]], -1).reshape(-1, 4)
     me = B.mesh_from("Settle_Ridge", verts.tolist(), quad.tolist(), smooth=True)
     me.color_attributes.new("Col", "FLOAT_COLOR", "POINT").data.foreach_set("color", col.reshape(-1, 4).ravel())
     me.materials.append(C["mound"])
-    if FINAL:   # true displacement: terraces + furrows, centimetre-scale at the village
-        nt = C["mound"].node_tree; C["mound"].displacement_method = "BOTH"
-        ns = nt.nodes.new("ShaderNodeTexNoise"); ns.inputs["Scale"].default_value = 0.08; ns.inputs["Detail"].default_value = 8
-        dp = nt.nodes.new("ShaderNodeDisplacement"); dp.inputs["Scale"].default_value = 1.2; dp.inputs["Midlevel"].default_value = 0.5
-        nt.links.new(ns.outputs["Fac"], dp.inputs["Height"]); nt.links.new(dp.outputs[0], nt.nodes["Material Output"].inputs["Displacement"])
     B.new_obj("Settle_Ridge", me, room)
 
 
-# ------------------------------------------------------------------ roads, poles
-def ribbon(room, name, pts, width, col, amp=0.0, seed=0, step=10.0):
-    """Winding road over the ground: control points (u, v) -> strip lying 15+ cm above it."""
+def route(p0, p1, ds=14.0, maxgrade=0.07):
+    """Contour-hugging road from p0 to p1 (u, v): each step picks the heading closest to the goal whose grade stays below maxgrade."""
+    p = np.array(p0, float); goal = np.array(p1, float); out = [p.copy()]
+    for _ in range(1500):
+        dv = goal - p
+        if np.hypot(*dv) < 2 * ds:
+            break
+        a0 = math.atan2(dv[1], dv[0]); z0 = ground(*p)
+        best = None
+        for da in np.radians(np.arange(-80, 81, 8.0)):
+            q = p + ds * np.array([math.cos(a0 + da), math.sin(a0 + da)])
+            c = abs(da) + 40 * max(0.0, abs(ground(*q) - z0) / ds - maxgrade)
+            if len(out) > 2 and np.hypot(*(q - out[-2])) < 0.9 * ds:   # no turning back on itself
+                c += 5
+            if best is None or c < best[0]:
+                best = (c, q)
+        p = best[1]; out.append(p.copy())
+    assert np.hypot(*(goal - p)) < 2 * ds, (p0, p1)
+    out.append(goal)
+    return np.array(out)
+
+
+def ribbon(room, name, pts, width, col, amp=0.0, seed=0, step=10.0, walls=True):
+    """Road strip draped over the real ground (+15 cm); where the cross slope exceeds ~14 % a stone retaining wall holds the uphill bank."""
     B = C["B"]
     pts = np.array(pts, float)
     L = np.r_[0, np.cumsum(np.hypot(*np.diff(pts, axis=0).T))]
-    s = np.arange(0, L[-1], step)
-    s = np.r_[s, L[-1]]
+    s = np.r_[np.arange(0, L[-1], step), L[-1]]
     u, v = np.interp(s, L, pts[:, 0]), np.interp(s, L, pts[:, 1])
     tan = np.gradient(np.stack([u, v], 1), axis=0); tan /= np.linalg.norm(tan, axis=1, keepdims=True)
     nrm = np.stack([-tan[:, 1], tan[:, 0]], 1)
-    r = np.random.default_rng(seed); p1, p2 = r.uniform(0, 6.3, 2)
-    off = amp * (np.sin(s / 140 + p1) + 0.5 * np.sin(s / 53 + p2)) * np.abs(np.sin(np.pi * s / s[-1])) ** 0.5
-    u, v = u + off * nrm[:, 0], v + off * nrm[:, 1]
+    if amp:
+        r = np.random.default_rng(seed); p1, p2 = r.uniform(0, 6.3, 2)
+        off = amp * (np.sin(s / 140 + p1) + 0.5 * np.sin(s / 53 + p2)) * np.abs(np.sin(np.pi * s / s[-1])) ** 0.5
+        u, v = u + off * nrm[:, 0], v + off * nrm[:, 1]
     w = np.maximum(width, 0.0026 * u)[:, None]
-    L_, R_ = np.stack([u, v], 1) - nrm * w / 2, np.stack([u, v], 1) + nrm * w / 2
-    V = []
-    for P in (L_, R_):
-        V.append([(C["x0"] - a, b, ground(a, b) + 0.15 + 0.0003 * a) for a, b in P])
+    c = np.stack([u, v], 1)
+    Lp, Rp = c - nrm * w / 2, c + nrm * w / 2
+    Z = lambda P: C["hills"].terrain_height(C["x0"] - P[:, 0], P[:, 1]) + bumps(P[:, 0], P[:, 1])
+    zl, zr = Z(Lp) + 0.15 + 0.0003 * u, Z(Rp) + 0.15 + 0.0003 * u
+    V = [[(C["x0"] - a, b, z) for (a, b), z in zip(P, zz)] for P, zz in ((Lp, zl), (Rp, zr))]
     n = len(s)
-    q = [(i, i + 1, n + i + 1, n + i) for i in range(n - 1)]
-    me = B.mesh_from(name, V[0] + V[1], q)
+    me = B.mesh_from(name, V[0] + V[1], [(i, i + 1, n + i + 1, n + i) for i in range(n - 1)])
     me.materials.append(col)
     B.new_obj(name, me, room)
-    return np.stack([u, v], 1)
+    if walls:
+        cross = (Z(c + nrm * (w / 2 + 3)) - Z(c - nrm * (w / 2 + 3))) / (w[:, 0] + 6)
+        for i in range(n - 1):
+            if abs(cross[i]) > 0.14 and u[i] < 1200:
+                up = Rp if cross[i] > 0 else Lp; zz = zr if cross[i] > 0 else zl
+                hgt = float(np.clip(abs(cross[i]) * 6, 0.8, 2.6))
+                a, b = up[i], up[i + 1]
+                C["walls"].face([(a[1], a[0], zz[i] - 0.4), (b[1], b[0], zz[i + 1] - 0.4), (b[1], b[0], zz[i + 1] + hgt), (a[1], a[0], zz[i] + hgt)], (0.42, 0.34, 0.25))
+                C["walls"].face([(a[1], a[0], zz[i] + hgt), (b[1], b[0], zz[i + 1] + hgt), (b[1] + 0.0, b[0] + 0.3 * np.sign(cross[i]), zz[i + 1] + hgt), (a[1], a[0] + 0.3 * np.sign(cross[i]), zz[i] + hgt)], (0.5, 0.42, 0.32))
+    return c
 
 
 def poles(room, route, rnd):
@@ -371,38 +416,46 @@ def castle(m, t, rnd):
 
 
 def village(room, rnd):
+    """Hilltop village: church + campanile on the crest, castle at the right end, houses stepping down the slope in 7 rows."""
     B = C["B"]
     m = M(); lit = C["lit"]
     pal = [(0.42, 0.25, 0.09), (0.5, 0.4, 0.25), (0.4, 0.22, 0.17), (0.46, 0.35, 0.15), (0.52, 0.45, 0.32), (0.37, 0.23, 0.15)]   # ochre, cream, faded pink...
-    spec = {"church": (-32, 17.5), "tower": (-12, 8.5), "castle": (150, 38)}   # s -> reserved interval (centre, width)
-    rows = [(-4.0, 1.0, 190, 4), (14.0, 0.9, 170, 4), (-23.0, 0.9, 150, 4), (-42.0, 0.8, 110, 3)]
-    for (tr, p, half, maxfl) in rows:
-        s = -half
-        while s < half:
+    CH, TW, CA = -34.0, -12.0, 175.0
+    # (row offset t from the crest line, half length of the row, minimum storeys, maximum storeys): lowest rows are shorter and lower
+    rows = [(30.0, 200, 3, 4), (14.0, 220, 3, 4), (-4.0, 235, 3, 4), (-20.0, 215, 3, 4), (-36.0, 180, 2, 4), (-52.0, 140, 2, 3), (-68.0, 90, 2, 3)]
+    laundry_done = False
+    for (tr, half, f0, f1) in rows:
+        s_ = -half
+        while s_ < half:
             w = rnd.uniform(7.5, 12.5); d = rnd.uniform(8.0, 11.0)
-            sc = s + w / 2
-            if tr == -4.0 and any(abs(sc - c0) < w0 / 2 + w / 2 for c0, w0 in spec.values()):
-                s += 3.0; continue
-            if rnd.random() < 0.05 + 0.5 * (abs(sc) / half) ** 3 + (0.1 if tr < -30 else 0):   # gap / garden, sparser towards the ends
-                s += w; continue
+            sc = s_ + w / 2
+            res = tr > -30 and (abs(sc - CH) < 17 + w / 2 + (0 if tr < 10 else 5) or abs(sc - TW) < 9 + w / 2 or abs(sc - CA) < 22 + w / 2)
+            if res and (tr == -4.0 or abs(tr + 4) < 20):
+                s_ += 3.0; continue
+            if rnd.random() < 0.05 + 0.45 * (abs(sc) / half) ** 3:   # gap: a small garden with fruit trees / a cypress
+                C["cyp_pts"].append((UC(VC + sc) + tr, VC + sc))
+                s_ += w; continue
             v = VC + sc; uc = float(UC(v)) + tr + rnd.uniform(-1.5, 1.5)
             th = math.atan(float(UC(v + 1) - UC(v - 1)) / 2.0)
             hh = min(ground(uc + dy, v + dx) for dx in (-w / 2, w / 2) for dy in (-d / 2, d / 2))
-            fl = rnd.choice([3, 3, 4, 4]) if tr > -30 else rnd.choice([3, 3, 4])
-            if abs(sc) > 110: fl = rnd.choice([2, 3])
+            fl = rnd.randint(f0, f1)
+            if abs(sc) > 150: fl = min(fl, 3)
             wc = jit(pal[rnd.randrange(6)], rnd, 0.08)
-            t = T(v, uc, hh, th + (math.pi / 2 if rnd.random() < 0.12 else 0.0))
-            house(m, t, w, d, fl, wc, jit((0.33, 0.11, 0.06), rnd, 0.18), rnd, True, lit)
-            s += w + rnd.uniform(0.0, 1.2)
-    # specials sit on the crest row
+            t = T(v, uc, hh, th + (math.pi / 2 if rnd.random() < 0.1 else 0.0))
+            lau = (not laundry_done) and tr == -20.0 and abs(sc - 40) < 25 and fl >= 2
+            laundry_done = laundry_done or lau
+            house(m, t, w, d, fl, wc, jit((0.33, 0.11, 0.06), rnd, 0.18), rnd, True, lit, laundry=lau)
+            s_ += w + rnd.uniform(0.0, 1.2)
     def at(sc, tr=-4.0):
         v = VC + sc; uc = float(UC(v)) + tr
         return T(v, uc, ground(uc, v) - 0.5, math.atan(float(UC(v + 1) - UC(v - 1)) / 2.0))
-    church(m, at(spec["church"][0]), rnd)
-    tower(m, at(spec["tower"][0], -2.0), 38.0, rnd)
-    castle(m, at(spec["castle"][0], 0.0), rnd)
-    me = m.mesh("Settle_Village", C["x0"])
-    B.new_obj("Settle_Village", me, room)
+    church(m, at(CH), rnd)
+    tower(m, at(TW, -2.0), 38.0, rnd)
+    castle(m, at(CA, 0.0), rnd)
+    # walled terrace below the crest row and a cypress row up the cemetery lane
+    for k in range(9):
+        C["cyp_pts"].append((UC(VC + CH + 30) - 30 + k * 0.0, VC + CH + 22 + k * 5.0))
+    B.new_obj("Settle_Village", m.mesh("Settle_Village", C["x0"]), room)
     print("village faces", len(m.f))
 
 
@@ -453,7 +506,7 @@ def mats_(B):
     tex(main, "plastered_wall_02", 0.35); tex(roof, "roof_tiles", 0.8, 2.2); tex(brick, "red_brick", 0.5, 2.0)
     dark = B.plain("Settle_Win", (0.02, 0.02, 0.025), 0.2)
     litm = B.plain("Settle_Lit", (1.0, 0.5, 0.15), 0.5, emit=14.0)
-    ro = B.plain("Settle_Gravel", (0.4, 0.37, 0.31), 0.9)
+    ro = B.plain("Settle_Gravel", (0.3, 0.27, 0.22), 0.9)
     asp = B.plain("Settle_Asphalt", (0.05, 0.05, 0.055), 0.8)
     B.hazify(mound, 60000.0)
     C["mound"] = mound
@@ -465,61 +518,61 @@ def mats_(B):
 
 
 def apply(B, room, el, az):
+    import hills
+    assert hasattr(hills, "terrain_height"), "run --ext hills before settlements"
     rnd = __import__("random").Random(7)
-    C.update(B=B, x0=-B.RX / 2 - B.WALL_T, lit=0.2 if el < 9 else 0.0)
-    assert "Terrain" in bpy.data.objects
-    C["terrain"] = bpy.data.objects["Terrain"]
+    C.update(B=B, hills=hills, x0=-B.RX / 2 - B.WALL_T, lit=0.2 if el < 9 else 0.0, walls=M(), cyp_pts=[])
     B.EXTERIOR_OBJS = tuple(B.EXTERIOR_OBJS) + ("Settle",)   # keep the --quality final grunge pass off these
     mats, gravel, asphalt = mats_(B)
     C["mats"] = mats
-    bpy.context.view_layer.update()
-    ridge_mound(room)
+    village_hill(room)
     village(room, rnd)
-    # roads: a radial strada bianca from the crossroads up to the village, a lateral one through it, the asphalt ridge road
-    X = (420.0, -110.0)
-    ra = ribbon(room, "Settle_RoadA", [(300, -230), X, (700, -150), (1050, -80), (1400, -180), (1750, -230), (2000, -250), (2060, -250)], 4.0, gravel, amp=40, seed=1)
-    ribbon(room, "Settle_RoadB", [X, (520, 0), (650, 90), (800, 150), (1000, 270), (1150, 350)], 4.0, gravel, amp=45, seed=2)
-    ribbon(room, "Settle_RoadC", [X, (520, -200), (650, -250), (850, -380), (1050, -450)], 4.0, gravel, amp=45, seed=5)
-    ribbon(room, "Settle_RoadRidge", [(2105, -900), (2130, -650), (2090, -430), (2130, -240), (2170, -50), (2120, 250), (2180, 500)], 5.0, asphalt, amp=6, seed=3)
-    ribbon(room, "Settle_RoadMound", [(2450, 480), (2300, 600), (2180, 500)], 4.0, asphalt, amp=5, seed=4)
-    # pilone votivo at the crossroads (instanced mesh)
-    me = pilone(rnd).mesh("Settle_PiloneProto"); o = B.new_obj("Settle_Pilone", me, room, (C["x0"] - X[0] + 6.0, X[1] - 5.0, ground(X[0] - 6.0, X[1] - 5.0)))
-    # cascine on hilltops of the built-in hills (instanced prototypes, LOD by distance) and on the far ridge
-    cyp = cypress(rnd).mesh("Settle_CypressProto")
+    # cascine: best crest (ground above its 80 m ring) in each bearing window that both cameras see
     cs = []
-    for k, (tb, r0) in enumerate([(-19.0, 1050.0), (-12.0, 650.0), (3.0, 1050.0), (10.0, 650.0)]):   # highest ground in each bearing window that both the default and the close-up camera see
+    for k, (tb, r0) in enumerate([(-21.0, 1050.0), (-5.0, 700.0), (6.0, 1050.0), (13.0, 650.0), (-27.0, 650.0)]):
         best = None
-        for R in np.arange(r0, r0 + 151.0, 50.0):
-            for th in np.arange(tb - 2.0, tb + 2.1, 0.5):
+        for R in np.arange(r0, r0 + 201.0, 50.0):
+            for th in np.arange(tb - 2.5, tb + 2.6, 0.5):
                 u, v = R * math.cos(math.radians(th)), R * math.sin(math.radians(th))
                 z = ground(u, v)
-                if visible(u, v, z) and (best is None or z > best[0]):
-                    best = (z, u, v)
-        assert best, tb
-        cs.append((best[1], best[2], k))
-    assert all(math.hypot(a[0] - b[0], a[1] - b[1]) > 200 for i_, a in enumerate(cs) for b in cs[:i_])
-    cs += [(2330.0, -930.0, 4), (2440.0, 470.0, 5)]
+                ring = np.mean([ground(u + 80 * math.cos(a), v + 80 * math.sin(a)) for a in np.arange(0, 6.3, 0.785)])
+                if z - ring > 0 and visible(u, v, z) and (best is None or z - ring > best[0]):
+                    best = (z - ring, u, v)
+        if best:
+            cs.append((best[1], best[2], k))
+    assert len(cs) >= 3, cs
+    # roads: contour-following strade bianche from the foreground crossroads (with pilone) up to the village and out to the farms
+    X = (430.0, -140.0)
+    foot = (UC0 - 80, VC + 30)
+    ra = ribbon(room, "Settle_RoadA", np.vstack([route((300, -330), X), route(X, foot)]), 4.0, gravel, amp=8, seed=1)
+    for (u, v, k) in cs:
+        ribbon(room, f"Settle_Road{k}", route(X if k % 2 else foot, (u - 25, v)), 3.5, gravel, amp=6, seed=20 + k)
+    ribbon(room, "Settle_RoadRidge", [(UC0 + 12, VC - 600), (UC0 + 14, VC - 300), (UC0 + 10, VC), (UC0 + 12, VC + 300), (UC0 + 12, VC + 560)], 5.0, asphalt, amp=3, seed=3, walls=False)
+    ribbon(room, "Settle_RoadLane", [foot, (UC0 - 30, VC - 40), (UC0 + 12, VC - 10)], 3.5, asphalt, amp=3, seed=7, walls=False)
+    # pilone votivo at the crossroads (instanced mesh)
+    pu, pv = X[0] - 6.0, X[1] - 5.0
+    B.new_obj("Settle_Pilone", pilone(rnd).mesh("Settle_PiloneProto"), room, (C["x0"] - pu, pv, ground(pu, pv)))
+    cyp = cypress(rnd).mesh("Settle_CypressProto")
     for (u, v, k) in cs:
         hi = math.hypot(u, v) < LOD_HI
         me = cascina(k, hi, rnd).mesh(f"Settle_CascinaProto{k}")
         rz = rnd.uniform(-0.6, 0.6); z = ground(u, v)
-        print(f"cascina{k} u={u:.0f} v={v:.0f} bearing={math.degrees(math.atan2(v, u)):.1f} elev={math.degrees(math.atan2(z - 1.4, math.hypot(u, v))):.2f} hi={hi}")
-        o = B.new_obj(f"Settle_Cascina{k}", me, room, (C["x0"] - u, v, z), (0, 0, rz))
+        print(f"cascina{k} u={u:.0f} v={v:.0f} bearing={math.degrees(math.atan2(v, u)):.1f} elev={math.degrees(math.atan2(z - 1.4, math.hypot(u, v))):.2f}")
+        B.new_obj(f"Settle_Cascina{k}", me, room, (C["x0"] - u, v, z), (0, 0, rz))
         for sgn in (-1, 1):
-            B.new_obj("Settle_Cypress", cyp, room, (C["x0"] - (u - 22.0), v + sgn * 4.5 + 14.0 * math.sin(rz), ground(u - 22.0, v + sgn * 4.5)), (0, 0, 0)).scale = (1.0, 1.0, rnd.uniform(0.85, 1.15))
-        # gravel drive from the front of the farm to road B / A
-        if u < 1600:
-            sd = 1 if k % 2 else -1
-            ribbon(room, f"Settle_Drive{k}", [(u - 12, v), (u - 90, v + 40 * sd), (max(u - 220, 260), v + 90 * sd)], 3.0, gravel, amp=6, seed=10 + k, step=12.0)
-    # ciabot huts + cypress along the village approach (instanced)
-    cb = ciabot(rnd).mesh("Settle_CiabotProto")
-    for k in range(40 if FINAL else 14):
-        R = rnd.uniform(300, 1500); thd = rnd.uniform(-22, 28); u, v = R * math.cos(math.radians(thd)), R * math.sin(math.radians(thd))
-        B.new_obj("Settle_Ciabot", cb, room, (C["x0"] - u, v, ground(u, v)), (0, 0, rnd.uniform(-0.8, 0.8))).scale = (1, 1, 1) if R < 1000 else (1.8, 1.8, 1.8)
-    for k in range(21 if FINAL else 7):
-        u = 1800 + (40 / (3 if FINAL else 1)) * k; v = -240 - 0.1 * (u - 1800) + 6
-        B.new_obj("Settle_Cypress", cyp, room, (C["x0"] - u, v, ground(u, v)))
-    # sparse power poles along road A
-    route = [(r[0], r[1] + 12.0) for r in ra[(ra[:, 0] > 480) & (ra[:, 0] < 1250)][::8]]
-    poles(room, route[:7], rnd)
-    print(f"settlements: {len(cs)} cascine, {len(route[:7])} poles")
+            C["cyp_pts"].append((u - 22.0, v + sgn * 4.5 + 14.0 * math.sin(rz)))
+    # road-side cypress rows on the last stretch to the village
+    for (u, v) in ra[(ra[:, 0] > 1150)][::2]:
+        C["cyp_pts"].append((u + 4.0, v + 5.0))
+    for (u, v) in C["cyp_pts"]:
+        B.new_obj("Settle_Cypress", cyp, room, (C["x0"] - u, v, ground(u, v)), (0, 0, 0)).scale = (1.0, 1.0, rnd.uniform(0.85, 1.15))
+    cb = ciabot(rnd).mesh("Settle_CiabotProto"); nc = 0
+    while nc < (40 if FINAL else 14):
+        R = rnd.uniform(300, 1400); thd = rnd.uniform(-25, 28); u, v = R * math.cos(math.radians(thd)), R * math.sin(math.radians(thd))
+        if visible(u, v, ground(u, v)):
+            B.new_obj("Settle_Ciabot", cb, room, (C["x0"] - u, v, ground(u, v)), (0, 0, rnd.uniform(-0.8, 0.8))).scale = (1, 1, 1) if R < 900 else (1.8, 1.8, 1.8)
+            nc += 1
+    route_ = [(r[0], r[1] + 12.0) for r in ra[(ra[:, 0] > 480) & (ra[:, 0] < 1250)][::8]]
+    poles(room, route_[:7], rnd)
+    B.new_obj("Settle_Walls", C["walls"].mesh("Settle_Walls", C["x0"]), room)
+    print(f"settlements: {len(cs)} cascine, {len(route_[:7])} poles, {len(C['cyp_pts'])} cypresses, {len(C['walls'].f)} wall faces")
