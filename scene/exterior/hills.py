@@ -2,7 +2,7 @@
 
 Observer = La Morra ridge knoll (DEM centre 44.64155 N 7.93264 E, 500 m). One polar mesh (0.5 m .. 20 km, bearing -90..+110 deg
 from the window normal, finest in the view) carries ground and the Langhe ridgelines to 20 km; no Alps (scene-ext-alps owns the skyline above ~20 km).
-  * relief: heights below 1000 m are stretched x1.3 about 200 m (Langhe only; the Alps keep their real height)
+  * relief: heights below 1000 m are stretched x1.15 about 200 m (Langhe only; the Alps keep their real height)
   * colour from slope/aspect: vineyards on south slopes, woods on north/steep slopes, fields (hay/maize) in the valleys;
     alpine pasture/rock above 1700/2300 m, snow only above ~3000 m (July)
   * earth curvature with refraction k=0.13, aerial perspective via B.hazify
@@ -14,6 +14,7 @@ window). Valid after apply(); near the house it equals the built-in HOUSE_Z so w
 slope_aspect(x, y) -> (slope = rise/run, south = +1 on a south-facing slope .. -1 north-facing) for other modules.
 """
 import math, os, sys
+math_ = math
 
 import numpy as np
 
@@ -25,18 +26,100 @@ QUALITY = os.environ.get("EXT_QUALITY", "preview")      # "final": 2.5x denser m
 assert QUALITY in ("preview", "final"), QUALITY
 FIN = QUALITY == "final"
 GROUND_TEX = {"grass": "aerial_grass_rock", "wood": "forest_floor"}   # Poly Haven, CC0
-EXAG, BASE = 1.3, 200.0
+EXAG, BASE = 1.15, 200.0
 RMAX = 20000.0                          # mesh ends here: the Alps skyline (>20 km) belongs to the alps module
-DROP = 38.0                             # m the near ground is lowered over 12..82 m from the house (ridge-crest cascina)                 # Langhe relief stretch about BASE m a.s.l.
+NEAR_SLOPE = float(os.environ.get("HILLS_NEAR_SLOPE", 0.09))   # >0: designed near profile (rise/run) instead of the DROP bench below
+DROP, DROP_SLOPE = float(os.environ.get("HILLS_DROP", 14.0)), float(os.environ.get("HILLS_DROP_SLOPE", 0.14))                             # m the near ground is lowered at slope 0.45 from 8 m (a bench at 40 m) from the house (ridge-crest cascina)                 # Langhe relief stretch about BASE m a.s.l.
 
 
 def _ex2(h):
-    """Stretch Langhe relief x1.3 about 200 m; the Alps (>1600 m) keep their real height."""
+    """Stretch Langhe relief x1.15 about 200 m; the Alps (>1600 m) keep their real height."""
     h = np.asarray(h, float)
     w = np.clip((h - 900.0) / 700.0, 0, 1)
     w = w * w * (3 - 2 * w)
     hi = h + 0.075 * np.maximum(h - 2000.0, 0)                          # the 109 m DEM rounds off peaks (Monviso 3712 vs 3841 m)
     return (BASE + (h - BASE) * EXAG) * (1 - w) + hi * w
+
+
+S2_DATE, S2_FILL, S2_BOX = "20240729", "20240709", (395000, 4923000, 436000, 4964000)       # Sentinel-2 L2A true colour (ESA/Copernicus, free and open), tiles 32TLQ + 32TMQ, 10 m
+S2_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cache", "s2", f"tci_{S2_DATE}_{S2_FILL}_scl_E{S2_BOX[0]}_N{S2_BOX[1]}_10m.png")
+
+
+def _s2_fetch():
+    """Cloud-free mosaic over S2_BOX from the public sentinel-cogs bucket (needs rasterio): TCI of S2_DATE, with clouds, cloud shadows
+    and snow (SCL classes 3, 8, 9, 10, 11) and over-bright pixels filled from S2_FILL; pixels bad in both keep a 0 alpha. Cached as RGBA PNG."""
+    import rasterio
+    from rasterio.windows import from_bounds
+    from PIL import Image
+    n = (S2_BOX[2] - S2_BOX[0]) // 10
+
+    def grab(date, band, bands):
+        out = np.zeros((n, n, bands), np.uint8)
+        for tile in ("LQ", "MQ"):
+            u = f"https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/32/T/{tile}/2024/7/S2A_32T{tile}_{date}_0_L2A/{band}.tif"
+            with rasterio.open(u) as r:
+                x0, x1 = max(S2_BOX[0], r.bounds.left), min(S2_BOX[2], r.bounds.right)
+                a = r.read(window=from_bounds(x0, S2_BOX[1], x1, S2_BOX[3], r.transform), out_shape=(bands, n, int(round((x1 - x0) / 10))))
+                c0 = int(round((x0 - S2_BOX[0]) / 10))
+                out[:, c0:c0 + a.shape[2]] = np.moveaxis(a, 0, 2)
+        return out
+
+    def good(date):
+        tci, scl = grab(date, "TCI", 3), grab(date, "SCL", 1)[..., 0]
+        bad = np.isin(scl, (0, 1, 3, 8, 9, 10, 11)) | (tci.min(-1) > 0.72 * 255)
+        # grow the mask by 3 px: cloud edges and shadow fringes
+        from numpy.lib.stride_tricks import sliding_window_view
+        bp = np.pad(bad, 3, mode="edge")
+        bad = sliding_window_view(bp, (7, 7)).any(axis=(-1, -2))
+        return tci, ~bad
+    t1, g1 = good(S2_DATE)
+    t2, g2 = good(S2_FILL)
+    tci = np.where(g1[..., None], t1, t2)
+    ok = g1 | g2
+    os.makedirs(os.path.dirname(S2_FILE), exist_ok=True)
+    Image.fromarray(np.concatenate([tci, (ok * 255).astype(np.uint8)[..., None]], -1), "RGBA").save(S2_FILE)
+    print(f"s2: {g1.mean():.3f} clear on {S2_DATE}, {(~g1 & g2).mean():.3f} filled from {S2_FILL}, {(~ok).mean():.4f} unusable")
+
+
+def _s2_sample(center, E, N):
+    """sRGB (0..1) of the Sentinel-2 image at ENU offsets E, N (m) from the DEM centre -> (rgb [...,3], valid [...])."""
+    from pyproj import Transformer
+    if "s2" not in _CACHE:
+        if not os.path.exists(S2_FILE):
+            _s2_fetch()
+        from PIL import Image
+        _CACHE["s2"] = np.asarray(Image.open(S2_FILE).convert("RGBA"), np.float32) / 255.0
+        _CACHE["tr"] = Transformer.from_crs(4326, 32632, always_xy=True)
+    img = _CACHE["s2"]
+    lat = center[0] + N / dem.M_LAT
+    lon = center[1] + E / (dem.M_LAT * np.cos(np.radians(lat)))
+    ux, uy = _CACHE["tr"].transform(lon, lat)
+    px, py = (ux - S2_BOX[0]) / 10.0 - 0.5, (S2_BOX[3] - uy) / 10.0 - 0.5
+    ok0 = (px >= 0) & (py >= 0) & (px < img.shape[1] - 1.001) & (py < img.shape[0] - 1.001)
+    i0, j0 = np.floor(np.where(ok0, py, 0)).astype(int), np.floor(np.where(ok0, px, 0)).astype(int)
+    ty, tx = np.where(ok0, py - i0, 0)[..., None], np.where(ok0, px - j0, 0)[..., None]
+    c = img[i0, j0] * (1 - ty) * (1 - tx) + img[i0, j0 + 1] * (1 - ty) * tx + img[i0 + 1, j0] * ty * (1 - tx) + img[i0 + 1, j0 + 1] * ty * tx
+    ok = ok0 & (c[..., 3] > 0.5)
+    return c[..., :3], ok
+
+
+def _s2_class(c):
+    """Cover weights from true colour: (woods, tilled/hay field, cloud). Woods are dark; dry fields are bright with red > green."""
+    lum = 0.3 * c[..., 0] + 0.59 * c[..., 1] + 0.11 * c[..., 2]
+    wood = np.clip((0.27 - lum) / 0.07, 0, 1)
+    field = np.clip((c[..., 0] - c[..., 1] + 0.01) / 0.07, 0, 1) * np.clip((lum - 0.22) / 0.08, 0, 1)
+    cloud = np.clip((c.min(-1) - 0.62) / 0.15, 0, 1)
+    return wood * (1 - cloud), field * (1 - cloud), cloud
+
+
+st_ = lambda x, a, b: np.clip((x - a) / (b - a), 0, 1)
+
+
+def _ridged(E, N, s, seed):
+    return 1.0 - np.abs(2.0 * _vnoise(E, N, s, seed) - 1.0)
+
+
+_CACHE = {}
 
 
 def _vnoise(E, N, s, seed):
@@ -75,13 +158,24 @@ def apply(B, room, el, az):
         return dem.sample(levels, E, N)
 
     def height_enu(E, N, d, micro=True):
+        """DEM only beyond ~500 m (lightly smoothed, no fractal detail: the real relief is smooth and rolling); near the house a
+        little hand-made detail below the 13.6 m DEM pixel. Micro-displacement (clods, tussocks) within 250 m."""
         h = raw_h(E, N)
-        # fractal detail below the DEM pixel (13.6 m near, 54-109 m far), amplitude grows gently with distance
-        amp = np.clip(0.8 + d / 1500.0, 0.8, 14.0) * np.clip(1.0 - np.maximum(h - 1500, 0) / 1500, 0.2, 1)
-        det = (_vnoise(E, N, 140.0, 1) - 0.5) * 2 * amp + (_vnoise(E, N, 47.0, 2) - 0.5) * amp + (_vnoise(E, N, 15.0, 3) - 0.5) * amp * 0.5
-        far = np.clip((d - 1500.0) / 3000.0, 0, 1)                       # far terrain must not look smoothed: pixel-scale ridges and gullies
-        det = det + far * ((_vnoise(E, N, 60.0, 4) - 0.5) * 9.0 + (_vnoise(E, N, 24.0, 5) - 0.5) * 4.0) * np.clip(1.0 - np.maximum(h - 1800, 0) / 800, 0.3, 1)
-        near = np.clip(1.0 - d / 250.0, 0, 1) * (3.0 if FIN else 1.0)    # micro-displacement in the geometry: clods, tussocks, furrows
+        d = np.asarray(d, float) + 0 * h
+        if d.max() > 400.0:
+            ws = np.clip((d - 400.0) / 1500.0, 0, 1)
+            sm = np.clip(d * 0.05, 40.0, 1200.0)                       # smoothing radius grows with distance: DEM speckle becomes soft rolling ridges
+            ring = ((1, 0), (-1, 0), (0, 1), (0, -1), (0.7, 0.7), (-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7))
+            hs = (h + sum(raw_h(E + sx * sm, N + sy * sm) for sx, sy in ring) + sum(raw_h(E + 2 * sx * sm, N + 2 * sy * sm) for sx, sy in ring) * 0.5) / 13.0
+            h = h * (1 - ws) + hs * ws
+        lad = 0.0                                                   # added ridges at 2.5-8 km: a value ladder of receding ridgelines
+        lat = _vnoise(E, N, 3200.0, 41)
+        for rk, ak, wk in ((2600.0, 38.0, 420.0), (4100.0, 58.0, 520.0), (5900.0, 70.0, 650.0), (8200.0, 80.0, 800.0)):
+            lad = lad + ak * np.exp(-(((d - rk) / wk) ** 2)) * (0.55 + 0.9 * _vnoise(E + 900 * rk, N, 1800.0, int(rk) % 97))
+        h = h + lad * (0.7 + 0.6 * lat)
+        near_d = np.clip((500.0 - d) / 300.0, 0, 1)
+        det = ((_vnoise(E, N, 47.0, 2) - 0.5) * 1.6 + (_vnoise(E, N, 15.0, 3) - 0.5) * 0.8) * near_d
+        near = np.clip(1.0 - d / 250.0, 0, 1) * (3.0 if FIN else 1.0)
         det = det + micro * near * ((_vnoise(E, N, 4.0, 6) - 0.5) * 0.5 + (_vnoise(E, N, 1.1, 7) - 0.5) * 0.14 + (_vnoise(E, N, 0.3, 8) - 0.5) * 0.04)
         return _ex2(h + det) - ex_house + B.HOUSE_Z - d ** 2 * cur
 
@@ -90,11 +184,16 @@ def apply(B, room, el, az):
         x, y = np.asarray(x, float), np.asarray(y, float)
         E, N, d = enu(x, y)
         z = height_enu(E, N, d, micro)
+        if NEAR_SLOPE > 0:   # belvedere: a gentle designed fall (rows stay visible from the window), the DEM relief returns between 200 and 500 m
+            zm = height_enu(E, N, d, False)
+            n_ = np.clip((d - 200.0) / 300.0, 0, 1); n_ = 1 - n_ * n_ * (3 - 2 * n_)
+            z = (B.HOUSE_Z - NEAR_SLOPE * np.maximum(d - 18.0, 0)) * n_ + zm * (1 - n_) + (z - zm)
         # blend to the built-in level at the house so walls, meadow edge and window sills stay where build.py put them
         w = np.clip((d - 6.0) / 40.0, 0, 1)
         w = w * w * (3 - 2 * w)
-        dd = np.clip((d - 12.0) / 70.0, 0, 1)                         # the ground falls away below the sill: look down and out
-        z = z - DROP * dd * dd * (3 - 2 * dd)
+        if NEAR_SLOPE <= 0:
+            dd = np.clip((d - 8.0) / 22.0, 0, 1)                       # the ground falls away below the sill: look down and out
+            z = z - np.minimum(DROP, DROP_SLOPE * np.maximum(d - 8.0, 0) * (dd * dd * (3 - 2 * dd)) ** 0.5)
         return B.HOUSE_Z * (1 - w) + z * w
 
     def slope_aspect(x, y):
@@ -111,7 +210,7 @@ def apply(B, room, el, az):
 
     bpy = B.bpy
     for o in list(bpy.data.objects):                                    # built-ins this module replaces
-        if o.name == "Terrain" or o.name.startswith(("Alps_Hills", "Alps_Range")):
+        if o.name == "Terrain" or o.name.startswith("Alps_Hills") or (o.name.startswith("Alps_Range") and "sky" not in sys.modules):   # keep sky's Alps
             bpy.data.objects.remove(o, do_unlink=True)
     for o in bpy.data.objects:                                          # built-ins re-seated onto the new ground
         if o.parent == room and (o.name == "Cedar" or o.name.startswith("Tree_")) and o.type == "EMPTY":
@@ -128,6 +227,8 @@ def apply(B, room, el, az):
         vr.data.vertices.foreach_set("co", v.ravel())
         vr.data.update()
 
+    B.terrain_h = lambda u, v, dip=True: terrain_height(x0 - np.asarray(u, float), np.asarray(v, float))   # every module after hills (meadow, trees, vineyard) now sees this ground, plan coordinates (u out, v lateral)
+
     # ---- polar mesh: rows = radius from the window wall (u), cols = bearing from the window normal
     r = [0.5]
     while r[-1] < RMAX:
@@ -138,6 +239,7 @@ def apply(B, room, el, az):
     U, V = RR * np.cos(TH), RR * np.sin(TH)                              # outward from the wall, lateral
     X = x0 - U
     Z = terrain_height(X, V)
+    Z = Z - 0.6 * st_(RR, 150.0, 300.0) * (1 - st_(RR, 5000.0, 5300.0))   # underlay beneath the screen-space grid (HillsNear) built below
     E, N, D = enu(X, V)
     hh = raw_h(E, N)
     sl, south = slope_aspect(X, V)
@@ -145,35 +247,103 @@ def apply(B, room, el, az):
     print(f"hills: {ny}x{nx} = {ny * nx / 1e6:.2f} M verts, Z {Z.min():.0f}..{Z.max():.0f} m")
 
     # ---- land cover from slope / aspect / elevation (linear sRGB-ish albedos)
-    n1, n2, n3 = _vnoise(E, N, 450.0, 11), _vnoise(E, N, 110.0, 12), _vnoise(E, N, 22.0, 13)
-    parcel = _vnoise(E, N, 90.0, 14)
-    low = np.clip((520 - hh) / 120, 0, 1)                                # Langhe zone
-    flat = np.clip(1 - sl / 0.10, 0, 1)                                  # valley floors, ridge tops
-    vine_ok = np.clip((south - 0.0) / 0.5, 0, 1) * np.clip((sl - 0.04) / 0.06, 0, 1) * np.clip(1 - (sl - 0.30) / 0.15, 0, 1) * low * np.clip((n1 - 0.30) / 0.2, 0, 1)
-    wood = np.clip(np.clip((-south + 0.1) / 0.5, 0, 1) * np.clip((sl - 0.06) / 0.08, 0, 1) + np.clip((sl - 0.30) / 0.15, 0, 1) + 0.9 * np.clip((n1 - 0.78) / 0.1, 0, 1), 0, 1)
-    wood = np.clip(wood * (0.75 + 0.5 * n2), 0, 1)
-    wood = np.maximum(wood, np.clip((hh - 600) / 400, 0, 1) * np.clip((1750 - hh) / 250, 0, 1))
-    c_green, c_hay, c_maize, c_till = (np.array(c) for c in ([0.040, 0.075, 0.012], [0.150, 0.115, 0.040], [0.050, 0.090, 0.014], [0.125, 0.090, 0.050]))
     st = lambda x, a_, b_: np.clip((x - a_) / (b_ - a_), 0, 1)          # soft step: no jagged parcel edges on the mesh
-    w_hay, w_maize, w_till = (1 - st(parcel, 0.28, 0.38)) * np.clip(D / 400.0 - 0.1, 0, 1), st(parcel, 0.28, 0.38) * (1 - st(parcel, 0.50, 0.60)), st(parcel, 0.64, 0.70) * (1 - st(parcel, 0.76, 0.82))
-    w_green = 1 - w_hay - w_maize - w_till
-    fc = c_hay * w_hay[..., None] + c_maize * w_maize[..., None] + c_till * w_till[..., None] + c_green * w_green[..., None]
-    vine_c = np.array([0.085, 0.105, 0.032]) * (0.8 + 0.4 * n3[..., None]) * 1.0 + np.array([0.04, 0.03, 0.01]) * (parcel[..., None] > 0.5)
-    col = fc * (0.85 + 0.3 * n3[..., None])
-    col = col * (1 - vine_ok[..., None]) + vine_c * vine_ok[..., None]
-    wood_c = np.array([0.026, 0.045, 0.017]) * (0.7 + 0.6 * n3[..., None])
-    col = col * (1 - wood[..., None]) + wood_c * wood[..., None]
-    alp = np.clip((hh - 1700) / 500, 0, 1)[..., None]
-    col = col * (1 - alp) + np.array([0.10, 0.105, 0.05]) * alp
-    rock = np.clip((hh - 2200) / 500, 0, 1) * np.clip(0.35 + sl * 1.2, 0, 1)
-    col = col * (1 - rock[..., None]) + np.array([0.15, 0.135, 0.12]) * rock[..., None]
-    # July snow: only above ~3000 m, patchy, more on north slopes and flats
-    snow = np.clip((hh - 3000) / 350, 0, 1) * np.clip(0.55 + 0.5 * (-south) + 0.6 * (n2 - 0.5) - sl * 0.25, 0, 1)
-    snow = np.clip(snow * 1.4, 0, 1)
-    assert not (snow[hh < 2950] > 1e-6).any(), "snow below 2950 m"
-    col = col * (1 - snow[..., None]) + np.array([0.60, 0.63, 0.70]) * snow[..., None]
-    col = col * (0.93 + 0.14 * n2[..., None])
+    st = lambda x, a_, b_: np.clip((x - a_) / (b_ - a_), 0, 1)
+    def cover_map(E, N, D, hh, sl, south, blur=True):
+        """Art-directed land cover (linear albedo [...,3]) plus wood / vineyard / field weights, from slope, aspect and elevation, guided by Sentinel-2."""
+        n1, n2, n3 = _vnoise(E, N, 450.0, 11), _vnoise(E, N, 110.0, 12), _vnoise(E, N, 22.0, 13)
+        parcel = _vnoise(E, N, 90.0, 14)
+        low = np.clip((520 - hh) / 120, 0, 1)                                # Langhe zone
+        flat = np.clip(1 - sl / 0.10, 0, 1)                                  # valley floors, ridge tops
+        vine_ok = np.clip((south - 0.0) / 0.5, 0, 1) * np.clip((sl - 0.04) / 0.06, 0, 1) * np.clip(1 - (sl - 0.30) / 0.15, 0, 1) * low * st(_vnoise(E, N, 260.0, 31), 0.22, 0.32)
+        wood = np.clip(np.clip((-south + 0.1) / 0.5, 0, 1) * np.clip((sl - 0.06) / 0.08, 0, 1) + np.clip((sl - 0.30) / 0.15, 0, 1) + 0.9 * np.clip((n1 - 0.78) / 0.1, 0, 1), 0, 1)
+        wood = np.clip(wood * (0.75 + 0.5 * n2), 0, 1)
+        wood = np.maximum(wood, np.clip((hh - 600) / 400, 0, 1) * np.clip((1750 - hh) / 250, 0, 1))
+        c_green, c_hay, c_maize, c_till = (np.array(c) for c in ([0.040, 0.075, 0.012], [0.150, 0.115, 0.040], [0.050, 0.090, 0.014], [0.125, 0.090, 0.050]))
+        w_hay, w_maize, w_till = (1 - st(parcel, 0.28, 0.38)) * np.clip(D / 400.0 - 0.1, 0, 1), st(parcel, 0.28, 0.38) * (1 - st(parcel, 0.50, 0.60)), st(parcel, 0.64, 0.70) * (1 - st(parcel, 0.76, 0.82))
+        w_green = 1 - w_hay - w_maize - w_till
+        fc = c_hay * w_hay[..., None] + c_maize * w_maize[..., None] + c_till * w_till[..., None] + c_green * w_green[..., None]
+        q = np.floor(_vnoise(E, N, 170.0, 32) * 4.0).clip(0, 3).astype(int)         # art-directed vineyard parcels: deep green, olive, grassy, tilled ochre
+        pal = np.array([[0.040, 0.078, 0.018], [0.068, 0.092, 0.028], [0.100, 0.110, 0.045], [0.140, 0.100, 0.060]])
+        vine_c = pal[q] * (0.85 + 0.3 * n3[..., None])
+        col = fc * (0.85 + 0.3 * n3[..., None])
+        col = col * (1 - vine_ok[..., None]) + vine_c * vine_ok[..., None]
+        wood_c = np.array([0.026, 0.045, 0.017]) * (0.7 + 0.6 * n3[..., None])
+        col = col * (1 - wood[..., None]) + wood_c * wood[..., None]
+        alp = np.clip((hh - 1700) / 500, 0, 1)[..., None]
+        col = col * (1 - alp) + np.array([0.10, 0.105, 0.05]) * alp
+        rock = np.clip((hh - 2200) / 500, 0, 1) * np.clip(0.35 + sl * 1.2, 0, 1)
+        col = col * (1 - rock[..., None]) + np.array([0.15, 0.135, 0.12]) * rock[..., None]
+        # July snow: only above ~3000 m, patchy, more on north slopes and flats
+        snow = np.clip((hh - 3000) / 350, 0, 1) * np.clip(0.55 + 0.5 * (-south) + 0.6 * (n2 - 0.5) - sl * 0.25, 0, 1)
+        snow = np.clip(snow * 1.4, 0, 1)
+        assert not (snow[hh < 2950] > 1e-6).any(), "snow below 2950 m"
+        col = col * (1 - snow[..., None]) + np.array([0.60, 0.63, 0.70]) * snow[..., None]
+        col = col * (0.93 + 0.14 * n2[..., None])
+        # Sentinel-2 true colour draped over 80 m .. 19 km (the very near ground stays the neutral meadow); procedural detail rides on top
+        rgb, okS = _s2_sample(center, E, N)
+        wd_img, fld_img, cloud = _s2_class(rgb)
+        wS = okS * st(D, 80.0, 400.0) * (1 - st(D, 17500.0, 19500.0)) * (1 - cloud)
+        lin = np.clip(rgb, 0, 1) ** 2.2
+        lin = 0.55 * lin / (1.0 + 4.0 * lin)                                 # TCI is contrast-stretched: compress highlights to real albedo
+        far_i = np.nonzero(D.ravel() > 2500.0)[0] if blur else []                            # haze band: low-pass the drape with distance, then converge on one colour
+        if len(far_i):
+            Ef, Nf, Df = E.ravel()[far_i], N.ravel()[far_i], D.ravel()[far_i]
+            rr = np.clip(0.05 * Df - 100.0, 0.0, 1500.0)
+            acc = lin.reshape(-1, 3)[far_i].copy()
+            for ax, ay in ((1, 0), (-1, 0), (0, 1), (0, -1), (0.7, 0.7), (-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7)):
+                c8, o8 = _s2_sample(center, Ef + ax * rr, Nf + ay * rr)
+                c8 = np.clip(c8, 0, 1) ** 2.2
+                c8 = 0.55 * c8 / (1.0 + 4.0 * c8)
+                acc += np.where(o8[:, None], c8, acc / 1.0 * 0 + lin.reshape(-1, 3)[far_i])
+            lin = lin.reshape(-1, 3)
+            lin[far_i] = acc / 9.0
+            lin = lin.reshape(E.shape + (3,))
+            k = (0.85 * st(D, 4000.0, 16000.0))[..., None]                       # colours converge on the warm horizon tone: smooth low-contrast band
+            lin = lin * (1 - k) + np.array([0.52, 0.38, 0.30]) * k
+        cell = np.floor(E / 170.0).astype(np.int64) * 7919 + np.floor(N / 170.0).astype(np.int64) * 104729   # Langhe patchwork beyond 3 km: per-parcel tone
+        rnd = ((cell * 2654435761) & 0xFFFF) / 65535.0
+        mosaic = 1.0 + (rnd - 0.5) * 0.7 * st(D, 1000.0, 2500.0) * (1 - st(D, 3500.0, 5500.0))
+        lin = lin * mosaic[..., None]
+        Y = (0.3 * lin[..., 0] + 0.59 * lin[..., 1] + 0.11 * lin[..., 2])[..., None]
+        lin = lin * (1 - 0.7 * fld_img[..., None]) + 0.7 * fld_img[..., None] * Y * np.array([1.25, 1.0, 0.55])   # stubble/hay: warm straw, not the pink of the stretched TCI
+        lin = np.minimum(lin, 0.115) * (1 - 0.4 * wd_img[..., None])           # clamp highlights; woods clearly darker than vineyards
+        wA = wS * (0.3 + 0.7 * st(D, 5000.0, 9000.0))                        # art-directed map leads, the imagery only inspires it
+        col = col * (1 - wA[..., None]) + lin * wA[..., None]
+        wood = np.where(okS, np.maximum(wood, 0.6 * wd_img * st(D, 80.0, 400.0)), wood)
+        vine_ok = vine_ok * (1 - 0.6 * wd_img) * (1 - fld_img * 0.5) * np.where(okS, 1.0, 1.0)
+        field_w = fld_img * okS * (1 - wd_img)
+        return col, wood, vine_ok, field_w, okS, wd_img, fld_img, cloud, snow
+
+    col, wood, vine_ok, field_w, okS, wd_img, fld_img, cloud, snow = cover_map(E, N, D, hh, sl, south)
+    print(f"cover: imagery {okS.mean():.2f} wood-img {wd_img.mean():.2f} field-img {fld_img.mean():.2f} cloud {cloud.mean():.3f}")
     print(f"cover: vine {vine_ok.mean():.2f} wood {wood.mean():.2f} snow-px {(snow > 0.3).mean():.4f}; peak {hh.max():.0f} m")
+
+    # ---- cover MAP: the same art-directed cover rasterised at ~7 m/px in room-local (u, v) and sampled in the shader by world XY, so the
+    # colour does not smear along the 100 m mesh quads (the per-vertex colour stays as the far fallback beyond ~10 km)
+    MU0, MU1, MV0, MV1, MW, MH = -500.0, 20500.0, -14000.0, 14000.0, 4096, 3072
+    import hashlib
+    key = hashlib.sha1((open(__file__, "rb").read() + f"{B.WALL_AZ}{B.CRATE_U}{B.CRATE_V}{B.RX}{B.WALL_T}".encode())).hexdigest()[:12]
+    mdir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cache", "hills")
+    f_col, f_cov = os.path.join(mdir, f"cover_col_{key}.exr"), os.path.join(mdir, f"cover_wfx_{key}.exr")
+    if not (os.path.exists(f_col) and os.path.exists(f_cov)):
+        os.makedirs(mdir, exist_ok=True)
+        mc, mw = np.zeros((MH, MW, 4), np.float32), np.zeros((MH, MW, 4), np.float32)
+        us_, vs_ = MU0 + (np.arange(MH) + 0.5) * (MU1 - MU0) / MH, MV0 + (np.arange(MW) + 0.5) * (MV1 - MV0) / MW
+        for r0 in range(0, MH, 192):
+            Ug, Vg = np.meshgrid(us_[r0:r0 + 192], vs_, indexing="ij")
+            Xg = x0 - Ug
+            Eg, Ng, Dg = enu(Xg, Vg)
+            hg = raw_h(Eg, Ng)
+            slg, sog = slope_aspect(Xg, Vg)
+            c_, w_, v_, f_ = cover_map(Eg, Ng, Dg, hg, slg, sog, blur=False)[:4]
+            mc[r0:r0 + 192, :, :3] = c_; mc[r0:r0 + 192, :, 3] = 1
+            mw[r0:r0 + 192, :, 0], mw[r0:r0 + 192, :, 1], mw[r0:r0 + 192, :, 2], mw[r0:r0 + 192, :, 3] = w_, v_, f_, 1
+        for fn_, arr_ in ((f_col, mc), (f_cov, mw)):
+            im_ = bpy.data.images.new("tmp", MW, MH, alpha=True, float_buffer=True)
+            im_.colorspace_settings.name = "Non-Color"; im_.pixels.foreach_set(arr_.ravel()); im_.filepath_raw = fn_; im_.file_format = "OPEN_EXR"; im_.save(); bpy.data.images.remove(im_)
+        print("hills: cover map written", f_col)
+    assert os.path.exists(f_col) and os.path.exists(f_cov)
 
     # ---- mesh (foreach_set, no python lists)
     me = bpy.data.meshes.new("Hills")
@@ -191,18 +361,49 @@ def apply(B, room, el, az):
     attr = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
     attr.data.foreach_set("color", np.concatenate([col.reshape(-1, 3), np.ones((ny * nx, 1))], -1).astype(np.float32).ravel())
     ca = me.color_attributes.new("Cover", "FLOAT_COLOR", "POINT")        # R = wood weight, G = bare rock/alpine, B = snow
-    ca.data.foreach_set("color", np.concatenate([np.stack([wood, np.maximum(rock, alp[..., 0]), snow], -1).reshape(-1, 3), np.ones((ny * nx, 1))], -1).astype(np.float32).ravel())
+    ca.data.foreach_set("color", np.concatenate([np.stack([wood, vine_ok, field_w], -1).reshape(-1, 3), np.ones((ny * nx, 1))], -1).astype(np.float32).ravel())
+    d_up = 15.0
+    gE = (raw_h(E + d_up, N) - raw_h(E - d_up, N)) / (2 * d_up)
+    gN = (raw_h(E, N + d_up) - raw_h(E, N - d_up)) / (2 * d_up)
+    dn = np.hypot(gE, gN) + 1e-6
+    dE, dN = -gE / dn, -gN / dn                                          # downslope unit vector (ENU); vine rows run along the contours
+    lx, ly = -(dE * e_out[0] + dN * e_out[1]), dE * e_r[0] + dN * e_r[1]  # -> room-local x, y
+    da = me.color_attributes.new("Dir", "FLOAT_COLOR", "POINT")
+    da.data.foreach_set("color", np.concatenate([np.stack([0.5 + 0.5 * lx, 0.5 + 0.5 * ly, np.zeros_like(lx)], -1).reshape(-1, 3), np.ones((ny * nx, 1))], -1).astype(np.float32).ravel())
     o = B.new_obj("Hills", me, room)
     m = bpy.data.materials.new("Hills")
     m.use_nodes = True
     bs = m.node_tree.nodes["Principled BSDF"]
-    bs.inputs["Roughness"].default_value = 0.95
+    bs.inputs["Roughness"].default_value = 1.0
     bs.inputs["Specular IOR Level"].default_value = 0.0
+    assert bs.inputs["Roughness"].default_value >= 0.9 and bs.inputs["Specular IOR Level"].default_value < 0.05   # terrain is diffuse: no wet sheen
     at = m.node_tree.nodes.new("ShaderNodeAttribute")
     at.attribute_name = "Col"
     nt = m.node_tree
     N_ = nt.nodes.new
     tc, cam = N_("ShaderNodeTexCoord"), N_("ShaderNodeCameraData")
+    # world-XY cover maps (colour, wood/vine/field weights), sampled by room-local object coordinates, blended into the vertex data beyond ~9 km
+    osep = N_("ShaderNodeSeparateXYZ"); nt.links.new(tc.outputs["Object"], osep.inputs["Vector"])
+    uvx = N_("ShaderNodeMath"); uvx.operation = "MULTIPLY_ADD"; uvx.inputs[1].default_value, uvx.inputs[2].default_value = 1.0 / (MV1 - MV0), -MV0 / (MV1 - MV0)
+    nt.links.new(osep.outputs["Y"], uvx.inputs[0])
+    uvy = N_("ShaderNodeMath"); uvy.operation = "MULTIPLY_ADD"; uvy.inputs[1].default_value, uvy.inputs[2].default_value = -1.0 / (MU1 - MU0), -(wall + MU0) / (MU1 - MU0)
+    nt.links.new(osep.outputs["X"], uvy.inputs[0])
+    uvc = N_("ShaderNodeCombineXYZ"); nt.links.new(uvx.outputs[0], uvc.inputs["X"]); nt.links.new(uvy.outputs[0], uvc.inputs["Y"])
+
+    def map_img(fn_):
+        t_ = N_("ShaderNodeTexImage"); t_.image = bpy.data.images.load(fn_, check_existing=True); t_.image.colorspace_settings.name = "Non-Color"
+        t_.interpolation, t_.extension = "Linear", "EXTEND"
+        nt.links.new(uvc.outputs["Vector"], t_.inputs["Vector"])
+        return t_
+    img_col, img_cov = map_img(f_col), map_img(f_cov)
+    mfar = N_("ShaderNodeMapRange"); mfar.inputs["From Min"].default_value, mfar.inputs["From Max"].default_value = 9000.0, 12000.0
+    mfar.inputs["To Min"].default_value, mfar.inputs["To Max"].default_value = 1.0, 0.0
+    nt.links.new(cam.outputs["View Distance"], mfar.inputs["Value"])
+    colmix, covmix = N_("ShaderNodeMix"), N_("ShaderNodeMix")
+    for mx_, im_, an_ in ((colmix, img_col, "Col"), (covmix, img_cov, "Cover")):
+        mx_.data_type = "RGBA"
+        an = N_("ShaderNodeAttribute"); an.attribute_name = an_
+        nt.links.new(mfar.outputs["Result"], mx_.inputs["Factor"]); nt.links.new(an.outputs["Color"], mx_.inputs["A"]); nt.links.new(im_.outputs["Color"], mx_.inputs["B"])
     n1, n2 = N_("ShaderNodeTexNoise"), N_("ShaderNodeTexNoise")
     n1.inputs["Scale"].default_value, n1.inputs["Detail"].default_value = 1.3, 8.0
     n2.inputs["Scale"].default_value, n2.inputs["Detail"].default_value = 0.12, 4.0
@@ -217,12 +418,12 @@ def apply(B, room, el, az):
     gain = N_("ShaderNodeMath"); gain.operation = "MULTIPLY_ADD"; gain.inputs[1].default_value, gain.inputs[2].default_value = 1.1, 0.45
     nt.links.new(lum.outputs["Result"], gain.inputs[0])
     mx = N_("ShaderNodeMix"); mx.data_type = "RGBA"; mx.blend_type = "MULTIPLY"
-    nt.links.new(mr.outputs["Result"], mx.inputs["Factor"]); nt.links.new(at.outputs["Color"], mx.inputs["A"]); nt.links.new(gain.outputs["Value"], mx.inputs["B"])
+    nt.links.new(mr.outputs["Result"], mx.inputs["Factor"]); nt.links.new(colmix.outputs["Result"], mx.inputs["A"]); nt.links.new(gain.outputs["Value"], mx.inputs["B"])
     # real ground photo scans (Poly Haven, CC0), box-projected on object coords; luminance normalised so the vertex albedo keeps the colour
     ca_n = N_("ShaderNodeAttribute"); ca_n.attribute_name = "Cover"
 
     def scan(key, size):
-        mp = B.fetch.fetch_texture(GROUND_TEX[key], "final" if FIN else "draft")
+        mp = B.fetch.fetch_texture(GROUND_TEX[key], "final" if FIN else "draft", cap="8k")
         out = {}
         for k_, cs in (("Diffuse", "sRGB"), ("nor_gl", "Non-Color")):
             mpn = N_("ShaderNodeMapping"); mpn.inputs["Scale"].default_value = (1 / size,) * 3
@@ -236,7 +437,7 @@ def apply(B, room, el, az):
     w_ = scan("wood", 3.0)
     tmix = N_("ShaderNodeMix"); tmix.data_type = "RGBA"
     sep = N_("ShaderNodeSeparateColor")
-    nt.links.new(ca_n.outputs["Color"], sep.inputs["Color"]); nt.links.new(sep.outputs["Red"], tmix.inputs["Factor"])
+    nt.links.new(covmix.outputs["Result"], sep.inputs["Color"]); nt.links.new(sep.outputs["Red"], tmix.inputs["Factor"])
     nt.links.new(g_["Diffuse"].outputs["Color"], tmix.inputs["A"]); nt.links.new(w_["Diffuse"].outputs["Color"], tmix.inputs["B"])
     tcol = N_("ShaderNodeMix"); tcol.data_type = "RGBA"; tcol.blend_type = "MULTIPLY"
     tcol.inputs["Factor"].default_value = 1.0
@@ -247,15 +448,214 @@ def apply(B, room, el, az):
     nt.links.new(cam.outputs["View Distance"], tfade.inputs["Value"])
     tcol2 = N_("ShaderNodeMix"); tcol2.data_type = "RGBA"                  # texture only near the camera, plain vertex colour beyond
     nt.links.new(tfade.outputs["Result"], tcol2.inputs["Factor"]); nt.links.new(mx.outputs["Result"], tcol2.inputs["A"]); nt.links.new(tcol.outputs["Result"], tcol2.inputs["B"])
-    nt.links.new(tcol2.outputs["Result"], bs.inputs["Base Color"])
+    # vineyard rows (2.4 m pitch, along the contours) and tree-canopy cells; both fade out with distance (no moire), imagery carries the rest
+    dir_n = N_("ShaderNodeAttribute"); dir_n.attribute_name = "Dir"
+    dsep = N_("ShaderNodeSeparateXYZ"); dsep2 = N_("ShaderNodeSeparateXYZ")
+    dvec = N_("ShaderNodeVectorMath"); dvec.operation = "SUBTRACT"; dvec.inputs[1].default_value = (0.5, 0.5, 0.0)
+    nt.links.new(dir_n.outputs["Color"], dvec.inputs[0]); nt.links.new(dvec.outputs["Vector"], dsep.inputs["Vector"])
+    nt.links.new(tc.outputs["Object"], dsep2.inputs["Vector"])
+    dot = N_("ShaderNodeVectorMath"); dot.operation = "DOT_PRODUCT"
+    pxy = N_("ShaderNodeCombineXYZ"); nt.links.new(dsep2.outputs["X"], pxy.inputs["X"]); nt.links.new(dsep2.outputs["Y"], pxy.inputs["Y"])
+    nt.links.new(pxy.outputs["Vector"], dot.inputs[0]); nt.links.new(dvec.outputs["Vector"], dot.inputs[1])
+    ph = N_("ShaderNodeMath"); ph.operation = "MULTIPLY"; ph.inputs[1].default_value = 2 * math.pi / 2.4 * 2.0        # unit vector is 0.5-scaled
+    nt.links.new(dot.outputs["Value"], ph.inputs[0])
+    sn = N_("ShaderNodeMath"); sn.operation = "SINE"; nt.links.new(ph.outputs[0], sn.inputs[0])
+    row = N_("ShaderNodeMath"); row.operation = "MULTIPLY_ADD"; row.inputs[1].default_value, row.inputs[2].default_value = 0.5, 0.5
+    nt.links.new(sn.outputs[0], row.inputs[0])                                     # 1 on the vine, 0 in the alley
+    vfade = N_("ShaderNodeMapRange"); vfade.inputs["From Min"].default_value, vfade.inputs["From Max"].default_value = 150.0, 900.0
+    vfade.inputs["To Min"].default_value, vfade.inputs["To Max"].default_value = 1.0, 0.0
+    nt.links.new(cam.outputs["View Distance"], vfade.inputs["Value"])
+    vamt = N_("ShaderNodeMath"); vamt.operation = "MULTIPLY"
+    gsep = N_("ShaderNodeSeparateColor"); nt.links.new(covmix.outputs["Result"], gsep.inputs["Color"])
+    nt.links.new(gsep.outputs["Green"], vamt.inputs[0]); nt.links.new(vfade.outputs["Result"], vamt.inputs[1])
+    alley = N_("ShaderNodeMath"); alley.operation = "SUBTRACT"; alley.inputs[0].default_value = 1.0
+    nt.links.new(row.outputs[0], alley.inputs[1])
+    phB = N_("ShaderNodeMath"); phB.operation = "MULTIPLY"; phB.inputs[1].default_value = 2 * math.pi / 14.4 * 2.0     # every sixth row: a 14.4 m contour band, readable out to km
+    nt.links.new(dot.outputs["Value"], phB.inputs[0])
+    snB = N_("ShaderNodeMath"); snB.operation = "SINE"; nt.links.new(phB.outputs[0], snB.inputs[0])
+    bfade = N_("ShaderNodeMapRange"); bfade.inputs["From Min"].default_value, bfade.inputs["From Max"].default_value = 300.0, 3500.0
+    bfade.inputs["To Min"].default_value, bfade.inputs["To Max"].default_value = 1.0, 0.0
+    nt.links.new(cam.outputs["View Distance"], bfade.inputs["Value"])
+    bam = N_("ShaderNodeMath"); bam.operation = "MULTIPLY"; nt.links.new(gsep.outputs["Green"], bam.inputs[0]); nt.links.new(bfade.outputs["Result"], bam.inputs[1])
+    bm = N_("ShaderNodeMath"); bm.operation = "MULTIPLY"; bm.inputs[1].default_value = 0.16
+    nt.links.new(snB.outputs[0], bm.inputs[0])
+    bm2 = N_("ShaderNodeMath"); bm2.operation = "MULTIPLY"; nt.links.new(bm.outputs[0], bm2.inputs[0]); nt.links.new(bam.outputs[0], bm2.inputs[1])
+    vm = N_("ShaderNodeMath"); vm.operation = "MULTIPLY"; vm.inputs[1].default_value = 0.55
+    nt.links.new(alley.outputs[0], vm.inputs[0])
+    vm2 = N_("ShaderNodeMath"); vm2.operation = "MULTIPLY"; nt.links.new(vm.outputs[0], vm2.inputs[0]); nt.links.new(vamt.outputs[0], vm2.inputs[1])
+    vgain = N_("ShaderNodeMath"); vgain.operation = "SUBTRACT"; vgain.inputs[0].default_value = 1.0
+    vsum = N_("ShaderNodeMath"); vsum.operation = "ADD"; nt.links.new(vm2.outputs[0], vsum.inputs[0]); nt.links.new(bm2.outputs[0], vsum.inputs[1])
+    nt.links.new(vsum.outputs[0], vgain.inputs[1])                                  # 1 - 0.55*alley*vineyard: darker alleys... vines greener below
+    vor = N_("ShaderNodeTexVoronoi"); vor.feature = "F1"; vor.inputs["Scale"].default_value = 0.16
+    nt.links.new(tc.outputs["Object"], vor.inputs["Vector"])
+    cfade = N_("ShaderNodeMapRange"); cfade.inputs["From Min"].default_value, cfade.inputs["From Max"].default_value = 120.0, 900.0
+    cfade.inputs["To Min"].default_value, cfade.inputs["To Max"].default_value = 1.0, 0.0
+    nt.links.new(cam.outputs["View Distance"], cfade.inputs["Value"])
+    camt = N_("ShaderNodeMath"); camt.operation = "MULTIPLY"
+    nt.links.new(gsep.outputs["Red"], camt.inputs[0]); nt.links.new(cfade.outputs["Result"], camt.inputs[1])
+    vor2 = N_("ShaderNodeTexVoronoi"); vor2.feature = "F1"; vor2.inputs["Scale"].default_value = 0.045      # 20 m clumps for the mid-field woods
+    nt.links.new(tc.outputs["Object"], vor2.inputs["Vector"])
+    mfade = N_("ShaderNodeMapRange"); mfade.inputs["From Min"].default_value, mfade.inputs["From Max"].default_value = 150.0, 4000.0
+    mfade.inputs["To Min"].default_value, mfade.inputs["To Max"].default_value = 1.0, 0.0
+    nt.links.new(cam.outputs["View Distance"], mfade.inputs["Value"])
+    cdark = N_("ShaderNodeMath"); cdark.operation = "MULTIPLY_ADD"; cdark.inputs[1].default_value, cdark.inputs[2].default_value = 0.0, 0.0
+    cv = N_("ShaderNodeMath"); cv.operation = "MULTIPLY_ADD"; cv.inputs[1].default_value, cv.inputs[2].default_value = -0.9, 1.35     # crown centre light, gaps dark
+    nt.links.new(vor.outputs["Distance"], cv.inputs[0])
+    cmix = N_("ShaderNodeMix"); cmix.data_type = "FLOAT"; cmix.inputs["A"].default_value = 1.0
+    nt.links.new(camt.outputs[0], cmix.inputs["Factor"]); nt.links.new(cv.outputs[0], cmix.inputs["B"])
+    allm = N_("ShaderNodeMath"); allm.operation = "MULTIPLY"
+    nt.links.new(vgain.outputs[0], allm.inputs[0]); nt.links.new(cmix.outputs["Result"], allm.inputs[1])
+    cv2 = N_("ShaderNodeMath"); cv2.operation = "MULTIPLY_ADD"; cv2.inputs[1].default_value, cv2.inputs[2].default_value = -1.1, 1.45
+    nt.links.new(vor2.outputs["Distance"], cv2.inputs[0])
+    cw2 = N_("ShaderNodeMath"); cw2.operation = "MULTIPLY"; nt.links.new(gsep.outputs["Red"], cw2.inputs[0]); nt.links.new(mfade.outputs["Result"], cw2.inputs[1])
+    cmix2 = N_("ShaderNodeMix"); cmix2.data_type = "FLOAT"; cmix2.inputs["A"].default_value = 1.0
+    nt.links.new(cw2.outputs[0], cmix2.inputs["Factor"]); nt.links.new(cv2.outputs[0], cmix2.inputs["B"])
+    allm_b = N_("ShaderNodeMath"); allm_b.operation = "MULTIPLY"
+    nt.links.new(allm.outputs[0], allm_b.inputs[0]); nt.links.new(cmix2.outputs["Result"], allm_b.inputs[1])
+    # world-space detail over the drape: +-15% value patches (1-5 m, 10-50 m), stubble lines + harvest tracks on fields, hedgerows on parcel edges
+    def noise(scale, detail=2.0):
+        n_ = N_("ShaderNodeTexNoise"); n_.inputs["Scale"].default_value, n_.inputs["Detail"].default_value = scale, detail
+        nt.links.new(tc.outputs["Object"], n_.inputs["Vector"])
+        return n_.outputs["Fac"]
+
+    def mth(op, a_, b_=None, c_=None):
+        m_ = N_("ShaderNodeMath"); m_.operation = op
+        for i_, v_ in enumerate((a_, b_, c_)):
+            if v_ is None:
+                continue
+            if isinstance(v_, float):
+                m_.inputs[i_].default_value = v_
+            else:
+                nt.links.new(v_, m_.inputs[i_])
+        return m_.outputs[0]
+    pat = mth("ADD", mth("MULTIPLY", noise(0.35), 0.5), mth("MULTIPLY", noise(0.04), 0.5))   # 0..1
+    pfade = N_("ShaderNodeMapRange"); pfade.inputs["From Min"].default_value, pfade.inputs["From Max"].default_value = 80.0, 800.0
+    pfade.inputs["To Min"].default_value, pfade.inputs["To Max"].default_value = 1.0, 0.0
+    nt.links.new(cam.outputs["View Distance"], pfade.inputs["Value"])
+    patch = mth("MULTIPLY_ADD", mth("SUBTRACT", pat, 0.5), mth("MULTIPLY", pfade.outputs["Result"], 0.6), 1.0)   # 1 +- 0.15 near
+    ang = 0.45
+    sdir = N_("ShaderNodeCombineXYZ"); sdir.inputs["X"].default_value, sdir.inputs["Y"].default_value = math_.cos(ang), math_.sin(ang)
+    sdot = N_("ShaderNodeVectorMath"); sdot.operation = "DOT_PRODUCT"
+    nt.links.new(pxy.outputs["Vector"], sdot.inputs[0]); nt.links.new(sdir.outputs["Vector"], sdot.inputs[1])
+    stub = mth("MULTIPLY_ADD", mth("SINE", mth("MULTIPLY", sdot.outputs["Value"], 2 * math.pi / 0.42)), 0.5, 0.5)
+    track = mth("POWER", mth("ABSOLUTE", mth("COSINE", mth("MULTIPLY", sdot.outputs["Value"], math.pi / 5.5))), 60.0)   # narrow dark lines every 5.5 m
+    sfade = N_("ShaderNodeMapRange"); sfade.inputs["From Min"].default_value, sfade.inputs["From Max"].default_value = 25.0, 260.0
+    sfade.inputs["To Min"].default_value, sfade.inputs["To Max"].default_value = 1.0, 0.0
+    nt.links.new(cam.outputs["View Distance"], sfade.inputs["Value"])
+    fld = mth("MULTIPLY", gsep.outputs["Blue"], sfade.outputs["Result"])
+    fmod = mth("SUBTRACT", 1.0, mth("MULTIPLY", fld, mth("ADD", mth("MULTIPLY", mth("SUBTRACT", 1.0, stub), 0.14), mth("MULTIPLY", track, 0.22))))
+    # hedgerows on parcel boundaries: Voronoi cell edges (~110 m parcels), warped, broken into 20-80 m runs with gaps
+    wv = N_("ShaderNodeTexNoise"); wv.inputs["Scale"].default_value, wv.inputs["Detail"].default_value = 0.012, 1.0
+    nt.links.new(tc.outputs["Object"], wv.inputs["Vector"])
+    wsc = N_("ShaderNodeVectorMath"); wsc.operation = "SCALE"; wsc.inputs["Scale"].default_value = 60.0
+    nt.links.new(wv.outputs["Color"], wsc.inputs[0])
+    wadd = N_("ShaderNodeVectorMath"); wadd.operation = "ADD"
+    nt.links.new(tc.outputs["Object"], wadd.inputs[0]); nt.links.new(wsc.outputs["Vector"], wadd.inputs[1])
+    vr_ = N_("ShaderNodeTexVoronoi"); vr_.feature = "DISTANCE_TO_EDGE"; vr_.inputs["Scale"].default_value = 0.009
+    nt.links.new(wadd.outputs["Vector"], vr_.inputs["Vector"])
+    gap = mth("MAXIMUM", mth("MINIMUM", mth("MULTIPLY", mth("SUBTRACT", noise(0.02, 1.0), 0.52), 12.0), 1.0), 0.0)   # runs with gaps
+    line = mth("MAXIMUM", mth("SUBTRACT", 1.0, mth("MULTIPLY", vr_.outputs["Distance"], 1.0 / 0.03)), 0.0)            # ~3.5 m wide
+    edge = mth("MULTIPLY", line, gap)
+    hfade = N_("ShaderNodeMapRange"); hfade.inputs["From Min"].default_value, hfade.inputs["From Max"].default_value = 200.0, 6000.0
+    hfade.inputs["To Min"].default_value, hfade.inputs["To Max"].default_value = 1.0, 0.0
+    nt.links.new(cam.outputs["View Distance"], hfade.inputs["Value"])
+    hedge = mth("SUBTRACT", 1.0, mth("MULTIPLY", mth("MULTIPLY", edge, hfade.outputs["Result"]), mth("SUBTRACT", 1.0, gsep.outputs["Red"])))   # not inside woods
+    hedge = mth("MULTIPLY_ADD", hedge, 0.8, 0.2)
+    detail = mth("MULTIPLY", mth("MULTIPLY", patch, fmod), hedge)
+    allm2 = mth("MULTIPLY", allm_b.outputs[0], detail)
+    fin = N_("ShaderNodeMix"); fin.data_type = "RGBA"; fin.blend_type = "MULTIPLY"; fin.inputs["Factor"].default_value = 1.0
+    nt.links.new(tcol2.outputs["Result"], fin.inputs["A"]); nt.links.new(allm2, fin.inputs["B"])
+    nt.links.new(fin.outputs["Result"], bs.inputs["Base Color"])
     nmix = N_("ShaderNodeMix"); nmix.data_type = "RGBA"
     nt.links.new(sep.outputs["Red"], nmix.inputs["Factor"]); nt.links.new(g_["nor_gl"].outputs["Color"], nmix.inputs["A"]); nt.links.new(w_["nor_gl"].outputs["Color"], nmix.inputs["B"])
-    nm = N_("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value = 0.8
-    nt.links.new(nmix.outputs["Result"], nm.inputs["Color"]); nt.links.new(nm.outputs["Normal"], bs.inputs["Normal"])
+    nm = N_("ShaderNodeNormalMap")
+    nt.links.new(tfade.outputs["Result"], nm.inputs["Strength"])          # scan normals fade out with distance (they alias into sparkle)
+    nt.links.new(nmix.outputs["Result"], nm.inputs["Color"])
+    cb = N_("ShaderNodeBump"); cb.inputs["Strength"].default_value, cb.inputs["Distance"].default_value = 0.5, 1.0
+    ch = N_("ShaderNodeMath"); ch.operation = "MULTIPLY"
+    nt.links.new(vor.outputs["Distance"], ch.inputs[0]); nt.links.new(camt.outputs[0], ch.inputs[1])
+    nt.links.new(ch.outputs[0], cb.inputs["Height"]); nt.links.new(nm.outputs["Normal"], cb.inputs["Normal"]); nt.links.new(cb.outputs["Normal"], bs.inputs["Normal"])
     if FIN:                                                              # true displacement on the dense mesh, from the scan-independent noise
         m.displacement_method = "BOTH"
-        dn = N_("ShaderNodeDisplacement"); dn.inputs["Scale"].default_value, dn.inputs["Midlevel"].default_value = 0.35, 0.5
-        nt.links.new(n1.outputs["Fac"], dn.inputs["Height"]); nt.links.new(dn.outputs["Displacement"], nt.nodes["Material Output"].inputs["Displacement"])
+        dn = N_("ShaderNodeDisplacement"); dn.inputs["Scale"].default_value, dn.inputs["Midlevel"].default_value = 3.0, 0.5
+        nt.links.new(ch.outputs[0], dn.inputs["Height"]); nt.links.new(dn.outputs["Displacement"], nt.nodes["Material Output"].inputs["Displacement"])
     o.data.materials.append(m)
-    B.hazify(m, float(os.environ.get("HILLS_HAZE_L", 50000.0)), cap=0.88)
+    B.hazify(m, float(os.environ.get("HILLS_HAZE_L", 15000.0)), gain=float(os.environ.get("HILLS_HAZE_GAIN", 1.0)), cap=0.88)
+    plate = os.environ.get("HILLS_PLATE")                                # camera-projection matte test: 2-8 km band as an emission plate (linear EXR) seen through Window coords
+    if plate:
+        out_ = nt.nodes["Material Output"]
+        base_ = out_.inputs["Surface"].links[0].from_socket
+        ti = N_("ShaderNodeTexImage"); ti.image = bpy.data.images.load(plate); ti.image.colorspace_settings.name = "Linear Rec.709"; ti.extension = "EXTEND"
+        wc = N_("ShaderNodeTexCoord"); nt.links.new(wc.outputs["Window"], ti.inputs["Vector"])
+        em_ = N_("ShaderNodeEmission"); nt.links.new(ti.outputs["Color"], em_.inputs["Color"])
+        bd = N_("ShaderNodeMath"); bd.operation = "GREATER_THAN"; bd.inputs[1].default_value = 2000.0
+        bd2 = N_("ShaderNodeMath"); bd2.operation = "LESS_THAN"; bd2.inputs[1].default_value = 8000.0
+        nt.links.new(cam.outputs["View Distance"], bd.inputs[0]); nt.links.new(cam.outputs["View Distance"], bd2.inputs[0])
+        band = N_("ShaderNodeMath"); band.operation = "MULTIPLY"; nt.links.new(bd.outputs[0], band.inputs[0]); nt.links.new(bd2.outputs[0], band.inputs[1])
+        lp_ = N_("ShaderNodeLightPath"); cm = N_("ShaderNodeMath"); cm.operation = "MULTIPLY"
+        nt.links.new(band.outputs[0], cm.inputs[0]); nt.links.new(lp_.outputs["Is Camera Ray"], cm.inputs[1])
+        pm = N_("ShaderNodeMixShader"); nt.links.new(cm.outputs[0], pm.inputs[0]); nt.links.new(base_, pm.inputs[1]); nt.links.new(em_.outputs[0], pm.inputs[2])
+        nt.links.new(pm.outputs[0], out_.inputs["Surface"])
+    # ---- HillsNear: camera-projected grid for 0.3-5 km, uniform in screen space (rows by elevation angle, columns by azimuth), ~1 vertex
+    # per 2.5 px at 2880 px / 50 deg, analytic normals from the DEM gradient. The camera never moves, so the silhouettes stay clean.
+    cp = [float(t) for t in os.environ["CAM_POSE"].split(",")] if os.environ.get("CAM_POSE") else list(B.CAM_POSE_DEFAULT)
+    ox, oy, oz = cp[0], cp[1], cp[2]
+    step = 0.043
+    ths = np.radians(np.arange(-35.0, 35.0 + 1e-9, step))
+    phs = np.radians(np.arange(-22.0, 0.6 + 1e-9, step))
+    assert (np.degrees(np.cos(phs[0]) * np.diff(ths).mean()) / np.degrees(np.diff(phs).mean())) < 4.0 and np.degrees(np.diff(phs).mean()) / (np.degrees(np.diff(ths).mean()) * np.cos(phs[-1])) < 4.0   # screen-space cell aspect
+    rs = np.arange(250.0, 5001.0, 4.0)
+    TG, RG = np.meshgrid(ths, rs, indexing="ij")                        # [col, r]
+    XG, YG = ox - RG * np.cos(TG), oy + RG * np.sin(TG)
+    ZG = terrain_height(XG, YG)
+    ang = np.arctan2(ZG - oz, RG)                                       # elevation angle of the terrain along each column
+    cm = np.maximum.accumulate(ang, axis=1)
+    hit_r = np.full((len(phs), len(ths)), np.nan)
+    for j in range(len(ths)):
+        k = np.searchsorted(cm[j], phs)                                 # first r where the terrain rises to the ray's elevation
+        ok_ = (k > 0) & (k < len(rs))
+        kk = np.clip(k, 1, len(rs) - 1)
+        a0, a1 = cm[j, kk - 1], cm[j, kk]
+        t_ = np.where(a1 > a0, (phs - a0) / np.maximum(a1 - a0, 1e-12), 0.0)
+        hit_r[:, j] = np.where(ok_, rs[kk - 1] + np.clip(t_, 0, 1) * (rs[kk] - rs[kk - 1]), np.nan)
+    good = ~np.isnan(hit_r)
+    PH, TH2 = np.meshgrid(phs, ths, indexing="ij")
+    hx, hy = ox - np.where(good, hit_r, 1.0) * np.cos(TH2), oy + np.where(good, hit_r, 1.0) * np.sin(TH2)
+    hz = terrain_height(hx, hy)
+    # silhouettes: quads spanning a depth jump are dropped (the underlay shows through, always behind)
+    r_ = np.where(good, hit_r, 1.0)
+    jump = np.maximum.reduce([np.abs(np.log(r_[:-1, :-1] / r_[1:, :-1])), np.abs(np.log(r_[:-1, :-1] / r_[:-1, 1:])), np.abs(np.log(r_[1:, 1:] / r_[1:, :-1])), np.abs(np.log(r_[1:, 1:] / r_[:-1, 1:]))])
+    keep = good[:-1, :-1] & good[1:, :-1] & good[:-1, 1:] & good[1:, 1:] & (jump < 0.12)
+    nr, nc = hit_r.shape
+    ii = np.arange(nr * nc).reshape(nr, nc)
+    qd = np.stack([ii[:-1, :-1], ii[:-1, 1:], ii[1:, 1:], ii[1:, :-1]], -1)[keep]
+    assert len(qd) > 50000, len(qd)
+    # analytic normals from the (micro-free) DEM gradient, step growing with distance
+    hs_ = np.clip(0.004 * r_, 3.0, 40.0)
+    gx = (terrain_height(hx + hs_, hy, micro=False) - terrain_height(hx - hs_, hy, micro=False)) / (2 * hs_)
+    gy = (terrain_height(hx, hy + hs_, micro=False) - terrain_height(hx, hy - hs_, micro=False)) / (2 * hs_)
+    nrm = np.stack([-gx, -gy, np.ones_like(gx)], -1)
+    nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True)
+    me2 = bpy.data.meshes.new("HillsNear")
+    me2.vertices.add(nr * nc)
+    me2.vertices.foreach_set("co", np.stack([hx, hy, hz], -1).astype(np.float32).ravel())
+    me2.loops.add(len(qd) * 4); me2.polygons.add(len(qd))
+    me2.loops.foreach_set("vertex_index", qd.ravel().astype(np.int32))
+    me2.polygons.foreach_set("loop_start", (np.arange(len(qd)) * 4).astype(np.int32))
+    me2.polygons.foreach_set("loop_total", np.full(len(qd), 4, np.int32))
+    me2.polygons.foreach_set("use_smooth", np.ones(len(qd), bool))
+    me2.update(calc_edges=True)
+    me2.normals_split_custom_set_from_vertices(nrm.reshape(-1, 3).astype(np.float32).tolist())
+    # per-vertex Dir (contour direction) for the vineyard rows; Col/Cover come from the world-XY maps (fallback attributes stay empty)
+    Eq, Nq, _ = enu(hx, hy)
+    dEq = (raw_h(Eq + 15, Nq) - raw_h(Eq - 15, Nq)) / 30.0
+    dNq = (raw_h(Eq, Nq + 15) - raw_h(Eq, Nq - 15)) / 30.0
+    nn_ = np.hypot(dEq, dNq) + 1e-6
+    lx2, ly2 = (dEq / nn_) * e_out[0] + (dNq / nn_) * e_out[1], -((dEq / nn_) * e_r[0] + (dNq / nn_) * e_r[1])
+    for nm_, arr_ in (("Dir", np.stack([0.5 + 0.5 * lx2, 0.5 + 0.5 * ly2, np.zeros_like(lx2)], -1)), ("Col", np.zeros((nr, nc, 3))), ("Cover", np.zeros((nr, nc, 3)))):
+        a_ = me2.color_attributes.new(nm_, "FLOAT_COLOR", "POINT")
+        a_.data.foreach_set("color", np.concatenate([arr_.reshape(-1, 3), np.ones((nr * nc, 1))], -1).astype(np.float32).ravel())
+    o2 = B.new_obj("HillsNear", me2, room)
+    o2.data.materials.append(m)
+    print(f"HillsNear: {nr}x{nc} = {nr * nc / 1e6:.2f} M verts, {len(qd)} quads kept of {(nr - 1) * (nc - 1)}")
     return o
