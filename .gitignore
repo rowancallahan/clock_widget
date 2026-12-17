@@ -5,4 +5,5 @@ scene/cache/
 scene/out/*.blend
 scene/out/*.blend1
 scene/out/*.png
+scene/out/*.json
 __pycache__/
