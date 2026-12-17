@@ -2,22 +2,22 @@
 
 Human reference: the camera eye is at 1.62 m (a standing adult). The horizontal view is at most 85° (wider looks stretched and shrinks everything).
 
-| Item | W | D | H | Placement |
-|---|---|---|---|---|
-| Room (interior) | 3.60 | 4.20 | 2.70 ceiling | corner room; window wall in front, south window on the left |
-| Wall panelling | — | 0.02 | dado rail at 0.90, skirting 0.15 | stiles 0.10, panels 0.45–0.60 wide |
-| Main window (opening) | 1.50 | 0.30 reveal | 1.50 | sill top at 0.85, head at 2.35; mullions 0.05 |
-| Window sill board | 1.60 | 0.22 | 0.03 | |
-| Grandfather clock | 0.50 | 0.28 | 2.10 | back 0.015 from the wall; dial Ø 0.30 centred at 1.70 |
-| Desk | 1.40 | 0.70 | 0.75 | against the right wall, 0.02 gap |
-| Desk lamp | 0.18 base | — | 0.50 | |
-| Pen / pencil | 0.008 Ø | — | 0.14 / 0.19 long | lying on the desk |
-| Notebook (A5) | 0.148 | 0.21 | 0.015 | |
-| Paper on desk (Letter) | 0.216 | 0.279 | — | |
-| Vase | 0.10 | — | 0.25 | |
-| Plant pot + plant | 0.20 | — | 0.45 | |
-| Cork board + frame | 1.20 | 0.03 | 0.90 | centre 1.60 above floor on the right wall, ≥0.12 above the desk |
-| Note sheets (US Letter) | 0.216 | — | 0.279 | 4 sheets, portrait, pinned at the top |
-| Low book shelf (under window) | 1.20 | 0.30 | 0.55 | books 0.20–0.28 tall, 0.02–0.05 thick |
-| Armchair (later) | 0.80 | 0.85 | 1.00 (seat 0.45) | |
-| Rug | 2.00 | 3.00 | 0.01 | |
+| Item | W | D | H | Placement | Blender objects |
+|---|---|---|---|---|---|
+| Room (interior) | 3.60 | 4.20 | 2.70 ceiling | corner room; window wall in front, south window on the left | Floor |
+| Wall panelling | — | 0.02 | dado rail at 0.90, skirting 0.15 | stiles 0.10, panels 0.45–0.60 wide |  |
+| Main window (opening) | 1.50 | 0.30 reveal | 1.50 | sill top at 0.85, head at 2.35; mullions 0.05 |  |
+| Window sill board | 1.60 | 0.22 | 0.03 | | Win_Sill |
+| Grandfather clock | 0.50 | 0.28 | 2.10 | back 0.015 from the wall; dial Ø 0.30 centred at 1.70 | Clock_Body |
+| Desk | 1.40 | 0.70 | 0.75 | against the right wall, 0.02 gap | Desk_* |
+| Desk lamp | 0.18 base | — | 0.50 | | DeskLamp* |
+| Pen / pencil | 0.008 Ø | — | 0.14 / 0.19 long | lying on the desk | Pen |
+| Notebook (A5) | 0.148 | 0.21 | 0.015 | | Notebook* |
+| Paper on desk (Letter) | 0.216 | 0.279 | — | | Paper_0 |
+| Vase | 0.10 | — | 0.25 | | Vase* |
+| Plant pot + plant | 0.20 | — | 0.45 | | DeskPlant* |
+| Cork board + frame | 1.20 | 0.03 | 0.90 | centre 1.60 above floor on the right wall, ≥0.12 above the desk | CorkBoard,BoardFrame_* |
+| Note sheets (US Letter) | 0.216 | — | 0.279 | 4 sheets, portrait, pinned at the top | Note_0 |
+| Low book shelf (under window) | 1.20 | 0.30 | 0.55 | books 0.20–0.28 tall, 0.02–0.05 thick | LowShelf |
+| Armchair (later) | 0.80 | 0.85 | 1.00 (seat 0.45) | |  |
+| Rug | 2.00 | 3.00 | 0.01 | | Rug |
