@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Study clock: live test</title>
+<style>
+html,body{margin:0;background:#1b140e;color:#e8dcc8;font:14px/1.4 -apple-system,Helvetica,sans-serif}
+#wrap{position:relative;max-width:min(100vw,1600px);margin:0 auto}
+canvas{display:block;width:100%;height:auto}
+#bar{display:flex;gap:14px;flex-wrap:wrap;align-items:center;padding:10px 12px;max-width:min(100vw,1600px);margin:0 auto}
+label{cursor:pointer;user-select:none}
+select{background:#2a2018;color:inherit;border:1px solid #5a4a38;border-radius:4px}
+#stat{margin-left:auto;opacity:.75;font-variant-numeric:tabular-nums}
+</style></head><body>
+<div id="wrap"><canvas id="c" width="1280" height="800"></canvas></div>
+<div id="bar">
+ <label>Mode <select id="mode"><option>desk</option><option>basic</option></select></label>
+ <label><input type="checkbox" id="pend" checked> Pendulum</label>
+ <label><input type="checkbox" id="secs" checked> Second hand</label>
+ <label><input type="checkbox" id="dust" checked> Dust motes</label>
+ <label><input type="checkbox" id="shaft" checked> Light beam</label>
+ <label><input type="checkbox" id="lens"> Lens dust</label>
+ <label><input type="checkbox" id="fast"> Fast clock</label>
+ <label>Cap <select id="cap"><option>30</option><option selected>60</option><option>120</option></select></label>
+ <label>Quality <select id="tier"><option selected>auto</option><option>low</option><option>medium</option><option>high</option></select></label>
+ <span id="stat"></span>
+</div>
+<script>
+"use strict";
+const assert = (c, m) => { if (!c) throw new Error("assert: " + m); };
+const $ = id => document.getElementById(id), C = $("c"), X = C.getContext("2d");
+let W = 1280, H = 800;   // replaced by the sprite set size (e.g. 2880x1864)
+const load = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("missing " + src)); i.src = src; });
+let M, base, L = {};
+
+// ---- Light volume: the sun column entering through the window, as a feathered mask (0..1) at 1/8 res.
+let BEAM = [[0.35, 0.25], [0.67, 0.29], [0.82, 1.0], [0.24, 1.0]];   // meta.beam overrides (screen fractions)
+const MW = 160, MH = 100, mask = new Float32Array(MW * MH);
+function buildMask() {
+  const c = new OffscreenCanvas(MW, MH), g = c.getContext("2d");
+  g.filter = "blur(6px)"; g.fillStyle = "#fff"; g.beginPath();
+  BEAM.forEach(([x, y], i) => i ? g.lineTo(x * MW, y * MH) : g.moveTo(x * MW, y * MH)); g.fill();
+  const d = g.getImageData(0, 0, MW, MH).data;
+  for (let i = 0; i < mask.length; i++) mask[i] = d[i * 4 + 3] / 255;
+  // big soft shaft glow, drawn additively at low alpha for the shimmer
+  const s = new OffscreenCanvas(W, H), h = s.getContext("2d");
+  const fg = h.createLinearGradient(0, BEAM[0][1] * H, 0, H); fg.addColorStop(0, "rgba(255,226,170,1)"); fg.addColorStop(1, "rgba(255,226,170,0.35)");
+  h.filter = "blur(40px)"; h.fillStyle = fg; h.beginPath();
+  BEAM.forEach(([x, y], i) => i ? h.lineTo(x * W, y * H) : h.moveTo(x * W, y * H)); h.fill();
+  return s;
+}
+const maskAt = (x, y) => (x < 0 || x >= 1 || y < 0 || y >= 1) ? 0 : mask[((y * MH) | 0) * MW + ((x * MW) | 0)];
+
+// ---- Dust: points in a 3D slab; depth sets focus blur (circle of confusion), brightness is energy-conserving.
+// Motion: divergence-free (curl) flow + slow settling + tiny Brownian jitter; flakes glint as they tumble.
+const SPR = [];   // pre-rendered soft discs, radius 1..16 px; drawn with drawImage (cheap)
+for (let r = 1; r <= 16; r++) {
+  const s = new OffscreenCanvas(2 * r + 2, 2 * r + 2), g = s.getContext("2d"), c = r + 1;
+  const gr = g.createRadialGradient(c, c, 0, c, c, r);
+  gr.addColorStop(0, "rgba(255,236,200,1)"); gr.addColorStop(r > 3 ? 0.8 : 0.4, "rgba(255,236,200,0.85)"); gr.addColorStop(1, "rgba(255,236,200,0)");
+  g.fillStyle = gr; g.fillRect(0, 0, 2 * c, 2 * c); SPR.push(s);
+}
+const TIERS = {low: {n: 300, bokeh: false, beam: 160}, medium: {n: 600, bokeh: true, beam: 320}, high: {n: 900, bokeh: true, beam: 640}};
+const FOCUS = 0.55;   // depth in focus (0 = at the lens, 1 = window)
+// Motes per research: no jitter (Brownian is invisible); drift 1-3 cm/s ~ 0.003-0.01 screen/s,
+// settle ~0.001 screen/s, velocity low-passed (tau ~2 s), rare gentle gusts; fade in/out; slow smooth glints.
+let motes = [], gust = 0, gustT = 0;
+function inBeamPoint() { for (;;) { const x = Math.random(), y = Math.random(); if (maskAt(x, y) > 0.25) return [x, y]; } }
+function newMote(m) {
+  const [x, y] = inBeamPoint(), bokeh = TIERS[tier].bokeh && Math.random() < 0.05;
+  return Object.assign(m || {}, {x, y, vx: 0, vy: 0, z: bokeh ? Math.random() * 0.15 : 0.35 + Math.random() * 0.5,
+    b: Math.random() ** 3, age: 0, life: 8 + Math.random() * 20, ph: Math.random() * 6.283, sp: 0.2 + Math.random() * 0.6});
+}
+function spawn(n) { motes = Array.from({length: n}, () => { const m = newMote(); m.age = Math.random() * m.life; return m; }); }
+function drift(x, y, t) {   // low-frequency, slowly changing air movement (screen fractions / s)
+  return [0.006 * Math.sin(1.7 * y + 0.05 * t) + 0.003 * Math.sin(2.3 * x - 0.031 * t + 2),
+          0.004 * Math.cos(1.3 * x + 0.04 * t + 1) + 0.0012];
+}
+let noiseC, beamC;
+function buildNoise() {   // soft density clouds for the beam, made once; scrolled each frame
+  noiseC = new OffscreenCanvas(512, 512); const g = noiseC.getContext("2d");
+  g.fillStyle = "#000"; g.fillRect(0, 0, 512, 512); g.filter = "blur(18px)";
+  for (let i = 0; i < 90; i++) { const x = Math.random() * 512, y = Math.random() * 512, r = 20 + Math.random() * 70;
+    g.fillStyle = `rgba(255,255,255,${0.15 + Math.random() * 0.35})`;
+    for (const [dx, dy] of [[0, 0], [512, 0], [-512, 0], [0, 512], [0, -512]]) { g.beginPath(); g.arc(x + dx, y + dy, r, 0, 6.283); g.fill(); } }
+}
+function beam(now, res) {   // glowing shaft: shaft shape x scrolling dust density, small canvas scaled up
+  const w = res, h = res * H / W;
+  if (!beamC || beamC.width !== w) beamC = new OffscreenCanvas(w, h);
+  const g = beamC.getContext("2d"); g.globalCompositeOperation = "source-over"; g.clearRect(0, 0, w, h);
+  const t = now / 1000, o1 = (t * 4) % 512, o2 = (t * -2.5) % 512;
+  for (const [o, a, sc] of [[o1, 0.6, 1], [o2, 0.5, 1.7]]) {
+    g.globalAlpha = a; const s = 512 * sc * w / 640;
+    for (let ix = -1; ix <= Math.ceil(w / s); ix++) for (let iy = -1; iy <= Math.ceil(h / s); iy++)
+      g.drawImage(noiseC, ix * s + o * w / 640, iy * s + o * 0.3 * w / 640, s, s);
+  }
+  g.globalAlpha = 1; g.globalCompositeOperation = "destination-in"; g.drawImage(shaftC, 0, 0, w, h);
+  const k = 0.16 + 0.06 * Math.sin(now / 9000) + 0.03 * Math.sin(now / 3100 + 1);   // thin cloud passing the sun
+  X.save(); X.globalCompositeOperation = "screen"; X.globalAlpha = k; X.drawImage(beamC, 0, 0, W, H); X.restore();
+}
+function dust(t, dt) {
+  const s = dt / 1000;
+  if ((gustT -= s) < 0) { gust = Math.random() < 0.15 ? 0.03 * (Math.random() - 0.3) : 0; gustT = 3 + Math.random() * 8; }
+  X.save(); X.globalCompositeOperation = "lighter";
+  for (const q of motes) {
+    const [u, v] = drift(q.x, q.y, t), k = Math.min(1, s / 2);   // low-pass toward the air velocity
+    q.vx += (u + gust - q.vx) * k; q.vy += (v - q.vy) * k;
+    q.x += q.vx * s; q.y += q.vy * s; q.age += s;
+    const lit = maskAt(q.x, q.y);
+    if (q.age > q.life || lit < 0.02) { newMote(q); continue; }
+    const fade = Math.sin(Math.PI * q.age / q.life);
+    const coc = 0.5 + 18 * Math.abs(q.z - FOCUS) ** 1.5;   // px radius
+    const r = Math.min(16, Math.max(1, Math.round(coc)));
+    q.ph += q.sp * s;
+    const glint = 0.55 + 0.45 * Math.sin(q.ph) ** 2;
+    const a = lit * fade * glint * (0.15 + 0.85 * q.b) * Math.min(1, (0.9 / coc) ** 2) * 0.8;
+    if (a < 0.004) continue;
+    X.globalAlpha = Math.min(1, a);
+    X.drawImage(SPR[r - 1], q.x * W - r - 1, q.y * H - r - 1);
+  }
+  X.restore();
+}
+let lensC;
+function buildLens() {   // static lens grime: computed once
+  lensC = new OffscreenCanvas(W, H); const g = lensC.getContext("2d");
+  for (let i = 0; i < 60; i++) {
+    const x = Math.random() * W, y = Math.random() * H, r = 6 + Math.random() ** 2 * 40, a = 0.015 + Math.random() * 0.04;
+    const gr = g.createRadialGradient(x, y, r * 0.6, x, y, r);
+    gr.addColorStop(0, `rgba(255,240,220,${a})`); gr.addColorStop(0.9, `rgba(255,240,220,${a * 1.6})`); gr.addColorStop(1, "rgba(255,240,220,0)");
+    g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r);
+  }
+}
+
+function pick(layer, deg) {
+  const a = M.layers[layer].angles; let best = 0, bd = 1e9;
+  for (let i = 0; i < a.length; i++) { const d = Math.abs(((deg - a[i]) % 360 + 540) % 360 - 180); if (d < bd) { bd = d; best = i; } }
+  return L[layer][best];
+}
+function put(layer, f) { const b = M.layers[layer].box; X.drawImage(f.strip, f.sx, 0, f.w, f.h, b[0], b[1], b[2] - b[0], b[3] - b[1]); }
+
+let drawnOnce = false, lastDial = -1, shaftC, t0 = performance.now(), prev = 0, lastDraw = 0, frames = 0, lastStat = 0, lastSec = -1, cost = 1, tier = "medium";
+function draw(now) {
+  const dt = Math.min(100, now - prev); prev = now;
+  const fast = $("fast").checked, d = new Date(fast ? Date.now() + (now - t0) * 59 : Date.now());
+  const s = d.getSeconds() + (fast ? d.getMilliseconds() / 1000 : 0), m = d.getMinutes() + s / 60, h = d.getHours() % 12 + m / 60;
+  const parts = () => {
+    put("pendulum", pick("pendulum", $("pend").checked ? M.amp * Math.sin(now / 1000 * Math.PI) : 0));
+    put("hour", pick("hour", h * 30));
+    put("minute", pick("minute", m * 6));
+    if ($("secs").checked) put("second", pick("second", Math.floor(s) * 6));
+  };
+  X.globalAlpha = 1;
+  const full = $("dust").checked || $("shaft").checked || $("lens").checked || !drawnOnce;
+  if (!full) {   // basic mode: repaint only the moving parts' boxes (pendulum every frame, dial once a second)
+    const sec = Math.floor(s), rects = [M.layers.pendulum.box];
+    if (sec !== lastDial) { lastDial = sec; for (const k of ["hour", "minute", "second"]) rects.push(M.layers[k].box); }
+    for (const [x0, y0, x1, y1] of rects) {
+      X.save(); X.beginPath(); X.rect(x0, y0, x1 - x0, y1 - y0); X.clip();
+      X.drawImage(base, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0); parts(); X.restore();
+    }
+    return;
+  }
+  drawnOnce = true; X.drawImage(base, 0, 0);
+  if ($("shaft").checked) beam(now, TIERS[tier].beam);
+  parts();
+  if ($("dust").checked) dust(now / 1000, dt);
+  if ($("lens").checked) { X.save(); X.globalCompositeOperation = "screen"; X.drawImage(lensC, 0, 0); X.restore(); }
+}
+// Auto quality: measure what one frame costs. >500 fps possible -> high, >90 -> medium, else low.
+function choose() {
+  const want = $("tier").value, cap = 1000 / cost;
+  const t = want !== "auto" ? want : tier === "high" ? (cap < 350 ? "medium" : "high") : tier === "medium" ? (cap > 500 ? "high" : cap < 90 ? "low" : "medium") : (cap > 160 ? "medium" : "low");
+  if (t !== tier) { tier = t; spawn(TIERS[tier].n); }
+}
+// ONE loop. Draw at most `cap` fps while something moves; once a second otherwise.
+function loop(now) {
+  requestAnimationFrame(loop);
+  const busy = $("pend").checked || $("dust").checked || $("shaft").checked || $("fast").checked;
+  const sec = Math.floor(Date.now() / 1000);
+  if (busy ? now - lastDraw < 1000 / +$("cap").value - 1 : sec === lastSec) return;
+  lastDraw = now; lastSec = sec;
+  const a = performance.now(); draw(now); cost = 0.9 * cost + 0.1 * (performance.now() - a);
+  frames++;
+  if (now - lastStat > 1000) {
+    choose();
+    $("stat").textContent = `${frames} fps · ${cost.toFixed(2)} ms/frame · busy ${Math.round(frames * cost)} ms/s (${(frames * cost / 10).toFixed(1)}% of one core) · headroom ~${Math.round(1000 / cost)} fps · ${tier}`;
+    frames = 0; lastStat = now;
+  }
+}
+(async () => {
+  M = await (await fetch("sprites/meta.json")).json();
+  W = M.W; H = M.H; C.width = W; C.height = H; if (M.beam) BEAM = M.beam;
+  assert(W > 0 && H > 0 && BEAM.length >= 3, "meta");
+  base = await load("sprites/base.jpg"); assert(base.width === W, "base size");
+  for (const k of Object.keys(M.layers)) {
+    const strip = await load(`sprites/${k}.png`), n = M.layers[k].angles.length, w = strip.width / n;
+    assert(Number.isInteger(w), "strip width " + k);
+    L[k] = M.layers[k].angles.map((_, i) => ({strip, sx: i * w, w, h: strip.height}));
+  }
+  shaftC = buildMask(); buildLens(); buildNoise(); spawn(TIERS[tier].n);
+  $("tier").onchange = choose;
+  for (const id of ["dust", "shaft", "lens"]) $(id).addEventListener("change", () => { drawnOnce = false; });
+  $("mode").onchange = () => { const d = $("mode").value === "desk";   // basic: almost static, lowest power
+    for (const id of ["dust", "shaft"]) $(id).checked = d; drawnOnce = false; $("cap").value = d ? "60" : "30"; $("tier").value = d ? "auto" : "low"; choose(); };
+  requestAnimationFrame(loop);
+})();
+</script></body></html>
