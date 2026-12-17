@@ -28,7 +28,7 @@ HEADON2 = LAYOUT == "headon2"
 HEADON = LAYOUT in ("headon", "headon2")
 RX, RY, H = (3.4, 3.8, 3.1) if HEADON2 else (3.6, 4.2, 2.7)  # room (DIMENSIONS.md): depth (x), width along the window wall (y), ceiling height
 DADO = 1.10 if HEADON2 else 0.90   # panelling (wainscot) height; headon2: warm lime plaster above
-WAINSCOT = os.environ.get("WAINSCOT", "a")   # headon2 only: "a" limewash to the floor + painted dado band, "b" panelling painted faded grey-green (lookdev/farm.py)
+WAINSCOT = os.environ.get("WAINSCOT", "b")   # headon2 only (user picked b): "a" limewash to the floor + painted dado band, "b" panelling painted faded grey-green (lookdev/farm.py)
 assert WAINSCOT in ("a", "b"), WAINSCOT
 WALL_T = 0.6 if os.environ.get('LAYOUT') == 'headon2' else 0.3   # headon2: 0.60 m stone wall (docs/interior-style.md s4)
 ASPECT = 2880 / 1864       # 15-inch MacBook Air screen (2880 x 1864): render aspect for drafts and finals
@@ -541,6 +541,7 @@ def cut(t0, t1, z0, z1, op):
 
 
 REVEAL_R = 0.025   # plaster arris radius
+LINTEL_H, LINTEL_LAP = 0.14, 0.012   # headon2 timber lintel height; plaster overlaps its sides and top by this much
 
 
 def deep_window(room, mats, nm, w, I, O, back_t, name_prefix, glass_axis):
@@ -609,7 +610,7 @@ def deep_window(room, mats, nm, w, I, O, back_t, name_prefix, glass_axis):
             ob = box(f"{name_prefix.replace('Win', 'Scuro')}_{side}{leaf}", (cx, cy, (zlo + zhi) / 2), size, mats["rail"], room, rotz=rz)
             ob["leaf"] = 1
     # timber lintel on the plaster face above the head
-    w.box(f"Lintel_{name_prefix}", I[0] - 0.20, I[1] + 0.20, I[3] + r, I[3] + r + 0.14, PAN - 0.10, PAN + 0.012, mats["rail"], room)
+    w.box(f"Lintel_{name_prefix}", I[0] - 0.20, I[1] + 0.20, I[3] + r, I[3] + r + LINTEL_H, 0.0, PAN - 0.005, bpy.data.materials["Beam"], room)   # flush: 5 mm behind the plaster face, plaster laps its edges
     return R
 
 
@@ -647,15 +648,20 @@ def build_room(room, mats):
         deep_window(room, mats, "Shell_S", walls["S"], win2, outer2, (-hx - WALL_T, hx + WALL_T, 0, H), "Win2", "X")
         farm.scuri(sys.modules[__name__], room)
         win = (win[0] - rr, win[1] + rr, win[2], win[3] + rr); win2 = (win2[0] - rr, win2[1] + rr, win2[2], win2[3] + rr)
+    def lap_cut(t0, t1, z0, z1, op):   # plaster around the opening and the flush lintel above it; the plaster laps the lintel by LINTEL_LAP
+        hole = (op[0] + REVEAL_R - 0.20 + LINTEL_LAP, op[1] - REVEAL_R + 0.20 - LINTEL_LAP, op[3], op[3] + LINTEL_H - LINTEL_LAP) if HEADON2 and op else None
+        return [r_ for r in cut(t0, t1, z0, z1, op) for r_ in cut(*r, hole)]
     for k, w in walls.items():
         op = win if k == "W" else (win2 if k == "S" else None)
         L = 2 * w.half
         if HEADON2 and WAINSCOT == "a":   # no panelling: limewashed plaster from the floor (dado band painted in the material)
-            for i, (t0, t1, a, b) in enumerate(cut(-w.half, w.half, 0, H, op)):
+            for i, (t0, t1, a, b) in enumerate(lap_cut(-w.half, w.half, 0, H, op)):
                 w.box(f"PlasterUp_{k}{i}", t0, t1, a, b, 0, PAN, mats["plasterup"], room)
             continue
-        # backing slab up to the top rail
-        for i, (t0, t1, z0, z1) in enumerate(cut(-w.half, w.half, 0, DADO + 0.03 if HEADON2 else 2.5, op)):
+        opp = (op[0] - 0.045, op[1] + 0.045, op[2] - 0.05, op[3]) if HEADON2 and op else op   # stiles/panels stop 0.05 under the stone sill and clear its 0.04 ears
+        ears = (op[0] - 0.045, op[1] + 0.045, op[2] - 0.05, op[2] + 0.005) if HEADON2 and op else None
+        # backing slab up to the top rail (headon2: also cut around the sill ears)
+        for i, (t0, t1, z0, z1) in enumerate([r_ for r in cut(-w.half, w.half, 0, DADO + 0.03 if HEADON2 else 2.5, op) for r_ in cut(*r, ears)]):
             w.box(f"PanSlab_{k}{i}", t0, t1, z0, z1, 0, 0.012, mats["panel"], room)
         # traditional layout: moulded skirting (0.15), dado rail at 0.90, stiles 0.10, tall raised panels 0.45-0.60 wide, two tiers
         vm = mats["rail_vx"] if w.axis == "x" else mats["rail_vy"]
@@ -663,7 +669,7 @@ def build_room(room, mats):
                  "chaircap": (DADO + 0.015, DADO + 0.03, 0.03), "top": (2.42, 2.5, 0.03)}
         if HEADON2:   # wainscot only: no top rail, plaster above the dado
             rails.pop("top")
-            for i, (t0, t1, a, b) in enumerate(cut(-w.half, w.half, DADO + 0.03, H, op)):
+            for i, (t0, t1, a, b) in enumerate(lap_cut(-w.half, w.half, DADO + 0.03, H, op)):
                 w.box(f"PlasterUp_{k}{i}", t0, t1, a, b, 0, PAN, mats["plasterup"], room)
         for rn, (z0, z1, dep) in rails.items():
             for i, (t0, t1, a, b) in enumerate(cut(-w.half, w.half, z0, z1, op)):
@@ -674,23 +680,31 @@ def build_room(room, mats):
         for j in range(n + 1):
             t = -w.half + j * L / n
             for zi, (z0, z1) in enumerate(zones):
-                for i, (t0, t1, a, b) in enumerate(cut(t - sw / 2, t + sw / 2, z0, z1, op)):
+                for i, (t0, t1, a, b) in enumerate(cut(t - sw / 2, t + sw / 2, z0, z1, opp)):
                     bev(w.box(f"Stile_{k}{j}_{zi}{i}", max(t0, -w.half), min(t1, w.half), a, b, 0, 0.022, vm, room), 0.004, 2)
+        bays = []
         for j in range(n):
             ta, tb = -w.half + j * L / n + sw / 2, -w.half + (j + 1) * L / n - sw / 2
             for zi, (z0, z1) in enumerate(zones):
-                if op and op[1] > ta and op[0] < tb and op[3] > z0 and op[2] < z1:
+                if opp and opp[1] > ta and opp[0] < tb and opp[3] > z0 and opp[2] < z1:
+                    if HEADON2:   # split at the opening: full-height panels beside the jambs, a short one under the sill
+                        if opp[0] - ta >= 0.12: bays.append((j, zi, "a", ta, opp[0], z0, z1))
+                        if tb - opp[1] >= 0.12: bays.append((j, zi, "b", opp[1], tb, z0, z1))
+                        if zi == 0 and opp[2] - 0.015 - z0 >= 0.30: bays.append((j, zi, "", max(ta, opp[0]), min(tb, opp[1]), z0, opp[2] - 0.015))   # top under the bookcase top
+                        continue
                     if zi == 0 and op[2] - 0.04 - z0 >= 0.30:
                         z1 = op[2] - 0.04
                     else:
                         continue
-                if tb - ta < 0.3:
+                bays.append((j, zi, "", ta, tb, z0, z1))
+        for j, zi, sfx, ta, tb, z0, z1 in bays:
+                if tb - ta < (0.12 if HEADON2 else 0.3):
                     continue
                 dj = rj.uniform(-0.001, 0.001)
                 ins, bw = 0.045, 0.02
-                bev(w.box(f"PanRaised_{k}{j}_{zi}", ta + ins, tb - ins, z0 + ins, z1 - ins, 0, 0.028 + dj, vm, room), 0.008, 3)
+                bev(w.box(f"PanRaised_{k}{j}_{zi}{sfx}", ta + ins, tb - ins, z0 + ins, z1 - ins, 0, 0.028 + dj, vm, room), 0.008, 3)
                 # sticking moulding around the panel: one mitred welded mesh (ogee-ish profile), not four butted boxes
-                moulding(f"PanMould_{k}{j}_{zi}", w, ta, tb, z0, z1, 0.022,
+                moulding(f"PanMould_{k}{j}_{zi}{sfx}", w, ta, tb, z0, z1, 0.022,
                          [(0, 0.022 + 0.0), (0, 0.030), (0.004, 0.0345), (0.010, 0.036), (0.016, 0.0345), (0.021, 0.031), (0.027, 0.0245), (0.033, 0.0165)], mats["rail"], room)
         # cornice (stepped)
         for ci, (z0, z1, dep) in enumerate(() if HEADON2 else ((2.5, 2.58, 0.06), (2.58, 2.65, 0.10), (2.65, 2.7, 0.14))):   # no cornice under a beam ceiling
@@ -2257,6 +2271,8 @@ def main():
     if a.grime:
         sys.path.insert(0, os.path.join(HERE, "lookdev")); import grime; grime.apply(sc, a.grime)
     repair_images()
+    if HEADON2 and "room" in parts:   # interpenetration check (scene/check_clip.py): fail fast on anything deeper than 1 mm
+        import check_clip; bad = check_clip.run(); assert not bad, f"{len(bad)} interpenetrations > 1 mm (see list above)"
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.splitext(os.path.abspath(a.out))[0] + ".blend")
     print(f"build {_time.time() - t0:.0f}s")

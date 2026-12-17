@@ -5,7 +5,7 @@ Human reference: the camera eye is at 1.62 m (a standing adult). The horizontal 
 | Item | W | D | H | Placement | Blender objects |
 |---|---|---|---|---|---|
 | Room (interior) | 3.60 | 4.20 | 2.70 ceiling | corner room; window wall in front, south window on the left [layout:default,headon] | Floor,Ceiling |
-| Room, LAYOUT=headon2 | 3.80 | 3.40 | 3.10 ceiling | converted-cascina height; WAINSCOT=a: limewash to the floor with a painted dado band to 1.10; WAINSCOT=b: panelling to 1.10 painted faded grey-green, chipped; no cornice; window wall 3.80 long [layout:headon2] | Floor,Ceiling |
+| Room, LAYOUT=headon2 | 3.80 | 3.40 | 3.10 ceiling | converted-cascina height; WAINSCOT=b (default, user's pick): panelling to 1.10 in faded chalky salvia distemper, worn at arrises, the chair rail and near the floor; panels split at the window jambs, stop 0.05 under the stone sills; WAINSCOT=a: limewash to the floor with a painted dado band; no cornice; window wall 3.80 long [layout:headon2] | Floor,Ceiling |
 | Ceiling beams (travi), LAYOUT=headon2 | 3.56 | 0.20 | 0.245 | bbox incl. bow and adze relief; nominal section 0.18 W x 0.22 D; 4 hewn chestnut beams along the room depth at y = -1.38, -0.46, 0.46, 1.38; ends 0.08 into the walls; underside at 2.85 (bow/adze/checks from lookdev/hifi.py) [layout:headon2] | Beam_0 |
 | Ceiling planks (assi), LAYOUT=headon2 | — | 0.17–0.29 | 0.03 | across the beams (along y), 3–9 mm gaps, butt joints over beams, 2 nail heads per plank per beam (CeilNails) [layout:headon2] |  |
 | Cotto floor, LAYOUT=headon2 | 0.30 | 0.15 | 0.02 | running bond, 6 mm lime joints (Floor plane = mortar at z 0); tile tops +1.6–3.6 mm, ±3 mm outline jitter; ~5 % chipped, ~3.5 % repaired; waxed wear path door→chair→desk (lookdev/farm.py) [layout:headon2] |  |
@@ -15,7 +15,7 @@ Human reference: the camera eye is at 1.62 m (a standing adult). The horizontal 
 | Main window (opening) | 1.50 | 0.30 reveal | 1.50 | sill top at 0.85, head at 2.35; mullions 0.05 |  |
 | Window sill board | 1.60 | 0.22 | 0.03 | [layout:default,headon] | Win_Sill |
 | Window sill, LAYOUT=headon2 (pietra di Langa stone) | 1.50 | 0.48 | 0.05 | top at 0.75, slopes 6 mm toward the room; sits in the jambs; front flush with the plaster face [layout:headon2] | Win_Sill |
-| Window wall, LAYOUT=headon2 | — | 0.60 | — | stone wall (WALL_T 0.60, docs/interior-style.md s4); splayed opening: outer face 1.15 x 1.40, inner face 1.42 x 1.50; south window 0.71 x 1.50 outer, 0.85 x 1.60 inner; frame set 0.15 m in from the outer face (0.45 inner reveal), mullions 0.045, 6 panes (3 x 2); plaster returns with 25 mm rounded arris; 2 scuri leaves of 0.35 per side folded in the reveal; timber lintel on the face (Lintel_*) [layout:headon2] | |
+| Window wall, LAYOUT=headon2 | — | 0.60 | — | stone wall (WALL_T 0.60, docs/interior-style.md s4); splayed opening: outer face 1.15 x 1.40, inner face 1.42 x 1.50; south window 0.71 x 1.50 outer, 0.85 x 1.60 inner; frame set 0.15 m in from the outer face (0.45 inner reveal), mullions 0.045, 6 panes (3 x 2); plaster returns with 25 mm rounded arris; 2 scuri leaves of 0.35 per side folded in the reveal; hewn-chestnut timber lintel 0.14 high set flush (5 mm behind the plaster face), plaster lapping its sides and top by 12 mm (Lintel_*) [layout:headon2] | |
 | Grandfather clock | 0.60 | 0.28 | 2.10 | back 0.015 from the wall; dial Ø 0.30 centred at 1.70 | Clock_Body |
 | Desk | 1.40 | 0.70 | 0.75 | against the right wall, 0.02 gap | Desk_* |
 | Desk lamp | 0.18 base | — | 0.50 | | DeskLamp* |

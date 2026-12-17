@@ -84,8 +84,9 @@ def hole():
     save(im.filter(ImageFilter.GaussianBlur(0.8)), "hole")
     im = Image.new("RGBA", (S, S)); d = ImageDraw.Draw(im)
     pts = [(S / 2 + (26 + rnd.uniform(-8, 8)) * math.cos(t), S / 2 + (22 + rnd.uniform(-8, 8)) * math.sin(t)) for t in np.linspace(0, 6.283, 18)]
-    d.polygon(pts, fill=(252, 249, 240, 150))
-    save(im.filter(ImageFilter.GaussianBlur(3)), "patch")
+    d.polygon(pts, fill=(246, 240, 226, 46))     # filler blob: <= 8 % tone change, feathered edge (was a 150-alpha bright disc: read as a sticker)
+    d.line(pts + pts[:1], fill=(236, 228, 210, 70), width=3)   # slightly proud, scraped rim
+    save(im.filter(ImageFilter.GaussianBlur(4)), "patch")
 
 
 def floorwear():

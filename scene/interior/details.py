@@ -318,10 +318,8 @@ def board_extras(xc):
 
 def espagnolette():
     """Cremonese on the opening leaf's meeting stile: painted 7 mm rod over the stile with guide keepers, aged brass rosette + lever."""
-    ms = [o for o in bpy.data.objects if o.name.startswith("Win_MullV") and o.type == "MESH"]
-    if not ms:   # walls2 casement (lookdev/farm.py sash) brings its own forged lever handle
-        assert any(o.name.startswith("HW_") and o.name.endswith("_Lever") for o in bpy.data.objects), "neither Win_MullV* nor a walls2 HW_*_Lever"
-        return
+    ms = [o for o in bpy.data.objects if o.type == "MESH" and (o.name == "Win_Sash1NoseL" or o.name.startswith("Win_MullV"))]   # farm.sash meeting stile, else old mullions
+    assert ms, "no meeting stile (Win_Sash1NoseL) or Win_MullV* mullions"
     Mi = ROOM.matrix_world.inverted()
     bbs = []
     for o in ms:
