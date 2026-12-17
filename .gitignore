@@ -8,3 +8,5 @@ scene/out/*.png
 __pycache__/
 scene/previews/*.blend
 scene/previews/*.blend1
+scene/out/interactive_raw/
+scene/interactive/node_modules/
