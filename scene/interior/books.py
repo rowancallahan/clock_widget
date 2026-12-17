@@ -105,7 +105,7 @@ def load_img(img):
 
 
 
-def surface_mat(name, col, kind, mask=None, gilt=(212, 170, 80), metallic_gilt=True, label=None, wear=0.6, seed=0, spine=False, crack=0.0, read=0.5, fade=0.0, dust=0.2):
+def surface_mat(name, col, kind, mask=None, gilt=(212, 170, 80), metallic_gilt=True, label=None, wear=0.6, seed=0, spine=False, crack=0.0, read=0.5, fade=0.0, dust=0.2, fray=0.5, fb=0.0, tone=0):
     """Leather / cloth / vellum. mask: packed image, R = gilt tooling / print, G = glued label panel (UV 0..1).
     Wear drives the light response: burnished (glossier) rubbed leather, abraded (rougher, paler) edges, cracked hinge (rough, dark, sunk), worn dull gilt."""
     m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree
@@ -127,7 +127,7 @@ def surface_mat(name, col, kind, mask=None, gilt=(212, 170, 80), metallic_gilt=T
         im = nt.nodes.new("ShaderNodeTexImage"); im.image = mask; im.interpolation = "Linear"; im.extension = "EXTEND"; nt.links.new(tc.outputs["UV"], im.inputs[0])
         sep = nt.nodes.new("ShaderNodeSeparateColor"); nt.links.new(im.outputs["Color"], sep.inputs[0])
         dull = mr(nt, noise(nt, P, 38, 4), 0.38, 0.66, 0.0, 1.0)     # tarnished / worn-flat gilt
-        g_ = M(nt, "MULTIPLY", sep.outputs["Red"], M(nt, "MULTIPLY", M(nt, "SUBTRACT", 1.0, edge), mr(nt, noise(nt, P, 90, 3), 0.3, 0.5, 0.65, 1.0)), clamp=True)
+        g_ = M(nt, "MULTIPLY", sep.outputs["Red"], M(nt, "MULTIPLY", M(nt, "SUBTRACT", 1.0, edge), mr(nt, noise(nt, P, 90, 3), 0.3, 0.5, max(0.05, 0.7 - 0.65 * read), 1.0)), clamp=True)
         dull = M(nt, "MULTIPLY", dull, 0.3 + 0.9 * read)       # unread books keep brighter gilt; aged books dull
         lab = sep.outputs["Green"]
     else: g_ = 0.0; lab = 0.0; dull = 0.0
@@ -137,11 +137,11 @@ def surface_mat(name, col, kind, mask=None, gilt=(212, 170, 80), metallic_gilt=T
     scuff = mr(nt, noise(nt, P, 11, 5), 0.52, 0.78, 0.0, 0.55 * wear); c = mixc(nt, scuff, c, tuple(0.55 * x + 0.45 * lum + 0.03 for x in base))
     if spine:
         uvy = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(tc.outputs["UV"], uvy.inputs[0]); vv = uvy.outputs["Y"]
-        ends = mr(nt, M(nt, "MINIMUM", vv, M(nt, "SUBTRACT", 1.0, vv)), 0.07, 0.0, 0.0, 1.0)            # head and tail: scuffed, rubbed through
-        edge = M(nt, "MAXIMUM", edge, M(nt, "MULTIPLY", ends, M(nt, "MULTIPLY", mr(nt, noise(nt, P, 160, 4), 0.3, 0.6, 0.35, 1.0), 0.45 + 0.55 * read)), clamp=True)
-        fgrad = mr(nt, vv, 0.2, 1.0, 0.45, 1.0)
+        ends = mr(nt, M(nt, "MINIMUM", vv, M(nt, "SUBTRACT", 1.0, vv)), 0.09, 0.0, 0.0, 1.0)            # head and tail: scuffed, rubbed through
+        edge = M(nt, "MAXIMUM", edge, M(nt, "MULTIPLY", ends, M(nt, "MULTIPLY", mr(nt, noise(nt, P, 160, 4), 0.3, 0.6, 0.35, 1.0), fray)), clamp=True)
+        fgrad = mr(nt, vv, 0.2, 1.0, 0.45, 1.0); ux = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(tc.outputs["UV"], ux.inputs[0]); fgrad = M(nt, "MULTIPLY", fgrad, mr(nt, ux.outputs["X"], fb - 0.02, fb + 0.02, 0.35, 1.0) if fb else 1.0)   # sharp boundary where a neighbour shaded the spine
     else: fgrad = 1.0
-    if fade: c = mixc(nt, M(nt, "MULTIPLY", M(nt, "MULTIPLY", mr(nt, noise(nt, P, 6, 2), 0.25, 0.65, 0.7, 1.0), fade), fgrad), c, tuple(0.35 * x + 0.65 * lum + 0.07 for x in base))   # sun-faded, most at the head
+    if fade: c = mixc(nt, M(nt, "MULTIPLY", M(nt, "MULTIPLY", mr(nt, noise(nt, P, 6, 2), 0.25, 0.65, 0.7, 1.0), fade), fgrad), c, ((lum * 1.0 + 0.10, lum * 0.93 + 0.08, lum * 0.80 + 0.06) if tone == 0 else (lum * 0.92 + 0.07, lum * 0.88 + 0.06, lum * 1.0 + 0.09)))   # sun-faded toward tan (or grey-violet), most at the head
     if kind in ("vellum", "cloth") and base[0] > 0.3: c = mixc(nt, M(nt, "MULTIPLY", mr(nt, noise(nt, P, 650, 3), 0.42, 0.62, 0.0, 0.55), 0.5 + 0.5 * read), c, (0.18, 0.12, 0.06))   # dirt in the grain of pale cloth / vellum
     c = mixc(nt, edge, c, wornc)
     crk = 0.0
@@ -159,11 +159,11 @@ def surface_mat(name, col, kind, mask=None, gilt=(212, 170, 80), metallic_gilt=T
     gilt_c = mixc(nt, M(nt, "MULTIPLY", dull, 0.95), lin(gilt), tuple(x * 0.35 + 0.015 for x in lin(gilt)))
     c = mixc(nt, g_, c, gilt_c)
     zsep = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(gn.outputs["Normal"], zsep.inputs[0])      # dust settles on upward-facing surfaces (world normal)
-    dustm = M(nt, "MULTIPLY", M(nt, "MULTIPLY", mr(nt, zsep.outputs["Z"], 0.55, 0.95, 0.0, 1.0), mr(nt, noise(nt, P, 60, 3), 0.35, 0.65, 0.3, 1.0)), dust, clamp=True)
+    dustm = M(nt, "MULTIPLY", M(nt, "MULTIPLY", mr(nt, zsep.outputs["Z"], 0.82, 0.97, 0.0, 1.0), mr(nt, noise(nt, P, 60, 3), 0.35, 0.65, 0.3, 1.0)), dust, clamp=True)
     c = mixc(nt, dustm, c, (0.26, 0.23, 0.19)); nt.links.new(c, b.inputs["Base Color"])
     if kind == "leather":
-        v = nt.nodes.new("ShaderNodeTexVoronoi"); v.feature = "F1"; v.inputs["Scale"].default_value = 1100; nt.links.new(P, v.inputs["Vector"])
-        v2 = nt.nodes.new("ShaderNodeTexVoronoi"); v2.inputs["Scale"].default_value = 330; nt.links.new(P, v2.inputs["Vector"])
+        v = nt.nodes.new("ShaderNodeTexVoronoi"); v.feature = "F1"; v.inputs["Scale"].default_value = 3000; nt.links.new(P, v.inputs["Vector"])
+        v2 = nt.nodes.new("ShaderNodeTexVoronoi"); v2.inputs["Scale"].default_value = 1000; nt.links.new(P, v2.inputs["Vector"])
         grain = M(nt, "ADD", M(nt, "MULTIPLY", v.outputs["Distance"], 0.6), M(nt, "MULTIPLY", v2.outputs["Distance"], 0.5)); rough = 0.46
     elif kind == "cloth":
         w1 = nt.nodes.new("ShaderNodeTexWave"); w1.bands_direction = "Z"; w1.inputs["Scale"].default_value = 1500; nt.links.new(P, w1.inputs["Vector"])
@@ -172,10 +172,12 @@ def surface_mat(name, col, kind, mask=None, gilt=(212, 170, 80), metallic_gilt=T
     elif kind == "paper": grain = M(nt, "MULTIPLY", fine, 0.35); rough = 0.52
     else:
         grain = M(nt, "MULTIPLY", fine, 0.7); rough = 0.5
+    rub0 = mr(nt, noise(nt, P, 9, 4), 0.42, 0.72, 0.0, 1.0)                           # smooth worn patches where hands hold the book
+    grain = M(nt, "MULTIPLY", grain, M(nt, "SUBTRACT", 1.0, M(nt, "MULTIPLY", rub0, 0.75))) if kind == "leather" else grain
     h = M(nt, "ADD", M(nt, "MULTIPLY", grain, 0.5), M(nt, "MULTIPLY", g_, -0.9))
     h = M(nt, "ADD", h, M(nt, "MULTIPLY", lab, 0.7))
     if crk: h = M(nt, "ADD", h, M(nt, "MULTIPLY", crk, -2.0))        # cracks are sunk
-    bp = nt.nodes.new("ShaderNodeBump"); bp.inputs["Distance"].default_value = 0.0006; bp.inputs["Strength"].default_value = 0.8
+    bp = nt.nodes.new("ShaderNodeBump"); bp.inputs["Distance"].default_value = 0.0003 if kind == "leather" else 0.0006; bp.inputs["Strength"].default_value = 0.32 if kind == "leather" else 0.8
     nt.links.new(h, bp.inputs["Height"]); nt.links.new(bp.outputs[0], b.inputs["Normal"])
     # roughness: burnished patches glossier, abraded edge + cracks rougher, gilt rough only where worn
     rub = M(nt, "MULTIPLY", mr(nt, noise(nt, P, 9, 4), 0.42, 0.72, 0.0, 1.0), M(nt, "SUBTRACT", 1.0, edge), clamp=True) if kind not in ("cloth", "paper") else 0.0
@@ -421,7 +423,7 @@ def build_book(name, w, h, dep, spec, mats, rnd, sag=0.0, read=0.5, mask=None):
 def ribbon(o, h, dep, xc, rx, col, rnd):
     """Silk bookmark: emerges from the head between the pages, arches over the spine head and hangs in front of the spine (child of the book object)."""
     xs = xc * rnd.uniform(0.75, 0.95); pts = [(xs, h - 0.004), (xs + 0.002, h + 0.006), (xc + rx * 0.6, h + 0.0075), (dep + 0.0018, h + 0.0030), (dep + 0.0030, h - 0.012), (dep + 0.0034, h - 0.035)]
-    pts = np.array(pts); s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pts[:, [0, 2]], axis=0), axis=1))]); ss = np.linspace(0, s[-1], 40)
+    pts = np.array(pts); s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))]); ss = np.linspace(0, s[-1], 40)
     P = np.stack([np.interp(ss, s, pts[:, 0]), np.interp(ss, s, pts[:, 1])], -1); wd = 0.0022; yc = rnd.uniform(-0.004, 0.004); fl = rnd.uniform(-0.004, 0.004)
     verts = [(x, yc + (ss_ / s[-1]) ** 2 * fl + sg * wd, z) for (x, z), ss_ in zip(P, ss) for sg in (-1, 1)]; faces = [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(len(ss) - 1)]
     me = bpy.data.meshes.new(o.name + "_ribbon"); me.from_pydata(verts, [], faces); me.validate(); [setattr(p, "use_smooth", True) for p in me.polygons]
@@ -438,7 +440,8 @@ def new_spec(rnd, entry):
     return dict(col=PAL[nm][0], kind=kind, bands=bands, name=nm)
 
 
-def make_book(name, w, h, dep, spec, entry, vol, rnd, shared, seed, sag=0.0, ribbon_on=False):
+def make_book(name, w, h, dep, spec, entry, vol, rnd, shared, seed, sag=0.0, ribbon_on=False, sun=1.0, bleach=False):
+    if bleach: spec = dict(spec, col=tuple(int(c * 0.3 + 228 * 0.7) for c in spec["col"]))                 # faded almost white
     kind = spec["kind"]; paper = kind == "paper"; read = read_amount(entry, rnd); tb = 0.0009 if paper else TB
     style = "paper" if paper else (("label" if rnd.random() < 0.6 else "tooled") if kind == "leather" else ("label" if kind == "vellum" else "direct"))
     blind = kind in ("leather", "cloth") and rnd.random() < 0.25                         # blind-stamped: indent only, no gilt
@@ -453,9 +456,9 @@ def make_book(name, w, h, dep, spec, entry, vol, rnd, shared, seed, sag=0.0, rib
     if paper: gilt, metal = ((24, 22, 20) if lum > 110 else (238, 230, 208)), False
     if blind: gilt, metal = tuple(int(c * 0.72) for c in spec["col"]), False
     sm = spine_mask(L, h, bz, entry, vol, style); SANS[0] = False
-    cr = rnd.uniform(0.3, 1.0) * read if kind != "paper" else 0.2 + 0.8 * read; fade = rnd.uniform(0.45, 0.85) * (0.5 + 0.5 * read); dust = 0.08 + 0.45 * (1 - read) ** 1.5; wear = 0.12 + 0.88 * read
+    cr = min(1.0, rnd.uniform(0.3, 1.0) * read * 1.5) if kind != "paper" else 0.2 + 0.8 * read; fade = min(1.0, rnd.uniform(0.5, 0.9) * (0.5 + 0.5 * read) * sun * (1.7 if bleach else 1.0)); dust = 0.08 + 0.45 * (1 - read) ** 1.5; wear = 0.12 + 0.88 * read
     lab = (rnd.choice([(96, 24, 26), (30, 60, 44), (20, 20, 22)]) if style == "label" and kind != "vellum" else ((226, 214, 184) if style == "label" else None)) if not paper else ((234, 226, 204) if lum < 140 else (40, 40, 44))
-    spine = surface_mat("Book_spine", spec["col"], kind, load_img(sm), gilt, metal, label=lab, wear=wear, seed=seed, spine=True, crack=cr, read=read, fade=fade, dust=dust)
+    spine = surface_mat("Book_spine", spec["col"], kind, load_img(sm), gilt, metal, label=lab, wear=wear, seed=seed, spine=True, crack=cr, read=read, fade=fade, dust=dust, fray=1.5 if rnd.random() < 0.4 else 0.45, fb=rnd.choice((0.0, 0.0, rnd.uniform(0.25, 0.75))), tone=rnd.choice((0, 0, 1)))
     bmk = board_mask(dep - rx, h, rnd.choice(("double", "single"))) if (kind == "leather" and rnd.random() < 0.55 and not blind) else None
     cover = surface_mat("Book_cover", spec["col"], kind, load_img(bmk) if bmk else None, gilt, metal, wear=wear, seed=seed + 7, crack=cr * 0.5, read=read, fade=fade * 0.5, dust=dust)
     t_ = rnd.uniform(0.9, 1.08); tint = tuple(min(1.0, c * t_) for c in rnd.choice(shared["tints"]))
@@ -474,14 +477,44 @@ def place(o, co, loc, rz=0.0, rx_=0.0, pivot_y=None):
     return w_ + t
 
 
+MANZ = ("Quel ramo del lago di Como, che volge a mezzogiorno, tra due catene non interrotte di monti, tutto a seni e a golfi, a seconda dello sporgere e del rientrare di quelli, vien, quasi a un tratto, a ristringersi, "
+        "e a prender corso e figura di fiume, tra un promontorio a destra, e un'ampia costiera dall'altra parte; e il ponte, che ivi congiunge le due rive, par che renda ancor più sensibile all'occhio questa trasformazione, "
+        "e segni il punto in cui il lago cessa, e l'Adda rincomincia, per ripigliar poi nome di lago dove le rive, allontanandosi di nuovo, lascian l'acqua distendersi e rallentarsi in nuovi golfi e in nuovi seni. "
+        "La costiera, formata dal deposito di tre grossi torrenti, scende appoggiata a due monti contigui, l'uno detto di san Martino, l'altro, con voce lombarda, il Resegone, dai molti suoi cocuzzoli in fila, che in vero lo fanno somigliare a una sega: "
+        "talché non è chi, al primo vederlo, purché sia di fronte, come per esempio di su le mura di Milano che guardano a settentrione, non lo discerna tosto, in quella lunga e vasta giogaia, dagli altri monti di nome più oscuro e di forma più comune.")
+
+
+def typeset_page(pxmm, wmm, hmm, left, head, folio, rnd, start):
+    """One page of justified 10 pt Bodoni text: margins, paragraph indents, running head, folio. Returns an L image (ink density) and the next word index."""
+    Wp, Hp = int(wmm * pxmm), int(hmm * pxmm); img = Image.new("L", (Wp, Hp), 0); d = ImageDraw.Draw(img)
+    f = font(3.55 * pxmm, 400, 11); fh = font(2.6 * pxmm, 500, 11); inner, outer, top, bot = 14 * pxmm, 16 * pxmm, 20 * pxmm, 22 * pxmm
+    x0 = outer if left else inner; tw = Wp - inner - outer; lh = 4.75 * pxmm; words = MANZ.split(); wi = start; y = top; para_left = rnd.randint(5, 9); first = True
+    while y + lh <= Hp - bot:
+        line, wlist = [], []; indent = 5 * pxmm if first else 0.0; avail = tw - indent
+        while True:
+            w_ = words[wi % len(words)]; tent = wlist + [w_]; wd = sum(f.getlength(t) for t in tent) + f.getlength(" ") * (len(tent) - 1)
+            if wd > avail and wlist: break
+            wlist = tent; wi += 1
+        last = para_left <= 1; sp = f.getlength(" ") if last else (avail - sum(f.getlength(t) for t in wlist)) / max(1, len(wlist) - 1); x = x0 + indent; ink = rnd.randint(205, 245)
+        for t in wlist: d.text((x, y), t, font=f, fill=ink); x += f.getlength(t) + sp
+        first = False; y += lh; para_left -= 1
+        if last: first = True; para_left = rnd.randint(5, 9); y += 0.0
+    d.text((Wp / 2, 11 * pxmm), head, font=fh, fill=200, anchor="mm"); d.text((Wp / 2, Hp - 11 * pxmm), str(folio), font=fh, fill=210, anchor="mm")
+    return img, wi
+
+
 def open_book(name, rnd, shared, cover_spec, k=1.0):
-    """An open book lying face-up (spread 2 x 0.125 x 0.19 m, ~11 mm stack per side): curved page tops with printed lines, layered fore-edges, boards beneath, a pencil in the gutter.
-    Local frame: u (x) across the spread, v (y) along the height, z up from the desk. Returns (book object, pencil object, (half-width u, half-height v))."""
+    """An open book lying face-up: wedge-shaped block (thicker on the read side), S-curved pages rising from the gutter, fanned fore-edges, a lifted corner, typeset text pages
+    (justified 10 pt Bodoni, margins, running head, folio). Local frame: u (x) across the spread, v (y) along the height, z up from the desk.
+    Returns (object, None, (half-width u, half-height v), gutter height)."""
     pwid, H, T = 0.125 * k, 0.19 * k, 0.011 * (0.6 + 0.4 * k); du = 0.002 if FINE else 0.012; dv = du
     U = np.linspace(-pwid, pwid, int(2 * pwid / du) + 1); V = np.linspace(-H / 2, H / 2, int(H / dv) + 1); au = np.abs(U)
-    prof = 0.0025 + 0.006 + (T - 0.006) * (1 - np.exp(-au / 0.03)) - 0.0016 * (au / pwid) ** 2
-    rl = np.random.default_rng(int(rnd.random() * 1e9)); wav = 0.0004 * lf(rnd, 3, 55.0)(U[:, None], V[None, :]); ledge = 0.0004 * rl.normal(size=len(V))
-    Zt = prof[:, None] + wav
+    ss = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
+    Ts = T * np.where(U > 0, 1.3, 0.72); hg = 0.0045
+    prof = 0.0025 + hg + (Ts - hg) * ss(au / 0.07) - 0.0014 * np.clip((au - 0.07) / max(pwid - 0.07, 1e-3), 0, 1) ** 2
+    rl = np.random.default_rng(int(rnd.random() * 1e9)); wav = 0.0003 * lf(rnd, 3, 55.0)(U[:, None], V[None, :])
+    Uc, Vc = np.meshgrid(U, V, indexing="ij"); lift = 0.008 * k * ss((Uc - (pwid - 0.04 * k)) / (0.04 * k)) * ss((Vc - (H / 2 - 0.04 * k)) / (0.04 * k))     # one page corner lifted
+    Zt = prof[:, None] + wav + lift
     bm = bmesh.new(); uvl = bm.loops.layers.uv.new("UV")
     def grid(P, mi, flip=False, uvf=lambda p: (0.0, 0.0)):
         Vv = [[bm.verts.new(p) for p in row] for row in P]
@@ -490,40 +523,34 @@ def open_book(name, rnd, shared, cover_spec, k=1.0):
                 q = (Vv[i][j], Vv[i + 1][j], Vv[i + 1][j + 1], Vv[i][j + 1]); f = bm.faces.new(q[::-1] if flip else q); f.material_index = mi
                 for lp in f.loops: lp[uvl].uv = uvf(lp.vert.co)
     gp = lambda p: ((p.x + pwid) / (2 * pwid), (p.y + H / 2) / H)
-    grid(np.array([[(U[i], V[j], Zt[i, j]) for j in range(len(V))] for i in range(len(U))]), 1, False, gp)             # page tops
-    zr = np.linspace(0.0025, 1, 12)
-    for sgn, iu in ((-1, 0), (1, len(U) - 1)):                                                                       # fore-edges (layered, uneven)
-        grid(np.array([[(U[iu] + sgn * 0.0004 * rl.normal() * (z > 0.3), V[j], 0.0025 + (Zt[iu, j] - 0.0025) * z) for z in zr] for j in range(len(V))]), 2, sgn > 0)
-    for jv, sgn in ((0, -1), (len(V) - 1, 1)):                                                                       # head / tail
+    grid(np.array([[(U[i], V[j], Zt[i, j]) for j in range(len(V))] for i in range(len(U))]), 1, False, gp)
+    zr = np.linspace(0.0025, 1, 14)
+    for sgn, iu in ((-1, 0), (1, len(U) - 1)):                                                                       # fore-edges: fanned (upper leaves splay outward), uneven
+        grid(np.array([[(U[iu] + sgn * (0.0022 * z ** 2 + 0.00035 * rl.normal() * (z > 0.2)), V[j], 0.0025 + (Zt[iu, j] - 0.0025) * z) for z in zr] for j in range(len(V))]), 2, sgn > 0)
+    for jv, sgn in ((0, -1), (len(V) - 1, 1)):
         grid(np.array([[(U[i], V[jv], 0.0025 + (Zt[i, jv] - 0.0025) * z) for z in zr] for i in range(len(U))]), 2, sgn > 0)
-    xs, ys, zs = pwid + 0.004, H / 2 + 0.004, 0.0025                                                                  # boards: a flat slab under the block (cover, slightly proud)
+    xs, ys, zs = pwid + 0.004, H / 2 + 0.004, 0.0025
     for P, fl in ((np.array([[(-xs, -ys, 0), (-xs, ys, 0)], [(xs, -ys, 0), (xs, ys, 0)]]), True), (np.array([[(-xs, -ys, zs), (-xs, ys, zs)], [(xs, -ys, zs), (xs, ys, zs)]]), False)): grid(P, 0, fl)
     for A, B_ in (((-xs, -ys), (xs, -ys)), ((xs, ys), (-xs, ys)), ((xs, -ys), (xs, ys)), ((-xs, ys), (-xs, -ys))): grid(np.array([[(A[0], A[1], 0), (A[0], A[1], zs)], [(B_[0], B_[1], 0), (B_[0], B_[1], zs)]]), 0)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     for f in bm.faces: f.smooth = True
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
-    cv = surface_mat("Open_cover", cover_spec["col"], cover_spec["kind"], None, wear=0.8, seed=77, read=0.9, dust=0.1, crack=0.5)
-    me.materials.append(cv)
+    cv = surface_mat("Open_cover", cover_spec["col"], cover_spec["kind"], None, wear=0.8, seed=77, read=0.9, dust=0.1, crack=0.5); me.materials.append(cv)
+    pxmm = 8 if FINE else 3; pl_, wi = typeset_page(pxmm, 125 * k * 1.0, 190 * k, True, "I PROMESSI SPOSI", 118, rnd, rnd.randint(0, 40)); pr_, _ = typeset_page(pxmm, 125 * k, 190 * k, False, "CAPITOLO PRIMO", 119, rnd, wi)
+    sp = Image.new("L", (pl_.width + pr_.width, pl_.height)); sp.paste(pl_, (0, 0)); sp.paste(pr_, (pl_.width, 0)); tex = load_img(sp)
     pm = bpy.data.materials.new("OpenPages"); pm.use_nodes = True; nt = pm.node_tree; b = nt.nodes["Principled BSDF"]
     tc = nt.nodes.new("ShaderNodeTexCoord"); P = tc.outputs["Object"]; sep = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(P, sep.inputs[0])
-    wv = nt.nodes.new("ShaderNodeTexWave"); wv.bands_direction = "Y"; wv.wave_profile = "SAW"; wv.inputs["Scale"].default_value = 1.0 / 0.0036 * 0.9; nt.links.new(P, wv.inputs["Vector"])
-    line = mr(nt, wv.outputs["Fac"], 0.12, 0.30, 1.0, 0.0)
-    wmask = mr(nt, noise(nt, M_(nt, P, (60.0, 0.3, 1.0)), 1.0, 2), 0.38, 0.52, 0.0, 1.0)                              # word gaps / ragged line ends
-    mu = M(nt, "SUBTRACT", mr(nt, M(nt, "ABSOLUTE", sep.outputs["X"]), 0.105, 0.112, 1.0, 0.0), 0.0); mv = mr(nt, M(nt, "ABSOLUTE", sep.outputs["Y"]), 0.074, 0.082, 1.0, 0.0); gut = mr(nt, M(nt, "ABSOLUTE", sep.outputs["X"]), 0.006, 0.012, 0.0, 1.0)
-    ink = M(nt, "MULTIPLY", M(nt, "MULTIPLY", M(nt, "MULTIPLY", line, wmask), M(nt, "MULTIPLY", mu, mv)), gut)
-    c = mixc(nt, M(nt, "MULTIPLY", mr(nt, noise(nt, P, 20, 3), 0.4, 0.6, 0.0, 0.5), 1.0), lin((232, 218, 184)), lin((196, 170, 120))); c = mixc(nt, M(nt, "MULTIPLY", ink, 0.82), c, (0.025, 0.022, 0.02))
-    c = mixc(nt, mr(nt, M(nt, "ABSOLUTE", sep.outputs["X"]), 0.0, 0.025, 0.55, 0.0), c, (0.12, 0.09, 0.05))                # gutter shadow in the paper tone
-    nt.links.new(c, b.inputs["Base Color"]); b.inputs["Roughness"].default_value = 0.7
-    bp = nt.nodes.new("ShaderNodeBump"); bp.inputs["Distance"].default_value = 0.0002; nt.links.new(M(nt, "ADD", M(nt, "MULTIPLY", ink, -0.6), noise(nt, P, 300, 2)), bp.inputs["Height"]); nt.links.new(bp.outputs[0], b.inputs["Normal"])
+    im = nt.nodes.new("ShaderNodeTexImage"); im.image = tex; im.interpolation = "Cubic"; im.extension = "EXTEND"; nt.links.new(tc.outputs["UV"], im.inputs[0])
+    ink = mr(nt, im.outputs["Color"], 0.0, 1.0, 0.0, 0.88)
+    gut = mr(nt, M(nt, "ABSOLUTE", sep.outputs["X"]), 0.0, 0.030, 1.0, 0.0)                                       # soft gutter shadow
+    c = mixc(nt, mr(nt, noise(nt, P, 20, 3), 0.4, 0.6, 0.0, 0.5), lin((228, 214, 180)), lin((192, 166, 116)))                     # paper, a little foxed
+    c = mixc(nt, M(nt, "MULTIPLY", gut, 0.62), c, (0.05, 0.035, 0.02)); c = mixc(nt, ink, c, (0.03, 0.026, 0.022))
+    nt.links.new(c, b.inputs["Base Color"]); b.inputs["Roughness"].default_value = 0.72
+    bp = nt.nodes.new("ShaderNodeBump"); bp.inputs["Distance"].default_value = 0.0001; nt.links.new(M(nt, "ADD", M(nt, "MULTIPLY", ink, -0.4), noise(nt, P, 300, 2)), bp.inputs["Height"]); nt.links.new(bp.outputs[0], b.inputs["Normal"])
     me.materials.append(pm); me.materials.append(pages_mat("Open_edges", lin((220, 204, 164)), False, 0.7, 5))
-    # indices: 0 board, 1 top, 2 edges  -> slots are in this order
-    me.materials[0], me.materials[1], me.materials[2] = cv, pm, me.materials[2]
     o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); o["read_amount"] = 0.9
     if not FINE: o["proxy"] = True
-    bmp = bmesh.new(); bmesh.ops.create_cone(bmp, cap_ends=True, segments=6, radius1=0.0036, radius2=0.0036, depth=0.17); bmesh.ops.create_cone(bmp, cap_ends=True, segments=6, radius1=0.0036, radius2=0.0008, depth=0.012, matrix=__import__("mathutils").Matrix.Translation((0, 0, -0.091)))
-    mp_ = bpy.data.meshes.new(name + "_pencil"); bmp.to_mesh(mp_); bmp.free(); pc = bpy.data.materials.new("PencilHB"); pc.use_nodes = True; pb = pc.node_tree.nodes["Principled BSDF"]; pb.inputs["Base Color"].default_value = (*lin((176, 40, 36)), 1); pb.inputs["Roughness"].default_value = 0.3; pb.inputs["Coat Weight"].default_value = 0.6
-    mp_.materials.append(pc); po = bpy.data.objects.new(name + "_pencil", mp_); bpy.context.scene.collection.objects.link(po); po.rotation_euler = (math.radians(90), 0, 0)   # axis along local y (the book's v)
-    return o, po, (xs, ys), float(prof[len(U) // 2])
+    return o, None, (xs, ys), float(prof[len(U) // 2])
 
 
 def M_(nt, vec, scale):
@@ -592,7 +619,7 @@ def apply(B, room, el=None, az=None):
     def nxt():
         if not deck: deck.extend(rnd.sample(CAT, len(CAT)))
         return deck.pop()
-    n_books = 0; GAP = 0.0032; rib = set(rnd.sample(range(4, 52), 2))     # two books get a ribbon marker
+    n_books = 0; GAP = 0.0032; rib = set(rnd.sample(range(4, 52), 2)); bleach = set(rnd.sample(range(3, 56), 8))     # two books get a ribbon marker
     for k in range(2):
         zs = k * PITCH + T; zmax = zs + (PITCH - T) - 0.004
         yy = y0 + T + 0.008; yend = y1 - T - 0.008
@@ -604,7 +631,7 @@ def apply(B, room, el=None, az=None):
             for v in range(n_set):
                 hh = min(zmax - zs, h + rnd.uniform(-0.004, 0.004)); ww = w if (n_set > 1 or ent[3] == "paper") else rnd.uniform(0.022, 0.05); dep = hh * rnd.uniform(0.62, 0.7)
                 if yy + ww > stand_end: break
-                o, co, L, bz, xc = make_book(f"BkUnder_book{k}_{i}", ww, hh, dep, sp, ent, ROM[v] if n_set > 1 else None, rnd, shared, n_books, ribbon_on=n_books in rib)
+                o, co, L, bz, xc = make_book(f"BkUnder_book{k}_{i}", ww, hh, dep, sp, ent, ROM[v] if n_set > 1 else None, rnd, shared, n_books, ribbon_on=n_books in rib, sun=0.85 + 0.4 * k + 0.45 * (1 - abs(yy + ww / 2 - (y0 + y1) / 2) / ((y1 - y0) / 2)), bleach=n_books in bleach and sp["kind"] in ("cloth", "vellum"))
                 xs = x0 + 0.012 + dep + rnd.uniform(0.0, 0.05)
                 ck = rnd.random() < 0.3                                           # a few spines slightly cocked
                 place(o, co, (xs - dep, yy + ww / 2, zs), rnd.uniform(-0.03, 0.03) if ck else 0.0, rnd.uniform(-0.02, 0.02) if ck else 0.0); o.parent = room; yy += ww + GAP; i += 1; n_books += 1; last = (yy, hh)
@@ -617,7 +644,7 @@ def apply(B, room, el=None, az=None):
                 h = rnd.uniform(0.17, 0.24); w = rnd.uniform(0.025, 0.04); dep = h * 0.66; ent = nxt()
                 if lean == 0: yn = yy - GAP
                 a = math.radians(rnd.uniform(10, 17)); sp = new_spec(rnd, ent)
-                o, co, L, bz, xc = make_book(f"BkUnder_book{k}_{i}", w, h, dep, sp, ent, None, rnd, shared, n_books, sag=rnd.uniform(0.002, 0.006))   # sagging leaner
+                o, co, L, bz, xc = make_book(f"BkUnder_book{k}_{i}", w, h, dep, sp, ent, None, rnd, shared, n_books, sag=rnd.uniform(0.002, 0.006), sun=1.3)   # sagging leaner
                 hn = last[1] if lean == 0 else h; xs = x0 + 0.012 + dep + 0.03
                 y_piv = yn + min(hn, h * 0.95) * math.tan(a); Rm = np.array(Matrix.Rotation(a, 4, "X"))[:3, :3]; wl = (Rm @ co.T).T
                 o.matrix_basis = Matrix.Translation((xs - dep, y_piv - wl[:, 1].min(), zs - wl[:, 2].min())) @ Matrix.Rotation(a, 4, "X")
@@ -644,11 +671,11 @@ def apply(B, room, el=None, az=None):
         ik = room_bbox(room, "Inkwell"); boxes.append((ik[0][0] - 0.06, ik[1][0] + 0.30, ik[0][1] - 0.10, ik[1][1] + 0.05))
     bpy.context.view_layer.update(); spot = None
     for kk in (1.0, 0.85, 0.7, 0.55):                                        # the desk is crowded: shrink the book (pocket editions) until it fits
-        spot = find_spot(room, tops, ztop, (dx0, dx1, dy0, dy1), boxes, 0.125 * kk + 0.004, 0.095 * kk + 0.004, (-1.30, 1.15), 0.01, (0.0, math.pi / 2), required=kk == 0.55)
+        spot = find_spot(room, tops, ztop, (dx0, dx1, dy0, dy1), boxes, 0.125 * kk + 0.004, 0.095 * kk + 0.004, (-1.30, 1.15), 0.025, (0.0, math.pi / 2), required=kk == 0.55)
         if spot: break
     bx, by, byaw = spot; ob, pen, (hu, hv), zg = open_book("OpenBook", rnd, shared, dict(col=PAL["brown"][0], kind="leather"), kk)
-    ob.parent = room; ob.location = (bx, by, ztop); ob.rotation_euler = (0, 0, byaw + rnd.uniform(-0.12, 0.12))
-    pen.scale = (1, kk, 1); pen.parent = ob; pen.location = (0.0035, 0.0, zg + 0.0016); pen.rotation_euler = (math.radians(90), 0, math.radians(rnd.uniform(-3, 3)))
+    ob.parent = room; ob.location = (bx, by, ztop); ob.rotation_euler = (0, 0, byaw + rnd.uniform(-0.05, 0.05))
+    pe = objs["Pencil_2"]; assert pe.type == "EMPTY", "furniture2 pencils missing"; pe.parent = ob; pe.matrix_parent_inverse = Matrix.Identity(4); pe.location = (0.0035, 0.0, zg + 0.0042); pe.rotation_euler = (0, 0, math.pi / 2 + math.radians(rnd.uniform(-4, 4)))   # the red stub lies in the gutter, point toward +v
     bpy.context.view_layer.update(); print("open book at", round(bx, 2), round(by, 2), "yaw", round(byaw, 2))
     fs = sys.modules.get("furniture")                                          # furniture2's middle shelf board sags: books on it follow
     if fs is not None and "sag" in fs.S:
