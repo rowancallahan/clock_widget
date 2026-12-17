@@ -111,6 +111,9 @@ def _s2_class(c):
     return wood * (1 - cloud), field * (1 - cloud), cloud
 
 
+st_ = lambda x, a, b: np.clip((x - a) / (b - a), 0, 1)
+
+
 def _ridged(E, N, s, seed):
     return 1.0 - np.abs(2.0 * _vnoise(E, N, s, seed) - 1.0)
 
@@ -228,6 +231,7 @@ def apply(B, room, el, az):
     U, V = RR * np.cos(TH), RR * np.sin(TH)                              # outward from the wall, lateral
     X = x0 - U
     Z = terrain_height(X, V)
+    Z = Z - 0.6 * st_(RR, 150.0, 300.0) * (1 - st_(RR, 5000.0, 5300.0))   # underlay beneath the screen-space grid (HillsNear) built below
     E, N, D = enu(X, V)
     hh = raw_h(E, N)
     sl, south = slope_aspect(X, V)
@@ -295,7 +299,7 @@ def apply(B, room, el, az):
         lin = lin * mosaic[..., None]
         Y = (0.3 * lin[..., 0] + 0.59 * lin[..., 1] + 0.11 * lin[..., 2])[..., None]
         lin = lin * (1 - 0.7 * fld_img[..., None]) + 0.7 * fld_img[..., None] * Y * np.array([1.25, 1.0, 0.55])   # stubble/hay: warm straw, not the pink of the stretched TCI
-        lin = np.minimum(lin, 0.16) * (1 - 0.4 * wd_img[..., None])           # clamp highlights; woods clearly darker than vineyards
+        lin = np.minimum(lin, 0.115) * (1 - 0.4 * wd_img[..., None])           # clamp highlights; woods clearly darker than vineyards
         wA = wS * (0.3 + 0.7 * st(D, 5000.0, 9000.0))                        # art-directed map leads, the imagery only inspires it
         col = col * (1 - wA[..., None]) + lin * wA[..., None]
         wood = np.where(okS, np.maximum(wood, 0.6 * wd_img * st(D, 80.0, 400.0)), wood)
@@ -458,11 +462,22 @@ def apply(B, room, el, az):
     nt.links.new(gsep.outputs["Green"], vamt.inputs[0]); nt.links.new(vfade.outputs["Result"], vamt.inputs[1])
     alley = N_("ShaderNodeMath"); alley.operation = "SUBTRACT"; alley.inputs[0].default_value = 1.0
     nt.links.new(row.outputs[0], alley.inputs[1])
+    phB = N_("ShaderNodeMath"); phB.operation = "MULTIPLY"; phB.inputs[1].default_value = 2 * math.pi / 14.4 * 2.0     # every sixth row: a 14.4 m contour band, readable out to km
+    nt.links.new(dot.outputs["Value"], phB.inputs[0])
+    snB = N_("ShaderNodeMath"); snB.operation = "SINE"; nt.links.new(phB.outputs[0], snB.inputs[0])
+    bfade = N_("ShaderNodeMapRange"); bfade.inputs["From Min"].default_value, bfade.inputs["From Max"].default_value = 300.0, 3500.0
+    bfade.inputs["To Min"].default_value, bfade.inputs["To Max"].default_value = 1.0, 0.0
+    nt.links.new(cam.outputs["View Distance"], bfade.inputs["Value"])
+    bam = N_("ShaderNodeMath"); bam.operation = "MULTIPLY"; nt.links.new(gsep.outputs["Green"], bam.inputs[0]); nt.links.new(bfade.outputs["Result"], bam.inputs[1])
+    bm = N_("ShaderNodeMath"); bm.operation = "MULTIPLY"; bm.inputs[1].default_value = 0.16
+    nt.links.new(snB.outputs[0], bm.inputs[0])
+    bm2 = N_("ShaderNodeMath"); bm2.operation = "MULTIPLY"; nt.links.new(bm.outputs[0], bm2.inputs[0]); nt.links.new(bam.outputs[0], bm2.inputs[1])
     vm = N_("ShaderNodeMath"); vm.operation = "MULTIPLY"; vm.inputs[1].default_value = 0.55
     nt.links.new(alley.outputs[0], vm.inputs[0])
     vm2 = N_("ShaderNodeMath"); vm2.operation = "MULTIPLY"; nt.links.new(vm.outputs[0], vm2.inputs[0]); nt.links.new(vamt.outputs[0], vm2.inputs[1])
     vgain = N_("ShaderNodeMath"); vgain.operation = "SUBTRACT"; vgain.inputs[0].default_value = 1.0
-    nt.links.new(vm2.outputs[0], vgain.inputs[1])                                  # 1 - 0.55*alley*vineyard: darker alleys... vines greener below
+    vsum = N_("ShaderNodeMath"); vsum.operation = "ADD"; nt.links.new(vm2.outputs[0], vsum.inputs[0]); nt.links.new(bm2.outputs[0], vsum.inputs[1])
+    nt.links.new(vsum.outputs[0], vgain.inputs[1])                                  # 1 - 0.55*alley*vineyard: darker alleys... vines greener below
     vor = N_("ShaderNodeTexVoronoi"); vor.feature = "F1"; vor.inputs["Scale"].default_value = 0.16
     nt.links.new(tc.outputs["Object"], vor.inputs["Vector"])
     cfade = N_("ShaderNodeMapRange"); cfade.inputs["From Min"].default_value, cfade.inputs["From Max"].default_value = 120.0, 900.0
@@ -530,7 +545,7 @@ def apply(B, room, el, az):
     nt.links.new(tc.outputs["Object"], wadd.inputs[0]); nt.links.new(wsc.outputs["Vector"], wadd.inputs[1])
     vr_ = N_("ShaderNodeTexVoronoi"); vr_.feature = "DISTANCE_TO_EDGE"; vr_.inputs["Scale"].default_value = 0.009
     nt.links.new(wadd.outputs["Vector"], vr_.inputs["Vector"])
-    gap = mth("MAXIMUM", mth("MINIMUM", mth("MULTIPLY", mth("SUBTRACT", noise(0.02, 1.0), 0.42), 12.0), 1.0), 0.0)   # runs with gaps
+    gap = mth("MAXIMUM", mth("MINIMUM", mth("MULTIPLY", mth("SUBTRACT", noise(0.02, 1.0), 0.52), 12.0), 1.0), 0.0)   # runs with gaps
     line = mth("MAXIMUM", mth("SUBTRACT", 1.0, mth("MULTIPLY", vr_.outputs["Distance"], 1.0 / 0.03)), 0.0)            # ~3.5 m wide
     edge = mth("MULTIPLY", line, gap)
     hfade = N_("ShaderNodeMapRange"); hfade.inputs["From Min"].default_value, hfade.inputs["From Max"].default_value = 200.0, 6000.0
@@ -573,4 +588,66 @@ def apply(B, room, el, az):
         nt.links.new(band.outputs[0], cm.inputs[0]); nt.links.new(lp_.outputs["Is Camera Ray"], cm.inputs[1])
         pm = N_("ShaderNodeMixShader"); nt.links.new(cm.outputs[0], pm.inputs[0]); nt.links.new(base_, pm.inputs[1]); nt.links.new(em_.outputs[0], pm.inputs[2])
         nt.links.new(pm.outputs[0], out_.inputs["Surface"])
+    # ---- HillsNear: camera-projected grid for 0.3-5 km, uniform in screen space (rows by elevation angle, columns by azimuth), ~1 vertex
+    # per 2.5 px at 2880 px / 50 deg, analytic normals from the DEM gradient. The camera never moves, so the silhouettes stay clean.
+    cp = [float(t) for t in os.environ["CAM_POSE"].split(",")] if os.environ.get("CAM_POSE") else list(B.CAM_POSE_DEFAULT)
+    ox, oy, oz = cp[0], cp[1], cp[2]
+    step = 0.043
+    ths = np.radians(np.arange(-35.0, 35.0 + 1e-9, step))
+    phs = np.radians(np.arange(-22.0, 0.6 + 1e-9, step))
+    assert (np.degrees(np.cos(phs[0]) * np.diff(ths).mean()) / np.degrees(np.diff(phs).mean())) < 4.0 and np.degrees(np.diff(phs).mean()) / (np.degrees(np.diff(ths).mean()) * np.cos(phs[-1])) < 4.0   # screen-space cell aspect
+    rs = np.arange(250.0, 5001.0, 4.0)
+    TG, RG = np.meshgrid(ths, rs, indexing="ij")                        # [col, r]
+    XG, YG = ox - RG * np.cos(TG), oy + RG * np.sin(TG)
+    ZG = terrain_height(XG, YG)
+    ang = np.arctan2(ZG - oz, RG)                                       # elevation angle of the terrain along each column
+    cm = np.maximum.accumulate(ang, axis=1)
+    hit_r = np.full((len(phs), len(ths)), np.nan)
+    for j in range(len(ths)):
+        k = np.searchsorted(cm[j], phs)                                 # first r where the terrain rises to the ray's elevation
+        ok_ = (k > 0) & (k < len(rs))
+        kk = np.clip(k, 1, len(rs) - 1)
+        a0, a1 = cm[j, kk - 1], cm[j, kk]
+        t_ = np.where(a1 > a0, (phs - a0) / np.maximum(a1 - a0, 1e-12), 0.0)
+        hit_r[:, j] = np.where(ok_, rs[kk - 1] + np.clip(t_, 0, 1) * (rs[kk] - rs[kk - 1]), np.nan)
+    good = ~np.isnan(hit_r)
+    PH, TH2 = np.meshgrid(phs, ths, indexing="ij")
+    hx, hy = ox - np.where(good, hit_r, 1.0) * np.cos(TH2), oy + np.where(good, hit_r, 1.0) * np.sin(TH2)
+    hz = terrain_height(hx, hy)
+    # silhouettes: quads spanning a depth jump are dropped (the underlay shows through, always behind)
+    r_ = np.where(good, hit_r, 1.0)
+    jump = np.maximum.reduce([np.abs(np.log(r_[:-1, :-1] / r_[1:, :-1])), np.abs(np.log(r_[:-1, :-1] / r_[:-1, 1:])), np.abs(np.log(r_[1:, 1:] / r_[1:, :-1])), np.abs(np.log(r_[1:, 1:] / r_[:-1, 1:]))])
+    keep = good[:-1, :-1] & good[1:, :-1] & good[:-1, 1:] & good[1:, 1:] & (jump < 0.12)
+    nr, nc = hit_r.shape
+    ii = np.arange(nr * nc).reshape(nr, nc)
+    qd = np.stack([ii[:-1, :-1], ii[:-1, 1:], ii[1:, 1:], ii[1:, :-1]], -1)[keep]
+    assert len(qd) > 50000, len(qd)
+    # analytic normals from the (micro-free) DEM gradient, step growing with distance
+    hs_ = np.clip(0.004 * r_, 3.0, 40.0)
+    gx = (terrain_height(hx + hs_, hy, micro=False) - terrain_height(hx - hs_, hy, micro=False)) / (2 * hs_)
+    gy = (terrain_height(hx, hy + hs_, micro=False) - terrain_height(hx, hy - hs_, micro=False)) / (2 * hs_)
+    nrm = np.stack([-gx, -gy, np.ones_like(gx)], -1)
+    nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True)
+    me2 = bpy.data.meshes.new("HillsNear")
+    me2.vertices.add(nr * nc)
+    me2.vertices.foreach_set("co", np.stack([hx, hy, hz], -1).astype(np.float32).ravel())
+    me2.loops.add(len(qd) * 4); me2.polygons.add(len(qd))
+    me2.loops.foreach_set("vertex_index", qd.ravel().astype(np.int32))
+    me2.polygons.foreach_set("loop_start", (np.arange(len(qd)) * 4).astype(np.int32))
+    me2.polygons.foreach_set("loop_total", np.full(len(qd), 4, np.int32))
+    me2.polygons.foreach_set("use_smooth", np.ones(len(qd), bool))
+    me2.update(calc_edges=True)
+    me2.normals_split_custom_set_from_vertices(nrm.reshape(-1, 3).astype(np.float32).tolist())
+    # per-vertex Dir (contour direction) for the vineyard rows; Col/Cover come from the world-XY maps (fallback attributes stay empty)
+    Eq, Nq, _ = enu(hx, hy)
+    dEq = (raw_h(Eq + 15, Nq) - raw_h(Eq - 15, Nq)) / 30.0
+    dNq = (raw_h(Eq, Nq + 15) - raw_h(Eq, Nq - 15)) / 30.0
+    nn_ = np.hypot(dEq, dNq) + 1e-6
+    lx2, ly2 = (dEq / nn_) * e_out[0] + (dNq / nn_) * e_out[1], -((dEq / nn_) * e_r[0] + (dNq / nn_) * e_r[1])
+    for nm_, arr_ in (("Dir", np.stack([0.5 + 0.5 * lx2, 0.5 + 0.5 * ly2, np.zeros_like(lx2)], -1)), ("Col", np.zeros((nr, nc, 3))), ("Cover", np.zeros((nr, nc, 3)))):
+        a_ = me2.color_attributes.new(nm_, "FLOAT_COLOR", "POINT")
+        a_.data.foreach_set("color", np.concatenate([arr_.reshape(-1, 3), np.ones((nr * nc, 1))], -1).astype(np.float32).ravel())
+    o2 = B.new_obj("HillsNear", me2, room)
+    o2.data.materials.append(m)
+    print(f"HillsNear: {nr}x{nc} = {nr * nc / 1e6:.2f} M verts, {len(qd)} quads kept of {(nr - 1) * (nc - 1)}")
     return o
