@@ -21,7 +21,15 @@ SP = {
     "hedge":    dict(H=5.5,  W=0.85, T=0.14, limbs=5, clumps=9,  cr=0.240, tr=0.020, shape="dome",   stems=3, col=(0.030, 0.056, 0.012)),
 }
 NV = 3                                  # variants per species
-LOD_D = (90.0, 350.0)                   # LOD0 < 60 m <= LOD1 < 350 m <= LOD2
+CEDAR_UV = (96.0, 14.0)                 # (u out of the window wall, v along it)
+QUALITY = os.environ.get("EXT_QUALITY", "preview")
+assert QUALITY in ("preview", "final"), QUALITY
+# preview: <= 3 min on CPU. final: everything heavier (see README): LOD0/LOD1 reach further, 2.5x leaf cards, one more blob subdivision,
+# 4 lobes per clump, twice the tube rings and 2.5x path resampling with bark fissure displacement in real geometry, 4k bark + Poly Haven
+# LOD0 (full-density) meshes instead of LOD1, denser woods.
+Q = dict(preview=dict(lod=(90.0, 350.0), cards=1.0, K=0, lobes=3, rings=1, resample=1, assets="draft", real_lod=1, wood=9.0),
+         final=dict(lod=(250.0, 900.0), cards=2.5, K=1, lobes=4, rings=2, resample=3, assets="final", real_lod=0, wood=6.0))[QUALITY]
+LOD_D = Q["lod"]
 _CUBE = {}
 
 
@@ -104,8 +112,26 @@ def cards(acc, rng, c, r, n, size, bright):
     acc.add(quad.reshape(-1, 3), np.arange(n * 4).reshape(n, 4), np.repeat(sh, 4), np.tile([[0, 0], [1, 0], [1, 1], [0, 1]], (n, 1)), mi=1)
 
 
-def tube(acc, path, r0, r1, seg, B):
-    v, q = B._tube(np.asarray(path, float), r0, r1, seg)
+def rtube(path, r0, r1, seg, B, rng):
+    """Tapered tube whose surface carries bark fissures in the geometry itself (radial displacement); final resamples the path and doubles the rings."""
+    path = np.asarray(path, float)
+    seg *= Q["rings"]
+    if Q["resample"] > 1:
+        t0 = np.linspace(0, 1, len(path)); t1 = np.linspace(0, 1, (len(path) - 1) * Q["resample"] + 1)
+        path = np.stack([np.interp(t1, t0, path[:, i]) for i in range(3)], 1)
+    v, q = B._tube(path, r0, r1, seg)
+    n = len(path)
+    ctr = np.repeat(path, seg, axis=0)
+    th = np.tile(np.arange(seg) * 2 * np.pi / seg, n)
+    sl = np.repeat(np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]), seg)
+    ph = rng.uniform(0, 6.3, 3)
+    rad = np.repeat(np.linspace(r0, r1, n), seg)
+    f = 1 + 0.08 * (0.6 * np.sin(6 * th + ph[0] + 0.7 * sl / (r0 + 0.05)) + 0.4 * np.sin(11 * th + ph[1] - 1.3 * sl / (r0 + 0.05)) + 0.25 * np.sin(23 * th + ph[2] + 3 * sl))
+    return ctr + (v - ctr) * f[:, None], q
+
+
+def tube(acc, path, r0, r1, seg, B, rng):
+    v, q = rtube(path, r0, r1, seg, B, rng)
     acc.add(v, q, np.full(len(v), 0.5), mi=0)
 
 
@@ -179,18 +205,18 @@ def build_tree(B, sp, rng, nm):
         acc = Acc()
         for (path, r0, r1, seg, minor) in tubes:
             if lod == 0 or (lod == 1 and not minor) or (lod == 2 and seg == 8):
-                tube(acc, path, r0, r1, seg if lod == 0 else max(4, seg - 2), B)
+                tube(acc, path, r0, r1, seg if lod == 0 else max(4, seg - 2), B, rng)
         sub = clumps if lod < 2 else clumps[::2]
         for (c, f) in sub:
             r = cr * f * (1.0 if lod < 2 else 1.4)
             hf = 0.7 + 0.5 * np.clip((c[2] / H), 0, 1) + rng.normal(0, 0.06)
             if lod == 0:
-                nc = int(np.clip(r * r * 6.0 * (3.0 if sp["H"] < 8 else 1.0), 18, 70))
+                nc = int(np.clip(r * r * 6.0 * (3.0 if sp["H"] < 8 else 1.0), 18, 70) * Q["cards"])
                 cards(acc, rng, c, r * 1.1, nc, np.clip(r * 0.42, 0.14, 0.55), hf)
             else:
-                for sub_ in (range(3) if lod == 1 else range(1)):     # a few overlapping lobes per clump
+                for sub_ in (range(Q["lobes"]) if lod == 1 else range(1)):     # a few overlapping lobes per clump
                     off = rng.normal(0, 0.45 * r, 3) * np.array([1, 1, 0.6]) * (sub_ > 0)
-                    blob(acc, rng, c + off, r * (1.05 if sub_ == 0 else 0.62), 3 if lod == 1 else 2, hf * rng.uniform(0.85, 1.15), 0.34, 0.82)
+                    blob(acc, rng, c + off, r * (1.05 if sub_ == 0 else 0.62), (3 if lod == 1 else 2) + Q["K"], hf * rng.uniform(0.85, 1.15), 0.34, 0.82)
         meshes[lod] = acc.mesh(B, f"{nm}_{lod}")
     return meshes
 
@@ -201,14 +227,17 @@ def build_cedar(B, rng, H=25.0):
     acc = Acc()
     tz = np.linspace(0, 0.33 * H, 14)
     trunk = np.stack([0.6 * np.sin(tz / 5.0), 0.35 * np.cos(tz / 4.0) - 0.35, tz], -1)
-    v, q = B._tube(trunk, 1.45, 0.85, 14)
-    flare = np.repeat(1 + 0.5 * np.exp(-np.arange(14) / 1.4), 14)[:, None]     # root flare in the lowest rings
-    v = v.copy(); c0 = np.repeat(trunk, 14, axis=0); v = c0 + (v - c0) * flare
+    v, q = rtube(trunk, 1.45, 0.85, 14, B, rng)
+    trunk = np.asarray(trunk)
+    nr_ = len(v) // (14 * Q["rings"])
+    flare = np.repeat(1 + 0.5 * np.exp(-np.arange(nr_) * 13.0 / (nr_ - 1) / 1.4), 14 * Q["rings"])[:, None]     # root flare in the lowest rings
+    tr_i = np.interp(np.linspace(0, 1, nr_), np.linspace(0, 1, len(trunk)), np.arange(len(trunk)))
+    c0 = np.repeat(np.stack([np.interp(tr_i, np.arange(len(trunk)), trunk[:, i]) for i in range(3)], 1), 14 * Q["rings"], axis=0); v = c0 + (v - c0) * flare
     acc.add(v, q, np.full(len(v), 0.5), mi=0)
     az0 = rng.uniform(0, 6.28)
 
     def pad(c, R, d, tilt, layer, shade):
-        na, nr = 22, 5
+        na, nr = 22 * Q["rings"], 5 * Q["rings"]
         aa = np.linspace(0, 2 * np.pi, na, endpoint=False)
         edge = 0.80 + 0.20 * np.sin(3 * aa + rng.uniform(0, 6)) * np.sin(5 * aa + rng.uniform(0, 6))
         rg = (np.linspace(0, 1, nr + 1)[:, None] ** 0.85) * edge[None] * R
@@ -229,14 +258,14 @@ def build_cedar(B, rng, H=25.0):
         t = np.linspace(0, 1, 11)[:, None]
         path = np.concatenate([base[0] + d[0] * ln * t ** 0.9, base[1] + d[1] * ln * t ** 0.9,
                                base[2] + 0.07 * ln * np.minimum(t * 3, 1) * (1 - 0.3 * t) + 0.012 * ln * np.sin(t * 5 + i)], 1)
-        v, q = B._tube(path, 0.50 - 0.03 * i, 0.07, 6); acc.add(v, q, np.full(len(v), 0.5), mi=0)
+        tube(acc, path, 0.50 - 0.03 * i, 0.07, 6, B, rng)
         for tt in (0.38, 0.58, 0.78, 0.96):
             c = path[int(tt * 10)] + np.array([0, 0, 0.5])
             R = 0.27 * H * (1.12 - 0.5 * tt) * rng.uniform(0.85, 1.15) * (1 - 0.04 * i)
             for layer in (0, 1):
                 pad(c + np.array([rng.normal(0, 0.3), rng.normal(0, 0.3), 0.0]), R * (1 - 0.18 * layer), d, rng.normal(0, 0.05), layer, 0.9)
     lead = np.stack([trunk[-1, 0] + 0.5 * np.sin(np.linspace(0, 3, 10)), trunk[-1, 1] + 0.3 * np.cos(np.linspace(0, 3, 10)), np.linspace(trunk[-1, 2], 0.86 * H, 10)], -1)
-    v, q = B._tube(lead, 0.65, 0.06, 6); acc.add(v, q, np.full(len(v), 0.5), mi=0)
+    tube(acc, lead, 0.65, 0.06, 6, B, rng)
     for zf, rf in ((0.40, 0.16), (0.50, 0.14), (0.60, 0.115), (0.70, 0.09), (0.79, 0.065), (0.87, 0.04)):
         c = lead[min(9, int((zf - 0.33) / 0.53 * 9))]
         for layer in (0, 1):
@@ -269,8 +298,20 @@ def material(B, name, col, kind, L=4000.0):
             L_(sock, c.inputs[ch])
         return c.outputs[0]
     if kind == "bark":
-        base = N("ShaderNodeRGB"); base.outputs[0].default_value = (*col, 1)
-        L_(mul(base.outputs[0], grey(gain(noise(6.0, 4), 0.5, 1.4))), bsd.inputs["Base Color"])
+        maps = B.fetch.fetch_texture("bark_brown_02", Q["assets"])           # Poly Haven, CC0; 4k in final
+        mp = N("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (0.45, 0.45, 0.45)
+        L_(tc.outputs["Object"], mp.inputs[0])
+        def img(path, nc):
+            im = N("ShaderNodeTexImage"); im.image = bpy.data.images.load(path); im.projection = "BOX"; im.projection_blend = 0.25
+            if nc:
+                im.image.colorspace_settings.name = "Non-Color"
+            L_(mp.outputs[0], im.inputs[0]); return im
+        d_, r_, n_ = img(maps["Diffuse"], False), img(maps["Rough"], True), img(maps["nor_gl"], True)
+        tint = N("ShaderNodeRGB"); tint.outputs[0].default_value = (*(c * 5.0 for c in col), 1)   # col is the old procedural bark colour
+        L_(mul(d_.outputs["Color"], tint.outputs[0]), bsd.inputs["Base Color"])
+        L_(r_.outputs["Color"], bsd.inputs["Roughness"])
+        nm_ = N("ShaderNodeNormalMap"); L_(n_.outputs["Color"], nm_.inputs["Color"]); nm_.inputs["Strength"].default_value = 1.0
+        L_(nm_.outputs["Normal"], bsd.inputs["Normal"])
         final = bsd.outputs[0]
     else:
         base = N("ShaderNodeRGB"); base.outputs[0].default_value = (*col, 1)
@@ -389,8 +430,43 @@ def stream(F, B):
     return np.array(path)
 
 
+REAL = {   # Poly Haven CC0 models used near the camera instead of procedural trees: species -> [(asset, part name template, height m)]
+    "walnut": [("jacaranda_tree", ("jacaranda_tree_LOD{l}", "jacaranda_tree_trunk_LOD{l}"), 15.0)],
+    "hazel": [("island_tree_01", ("island_tree_01_LOD{l}",), 4.6), ("island_tree_02", ("island_tree_02_LOD{l}",), 4.4)],
+}
+_HAZED = set()
+
+
+def bake_asset(B, asset, parts, height):
+    """Load Poly Haven parts, bake the evaluated geometry (full density, no decimation), recentre to base at origin and scale to height."""
+    from mathutils import Matrix, Vector
+    with bpy.data.libraries.load(B.fetch.fetch_model(asset, Q["assets"])) as (src, dst):
+        assert all(n in src.objects for n in parts), (asset, parts)
+        dst.objects = list(parts)
+    objs = dst.objects
+    for o in objs:
+        bpy.context.scene.collection.objects.link(o)
+    bpy.context.view_layer.update(); dg = bpy.context.evaluated_depsgraph_get()
+    pts = [o.matrix_world @ Vector(c) for o in objs for c in o.evaluated_get(dg).bound_box]
+    lo = Vector(min(p[i] for p in pts) for i in range(3)); hi = Vector(max(p[i] for p in pts) for i in range(3))
+    sc = height / (hi.z - lo.z)
+    M = Matrix.Scale(sc, 4) @ Matrix.Translation(Vector((-(lo.x + hi.x) / 2, -(lo.y + hi.y) / 2, -lo.z)))
+    out = []
+    for o in objs:
+        me = bpy.data.meshes.new_from_object(o.evaluated_get(dg))
+        me.transform(M @ o.matrix_world)
+        for m in me.materials:
+            if m and m.name not in _HAZED:
+                B.hazify(m, 4000.0); _HAZED.add(m.name)
+        out.append(bpy.data.objects.new(f"TreeAsset_{asset}_{o.name}", me))
+    for o in objs:
+        bpy.data.objects.remove(o, do_unlink=True)
+    return out
+
+
 def gn_instance(o, coll):
-    """Geometry nodes: instance the variants of coll on the points of o, picking by 'variant', rotating by 'yaw', scaling by 'scale'."""
+    """Geometry nodes: instance the child collections (variants) of coll on the points of o, picking by 'variant';
+    'rot' (euler: lean x/y + yaw) and 'scl' (non-uniform) are per point."""
     ng = bpy.data.node_groups.new(o.name + "_GN", "GeometryNodeTree")
     ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
     ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
@@ -401,13 +477,9 @@ def gn_instance(o, coll):
     ip = N("GeometryNodeInstanceOnPoints"); ip.inputs["Pick Instance"].default_value = True
     def attr(name, ty):
         a = N("GeometryNodeInputNamedAttribute"); a.data_type = ty; a.inputs["Name"].default_value = name; return a.outputs["Attribute"]
-    zero = N("ShaderNodeCombineXYZ"); L(attr("yaw", "FLOAT"), zero.inputs["Z"])
-    rot = N("FunctionNodeEulerToRotation"); L(zero.outputs[0], rot.inputs[0])
-    sc = N("ShaderNodeCombineXYZ")
-    for ax in ("X", "Y", "Z"):
-        L(attr("scale", "FLOAT"), sc.inputs[ax])
+    rot = N("FunctionNodeEulerToRotation"); L(attr("rot", "FLOAT_VECTOR"), rot.inputs[0])
     L(gi.outputs[0], ip.inputs["Points"]); L(ci.outputs["Instances"], ip.inputs["Instance"])
-    L(attr("variant", "INT"), ip.inputs["Instance Index"]); L(rot.outputs[0], ip.inputs["Rotation"]); L(sc.outputs[0], ip.inputs["Scale"])
+    L(attr("variant", "INT"), ip.inputs["Instance Index"]); L(rot.outputs[0], ip.inputs["Rotation"]); L(attr("scl", "FLOAT_VECTOR"), ip.inputs["Scale"])
     L(ip.outputs["Instances"], go.inputs[0])
     o.modifiers.new("Trees", "NODES").node_group = ng
 
@@ -430,11 +502,11 @@ def apply(B, room, el, az):
     mats = {}
     for k, sp in SP.items():
         mats[k] = (material(B, f"TreeLeaf_{k}_blob", sp["col"], "blob"), material(B, f"TreeLeaf_{k}_card", sp["col"], "card"), material(B, f"TreeLeaf_{k}_blobA", sp["col"], "blobA"))
-    bark = material(B, "TreeBark", (0.075, 0.058, 0.045), "bark")
+    bark = material(B, "TreeBark", (0.14, 0.12, 0.10), "bark")
     protos = {k: [build_tree(B, sp, np.random.default_rng(100 + 10 * i + j), f"Tree_{k}{j}") for j in range(NV)] for i, (k, sp) in enumerate(SP.items())}
     cedar = build_cedar(B, np.random.default_rng(11), 25.0)
     cm = material(B, "CedarHero_pad", (0.010, 0.040, 0.058), "pad")
-    cb = material(B, "CedarHero_bark", (0.06, 0.045, 0.035), "bark")
+    cb = material(B, "CedarHero_bark", (0.10, 0.09, 0.085), "bark")
 
     # ---- placement: list of (species, u, v, scale)
     items = []
@@ -453,7 +525,7 @@ def apply(B, room, el, az):
         d = np.clip((patch - 0.35) * 2.2, 0, 1) * min(1.0, 0.18 + 1.2 * fl + 0.9 * no)
         return float(d * ridge_k(u, v) * 0.95)
     wood_p.cand = (cu, cv)
-    wood = poisson(rng, 0, 9.0, wood_p)
+    wood = poisson(rng, 0, Q["wood"], wood_p)
     for (u, v) in wood:
         fl = float(sample(F, "rel", u, v)); no = float(sample(F, "north", u, v))
         k = "hornbeam" if (fl < -1.5 and rng.random() < 0.6) or rng.random() < 0.3 else "oak"
@@ -484,7 +556,8 @@ def apply(B, room, el, az):
                 orch.append(("hazel", u + rng.normal(0, 0.25), v + rng.normal(0, 0.25), rng.uniform(0.9, 1.1)))
     items += orch
     # walnuts by the house (the room is the farm house) and hedgerows on field edges
-    items += [("walnut", 62.0, -30.0, 1.0), ("walnut", 84.0, 12.0, 0.9)]
+    items += [("walnut", 72.0, -9.0, 0.8), ("walnut", 58.0, 36.0, 1.0), ("walnut", 110.0, -48.0, 0.9)]
+    items += [("hazel", 33.0, -11.0, 1.0), ("hazel", 40.0, -17.0, 1.05), ("hazel", 27.0, -20.0, 0.95), ("hazel", 36.0, 24.0, 1.0), ("hazel", 44.0, 31.0, 0.95)]   # the garden: real scanned trees close to the window
     def hedge(p0, p1, step=4.5, tall_every=11, mul=1.0):
         p0, p1 = np.array(p0, float), np.array(p1, float); L = np.linalg.norm(p1 - p0); d = (p1 - p0) / L
         for i, s in enumerate(np.arange(0, L, step)):
@@ -502,31 +575,45 @@ def apply(B, room, el, az):
         hedge(a, b, 5.0)
     items = [it for it in items if 30 < it[1] < 1380 and abs(it[2]) < 900]
 
-    # ---- instances: one geometry-nodes "instance on points" object per (species, LOD); variants live in a hidden collection
+    # ---- instances: one geometry-nodes "instance on points" object per (species, LOD); variants are child collections of a hidden collection
     pts = {}
     for idx, (k, u, v, sc) in enumerate(items):
         d = math.hypot(u - cam_u, v - cam_v)
         lod = 0 if d < LOD_D[0] else (1 if d < LOD_D[1] else 2)
         z = float(B.terrain_h(u, v)) - 0.2 * sc
-        pts.setdefault((k, lod), []).append((x0 - u, v, z, rng.uniform(0, 6.283), sc, idx % NV))
+        lean = 0.012 if k == "poplar" else 0.045
+        pts.setdefault((k, lod), []).append((x0 - u, v, z, (rng.normal(0, lean), rng.normal(0, lean), rng.uniform(0, 6.283)),
+                                            (sc * rng.uniform(0.9, 1.1), sc * rng.uniform(0.9, 1.1), sc * rng.uniform(0.93, 1.07)), idx))
     n = {0: 0, 1: 0, 2: 0}; per = {}
+    real = {}
     for (k, lod), P in pts.items():
         coll = bpy.data.collections.new(f"TreeVariants_{k}_{lod}")      # not linked to the scene: only the node group instances it
-        for j in range(NV):
-            me = protos[k][j][lod]
-            me.materials.append(bark); me.materials.append(mats[k][(1, 2, 0)[lod]])
-            coll.objects.link(bpy.data.objects.new(f"TreeVar_{k}{j}_{lod}", me))
+        if k in REAL and lod < 2:
+            if k not in real:
+                real[k] = [bake_asset(B, a_, [t.format(l=Q["real_lod"]) for t in tpl], h_) for (a_, tpl, h_) in REAL[k]]
+            variants = real[k]
+        else:
+            variants = []
+            for j in range(NV):
+                me = protos[k][j][lod]
+                me.materials.append(bark); me.materials.append(mats[k][(1, 2, 0)[lod]])
+                variants.append([bpy.data.objects.new(f"TreeVar_{k}{j}_{lod}", me)])
+        for j, parts in enumerate(variants):
+            sub = bpy.data.collections.new(f"TreeVar_{k}_{lod}_{j}"); coll.children.link(sub)
+            for po in parts:
+                sub.objects.link(po)
         pm = bpy.data.meshes.new(f"TreePts_{k}_{lod}")
         pm.from_pydata([p[:3] for p in P], [], [])
-        for nm_, ty, col in (("yaw", "FLOAT", 3), ("scale", "FLOAT", 4), ("variant", "INT", 5)):
-            at = pm.attributes.new(nm_, ty, "POINT"); at.data.foreach_set("value", np.array([p[col] for p in P], np.float32 if ty == "FLOAT" else np.int32))
+        for nm_, col in (("rot", 3), ("scl", 4)):
+            at = pm.attributes.new(nm_, "FLOAT_VECTOR", "POINT"); at.data.foreach_set("vector", np.array([p[col] for p in P], np.float32).flatten())
+        at = pm.attributes.new("variant", "INT", "POINT"); at.data.foreach_set("value", np.array([p[5] % len(variants) for p in P], np.int32))
         o = B.new_obj(f"Tree_{k}_{lod}", pm, room)
         gn_instance(o, coll)
         n[lod] += len(P); per[k] = per.get(k, 0) + len(P)
-    # ---- hero cedar on the crest
-    u, v = B.CRATE_U, B.CRATE_V
+    # ---- hero cedar, composed into the window: ~8 deg right of the window axis, 96 m out (top just reaches the window head from the default camera)
+    u, v = CEDAR_UV
     z = float(B.terrain_h(u, v, dip=False)) - 0.3
     o = B.new_obj("CedarHero", cedar, room, (x0 - u, v, z), (0, 0, 0.7))
     cedar.materials.append(cb); cedar.materials.append(cm)
     assert sum(n.values()) > 800, n
-    print(f"trees: {sum(n.values())} instances LOD0/1/2 = {n[0]}/{n[1]}/{n[2]}  {per}  + hero cedar, {_t.time() - t0:.1f}s")
+    print(f"trees[{QUALITY}]: {sum(n.values())} instances LOD0/1/2 = {n[0]}/{n[1]}/{n[2]}  {per}  + hero cedar, {_t.time() - t0:.1f}s")
