@@ -15,11 +15,18 @@ B.build_sky and B.build_clouds are wrapped here, since main() calls them after t
 Reference look (from memory; no photo could be fetched or committed): Langhe July sunsets show a milky peach-orange glow around
 a low sun, violet-blue zenith, ridges as stacked backlit silhouettes that lighten and cool with distance, a pale lilac Alpine
 line, and thin cirrus/altocumulus underlit pink-orange away from the sun."""
-import math
+import math, os, urllib.request
 import numpy as np
 import bpy
 from mathutils import Vector
 
+QUALITY = os.environ.get("EXT_QUALITY", "preview")   # "final": 16-24k HDRI, 8 haze layers, fine volume steps
+assert QUALITY in ("preview", "final"), QUALITY
+SKY_MODE = os.environ.get("SKY_MODE", "hdri")        # "hdri" (Poly Haven CC0 photo sky) or "proc" (Nishita + procedural clouds)
+assert SKY_MODE in ("hdri", "proc"), SKY_MODE
+HDRI = {"sunset": ("kloppenheim_06", 0, 0), "day": ("cloud_layers", 20, 8192)}   # name, final-res label (k), width; preview uses 8k
+HERE = os.path.dirname(os.path.abspath(__file__))
+SKY = {}     # interface for other ext modules (clouds, alps), filled by build_sky: sun_dir, sun_color, horizon_rgb, sky_world, mode
 SUN_R = math.radians(0.2665)      # solar angular radius
 SIGMA0 = 6.5e-5                   # extinction at the surface (1/m), summed over the nested layers
 LAYERS = ((6000.0, 0.15), (2200.0, 0.30), (900.0, 0.55))   # (top height m, fraction of SIGMA0)
@@ -75,6 +82,51 @@ class _N:
         return nd.outputs[0]
 
 
+def _ph(url):
+    return __import__("json").load(urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "scene-build"})))
+
+
+def _hdri_path(kind):
+    """Download (once) the Poly Haven CC0 HDRI into scene/cache/hdri and return its path."""
+    name = HDRI[kind][0]
+    res = "8k"
+    if QUALITY == "final":
+        info = _ph(f"https://api.polyhaven.com/files/{name}")["hdri"]
+        res = max(info, key=lambda r: int(r[:-1]))
+    p = os.path.join(HERE, "..", "cache", "hdri", f"{name}_{res}.hdr")
+    if not os.path.exists(p):
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        info = _ph(f"https://api.polyhaven.com/files/{name}")["hdri"]
+        open(p, "wb").write(urllib.request.urlopen(urllib.request.Request(info[res]["hdr"]["url"], headers={"User-Agent": "scene-build"})).read())
+    assert os.path.getsize(p) > 1e7, p
+    return p
+
+
+def _hdri_node(nt, kind, sv, dn):
+    """Environment node, rotated/tilted so the HDRI's brightest blob (its sun) lands on the Sun lamp direction sv.
+    Returns (colour socket, sun-removed colour socket)."""
+    p = _hdri_path(kind)
+    im = bpy.data.images.load(p)
+    w, h = im.size
+    a = np.empty(w * h * 4, np.float32); im.pixels.foreach_get(a)
+    lum = a.reshape(h, w, 4)[..., :3] @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    # sun = peak of a 3 deg box-blurred luminance (the clipped core alone can sit off-centre)
+    k = max(3, int(w * 3 / 360)); ker = np.ones(k, np.float32) / k
+    sm = np.apply_along_axis(lambda r: np.convolve(r, ker, "same"), 1, lum[::4, ::4 if False else 1])
+    y, x = np.unravel_index(sm.argmax(), sm.shape); y *= 4
+    phi, th = ((x + 0.5) / w - 0.5) * 2 * math.pi, ((y + 0.5) / h - 0.5) * math.pi
+    hs = Vector((-math.cos(phi) * math.cos(th), math.sin(phi) * math.cos(th), math.sin(th)))
+    tgt = Vector(sv)
+    print(f"sky: HDRI {os.path.basename(p)} {w}x{h} sun at el {math.degrees(th):.1f} -> target el {math.degrees(math.asin(tgt.z)):.1f}", flush=True)
+    M = tgt.rotation_difference(hs).to_matrix()           # world direction -> HDRI direction
+    mp = nt.nodes.new("ShaderNodeMapping"); mp.vector_type = "POINT"
+    mp.inputs["Rotation"].default_value = M.to_euler("XYZ")
+    nt.links.new(dn, mp.inputs[0])
+    env = nt.nodes.new("ShaderNodeTexEnvironment"); env.image = im; env.interpolation = "Cubic"
+    nt.links.new(mp.outputs[0], env.inputs[0])
+    return env.outputs["Color"], float(lum.max())
+
+
 def _world(B, el, az):
     sc = bpy.context.scene
     w = bpy.data.worlds.new("SkyWorld"); w.use_nodes = True
@@ -119,6 +171,15 @@ def _world(B, el, az):
     hs.inputs["Saturation"].default_value = 1.15 + 0.85 * low; hs.inputs["Value"].default_value = 0.62 + 0.3 * k
     nt.links.new(wm.outputs[2], hs.inputs["Color"])
     sky = hs.outputs[0]
+    hdri = SKY_MODE == "hdri" and el < 12   # the day HDRI (cloud_layers) was grey and dull here; 15:00 uses the Nishita sky
+    if hdri:   # photographic sky for camera rays: clamp its own (clipped, pale) sun, our disc replaces it
+        col, _ = _hdri_node(nt, "sunset" if el < 12 else "day", sv, dn)
+        sky = N.vmath("MINIMUM", col, (6.0, 6.0, 6.0)).outputs[0]
+        hw = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")   # same warm sunward grade as the procedural sky
+        hw.inputs[7].default_value = (2.2, 1.0, 0.42, 1.0)
+        nt.links.new(wsun, hw.inputs[0]); nt.links.new(sky, hw.inputs[6])
+        hh = N.node("ShaderNodeHueSaturation"); hh.inputs["Saturation"].default_value = 1.0 + 0.5 * low
+        nt.links.new(hw.outputs[2], hh.inputs["Color"]); sky = hh.outputs[0]
 
     # --- sun disc with limb darkening + bloom, drawn into camera rays only (hills/Alps occlude it as geometry)
     cosang = N.vmath("DOT_PRODUCT", dn, sv).outputs["Value"]
@@ -181,6 +242,8 @@ def _world(B, el, az):
     clear = N.ramp(ang, math.radians(8.0), math.radians(22.0))
     cl_a = N.math("MULTIPLY", N.math("MULTIPLY", cl_a, clear), N.ramp(z, 0.035, 0.20, 0.0, 1.0))
     cl_a = N.math("MULTIPLY", cl_a, above)
+    if hdri:
+        cl_a = N.math("MULTIPLY", cl_a, 0.0)                 # the photo already has clouds; the procedural ones are off
     # lit from below: warm where it faces the sun, thick cores shade towards grey-violet, thin edges glow
     lit_c = _lerp((1.0, 0.42, 0.24), (1.0, 0.97, 0.92), 1 - low)
     shade_c = _lerp((0.50, 0.26, 0.40), (0.62, 0.68, 0.80), 1 - low)
@@ -201,7 +264,7 @@ def _world(B, el, az):
     # --- camera / window-transmission rays only: tone the sky down (the interior is far darker), as build_sky did
     lp = N.node("ShaderNodeLightPath")
     cm = N.math("MAXIMUM", lp.outputs["Is Camera Ray"], lp.outputs["Is Transmission Ray"])
-    tone = N.vmath("SCALE", cam_rgb); tone.inputs["Scale"].default_value = 0.03 + 0.07 * k
+    tone = N.vmath("SCALE", cam_rgb); tone.inputs["Scale"].default_value = float(os.environ.get("HDRI_GAIN", 0.14)) if hdri else 0.03 + 0.07 * k
     tone = N.vmath("ADD", tone.outputs[0], sun_vis.outputs[0])   # the sun is not toned down: it must stay far above the sky
     lightsky = _room_sky(B, N, nt, dn, sv)
     fin = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MIX")
@@ -209,6 +272,8 @@ def _world(B, el, az):
     bg = N.node("ShaderNodeBackground")
     nt.links.new(fin.outputs[2], bg.inputs[0])
     nt.links.new(bg.outputs[0], nt.nodes["World Output"].inputs[0])
+    SKY.update(sun_dir=sv, sun_color=tuple(sun_c), mode=SKY_MODE, world=w.name,
+               horizon_rgb=tuple(0.5 * (np.array(warm) + np.array(sun_c) * low)))   # rough horizon tint for other modules
     return w
 
 
@@ -244,6 +309,9 @@ def _strip_hazify(mats):
     return n
 
 
+LAYERS_FINAL = ((6000.0, 0.06), (4200.0, 0.08), (3000.0, 0.10), (2200.0, 0.14), (1500.0, 0.18), (1000.0, 0.20), (600.0, 0.24))   # ~exp(-z/1.5 km)
+
+
 def _volume_layers(B, room, el, az):
     """Nested homogeneous boxes beyond the window wall (room-local -X is out). Camera/transmission-visible only."""
     k = _ss(el / 25.0); low = 1.0 - _ss((el + 2) / 22.0)
@@ -251,7 +319,7 @@ def _volume_layers(B, room, el, az):
     L = 140000.0
     sig = SIGMA0 * (1.0 + 0.0 * k)
     names = []
-    for i, (top, frac) in enumerate(LAYERS):
+    for i, (top, frac) in enumerate(LAYERS_FINAL if QUALITY == "final" else LAYERS):
         zb = -400.0
         m = bpy.data.materials.new(f"SkyHaze{i}"); m.use_nodes = True
         nt = m.node_tree
@@ -276,7 +344,8 @@ def _volume_layers(B, room, el, az):
         names.append(o.name)
     cy = bpy.context.scene.cycles
     cy.volume_bounces = 0
-    cy.volume_step_rate = 1.0
+    cy.volume_step_rate = 0.5 if QUALITY == "final" else 1.0
+    cy.volume_max_steps = 1024 if QUALITY == "final" else 256
     return names
 
 
