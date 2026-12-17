@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Study clock: live test (WebGL2)</title>
+<style>
+html,body{margin:0;background:#1b140e;color:#e8dcc8;font:14px/1.4 -apple-system,Helvetica,sans-serif}
+#wrap{position:relative;max-width:min(100vw,1600px);margin:0 auto}
+canvas{display:block;width:100%;height:auto}
+#bar{display:flex;gap:14px;flex-wrap:wrap;align-items:center;padding:10px 12px;max-width:min(100vw,1600px);margin:0 auto}
+label{cursor:pointer;user-select:none}
+select{background:#2a2018;color:inherit;border:1px solid #5a4a38;border-radius:4px}
+#stat{margin-left:auto;opacity:.75;font-variant-numeric:tabular-nums}
+</style></head><body>
+<div id="wrap"><canvas id="c" width="1280" height="800"></canvas></div>
+<div id="bar">
+ <label>Mode <select id="mode"><option>desk</option><option>basic</option></select></label>
+ <label><input type="checkbox" id="pend" checked> Pendulum</label>
+ <label><input type="checkbox" id="secs" checked> Second hand</label>
+ <label><input type="checkbox" id="dust" checked> Dust motes</label>
+ <label><input type="checkbox" id="shaft" checked> Light beam</label>
+ <label><input type="checkbox" id="lens"> Lens dust</label>
+ <label><input type="checkbox" id="fast"> Fast clock</label>
+ <label>Cap <select id="cap"><option>30</option><option selected>60</option><option>120</option></select></label>
+ <label>Quality <select id="tier"><option selected>auto</option><option>low</option><option>medium</option><option>high</option></select></label>
+ <span id="stat"></span>
+</div>
+<script>
+"use strict";
+const assert = (c, m) => { if (!c) throw new Error("assert: " + m); };
+const $ = id => document.getElementById(id), C = $("c");
+const gl = C.getContext("webgl2", {alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "low-power", preserveDrawingBuffer: true});
+assert(gl, "webgl2 unavailable");   // preserveDrawingBuffer: scissored redraws rely on the last frame staying put
+let W = 1280, H = 800;   // replaced by the sprite set size
+const load = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("missing " + src)); i.src = src; });
+let M, L = {}, baseTex, lensTex, noiseTex;
+let BEAM = [[0.35, 0.25], [0.67, 0.29], [0.82, 1.0], [0.24, 1.0]];   // meta.beam overrides (screen fractions)
+
+// ---- GL plumbing
+function program(vs, fs) {
+  const p = gl.createProgram();
+  for (const [t, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s);
+    assert(gl.getShaderParameter(s, gl.COMPILE_STATUS), gl.getShaderInfoLog(s)); gl.attachShader(p, s);
+  }
+  gl.linkProgram(p); assert(gl.getProgramParameter(p, gl.LINK_STATUS), gl.getProgramInfoLog(p));
+  const u = {};
+  for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i--;) { const n = gl.getActiveUniform(p, i).name.replace("[0]", ""); u[n] = gl.getUniformLocation(p, n); }
+  return {p, u};
+}
+function texture(src, premul, wrap = gl.CLAMP_TO_EDGE, [ifmt, fmt, type] = [gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE], w, h) {
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, premul);
+  if (w) gl.texImage2D(gl.TEXTURE_2D, 0, ifmt, w, h, 0, fmt, type, src); else gl.texImage2D(gl.TEXTURE_2D, 0, ifmt, fmt, type, src);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, wrap], [gl.TEXTURE_WRAP_T, wrap]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  return t;
+}
+const VS_QUAD = `#version 300 es
+precision highp float; uniform vec2 uRes; uniform vec4 uR, uUV; out vec2 vUV;
+void main(){ vec2 c = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)); vUV = mix(uUV.xy, uUV.zw, c);
+  vec2 p = mix(uR.xy, uR.zw, c) / uRes * 2. - 1.; gl_Position = vec4(p.x, -p.y, 0., 1.); }`;
+const FS_QUAD = `#version 300 es
+precision highp float; uniform sampler2D uTex; in vec2 vUV; out vec4 o; void main(){ o = texture(uTex, vUV); }`;
+// Beam volume as a function of position p (screen-width units): convex-quad signed distance (feathered) x vertical
+// falloff (forward scatter: brightest at the window, the top of the shaft). Shared by the beam pass and the motes.
+const SHAFT = `uniform vec3 uE[4]; uniform vec3 uG;   // uE: edge normal.xy + offset (inside > 0); uG: top y, bottom y, feather
+float shaft(vec2 p){
+  float d = min(min(dot(uE[0].xy, p) - uE[0].z, dot(uE[1].xy, p) - uE[1].z), min(dot(uE[2].xy, p) - uE[2].z, dot(uE[3].xy, p) - uE[3].z));
+  return smoothstep(-uG.z, uG.z, d) * mix(1., .35, clamp((p.y - uG.x) / (uG.y - uG.x), 0., 1.)); }`;
+const FS_BEAM = `#version 300 es
+precision highp float; uniform vec2 uRes; uniform float uAsp, uT; uniform sampler2D uN; in vec2 vUV; out vec4 o;
+${SHAFT}
+void main(){
+  vec2 p = vec2(gl_FragCoord.x / uRes.x, (1. - gl_FragCoord.y / uRes.y) * uAsp);
+  float s = shaft(p); if (s < .002) discard;
+  float o1 = uT * 4. / 640., o2 = -uT * 2.5 / 640.;                 // two scrolling octaves, drifting at different speeds
+  float n1 = texture(uN, (p - vec2(o1, o1 * .3)) / .8).r, n2 = texture(uN, (p - vec2(o2, o2 * .3)) / 1.36).r;
+  float d = 1. - (1. - .6 * n1) * (1. - .5 * n2);
+  float k = .16 + .06 * sin(uT / 9.) + .03 * sin(uT / 3.1 + 1.);     // slow cloud over the sun
+  o = vec4(vec3(d * s * k), 1.); }`;
+// Motes: all state is a pure function of (instance id, time). Each mote lives `life` s, respawns at a hashed point in the
+// beam; position = spawn + closed-form integral of a slow drift field, with the tau=2 s low-pass start-up transient.
+const VS_MOTE = `#version 300 es
+precision highp float; uniform vec2 uRes, uQ[4]; uniform float uT, uAsp, uSc, uBokeh; out vec2 vC; out float vA, vB;
+${SHAFT}
+uint pcg(uint v){ uint s = v * 747796405u + 2891336653u; uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return (w >> 22u) ^ w; }
+float rnd(uint v){ return float(pcg(v)) * (1. / 4294967295.); }
+uint S; float r(uint n){ return rnd(S + n * 1013904223u); }
+float I(float A, float w, float ph, float t0, float t){ return A / w * (cos(ph + w * t0) - cos(ph + w * t)); }   // integral of A sin(ph + w s)
+vec2 D(vec2 p, float t0, float t){ return vec2(I(.006, .05, 1.7 * p.y, t0, t) + I(.003, -.031, 2.3 * p.x + 2., t0, t),
+                                              I(.004, .04, 1.3 * p.x + 2.5707963, t0, t) + .0012 * (t - t0)); }
+vec2 V(vec2 p, float t){ return vec2(.006 * sin(1.7 * p.y + .05 * t) + .003 * sin(2.3 * p.x - .031 * t + 2.), .004 * cos(1.3 * p.x + .04 * t + 1.) + .0012); }
+void main(){
+  uint id = uint(gl_InstanceID);
+  float life = 8. + 20. * rnd(id * 8u), T = uT + life * rnd(id * 8u + 1u), k = floor(T / life), age = T - k * life, t0 = uT - age;
+  S = pcg(id ^ (uint(k) * 2654435761u));                              // per-respawn randomness
+  vec2 p0 = mix(mix(uQ[0], uQ[1], .05 + .9 * r(0u)), mix(uQ[3], uQ[2], .05 + .9 * r(0u)), .05 + .9 * r(1u));
+  bool bokeh = uBokeh > 0. && r(2u) < .05;
+  float z = bokeh ? r(3u) * .15 : .35 + r(3u) * .5;
+  vec2 p = p0 + D(p0, t0, uT) - V(p0, t0) * 2. * (1. - exp(-age / 2.));
+  float lit = shaft(vec2(p.x, p.y * uAsp));
+  float coc = .5 + 18. * pow(abs(z - .55), 1.5);                       // circle of confusion, px at 1280 wide
+  float sp = .2 + .6 * rnd(id * 8u + 2u), g = sin(6.2832 * rnd(id * 8u + 3u) + sp * uT);
+  float b = rnd(id * 8u + 4u); b = b * b * b;
+  float a = lit * sin(3.14159 * age / life) * (.55 + .45 * g * g) * (.15 + .85 * b) * min(1., .81 / (coc * coc)) * .8;
+  vec2 c = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2. - 1.;
+  float rad = clamp(coc * uSc, .75, 24.);
+  vC = c * (rad + 1.) / rad; vA = a; vB = bokeh ? 1. : 0.;
+  vec2 q = (p * uRes + c * (rad + 1.)) / uRes * 2. - 1.;
+  gl_Position = a < .004 ? vec4(2., 2., 2., 1.) : vec4(q.x, -q.y, 0., 1.); }`;
+const FS_MOTE = `#version 300 es
+precision highp float; in vec2 vC; in float vA, vB; out vec4 o;
+void main(){ float a = vA * (1. - smoothstep(mix(.55, .8, vB), 1., length(vC))); o = vec4(vec3(1., .925, .784) * a, a); }`;
+
+let Pq, Pb, Pm;   // quad / beam / mote programs
+function setup() {
+  const P = BEAM.map(([x, y]) => [x, y * H / W]);    // screen-width units
+  const area = P.reduce((s, a, i) => { const b = P[(i + 1) % P.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0);
+  assert(P.length === 4 && Math.abs(area) > 1e-3, "beam must be a quad");
+  const cx = P.reduce((s, p) => s + p[0], 0) / 4, cy = P.reduce((s, p) => s + p[1], 0) / 4, E = [];
+  P.forEach((a, i) => {
+    const b = P[(i + 1) % 4]; let nx = a[1] - b[1], ny = b[0] - a[0]; const l = Math.hypot(nx, ny); nx /= l; ny /= l;
+    if (nx * (cx - a[0]) + ny * (cy - a[1]) < 0) { nx = -nx; ny = -ny; }
+    E.push(nx, ny, nx * a[0] + ny * a[1]);
+  });
+  for (let i = 0; i < 4; i++) for (const p of P) assert(E[i * 3] * p[0] + E[i * 3 + 1] * p[1] - E[i * 3 + 2] > -1e-6, "beam must be convex");
+  Pq = program(VS_QUAD, FS_QUAD); Pb = program(VS_QUAD, FS_BEAM); Pm = program(VS_MOTE, FS_MOTE);
+  const f = 0.05;   // feather, screen-width units
+  for (const pr of [Pq, Pb, Pm]) { gl.useProgram(pr.p); gl.uniform2f(pr.u.uRes, W, H); }
+  for (const pr of [Pb, Pm]) { gl.useProgram(pr.p); gl.uniform1f(pr.u.uAsp, H / W); gl.uniform3fv(pr.u.uE, E); gl.uniform3f(pr.u.uG, P[0][1], H / W, f); }
+  gl.useProgram(Pm.p); gl.uniform2fv(Pm.u.uQ, BEAM.flat()); gl.uniform1f(Pm.u.uSc, W / 1280);
+  gl.useProgram(Pb.p); gl.uniform1i(Pb.u.uN, 1);
+  const xs = P.map(p => p[0]), ys = P.map(p => p[1]);   // beam pass only covers the shaft's bounding box (+ feather)
+  const px = v => v * W;
+  beamBox = [Math.max(0, Math.floor(px(Math.min(...xs) - 2 * f))), Math.max(0, Math.floor(px(Math.min(...ys) - 2 * f))),
+             Math.min(W, Math.ceil(px(Math.max(...xs) + 2 * f))), Math.min(H, Math.ceil(px(Math.max(...ys) + 2 * f)))];
+  gl.viewport(0, 0, W, H); gl.bindVertexArray(gl.createVertexArray()); gl.enable(gl.SCISSOR_TEST);
+  // tileable 3-octave value noise (the beam's dust density), 256^2 R8
+  const N = 256, a = new Uint8Array(N * N), oct = [[8, .5], [16, .3], [32, .2]].map(([n, w]) => ({n, w, v: Float32Array.from({length: n * n}, Math.random)}));
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    let s = 0;
+    for (const {n, w, v} of oct) {
+      const fx = x * n / N, fy = y * n / N, ix = Math.floor(fx), iy = Math.floor(fy), u = fx - ix, t = fy - iy, su = u * u * (3 - 2 * u), st = t * t * (3 - 2 * t);
+      const q = (i, j) => v[(j % n) * n + (i % n)];
+      s += w * ((q(ix, iy) * (1 - su) + q(ix + 1, iy) * su) * (1 - st) + (q(ix, iy + 1) * (1 - su) + q(ix + 1, iy + 1) * su) * st);
+    }
+    const k = Math.min(1, Math.max(0, (s - 0.25) / 0.5)); a[y * N + x] = 255 * k * k * (3 - 2 * k);
+  }
+  gl.activeTexture(gl.TEXTURE1); noiseTex = texture(a, false, gl.REPEAT, [gl.R8, gl.RED, gl.UNSIGNED_BYTE], N, N); gl.activeTexture(gl.TEXTURE0);
+  // static lens grime, made once
+  const c = new OffscreenCanvas(W, H), g = c.getContext("2d");
+  for (let i = 0; i < 60; i++) {
+    const x = Math.random() * W, y = Math.random() * H, r = 6 + Math.random() ** 2 * 40, al = 0.015 + Math.random() * 0.04;
+    const gr = g.createRadialGradient(x, y, r * 0.6, x, y, r);
+    gr.addColorStop(0, `rgba(255,240,220,${al})`); gr.addColorStop(0.9, `rgba(255,240,220,${al * 1.6})`); gr.addColorStop(1, "rgba(255,240,220,0)");
+    g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r);
+  }
+  lensTex = texture(c, true);
+}
+let beamBox;
+
+// ---- Drawing
+const TIERS = {low: {n: 300, bokeh: 0}, medium: {n: 600, bokeh: 1}, high: {n: 900, bokeh: 1}};
+const BLEND = {opaque: null, over: [gl.ONE, gl.ONE_MINUS_SRC_ALPHA], screen: [gl.ONE, gl.ONE_MINUS_SRC_COLOR], add: [gl.ONE, gl.ONE]};
+function blend(m) { if (BLEND[m]) { gl.enable(gl.BLEND); gl.blendFunc(...BLEND[m]); } else gl.disable(gl.BLEND); }
+function quad(tex, r, uv, mode) {   // r, uv: [x0, y0, x1, y1]; uv in texture fractions, y down (nothing is flipped)
+  gl.useProgram(Pq.p); gl.bindTexture(gl.TEXTURE_2D, tex); blend(mode);
+  gl.uniform4fv(Pq.u.uR, r); gl.uniform4fv(Pq.u.uUV, uv); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+const frac = (r) => [r[0] / W, r[1] / H, r[2] / W, r[3] / H];
+function sprite(layer, i) {
+  const f = L[layer], c = i % f.cols, rw = Math.floor(i / f.cols);
+  quad(f.tex, M.layers[layer].box, [c * f.w / f.tw, rw * f.h / f.th, (c + 1) * f.w / f.tw, (rw + 1) * f.h / f.th], "over");
+}
+const hit = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+function pass(rect, idx, fx, t) {   // draw everything inside rect (scissored); fx: beam + motes
+  gl.scissor(rect[0], H - rect[3], rect[2] - rect[0], rect[3] - rect[1]);
+  quad(baseTex, rect, frac(rect), "opaque");
+  if (fx.beam && hit(rect, beamBox)) beam(rect, t);
+  for (const k in idx) if (hit(rect, M.layers[k].box)) sprite(k, idx[k]);
+  if (fx.dust) { gl.useProgram(Pm.p); blend("add"); gl.uniform1f(Pm.u.uT, t); gl.uniform1f(Pm.u.uBokeh, TIERS[tier].bokeh);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, TIERS[tier].n); }
+  if (fx.lens) quad(lensTex, rect, frac(rect), "screen");
+}
+// Beam: soft and low-frequency, so shade it into a small target (tier sets its width) and upscale it with screen blending.
+const BEAM_W = {low: 160, medium: 320, high: 640}; let rt = null;
+function beam(rect, t) {
+  const bw = Math.min(W, BEAM_W[tier]), bh = Math.ceil(bw * H / W), s = bw / W;
+  if (!rt || rt.bw !== bw) {
+    if (rt) { gl.deleteTexture(rt.tex); gl.deleteFramebuffer(rt.fb); }
+    const tex = texture(null, false, gl.CLAMP_TO_EDGE, [gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE], bw, bh), fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    assert(gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE, "beam target"); rt = {tex, fb, bw};
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fb); gl.viewport(0, 0, bw, bh); gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.useProgram(Pb.p); blend("opaque"); gl.uniform2f(Pb.u.uRes, bw, bh); gl.uniform1f(Pb.u.uT, t);
+  gl.uniform4fv(Pb.u.uR, beamBox.map(v => v * s)); gl.uniform4fv(Pb.u.uUV, [0, 0, 1, 1]); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.enable(gl.SCISSOR_TEST);
+  quad(rt.tex, beamBox, frac(beamBox), "screen");
+}
+function pick(layer, deg) {   // nearest pre-rendered angle
+  const a = M.layers[layer].angles; let best = 0, bd = 1e9;
+  for (let i = 0; i < a.length; i++) { const d = Math.abs(((deg - a[i]) % 360 + 540) % 360 - 180); if (d < bd) { bd = d; best = i; } }
+  return best;
+}
+
+// GPU time via EXT_disjoint_timer_query_webgl2 when the browser offers it
+const tq = gl.getExtension("EXT_disjoint_timer_query_webgl2"), qs = []; let qNow = null, gpuMs = null;
+const qBegin = () => { if (tq) { qNow = gl.createQuery(); gl.beginQuery(tq.TIME_ELAPSED_EXT, qNow); } };
+const qEnd = () => { if (tq) { gl.endQuery(tq.TIME_ELAPSED_EXT); qs.push(qNow); } };
+function qPoll() {
+  while (qs.length && gl.getQueryParameter(qs[0], gl.QUERY_RESULT_AVAILABLE)) {
+    const q = qs.shift(), ms = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6;
+    if (!gl.getParameter(tq.GPU_DISJOINT_EXT)) gpuMs = gpuMs === null ? ms : 0.9 * gpuMs + 0.1 * ms;
+    gl.deleteQuery(q);
+  }
+  assert(qs.length < 50, "timer queries not resolving");
+}
+
+let animating = false, lastSig = "", drawn = {}, t0 = performance.now(), tier = "medium";
+function draw(now) {   // returns true if anything was drawn
+  const fast = $("fast").checked, d = new Date(fast ? Date.now() + (now - t0) * 59 : Date.now());
+  const s = d.getSeconds() + (fast ? d.getMilliseconds() / 1000 : 0), m = d.getMinutes() + s / 60, h = d.getHours() % 12 + m / 60;
+  const idx = {pendulum: pick("pendulum", $("pend").checked ? M.amp * Math.sin(now / 1000 * Math.PI) : 0), hour: pick("hour", h * 30), minute: pick("minute", m * 6)};
+  if ($("secs").checked) idx.second = pick("second", Math.floor(s) * 6);
+  const fx = {beam: $("shaft").checked, dust: $("dust").checked, lens: $("lens").checked}, anim = fx.beam || fx.dust;
+  const sig = [...Object.keys(idx), fx.beam, fx.dust, fx.lens ].join();
+  animating = anim; const whole = anim || sig !== lastSig, t = now / 1000;
+  const rects = whole ? [[0, 0, W, H]] : Object.keys(idx).filter(k => idx[k] !== drawn[k]).map(k => M.layers[k].box);   // basic: only boxes whose sprite changed
+  lastSig = sig; drawn = idx;
+  if (!rects.length) return false;
+  qBegin(); for (const r of rects) pass(r, idx, fx, t); qEnd();
+  return true;
+}
+
+// ---- Auto quality. cost = GPU ms when the timer extension exists, else CPU submit ms. The rAF-delta EMA is the safety net:
+// if drawn frames arrive later than the cap/refresh allows, step down regardless of the cost estimate.
+const ema = (a, x, k = 0.1) => a === null ? x : (1 - k) * a + k * x;
+let cpuMs = null, rafDt = null, drawDt = null, dispDt = 1e9, lastRaf = 0, lastDrawn = 0, holdUp = 0, lastDraw = 0, frames = 0, lastStat = 0, lastSec = -1;
+const cost = () => gpuMs ?? cpuMs ?? 1;
+function choose(now) {
+  const want = $("tier").value, head = 1000 / cost(), target = Math.max(1000 / +$("cap").value, dispDt), late = animating && drawDt !== null && drawDt > 1.3 * target;
+  const order = ["low", "medium", "high"]; let t = want;
+  if (want === "auto") {
+    const i = order.indexOf(tier);
+    t = late ? order[Math.max(0, i - 1)] : head < (i === 2 ? 350 : 90) ? order[Math.max(0, i - 1)] : (head > (i === 0 ? 160 : 500) && now > holdUp) ? order[Math.min(2, i + 1)] : tier;
+    if (t !== tier && order.indexOf(t) < i) holdUp = now + 10000;
+  }
+  if (t !== tier) { tier = t; lastSig = ""; }
+}
+function loop(now) {
+  requestAnimationFrame(loop);
+  if (lastRaf) { rafDt = ema(rafDt, now - lastRaf, 0.05); if (frames > 30) dispDt = Math.min(dispDt * 1.0005, rafDt); } lastRaf = now;
+  if (tq) qPoll();
+  const busy = $("pend").checked || $("dust").checked || $("shaft").checked || $("fast").checked, sec = Math.floor(Date.now() / 1000);
+  if (busy ? now - lastDraw < 1000 / +$("cap").value - 1 : sec === lastSec) return;   // cap on rAF time
+  lastDraw = now; lastSec = sec;
+  const a = performance.now();
+  if (draw(now)) { cpuMs = ema(cpuMs, performance.now() - a); drawDt = lastDrawn && now - lastDrawn < 500 ? ema(drawDt, now - lastDrawn) : drawDt; lastDrawn = now; frames++; }
+  if (now - lastStat > 1000) {
+    choose(now);
+    $("stat").textContent = `${frames} fps · ${cost().toFixed(2)} ms/frame (${gpuMs !== null ? "gpu" : "cpu submit"}) · rAF Δ ${(rafDt ?? 0).toFixed(1)} ms · draw Δ ${(drawDt ?? 0).toFixed(1)} ms · busy ${Math.round(frames * cost())} ms/s · ${tier}`;
+    frames = 0; lastStat = now;
+  }
+}
+(async () => {
+  M = await (await fetch("sprites/meta.json")).json();
+  W = M.W; H = M.H; C.width = W; C.height = H; if (M.beam) BEAM = M.beam;
+  assert(W > 0 && H > 0 && BEAM.length >= 3, "meta");
+  assert(W <= gl.getParameter(gl.MAX_TEXTURE_SIZE), "base wider than MAX_TEXTURE_SIZE");
+  const base = await load("sprites/base.jpg"); assert(base.width === W, "base size");
+  baseTex = texture(base, false);
+  for (const k of Object.keys(M.layers)) {   // strip -> grid atlas (a 60-frame strip can exceed MAX_TEXTURE_SIZE)
+    const strip = await load(`sprites/${k}.png`), n = M.layers[k].angles.length, w = strip.width / n, h = strip.height;
+    assert(Number.isInteger(w), "strip width " + k);
+    const cols = Math.min(n, Math.floor(4096 / w)), rows = Math.ceil(n / cols), tw = cols * w, th = rows * h;
+    assert(cols > 0 && th <= gl.getParameter(gl.MAX_TEXTURE_SIZE), "atlas too big " + k);
+    const c = new OffscreenCanvas(tw, th), g = c.getContext("2d");
+    for (let i = 0; i < n; i++) g.drawImage(strip, i * w, 0, w, h, (i % cols) * w, Math.floor(i / cols) * h, w, h);
+    L[k] = {tex: texture(c, true), cols, w, h, tw, th};
+  }
+  setup();
+  $("tier").onchange = () => choose(performance.now());
+  for (const id of ["dust", "shaft", "lens", "secs"]) $(id).addEventListener("change", () => { lastSig = ""; });
+  $("mode").onchange = () => { const d = $("mode").value === "desk";   // basic: almost static, lowest power
+    for (const id of ["dust", "shaft"]) $(id).checked = d; lastSig = ""; $("cap").value = d ? "60" : "30"; $("tier").value = d ? "auto" : "low"; choose(performance.now()); };
+  requestAnimationFrame(loop);
+})();
+</script></body></html>
