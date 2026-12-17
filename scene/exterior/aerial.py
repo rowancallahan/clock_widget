@@ -163,7 +163,7 @@ def strip_hazify(m):
 def exterior_materials(B, room):
     """Materials on anything (objects and geometry-node / collection instances) reaching outside the window wall."""
     inv = np.array(room.matrix_world.inverted())
-    x_out = -(B.RX / 2 + B.WALL_T) - 0.05
+    x_out = -(B.RX / 2 + B.WALL_T) - 1.0   # objects within 1 m outside the wall (sill pots, thermometer, rods) get no visible haze: count them as interior
     ext, inn, cache = set(), set(), {}
     dg = bpy.context.evaluated_depsgraph_get()
     for ins in dg.object_instances:
