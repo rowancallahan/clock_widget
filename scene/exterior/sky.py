@@ -26,6 +26,7 @@ SKY_MODE = os.environ.get("SKY_MODE", "proc")        # "proc" (Nishita + procedu
 assert SKY_MODE in ("hdri", "proc"), SKY_MODE
 HDRI = {"sunset": ("kloppenheim_06", 0, 0), "day": ("cloud_layers", 20, 8192)}   # name, final-res label (k), width; preview uses 8k
 HERE = os.path.dirname(os.path.abspath(__file__))
+CLOUDS = os.environ.get("SKY_CLOUDS", "0") == "1"   # procedural world-shader clouds: off, the cloud agents own the clouds (blotchy noise otherwise)
 SKY = {}     # interface for other ext modules (clouds, alps), filled by build_sky: sun_dir, sun_color, horizon_rgb, sky_world, mode
 SUN_R = math.radians(0.2665)      # solar angular radius
 SIGMA0 = 8.5e-5
@@ -188,8 +189,8 @@ def _world(B, el, az):
     r = N.math("DIVIDE", ang, SUN_R)
     mu = N.math("SQRT", N.math("MAXIMUM", N.math("SUBTRACT", 1.0, N.math("MULTIPLY", r, r)), 0.0))
     edge = N.ramp(r, 1.12, 0.92)                                    # soft anti-aliased limb
-    sun_c = _lerp((1.0, 0.20, 0.015), (1.0, 0.85, 0.65), k ** 2)           # deep orange-gold low, pale gold high
-    S = 1.0 - 0.1 * k
+    sun_c = _lerp((1.0, 0.78, 0.50), (1.0, 0.95, 0.85), k)           # deep orange-gold low, pale gold high
+    S = 60.0
     limb = []
     for u in (0.50, 0.72, 0.95):                                    # R,G,B limb darkening (blue falls off fastest)
         limb.append(N.math("SUBTRACT", 1.0, N.math("MULTIPLY", N.math("SUBTRACT", 1.0, mu), u)))
@@ -201,8 +202,8 @@ def _world(B, el, az):
     disc = disc.outputs[0]
     # bloom: aerosol forward-scatter halo (tight) + broad warm glow
     ad = N.math("DIVIDE", ang, math.radians(2.2))
-    halo = N.math("DIVIDE", 0.30 * (0.4 + 0.6 * low), N.math("POWER", N.math("ADD", 1.0, N.math("MULTIPLY", ad, ad)), 1.5))
-    glow = N.math("MULTIPLY", N.math("EXPONENT", N.math("MULTIPLY", N.math("DIVIDE", ang, math.radians(20.0)), -1.0)), 0.07 * (0.4 + 0.6 * low))
+    halo = N.math("DIVIDE", 1.2 * (0.4 + 0.6 * low), N.math("POWER", N.math("ADD", 1.0, N.math("MULTIPLY", ad, ad)), 1.5))
+    glow = N.math("MULTIPLY", N.math("EXPONENT", N.math("MULTIPLY", N.math("DIVIDE", ang, math.radians(20.0)), -1.0)), 0.30 * (0.4 + 0.6 * low))
     bloom_c = _lerp((1.0, 0.38, 0.09), (1.0, 0.85, 0.65), k)
     bloom = N.vmath("SCALE", bloom_c); nt.links.new(N.math("ADD", halo, glow), bloom.inputs["Scale"])
     sun_add = N.vmath("ADD", disc, bloom.outputs[0]).outputs[0]
@@ -243,7 +244,7 @@ def _world(B, el, az):
     clear = N.ramp(ang, math.radians(8.0), math.radians(22.0))
     cl_a = N.math("MULTIPLY", N.math("MULTIPLY", cl_a, clear), N.ramp(z, 0.035, 0.20, 0.0, 1.0))
     cl_a = N.math("MULTIPLY", cl_a, above)
-    if hdri:
+    if hdri or not CLOUDS:
         cl_a = N.math("MULTIPLY", cl_a, 0.0)                 # the photo already has clouds; the procedural ones are off
     # lit from below: warm where it faces the sun, thick cores shade towards grey-violet, thin edges glow
     lit_c = _lerp((1.0, 0.42, 0.24), (1.0, 0.97, 0.92), 1 - low)
@@ -397,19 +398,31 @@ def _golden_sun(B, room, el, az):
     low elevation: airmass ~9 -> T = 0.16/0.06/0.012 in R/G/B), linked so each sun only lights its own side."""
     old = bpy.data.objects["Sun"]
     ext = _exterior(B, room)
-    ce, ci = bpy.data.collections.new("ExtLit"), bpy.data.collections.new("IntLit")
+    ce, ci, ch = (bpy.data.collections.new(n) for n in ("ExtLit", "IntLit", "HazeLit"))
     ext_set = set(ext)
     for o in bpy.data.objects:
         if o.type == "LIGHT":
             continue
-        (ce if o in ext_set else ci).objects.link(o)
+        (ce if o in ext_set else (ch if o.name.startswith("SkyHaze") else ci)).objects.link(o)
     low = 1.0 - _ss((el + 2) / 22.0)
     ld = bpy.data.lights.new("SunExt", "SUN"); ld.angle = math.radians(0.53)
-    ld.energy = (6.0 + 14.0 * low) * float(os.environ.get("SUN_EXT", 2.5)) if el > 0 else 0.0
-    ld.color = _lerp((1.0, 0.36, 0.08), (1.0, 0.95, 0.88), 1 - low)
+    ld.energy = (6.0 + 14.0 * low) * float(os.environ.get("SUN_EXT", 2.6)) if el > 0 else 0.0
+    ld.color = _lerp((1.0, 0.44, 0.11), (1.0, 0.95, 0.88), 1 - low)   # ~2500 K
     so = bpy.data.objects.new("SunExt", ld); bpy.context.scene.collection.objects.link(so)
     so.rotation_euler = old.rotation_euler
     so.light_linking.receiver_collection = ce
+    # blue-violet shade: a soft sky-blue fill that lights only the exterior
+    fl = bpy.data.lights.new("SkyFillExt", "SUN"); fl.angle = math.radians(70); fl.energy = 1.6 * (0.5 + 0.5 * low) if el > 0 else 0.0
+    fl.color = (0.42, 0.55, 1.0)
+    fo = bpy.data.objects.new("SkyFillExt", fl); bpy.context.scene.collection.objects.link(fo)
+    fo.rotation_euler = (math.radians(15), 0, 0)
+    fo.light_linking.receiver_collection = ce
+    # fog gets its own copy of the old sun whose shadows are not blocked by anything: no hill/tree streaks in the haze
+    fg = bpy.data.lights.new("SunFog", "SUN"); fg.angle = old.data.angle; fg.energy = old.data.energy; fg.color = old.data.color
+    go = bpy.data.objects.new("SunFog", fg); bpy.context.scene.collection.objects.link(go)
+    go.rotation_euler = old.rotation_euler
+    go.light_linking.receiver_collection = ch
+    go.light_linking.blocker_collection = bpy.data.collections.new("NoBlockers")
     old.light_linking.receiver_collection = ci
     SKY["ext_sun"] = so.name
     return len(ext)
