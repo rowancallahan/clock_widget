@@ -18,98 +18,130 @@ def _n(nt, typ, **kw):
     return n
 
 
-def wood_mats(name, tint, tile=0.5, coat=0.85, bare=(1.0, 0.8, 0.62), grain_gain=0.4):
-    """(side_grain, end_grain) materials. Poly Haven black_walnut_veneer_01 (CC0) tinted to walnut/chestnut, a varnish coat that wears
-    through on arrises and where "wear" is painted, anisotropic streaks along U, rare pits."""
+class G:
+    """Tiny node-graph helper: G(nt).n(type, {input: value|socket}, **props), math/mix shortcuts. Sockets link, numbers set."""
+    def __init__(s, nt):
+        s.nt = nt
+
+    def n(s, typ, ins=None, **props):
+        nd = s.nt.nodes.new(typ)
+        for k, v in props.items():
+            setattr(nd, k, v)
+        for k, v in (ins or {}).items():
+            if hasattr(v, "node"):
+                s.nt.links.new(v, nd.inputs[k])
+            else:
+                nd.inputs[k].default_value = v
+        return nd
+
+    def m(s, op, a, b=0.0, c=0.0, clamp=False):
+        return s.n("ShaderNodeMath", {0: a, 1: b, 2: c}, operation=op, use_clamp=clamp).outputs[0]
+
+    def rng(s, v, a, b, c=0.0, d=1.0):
+        return s.n("ShaderNodeMapRange", {"Value": v, 1: a, 2: b, 3: c, 4: d}, clamp=True).outputs[0]
+
+    def mul(s, col, f):   # colour * factor (factor socket/number or colour tuple); numbers via Vector Math (a colour socket default clamps to 1)
+        if isinstance(f, (int, float)):
+            return s.n("ShaderNodeVectorMath", {0: col, "Scale": f}, operation="SCALE").outputs[0]
+        return s.n("ShaderNodeMix", {0: 1.0, 6: col, 7: (f if hasattr(f, "node") or isinstance(f, tuple) else (f, f, f, 1))}, data_type="RGBA", blend_type="MULTIPLY").outputs[2]
+
+    def mix(s, fac, a, b):
+        return s.n("ShaderNodeMix", {0: fac, 6: a, 7: b}, data_type="RGBA").outputs[2]
+
+    def attr(s, name):
+        return s.n("ShaderNodeAttribute", attribute_name=name, attribute_type="GEOMETRY").outputs["Fac"]
+
+    def link(s, a, b):
+        s.nt.links.new(a, b)
+
+
+def _texlab():
+    import sys, os
+    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "texlab")
+    if p not in sys.path:
+        sys.path.insert(0, p)
+    import nodes
+    return nodes
+
+
+def wood_mats(name, tint, tile=0.5, coat=0.0, bare=(1.0, 0.8, 0.62), grain_gain=0.4, top=False):
+    """(side_grain, end_grain) materials: matte waxed wood. Poly Haven black_walnut_veneer_01 (CC0) tinted, re-seeded per object
+    (Object Info Random: UV offset, grain scale, 4D streak noise, hue/value), TL_WoodPores darkening the pores, AO-darkened
+    corners, lighter rubbed arrises ("edge"), lighter polished "wear" zones (faint coat there only when coat > 0), darker oily
+    "grime" zones. Roughness stays in 0.42..0.72. top=True adds water rings and scratches that raise roughness (desk top)."""
+    TL = _texlab()
     maps = B.fetch.fetch_texture("black_walnut_veneer_01", B.A["quality"])
     m = bpy.data.materials.new(name); m.use_nodes = True
-    nt = m.node_tree; N = nt.nodes; L = nt.links.new
-    bs = N["Principled BSDF"]
-    uv = _n(nt, "ShaderNodeUVMap", uv_map="UV")
-    mp = _n(nt, "ShaderNodeMapping"); mp.inputs["Scale"].default_value = (1 / tile, 1 / tile, 1)
-    L(uv.outputs[0], mp.inputs["Vector"])
-    d = B.img_node(nt, maps["Diffuse"]); r = B.img_node(nt, maps["Rough"], True); nm = B.img_node(nt, maps["nor_gl"], True)
-    for t in (d, r, nm):
-        t.projection = "FLAT"; L(mp.outputs[0], t.inputs["Vector"])
-    # fine streaks along the grain (U) and a slow colour drift (heart/sap wood)
-    ms = _n(nt, "ShaderNodeMapping"); ms.inputs["Scale"].default_value = (6.0, 220.0, 1.0)
-    L(uv.outputs[0], ms.inputs["Vector"])
-    st = _n(nt, "ShaderNodeTexNoise"); st.inputs["Scale"].default_value = 1.0; st.inputs["Detail"].default_value = 5.0; st.inputs["Roughness"].default_value = 0.6
-    L(ms.outputs[0], st.inputs["Vector"])
-    md = _n(nt, "ShaderNodeMapping"); md.inputs["Scale"].default_value = (1.2, 7.0, 1.0)
-    L(uv.outputs[0], md.inputs["Vector"])
-    dr = _n(nt, "ShaderNodeTexNoise"); dr.inputs["Scale"].default_value = 1.0; dr.inputs["Detail"].default_value = 2.0
-    L(md.outputs[0], dr.inputs["Vector"])
-    # colour = diffuse * tint * (1 + gain*(streak-.5)) * lerp(0.8, 1.15, drift)
-    tn = _n(nt, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY"); tn.inputs[0].default_value = 1; tn.inputs[7].default_value = (*tint, 1)
-    gm = _n(nt, "ShaderNodeGamma"); gm.inputs["Gamma"].default_value = 1.5; L(d.outputs["Color"], gm.inputs["Color"])
-    L(gm.outputs[0], tn.inputs[6])
-    sg = _n(nt, "ShaderNodeMath", operation="MULTIPLY_ADD"); sg.inputs[1].default_value = grain_gain * 2; sg.inputs[2].default_value = 1 - grain_gain
-    L(st.outputs["Fac"], sg.inputs[0])
-    dg = _n(nt, "ShaderNodeMath", operation="MULTIPLY_ADD"); dg.inputs[1].default_value = 0.7; dg.inputs[2].default_value = 0.7
-    L(dr.outputs["Fac"], dg.inputs[0])
-    mx1 = _n(nt, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY"); mx1.inputs[0].default_value = 1
-    L(tn.outputs[2], mx1.inputs[6]); L(sg.outputs[0], mx1.inputs[7])
-    mx2 = _n(nt, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY"); mx2.inputs[0].default_value = 1
-    L(mx1.outputs[2], mx2.inputs[6]); L(dg.outputs[0], mx2.inputs[7])
-    # wear mask = clamp(edge * patchy + wear)
-    ed = _n(nt, "ShaderNodeAttribute", attribute_name="edge", attribute_type="GEOMETRY")
-    we = _n(nt, "ShaderNodeAttribute", attribute_name="wear", attribute_type="GEOMETRY")
-    mw = _n(nt, "ShaderNodeMapping"); mw.inputs["Scale"].default_value = (60.0, 60.0, 1.0)
-    L(uv.outputs[0], mw.inputs["Vector"])
-    pn = _n(nt, "ShaderNodeTexNoise"); pn.inputs["Scale"].default_value = 1.0; pn.inputs["Detail"].default_value = 4.0
-    L(mw.outputs[0], pn.inputs["Vector"])
-    pr = _n(nt, "ShaderNodeMath", operation="MULTIPLY_ADD"); pr.inputs[1].default_value = 2.0; pr.inputs[2].default_value = -0.35
-    L(pn.outputs["Fac"], pr.inputs[0])
-    em = _n(nt, "ShaderNodeMath", operation="MULTIPLY"); L(ed.outputs["Fac"], em.inputs[0]); L(pr.outputs[0], em.inputs[1])
-    ws = _n(nt, "ShaderNodeMath", operation="ADD", use_clamp=True); L(em.outputs[0], ws.inputs[0]); L(we.outputs["Fac"], ws.inputs[1])
-    W = ws.outputs[0]
-    # worn colour: bare, greyed wood
-    wc = _n(nt, "ShaderNodeMix", data_type="RGBA", blend_type="MIX"); L(W, wc.inputs[0]); L(mx2.outputs[2], wc.inputs[6])
-    bw = _n(nt, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY"); bw.inputs[0].default_value = 1; bw.inputs[7].default_value = (*bare, 1)
-    L(d.outputs["Color"], bw.inputs[6]); L(bw.outputs[2], wc.inputs[7])
-    L(wc.outputs[2], bs.inputs["Base Color"])
-    # roughness: texture under the finish; worn areas matte
-    rr = _n(nt, "ShaderNodeMapRange"); rr.inputs["From Min"].default_value = 0; rr.inputs["From Max"].default_value = 1
-    rr.inputs["To Min"].default_value = 0.35; rr.inputs["To Max"].default_value = 0.75
-    L(r.outputs["Color"], rr.inputs["Value"])
-    rw = _n(nt, "ShaderNodeMath", operation="MULTIPLY_ADD"); rw.inputs[1].default_value = 0.3; L(W, rw.inputs[0]); L(rr.outputs[0], rw.inputs[2])
-    L(rw.outputs[0], bs.inputs["Roughness"])
-    # varnish coat: weight fades with wear and with a patchy mask; coat roughness rises with wear
-    cw = _n(nt, "ShaderNodeMath", operation="MULTIPLY_ADD", use_clamp=True); cw.inputs[1].default_value = -0.35; cw.inputs[2].default_value = 1.0
-    L(pn.outputs["Fac"], cw.inputs[0])
-    cw2 = _n(nt, "ShaderNodeMath", operation="MULTIPLY"); cw2.inputs[1].default_value = coat; L(cw.outputs[0], cw2.inputs[0])
-    iw = _n(nt, "ShaderNodeMath", operation="SUBTRACT", use_clamp=True); iw.inputs[0].default_value = 1.0; L(W, iw.inputs[1])
-    cw3 = _n(nt, "ShaderNodeMath", operation="MULTIPLY"); L(cw2.outputs[0], cw3.inputs[0]); L(iw.outputs[0], cw3.inputs[1])
-    L(cw3.outputs[0], bs.inputs["Coat Weight"])
-    cr = _n(nt, "ShaderNodeMath", operation="MULTIPLY_ADD"); cr.inputs[1].default_value = 0.35; cr.inputs[2].default_value = 0.10; L(W, cr.inputs[0])
-    L(cr.outputs[0], bs.inputs["Coat Roughness"])
-    bs.inputs["Coat IOR"].default_value = 1.5
-    # normal: texture normal + bump from wear grain and rare pits
-    nmn = _n(nt, "ShaderNodeNormalMap"); nmn.inputs["Strength"].default_value = 0.6; L(nm.outputs["Color"], nmn.inputs["Color"])
-    pit = _n(nt, "ShaderNodeTexNoise"); pit.inputs["Scale"].default_value = 90.0; pit.inputs["Detail"].default_value = 2.0
-    L(uv.outputs[0], pit.inputs["Vector"])
-    pt = _n(nt, "ShaderNodeMapRange"); pt.inputs["From Min"].default_value = 0.66; pt.inputs["From Max"].default_value = 0.72
-    L(pit.outputs["Fac"], pt.inputs["Value"])
-    hh = _n(nt, "ShaderNodeMath", operation="SUBTRACT"); L(pn.outputs["Fac"], hh.inputs[0]); L(pt.outputs[0], hh.inputs[1])
-    bp = _n(nt, "ShaderNodeBump"); bp.inputs["Strength"].default_value = 0.25; bp.inputs["Distance"].default_value = 0.0008
-    L(hh.outputs[0], bp.inputs["Height"]); L(nmn.outputs["Normal"], bp.inputs["Normal"])
-    L(bp.outputs["Normal"], bs.inputs["Normal"])
-    # end grain: growth rings in the cross-section, darker, duller, finish soaked in
+    nt = m.node_tree; g = G(nt); bs = nt.nodes["Principled BSDF"]
+    uv = g.n("ShaderNodeUVMap", uv_map="UV").outputs[0]
+    r = g.n("ShaderNodeObjectInfo").outputs["Random"]
+    r2, r3 = g.m("FRACT", g.m("MULTIPLY", r, 7.13)), g.m("FRACT", g.m("MULTIPLY", r, 13.7))
+    uvr = g.n("ShaderNodeVectorMath", {0: uv, 1: g.n("ShaderNodeCombineXYZ", {0: g.m("MULTIPLY", r, 17.3), 1: g.m("MULTIPLY", r2, 9.1)}).outputs[0]}, operation="ADD").outputs[0]
+    sc = g.m("DIVIDE", g.m("MULTIPLY_ADD", r3, 0.3, 0.85), tile)
+    mp = g.n("ShaderNodeMapping", {"Vector": uvr, "Scale": g.n("ShaderNodeCombineXYZ", {0: sc, 1: sc, 2: 1.0}).outputs[0]}).outputs[0]
+    d = B.img_node(nt, maps["Diffuse"]); rt = B.img_node(nt, maps["Rough"], True); nm = B.img_node(nt, maps["nor_gl"], True)
+    for t in (d, rt, nm):
+        t.projection = "FLAT"; g.link(mp, t.inputs["Vector"])
+    W4 = g.m("MULTIPLY", r, 50.0)
+    st = g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeMapping", {"Vector": uv, "Scale": (6.0, 220.0, 1.0)}).outputs[0], "W": W4, "Scale": 1.0, "Detail": 5.0, "Roughness": 0.6}, noise_dimensions="4D").outputs["Fac"]
+    dr = g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeMapping", {"Vector": uv, "Scale": (1.2, 7.0, 1.0)}).outputs[0], "W": W4, "Scale": 1.0, "Detail": 2.0}, noise_dimensions="4D").outputs["Fac"]
+    col = g.mul(g.n("ShaderNodeGamma", {"Color": d.outputs["Color"], "Gamma": 1.5}).outputs[0], (*tint, 1))
+    col = g.mul(col, g.m("MULTIPLY_ADD", st, grain_gain * 2, 1 - grain_gain))
+    col = g.mul(col, g.m("MULTIPLY_ADD", dr, 0.6, 0.7))
+    col = g.mul(col, g.m("MULTIPLY_ADD", r2, 0.3, 0.85))                                    # board-to-board value
+    col = g.n("ShaderNodeHueSaturation", {"Color": col, "Hue": g.m("MULTIPLY_ADD", r3, 0.04, 0.48), "Saturation": g.m("MULTIPLY_ADD", r, 0.25, 0.85)}).outputs[0]
+    pores = TL.instance(nt, "TL_WoodPores", uv, Scale=700.0, Density=0.6, RingScale=45.0)
+    col = g.mul(col, pores.outputs["Color"])
+    ao = g.n("ShaderNodeAmbientOcclusion", {"Distance": 0.05}).outputs["AO"]
+    col = g.mul(col, g.rng(ao, 0.0, 1.0, 0.45, 1.0))                                        # darker in corners / under rails
+    patch = g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeMapping", {"Vector": uvr, "Scale": (60.0, 60.0, 1.0)}).outputs[0], "Scale": 1.0, "Detail": 4.0}).outputs["Fac"]
+    E = g.m("MULTIPLY", g.attr("edge"), g.m("MULTIPLY_ADD", patch, 2.0, -0.35), clamp=True)
+    Wr, Gr = g.attr("wear"), g.attr("grime")
+    light = g.mul(g.mul(d.outputs["Color"], (*bare, 1)), 0.85)
+    col = g.mix(g.m("MULTIPLY", E, 0.55), col, light)                                       # rubbed arrises: lighter, bare wood
+    col = g.mix(g.m("MULTIPLY", Wr, 0.3), col, g.mul(col, 1.35))                             # rubbed/polished zones a touch lighter
+    col = g.mul(col, g.m("MULTIPLY_ADD", Gr, -0.5, 1.0))                                    # hand/foot grime darker
+    rough = g.rng(rt.outputs["Color"], 0.0, 1.0, 0.52, 0.66)
+    rough = g.m("MULTIPLY_ADD", pores.outputs["Roughness"], 0.4, rough)
+    rough = g.m("MULTIPLY_ADD", Wr, -0.16, rough); rough = g.m("MULTIPLY_ADD", Gr, -0.1, rough); rough = g.m("MULTIPLY_ADD", E, -0.04, rough)
+    nrm = g.n("ShaderNodeNormalMap", {"Color": nm.outputs["Color"], "Strength": 0.45}).outputs[0]
+    nrm = g.n("ShaderNodeBump", {"Height": pores.outputs["Height"], "Strength": 0.15, "Distance": 0.0005, "Normal": nrm}).outputs[0]
+    if top:   # desk top: glass rings and scratches in Desk_Root-local coords (Object), all raise roughness
+        ob = g.n("ShaderNodeTexCoord").outputs["Object"]
+        wob = g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 90.0, "Detail": 2.0}).outputs["Fac"]
+        obxy = g.n("ShaderNodeVectorMath", {0: ob, 1: (1.0, 1.0, 0.0)}, operation="MULTIPLY").outputs[0]
+        ring = None
+        for cx, cy, rr, k in ((0.36, -0.13, 0.036, 1.0), (0.405, -0.075, 0.034, 0.8), (-0.47, 0.10, 0.041, 0.55), (0.12, 0.17, 0.030, 0.45)):
+            dd = g.n("ShaderNodeVectorMath", {0: obxy, 1: (cx, cy, 0.0)}, operation="DISTANCE").outputs["Value"]
+            dz = g.m("ADD", g.m("SUBTRACT", dd, rr), g.m("MULTIPLY_ADD", wob, 0.003, -0.0015))
+            band = g.m("MULTIPLY", g.m("MAXIMUM", g.rng(g.m("ABSOLUTE", dz), 0.0008, 0.0032, k, 0.0), g.m("MULTIPLY", g.rng(dz, -0.024, -0.004, 0.0, 0.35 * k), g.rng(dz, -0.002, -0.004))), g.rng(g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 25.0 + 7 * k, "Detail": 2.0}).outputs["Fac"], 0.3, 0.6, 0.25, 1.0))
+            ring = band if ring is None else g.m("MAXIMUM", ring, band)
+        sc1 = TL.instance(nt, "TL_MicroScratches", ob, Scale=450.0, Density=0.45, Width=0.05, Direction=(1.0, 0.25, 0.0), Spread=0.7, Strength=1.0)
+        sc2 = TL.instance(nt, "TL_MicroScratches", ob, Scale=110.0, Density=0.35, Width=0.025, Direction=(0.8, -0.6, 0.0), Spread=0.5, Strength=1.0)
+        scr = g.m("MAXIMUM", sc1.outputs["Mask"], sc2.outputs["Mask"])
+        col = g.mix(g.m("MULTIPLY", ring, 0.42), col, (0.50, 0.42, 0.33, 1))                  # whitish water rings under the wax
+        col = g.mix(g.m("MULTIPLY", scr, 0.35), col, light)
+        rough = g.m("MULTIPLY_ADD", ring, 0.3, rough); rough = g.m("MULTIPLY_ADD", scr, 0.25, rough)
+        nrm = g.n("ShaderNodeBump", {"Height": g.m("MINIMUM", sc1.outputs["Height"], sc2.outputs["Height"]), "Strength": 0.25, "Distance": 0.0003, "Normal": nrm}).outputs[0]
+    g.link(col, bs.inputs["Base Color"])
+    g.link(g.m("MINIMUM", g.m("MAXIMUM", rough, 0.42), 0.72), bs.inputs["Roughness"])
+    g.link(nrm, bs.inputs["Normal"])
+    if coat:
+        g.link(g.m("MULTIPLY", Wr, coat), bs.inputs["Coat Weight"]); bs.inputs["Coat Roughness"].default_value = 0.22
+    else:
+        bs.inputs["Coat Weight"].default_value = 0.0
+    # end grain: rings in the cross-section (re-seeded per object), darker, duller, no film
     e = bpy.data.materials.new(name + "_End"); e.use_nodes = True
-    et = e.node_tree; eb = et.nodes["Principled BSDF"]
-    eu = _n(et, "ShaderNodeUVMap", uv_map="UV")
-    ew = _n(et, "ShaderNodeTexWave", wave_type="RINGS", rings_direction="Z", wave_profile="SAW")
-    ew.inputs["Scale"].default_value = 90.0; ew.inputs["Distortion"].default_value = 6.0; ew.inputs["Detail"].default_value = 3.0
-    ew.inputs["Detail Scale"].default_value = 2.5
-    et.links.new(eu.outputs[0], ew.inputs["Vector"])
-    ec = _n(et, "ShaderNodeValToRGB")
+    et = e.node_tree; ge = G(et); eb = et.nodes["Principled BSDF"]
+    ev = ge.n("ShaderNodeVectorMath", {0: ge.n("ShaderNodeUVMap", uv_map="UV").outputs[0], 1: ge.m("MULTIPLY", ge.n("ShaderNodeObjectInfo").outputs["Random"], 3.1)}, operation="ADD").outputs[0]
+    ew = ge.n("ShaderNodeTexWave", {"Vector": ev, "Scale": 90.0, "Distortion": 6.0, "Detail": 3.0, "Detail Scale": 2.5}, wave_type="RINGS", rings_direction="Z", wave_profile="SAW").outputs["Fac"]
+    ec = ge.n("ShaderNodeValToRGB"); ge.link(ew, ec.inputs[0])
     ec.color_ramp.elements[0].color = (tint[0] * 0.20, tint[1] * 0.15, tint[2] * 0.13, 1)
     ec.color_ramp.elements[1].color = (tint[0] * 0.45, tint[1] * 0.34, tint[2] * 0.28, 1)
-    et.links.new(ew.outputs["Fac"], ec.inputs[0]); et.links.new(ec.outputs[0], eb.inputs["Base Color"])
-    eb.inputs["Roughness"].default_value = 0.72; eb.inputs["Coat Weight"].default_value = 0.15; eb.inputs["Coat Roughness"].default_value = 0.35
-    eb2 = _n(et, "ShaderNodeBump"); eb2.inputs["Strength"].default_value = 0.35; eb2.inputs["Distance"].default_value = 0.0006
-    et.links.new(ew.outputs["Fac"], eb2.inputs["Height"]); et.links.new(eb2.outputs["Normal"], eb.inputs["Normal"])
+    ecol = ge.mul(ec.outputs[0], ge.rng(ge.n("ShaderNodeAmbientOcclusion", {"Distance": 0.03}).outputs["AO"], 0.0, 1.0, 0.5, 1.0))
+    ge.link(ecol, eb.inputs["Base Color"])
+    eb.inputs["Roughness"].default_value = 0.7; eb.inputs["Coat Weight"].default_value = 0.0
+    ge.link(ge.n("ShaderNodeBump", {"Height": ew, "Strength": 0.35, "Distance": 0.0006}).outputs[0], eb.inputs["Normal"])
     m.diffuse_color = (*[c * 0.4 for c in tint], 1)
     return m, e
 
@@ -129,12 +161,14 @@ class Mesh:
             lp[self.uv].uv = (u + self.uvoff[0], v + self.uvoff[1])
         return f
 
-    def finish(self, name, parent, mats, edge_fn=None, wear_fn=None, deform=None, bevel=0.0015, seg=2, loc=(0, 0, 0), rot=(0, 0, 0), subsurf=0, flat=False):
+    def finish(self, name, parent, mats, edge_fn=None, wear_fn=None, deform=None, bevel=0.0015, seg=2, loc=(0, 0, 0), rot=(0, 0, 0), subsurf=0, flat=False, grime_fn=None):
         bm = self.bm
         bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        we = bm.verts.layers.float.new("wear"); ee = bm.verts.layers.float.new("edge")
+        we = bm.verts.layers.float.new("wear"); ee = bm.verts.layers.float.new("edge"); ge = bm.verts.layers.float.new("grime")
         for v in bm.verts:
+            if grime_fn:
+                v[ge] = grime_fn(v.co)
             if edge_fn:
                 v[ee] = edge_fn(v.co)
             if wear_fn:
@@ -163,7 +197,7 @@ def _coords(a, b, step, inset):
     return [a] + [a + inset + (L - 2 * inset) * i / n for i in range(n + 1)] + [b]
 
 
-def block(name, parent, lo, hi, grain, mats, step=0.03, uvoff=None, wear_fn=None, deform=None, bevel=0.0015, seg=2, loc=(0, 0, 0), rot=(0, 0, 0), rnd=None):
+def block(name, parent, lo, hi, grain, mats, step=0.03, uvoff=None, wear_fn=None, deform=None, bevel=0.0015, seg=2, loc=(0, 0, 0), rot=(0, 0, 0), rnd=None, grime_fn=None):
     """Axis-aligned board lo..hi (parent-local). grain = axis index 0/1/2 the grain runs along. Faces normal to it are end grain (slot 1)."""
     lo, hi = Vector(lo), Vector(hi)
     assert all(hi[i] > lo[i] for i in range(3)), (name, lo, hi)
@@ -192,7 +226,7 @@ def block(name, parent, lo, hi, grain, mats, step=0.03, uvoff=None, wear_fn=None
     def edge_fn(co):
         k = sum(1 for i in range(3) if abs(co[i] - lo[i]) < 1e-7 or abs(co[i] - hi[i]) < 1e-7)
         return 1.0 if k >= 2 else 0.0
-    return M.finish(name, parent, mats, edge_fn, wear_fn, deform, bevel, seg, loc, rot)
+    return M.finish(name, parent, mats, edge_fn, wear_fn, deform, bevel, seg, loc, rot, grime_fn=grime_fn)
 
 
 def _sharp(poly):
@@ -204,7 +238,7 @@ def _sharp(poly):
     return out
 
 
-def prism(name, parent, poly, axis, t0, t1, mats, step=0.03, wear_fn=None, deform=None, bevel=0.0008, seg=1, loc=(0, 0, 0), rot=(0, 0, 0), rnd=None, grain_end=True):
+def prism(name, parent, poly, axis, t0, t1, mats, step=0.03, wear_fn=None, deform=None, bevel=0.0008, seg=1, loc=(0, 0, 0), rot=(0, 0, 0), rnd=None, grain_end=True, grime_fn=None):
     """Extrude polygon `poly` [(p,q)...] (axes (axis+1, axis+2), CCW) from t0 to t1 along `axis`. Grain runs along the axis; caps are end grain."""
     a = axis; b, c = (a + 1) % 3, (a + 2) % 3
     uvoff = (rnd.random() * 3, rnd.random() * 3) if rnd else (0, 0)
@@ -229,7 +263,7 @@ def prism(name, parent, poly, axis, t0, t1, mats, step=0.03, wear_fn=None, defor
         M.face(pts[::-1] if flip else pts, 1, lambda co: (co[b], co[c]))
     pe = {(round(poly[i][0], 7), round(poly[i][1], 7)): sharp[i] for i in range(n)}
     edge_fn = lambda co: pe.get((round(co[b], 7), round(co[c], 7)), 0.0)
-    return M.finish(name, parent, mats, edge_fn, wear_fn, deform, bevel, seg, loc, rot)
+    return M.finish(name, parent, mats, edge_fn, wear_fn, deform, bevel, seg, loc, rot, grime_fn=grime_fn)
 
 
 def rect_poly(p0, p1, q0, q1):
@@ -241,7 +275,7 @@ def arc_pts(cx, cz, r, a0, a1, n):
     return [(cx + r * math.cos(math.radians(a0 + (a1 - a0) * i / n)), cz + r * math.sin(math.radians(a0 + (a1 - a0) * i / n))) for i in range(n + 1)]
 
 
-def lathe(name, parent, prof, mats, seg=28, wear_fn=None, deform=None, bevel=0, loc=(0, 0, 0), rot=(0, 0, 0), rnd=None, subsurf=0, cap_bottom=True, cap_top=True, grain_axis_z=True):
+def lathe(name, parent, prof, mats, seg=28, wear_fn=None, deform=None, bevel=0, loc=(0, 0, 0), rot=(0, 0, 0), rnd=None, subsurf=0, cap_bottom=True, cap_top=True, grain_axis_z=True, grime_fn=None):
     """Solid of revolution about local Z. prof = [(r, z)...] bottom to top (r >= 0). Grain runs along Z, caps are end grain."""
     uvoff = (rnd.random() * 3, rnd.random() * 3) if rnd else (0, 0)
     M = Mesh(uvoff)
@@ -272,7 +306,7 @@ def lathe(name, parent, prof, mats, seg=28, wear_fn=None, deform=None, bevel=0, 
         if i in (0, K - 1) or (e1.length > 0 and e2.length > 0 and e1.angle(e2) > math.radians(35)):
             sharp[round(prof[i][1], 7)] = 1.0
     edge_fn = lambda co: sharp.get(round(co[2], 7), 0.0)
-    return M.finish(name, parent, mats, edge_fn, wear_fn, deform, bevel, 1, loc, rot, subsurf)
+    return M.finish(name, parent, mats, edge_fn, wear_fn, deform, bevel, 1, loc, rot, subsurf, grime_fn=grime_fn)
 
 
 def offset_loop(pts, d):
@@ -348,3 +382,59 @@ def bake_join(name, parent, objs, mats):
     for o in objs:
         bpy.data.objects.remove(o, do_unlink=True)
     return B.new_obj(name, me, parent)
+
+
+def sweep(name, parent, tubes, mats, seg=16, loc=(0, 0, 0), rot=(0, 0, 0), smooth=True):
+    """Tubes along 3D polylines, built with numpy into one mesh. tubes: [dict(P=(K,3), R=(K,), up=(3,), fy=1 (cross-section squash
+    along the binormal, i.e. `up`), shape=f(theta (seg,), s (K,)) -> (K,seg) radius factor, attrs={name: f(verts (n,3)) -> (n,)},
+    side=slot, end=slot or None (no caps))]. UV "UV": U = arc length (grain/fibre direction), V = angle * mean radius (metres).
+    Point attributes edge/wear/grime (+ any in attrs) default 0."""
+    import numpy as np
+    V, F, UV, MI, AT = [], [], [], [], {}
+    nv = 0
+    th = np.linspace(0, 2 * np.pi, seg, endpoint=False)
+    for t in tubes:
+        P = np.asarray(t["P"], float); R = np.asarray(t["R"], float); K = len(P)
+        assert K >= 2 and R.shape == (K,) and (R > 0).all(), name
+        T = np.gradient(P, axis=0); T /= np.linalg.norm(T, axis=1)[:, None]
+        up = np.asarray(t.get("up", (0, 0, 1)), float)
+        N = np.zeros_like(P); n0 = np.cross(up, T[0])
+        if np.linalg.norm(n0) < 1e-6:
+            n0 = np.cross((1, 0, 0), T[0])
+        N[0] = n0 / np.linalg.norm(n0)
+        for i in range(1, K):   # parallel transport
+            n = N[i - 1] - T[i] * (N[i - 1] @ T[i]); N[i] = n / np.linalg.norm(n)
+        Bn = np.cross(T, N)
+        s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
+        rr = R[:, None] * (t["shape"](th, s) if "shape" in t else 1.0)
+        fy = t.get("fy", 1.0)
+        X = P[:, None, :] + rr[..., None] * (np.cos(th)[None, :, None] * N[:, None, :] + fy * np.sin(th)[None, :, None] * Bn[:, None, :])
+        X = X.reshape(-1, 3); V.append(X)
+        i, j = np.meshgrid(np.arange(K - 1), np.arange(seg), indexing="ij"); i, j = i.ravel(), j.ravel()
+        q = np.stack([i * seg + j, i * seg + (j + 1) % seg, (i + 1) * seg + (j + 1) % seg, (i + 1) * seg + j], 1) + nv
+        F += q.tolist()
+        R0 = R.mean()
+        u = np.stack([s[i], s[i], s[i + 1], s[i + 1]], 1)
+        v = np.stack([j, j + 1, j + 1, j], 1) * (2 * np.pi / seg) * R0
+        UV.append(np.stack([u, v], 2).reshape(-1, 2)); MI += [t.get("side", 0)] * len(q)
+        if t.get("end") is not None:
+            for k, rev in ((0, True), (K - 1, False)):
+                ring = [nv + k * seg + jj for jj in range(seg)]
+                F.append(ring[::-1] if rev else ring); MI.append(t["end"])
+                UV.append(X[[r - nv for r in (ring[::-1] if rev else ring)]][:, :2])
+        for a in set(["edge", "wear", "grime"]) | set(t.get("attrs", {})):
+            AT.setdefault(a, []).append(t["attrs"][a](X) if a in t.get("attrs", {}) else np.zeros(len(X)))
+        nv += len(X)
+    import numpy as np
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(np.concatenate(V).tolist(), [], F)
+    uvl = me.uv_layers.new(name="UV"); uvl.data.foreach_set("uv", np.concatenate(UV).ravel())
+    me.polygons.foreach_set("material_index", MI)
+    for a, arrs in AT.items():
+        me.attributes.new(a, "FLOAT", "POINT").data.foreach_set("value", np.concatenate(arrs).astype(np.float32))
+    if smooth:
+        me.shade_smooth()
+    for m in mats:
+        me.materials.append(m)
+    me.validate()
+    return B.new_obj(name, me, parent, loc, rot)

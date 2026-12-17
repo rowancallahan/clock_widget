@@ -7,7 +7,7 @@ import bpy, bmesh, math, os, random, sys, fnmatch
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import wood
+import wood, chair, cork
 from wood import block, prism, lathe, ring_moulding, rect_poly, jitter
 
 B = None
@@ -107,10 +107,10 @@ def build_desk(room, M, rnd):
     # top: three planks, grain along the length, front plank with a thumbnail edge
     pw = D / 3
     prof = [(-0.346, zb)] + [(-0.1167, zb), (-0.1167, ZT)] + [(x, z) for x, z in wood.arc_pts(-0.342, ZT - 0.008, 0.008, 90, 180, 5)] + [(-0.35, zb + 0.003)]
-    o = prism("Desk_Top0", root, [(p[0], p[1]) for p in prof], 0, -W / 2, W / 2, mats, step=0.006, wear_fn=wear_top, deform=deform, bevel=0.0012, rnd=rnd)
+    o = prism("Desk_Top0", root, [(p[0], p[1]) for p in prof], 0, -W / 2, W / 2, mats, step=0.006, wear_fn=wear_top, deform=deform, bevel=0.0018, seg=3, rnd=rnd)
     for i in (1, 2):
         y0 = -D / 2 + i * pw
-        block(f"Desk_Top{i}", root, (-W / 2, y0 + 0.0003, zb), (W / 2, y0 + pw - 0.0003, ZT), 0, mats, step=0.006, wear_fn=wear_top, deform=deform, bevel=0.0012, rnd=rnd)
+        block(f"Desk_Top{i}", root, (-W / 2, y0 + 0.0003, zb), (W / 2, y0 + pw - 0.0003, ZT), 0, mats, step=0.006, wear_fn=wear_top, deform=deform, bevel=0.0018, seg=3, rnd=rnd)
     # legs: turned shaft below a square pommel where the aprons are tenoned in
     LX, LY, LS = 0.6275, 0.2775, 0.055
     shaft = smooth_profile([(0.0155, 0.0, True), (0.0195, 0.006), (0.0225, 0.026), (0.0150, 0.046, True), (0.0150, 0.050), (0.0185, 0.20), (0.0225, 0.33, False), (0.0250, 0.35, True),
@@ -159,21 +159,6 @@ def build_desk(room, M, rnd):
                 peg("Desk_Peg", root, (sx * LX + sx * LS / 2, sy * LY + sy * 0.008, z), 0, sx, mats, rnd)
                 peg("Desk_Peg", root, (sx * LX + sx * 0.008, sy * LY + sy * LS / 2, z), 1, -sy * -1 if False else sy, mats, rnd)
     return root
-
-
-# ----------------------------------------------------------------------------- cork-board frame
-def build_frame(room, M, rnd):
-    wm, we = M["walnut"]
-    lo, hi = S["old_frame"]
-    yc, zc = (lo.y + hi.y) / 2, (lo.z + hi.z) / 2
-    hw, hh = 0.567, 0.417    # opening: the cork (1.14 x 0.84) is overlapped by 3 mm
-    loop = rect_poly(yc - hw, yc + hw, zc - hh, zc + hh)
-    prof = [(0.003, 0.0), (0.033, 0.0), (0.033, 0.012), (0.0325, 0.0145), (0.031, 0.019), (0.027, 0.0235), (0.022, 0.0275), (0.016, 0.0292), (0.010, 0.0300),
-            (0.006, 0.0290), (0.0035, 0.0272), (0.0, 0.0262), (0.0, 0.025), (0.003, 0.025)]
-    o = ring_moulding("BoardFrame_Moulding", room, loop, 0, lo.x, prof, [wm, we], rnd=rnd, bevel=0.0003,
-                      wear_fn=lambda p: 0.0)
-    # brass hanging plates top left/right (screws into the wall plaster)
-    return o
 
 
 # ----------------------------------------------------------------------------- bookcase
@@ -233,103 +218,77 @@ def build_bookcase(room, M, rnd):
             o.location.z -= S["sag"](o.location.y)
 
 
-# ----------------------------------------------------------------------------- chair
-def build_chair(room, M, rnd):
-    wm, we = M["chestnut"]
-    mats = [wm, we]
-    loc, rot = S["old_chair"]
-    root = B.new_obj("Chair_Root", None, room, loc, rot)
-    RAKE = math.radians(2.5); TR = math.tan(RAKE)
-    SX0, SX1, SH, ST = -0.1685, 0.200, 0.45, 0.035
-    zs = SH - ST
-    LEG = 0.032
-    FXc, FYc = SX1 - 0.025 - LEG / 2, 0.22 - 0.025 - LEG / 2      # front leg centres
-    RXc = -0.165
-    def seat_deform(p):     # saddle dish, deeper where you sit
-        t = (p.z - zs) / ST
-        return (0, 0, -0.006 * gauss(p.x, p.y, 0.02, 0.0, 0.11, 0.15) * t)
-    def seat_wear(p):
-        return min(1.0, 0.9 * gauss(p.x, p.y, 0.03, 0.0, 0.10, 0.13) * (p.z > SH - 0.004) + 0.5 * (p.x > SX1 - 0.012) * (p.z > SH - 0.006))
-    npl = 3; pd = (SX1 - SX0) / npl
-    for i in range(npl):
-        block(f"Chair_Seat{i}", root, (SX0 + i * pd + 0.0003, -0.22, zs), (SX0 + (i + 1) * pd - 0.0003, 0.22, SH), 1, mats, step=0.008, bevel=0.0035, seg=3, rnd=rnd,
-              deform=seat_deform, wear_fn=seat_wear)
-    # front legs: turned, square where the rails join
-    prof = smooth_profile([(0.0105, 0.0, True), (0.0135, 0.008), (0.0155, 0.030), (0.0110, 0.052, True), (0.0120, 0.06), (0.0140, 0.20), (0.0158, 0.33), (0.0165, 0.345, True),
-                           (0.0120, 0.352), (0.0160, 0.362, True), (0.0160, 0.372)], 4)
-    for k, (sy) in enumerate((-1, 1)):
-        lathe(f"Chair_LegF{k}", root, prof, mats, seg=24, bevel=0.0003, rnd=rnd, loc=(FXc, sy * FYc, 0.0))
-        jitter(block(f"Chair_LegFSq{k}", root, (FXc - LEG / 2, sy * FYc - LEG / 2, 0.372), (FXc + LEG / 2, sy * FYc + LEG / 2, zs - 0.0003), 2, mats, step=0.05, bevel=0.0012, rnd=rnd), rnd, 0.05, 0.3)
-    # rear posts: square, raked 2.5 deg, running from the floor to 0.95
-    for k, sy in enumerate((-1, 1)):
-        h = 0.95 / math.cos(RAKE)
-        p = block(f"Chair_Post{k}", root, (-LEG / 2, -LEG / 2, 0), (LEG / 2, LEG / 2, h), 2, mats, step=0.06, bevel=0.0015, seg=2, rnd=rnd, loc=(RXc, sy * FYc, 0),
-                  rot=(0, -RAKE, 0))
-        jitter(p, rnd, 0.05, 0.3, axes=(1, 0, 1))
-    def xr(z):   # rear-post centre x at height z
-        return RXc - z * TR
-    RT = 0.020
-    # seat rails (tenoned into the legs, pegged)
-    z0r, z1r = zs - 0.052, zs - 0.0003
-    block("Chair_RailF", root, (FXc + LEG / 2 - RT, -FYc - 0.02, z0r), (FXc + LEG / 2, FYc + 0.02, z1r), 1, mats, step=0.05, bevel=0.0012, rnd=rnd)
-    block("Chair_RailB", root, (xr(0.39) - RT / 2 - 0.004, -FYc - 0.02, z0r), (xr(0.39) + RT / 2 - 0.004, FYc + 0.02, z1r), 1, mats, step=0.05, bevel=0.0012, rnd=rnd)
-    for k, sy in enumerate((-1, 1)):
-        ya, yb = (sy * (FYc + LEG / 2) - (RT if sy > 0 else 0), sy * (FYc + LEG / 2) + (0 if sy > 0 else RT)) if False else (sy * (FYc - LEG / 2) + (0 if sy > 0 else 0), 0)
-        y_in, y_out = sy * (FYc + LEG / 2 - RT), sy * (FYc + LEG / 2)
-        block(f"Chair_RailS{k}", root, (xr(0.39) - 0.02, min(y_in, y_out), z0r), (FXc + 0.02, max(y_in, y_out), z1r), 0, mats, step=0.05, bevel=0.0012, rnd=rnd)
-    # round stretchers with turned ends
-    sprof = smooth_profile([(0.0085, 0.0, True), (0.0085, 0.02), (0.0100, 0.026), (0.0115, 0.04, True), (0.0105, 0.05), (0.0100, 0.07)], 3)
-    def rod_x(nm, x0, x1, y, z):
-        L = x1 - x0; half = L / 2
-        pr = [(r, zz) for r, zz in sprof] ; mid = [(sprof[-1][0], L / 2)]
-        full = pr + [(0.0100, half)] + [(r, L - zz) for r, zz in reversed(pr)]
-        return lathe(nm, root, full, mats, seg=18, bevel=0.0003, rnd=rnd, loc=(x0, y, z), rot=(0, math.radians(90), 0))
-    for k, sy in enumerate((-1, 1)):
-        rod_x(f"Chair_StrS{k}", xr(0.17) - 0.012, FXc + 0.012, sy * FYc, 0.17)
-    ycrs = lambda: None
-    L = 2 * FYc
-    full = [(r, z) for r, z in sprof] + [(0.0100, L / 2)] + [(r, L - z) for r, z in reversed(sprof)]
-    lathe("Chair_StrC", root, full, mats, seg=18, bevel=0.0003, rnd=rnd, loc=(0.0, -FYc, 0.15), rot=(math.radians(-90), 0, 0))
-    # back: slat rails, turned spindles, arched crest rail
-    for nm, zc_, h_ in (("RailLow", 0.545, 0.042), ("RailMid", 0.780, 0.040)):
-        block(f"Chair_{nm}", root, (-0.011, -FYc - 0.012, zc_ - h_ / 2), (0.011, FYc + 0.012, zc_ + h_ / 2), 1, mats, step=0.02, bevel=0.0015, rnd=rnd, loc=(xr(zc_), 0, 0))
-    sp = smooth_profile([(0.0070, 0.0, True), (0.0070, 0.018), (0.0105, 0.05), (0.0082, 0.085), (0.0070, 0.11), (0.0100, 0.14), (0.0082, 0.175), (0.0070, 0.205, True), (0.0070, 0.222)], 3)
-    for k, yy in enumerate((-0.108, -0.036, 0.036, 0.108)):
-        lathe(f"Chair_Spindle{k}", root, sp, mats, seg=14, bevel=0.0002, rnd=rnd, loc=(xr(0.545 + 0.0), yy, 0.545 + 0.021 - 0.0035), rot=(0, -RAKE, 0))
-    zc0, zc1 = 0.880, 0.940
-    arch = lambda p: (0, 0, 0.012 * (1 - (p.y / (FYc + 0.012)) ** 2) * ((p.z - zc0) / (zc1 - zc0)))
-    block("Chair_Crest", root, (-0.0115, -FYc - 0.012, zc0), (0.0115, FYc + 0.012, zc1), 1, mats, step=0.008, bevel=0.0022, seg=3, rnd=rnd, deform=arch, loc=(xr(0.91), 0, 0),
-          wear_fn=lambda p: 0.35 * gauss(p.y, 0, 0, 0, 0.12, 1) * (p.z > 0.93))
-    return root
+# ----------------------------------------------------------------------------- aged brass, desk lamp (brass student lamp, cased green/opal shade)
+def brass_aged():
+    """Brass with tarnish (mottled, heavier in crevices via AO), brushed roughness and oily fingerprints (TL_Fingerprint)."""
+    if "BrassAged" in bpy.data.materials:
+        return bpy.data.materials["BrassAged"]
+    TL = wood._texlab()
+    m = bpy.data.materials.new("BrassAged"); m.use_nodes = True
+    g = wood.G(m.node_tree); bs = m.node_tree.nodes["Principled BSDF"]
+    ob = g.n("ShaderNodeTexCoord").outputs["Object"]
+    brush = g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeMapping", {"Vector": ob, "Scale": (300.0, 6.0, 6.0)}).outputs[0], "Scale": 1.0, "Detail": 3.0}).outputs["Fac"]
+    mott = g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 35.0, "Detail": 5.0, "Roughness": 0.65}).outputs["Fac"]
+    ao = g.n("ShaderNodeAmbientOcclusion", {"Distance": 0.012}).outputs["AO"]
+    tarn = g.m("ADD", g.rng(mott, 0.45, 0.75, 0.0, 0.55), g.rng(ao, 1.0, 0.55, 0.0, 0.8), clamp=True)
+    fp = TL.instance(m.node_tree, "TL_Fingerprint", ob, Scale=45.0, RidgesPerPrint=22.0, Sparsity=0.35, Strength=1.0)
+    col = g.mix(tarn, (0.80, 0.58, 0.26, 1), (0.25, 0.18, 0.08, 1))
+    col = g.mix(g.m("MULTIPLY", fp.outputs["Mask"], 0.25), col, (0.55, 0.42, 0.22, 1))
+    g.link(col, bs.inputs["Base Color"]); bs.inputs["Metallic"].default_value = 1.0
+    rough = g.m("ADD", g.rng(brush, 0.0, 1.0, 0.18, 0.38), g.m("MULTIPLY", tarn, 0.3))
+    g.link(g.m("ADD", rough, g.m("MULTIPLY", fp.outputs["Roughness"], 1.5), clamp=True), bs.inputs["Roughness"])
+    nrm = g.n("ShaderNodeBump", {"Height": brush, "Strength": 0.12, "Distance": 0.001}).outputs[0]
+    g.link(g.n("ShaderNodeBump", {"Height": fp.outputs["Height"], "Strength": 0.2, "Distance": 0.0002, "Normal": nrm}).outputs[0], bs.inputs["Normal"])
+    m.diffuse_color = (0.8, 0.58, 0.24, 1)
+    return m
 
 
-# ----------------------------------------------------------------------------- desk lamp (brass student lamp, green cased-glass shade)
+def shade_mats(lit):
+    """Cased glass: outer layer clear green glass, inner layer white opal (diffuse + translucent, faint warm glow when lit)."""
+    gm = bpy.data.materials.new("ShadeGreenGlass"); gm.use_nodes = True
+    b = gm.node_tree.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = (0.003, 0.065, 0.014, 1); b.inputs["Transmission Weight"].default_value = 1.0
+    b.inputs["Roughness"].default_value = 0.03; b.inputs["IOR"].default_value = 1.52
+    gm.diffuse_color = (0.05, 0.3, 0.1, 1)
+    om = bpy.data.materials.new("ShadeOpal"); om.use_nodes = True
+    nt = om.node_tree; nt.nodes.clear(); g = wood.G(nt)
+    df = g.n("ShaderNodeBsdfDiffuse", {"Color": (0.86, 0.85, 0.80, 1)}).outputs[0]
+    tl = g.n("ShaderNodeBsdfTranslucent", {"Color": (0.30, 0.28, 0.24, 1)}).outputs[0]
+    gl = g.n("ShaderNodeBsdfGlossy", {"Roughness": 0.08}).outputs[0]
+    em = g.n("ShaderNodeEmission", {"Color": (1.0, 0.78, 0.5, 1), "Strength": 0.12 if lit else 0.0}).outputs[0]
+    sh = g.n("ShaderNodeMixShader", {0: 0.45, 1: df, 2: tl}).outputs[0]
+    sh = g.n("ShaderNodeMixShader", {0: g.n("ShaderNodeFresnel", {"IOR": 1.5}).outputs[0], 1: sh, 2: gl}).outputs[0]
+    sh = g.n("ShaderNodeAddShader", {0: sh, 1: em}).outputs[0]
+    g.link(sh, g.n("ShaderNodeOutputMaterial").inputs[0])
+    om.diffuse_color = (0.9, 0.9, 0.85, 1)
+    return gm, om
+
+
 def build_lamp(room, M, rnd):
     lo, hi = S["old_lamp"]
     cx, cy = (lo.x + hi.x) / 2, (lo.y + hi.y) / 2
-    brass = B.brass_mat()
+    brass = brass_aged()
     el = B.sun_at(B.A["time"])[0]
     root = B.new_obj("DeskLamp_Root", None, room, (cx, cy, 0.75))
     base = smooth_profile([(0.075, 0.0, True), (0.075, 0.004), (0.071, 0.010), (0.060, 0.016), (0.048, 0.022), (0.036, 0.032), (0.022, 0.044, True), (0.013, 0.052), (0.010, 0.062)], 4)
     stem = [(0.010, 0.062)] + smooth_profile([(0.010, 0.062, True), (0.013, 0.095), (0.020, 0.115), (0.0115, 0.135), (0.0095, 0.17), (0.0095, 0.24), (0.0135, 0.262), (0.017, 0.275, True),
                                                 (0.030, 0.285), (0.032, 0.300, True), (0.026, 0.310), (0.012, 0.325, True)], 4)[1:]
-    lathe("DeskLamp_Base", root, base + stem[1:], [brass, brass], seg=40, bevel=0, subsurf=0)
-    # fount ring and burner collar carrying the shade
-    lathe("DeskLamp_Collar", root, [(0.012, 0.325), (0.030, 0.328), (0.030, 0.338), (0.012, 0.340)], [brass, brass], seg=32)
-    shade_m = bpy.data.materials.new("LampShade"); shade_m.use_nodes = True
-    nt = shade_m.node_tree; nt.nodes.clear()
-    out = nt.nodes.new("ShaderNodeOutputMaterial")
-    mx = nt.nodes.new("ShaderNodeMixShader"); mx.inputs[0].default_value = 0.55
-    df = nt.nodes.new("ShaderNodeBsdfDiffuse"); df.inputs["Color"].default_value = (0.03, 0.20, 0.07, 1)
-    tl = nt.nodes.new("ShaderNodeBsdfTranslucent"); tl.inputs["Color"].default_value = (0.05, 0.42, 0.15, 1)
-    gl = nt.nodes.new("ShaderNodeBsdfGlossy"); gl.inputs["Roughness"].default_value = 0.05; gl.inputs["Color"].default_value = (0.8, 0.9, 0.8, 1)
-    m2 = nt.nodes.new("ShaderNodeMixShader"); m2.inputs[0].default_value = 0.12
-    nt.links.new(df.outputs[0], mx.inputs[1]); nt.links.new(tl.outputs[0], mx.inputs[2]); nt.links.new(mx.outputs[0], m2.inputs[1]); nt.links.new(gl.outputs[0], m2.inputs[2])
-    nt.links.new(m2.outputs[0], out.inputs[0])
-    dome = smooth_profile([(0.0875, 0.352, True), (0.089, 0.372), (0.080, 0.415), (0.058, 0.462), (0.032, 0.490), (0.006, 0.496, True)], 5)
-    shell = dome + [(r - 0.0022 if r > 0.01 else 0.0004, z - 0.0022 if r < 0.01 else z - 0.0022) for r, z in reversed(dome)]
-    lathe("DeskLamp_Shade", root, shell, [shade_m, shade_m], seg=48, bevel=0, cap_bottom=False, cap_top=False)
-    lathe("DeskLamp_Finial", root, smooth_profile([(0.0035, 0.490, True), (0.0075, 0.496), (0.0055, 0.5), (0.0015, 0.5025, True)], 3), [brass, brass], seg=14)
+    lathe("DeskLamp_Base", root, base + stem[1:], [brass, brass], seg=48, bevel=0, subsurf=0)
+    lathe("DeskLamp_Collar", root, [(0.012, 0.325), (0.030, 0.328), (0.030, 0.338), (0.012, 0.340)], [brass, brass], seg=40)
+    # shade: closed cased shell; outer faces green glass, inner faces and the cut rim opal (the white casing shows at the rim)
+    gm, om = shade_mats(el < 8)
+    dome = smooth_profile([(0.0875, 0.352, True), (0.089, 0.372), (0.080, 0.415), (0.058, 0.462), (0.032, 0.490), (0.006, 0.496, True)], 6)
+    inner = []
+    for i, (r, z) in enumerate(dome):
+        a, b_ = Vector(dome[max(i - 1, 0)]), Vector(dome[min(i + 1, len(dome) - 1)])
+        t = (b_ - a).normalized(); n = Vector((t.y, -t.x))      # outward normal of the profile
+        inner.append((max(r - 0.0024 * n.x, 0.006), z - 0.0024 * n.y))
+    shell = dome + inner[::-1] + [dome[0]]
+    SEG = 64
+    sh = lathe("DeskLamp_Shade", root, shell, [gm, om], seg=SEG, bevel=0, cap_bottom=False, cap_top=False)
+    for f in sh.data.polygons:
+        f.material_index = 0 if f.index // SEG < len(dome) - 1 else 1
+    lathe("DeskLamp_Finial", root, smooth_profile([(0.0035, 0.490, True), (0.0075, 0.496), (0.0055, 0.5), (0.0015, 0.5025, True)], 3), [brass, brass], seg=20)
     bulb = B.plain("LampBulb", (1.0, 0.82, 0.5), 0.3, emit=(40.0 if el < 8 else 0.0))
     lathe("DeskLampBulb", root, smooth_profile([(0.012, 0.342, True), (0.022, 0.372), (0.027, 0.400), (0.018, 0.430), (0.003, 0.438, True)], 4), [bulb, bulb], seg=24, bevel=0)
     return root
@@ -435,12 +394,26 @@ def apply(B_, room):
     S["old_case"] = local_bbox(room, "BkUnder_side*,BkUnder_board*,BkUnder_back*")
     cr = bpy.data.objects["ChairRoot"]
     S["old_chair"] = (tuple(cr.location), tuple(cr.rotation_euler))
-    M = {"walnut": wood.wood_mats("Walnut", (0.34, 0.21, 0.14)), "chestnut": wood.wood_mats("Chestnut", (0.38, 0.23, 0.15), coat=0.7)}
+    S["old_cork"] = local_bbox(room, "CorkBoard")
+    q = os.environ.get("INT_QUALITY", "preview")
+    assert q in ("preview", "final"), q
+    final = q == "final"
+    B.SKIP_MATS = B.SKIP_MATS + ("Walnut", "Chestnut", "BrassAged", "Rush", "CorkFine", "Shade")   # finish_materials' grunge would push roughness out of range
+    M = {"walnut": wood.wood_mats("Walnut", (0.34, 0.21, 0.14)), "chestnut": wood.wood_mats("Chestnut", (0.36, 0.22, 0.14))}
+    top = wood.wood_mats("WalnutTop", (0.34, 0.21, 0.14), coat=0.35, top=True)
     remove(["Desk_*", "BoardFrame_*", "DeskLamp*", "Chair_*", "ChairRoot", "BkUnder_side*", "BkUnder_board*", "BkUnder_back*"])
     build_desk(room, M, rnd)
-    build_frame(room, M, rnd)
+    cork.B = B
+    cork.build_board(room, M, rnd, S["old_frame"], S["old_cork"], brass_aged(), final)
     build_bookcase(room, M, rnd)
-    build_chair(room, M, rnd)
+    chair.build_chair(room, M, rnd, S["old_chair"], final)
     build_lamp(room, M, rnd)
     build_clock(room, M, rnd)
-    print("furniture: hero pieces built", flush=True)
+    for o in bpy.data.objects:
+        if o.name.startswith("Desk_Top"):
+            o.data.materials[0] = top[0]
+        if o.type == "MESH":
+            for k, m in enumerate(o.data.materials):
+                if m and m.name.startswith("Brass") and m.name != "BrassAged":
+                    o.data.materials[k] = brass_aged()
+    print("furniture: hero pieces built (INT_QUALITY=%s)" % q, flush=True)
