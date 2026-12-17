@@ -113,30 +113,56 @@ def pyramid(m, t, w, d, z1, h, rc, ov=0.5, a0=0.0, b0=0.0):
 
 
 def wins(m, t, t0, t1, z0, floors, fh, pos, rnd, lit, door=False, ww=1.1, wh=1.7, pitch=3.0, hi_shutters=True):
-    """Windows on one wall: pos(tc, z) -> (a, b, z) point on the wall plane (pushed 8 cm out)."""
+    """Windows on one wall: pos(tc, z) -> (a, b, z) point on the wall plane (pushed 8 cm out). Dark glass in a pale frame with a
+    stained sill streak; shutters closed over the glass, or open beside it (green/brown). At most C['lit_left'] windows glow warm."""
     n = max(1, int((t1 - t0) / pitch))
+    P = lambda a, z, dy=0.0: t(*pos(a, z))
     for i in range(n):
         tc = t0 + (i + 0.5) * (t1 - t0) / n
         for f in range(floors):
             if door and f == 0 and i == n // 2:
-                zz, hh, w_, mat = z0, 2.4, 1.3, 1
-            else:
-                zz, hh, w_ = z0 + f * fh + 0.8, wh, ww
-                mat = 2 if rnd.random() < lit else 1
-                if mat == 2:
-                    w_, hh = w_ * 1.5, hh * 1.2   # glow bleeds past the frame
-            m.face([t(*pos(tc - w_ / 2, zz)), t(*pos(tc + w_ / 2, zz)), t(*pos(tc + w_ / 2, zz + hh)), t(*pos(tc - w_ / 2, zz + hh))], (0.02, 0.02, 0.025), mat)
-            if hi_shutters and not (door and f == 0 and i == n // 2) and rnd.random() < 0.8:   # persiane, green or brown, open beside the window
+                zz, hh, w_ = z0, 2.4, 1.3
+                m.face([P(tc - w_ / 2, zz), P(tc + w_ / 2, zz), P(tc + w_ / 2, zz + hh), P(tc - w_ / 2, zz + hh)], (0.08, 0.05, 0.03), 1)   # dark wooden door
+                continue
+            zz, hh, w_ = z0 + f * fh + 0.8, wh, ww
+            glow = C["lit_left"] > 0 and rnd.random() < lit
+            if glow:
+                C["lit_left"] -= 1
+            if hi_shutters:
+                fw = 0.14   # plaster frame (a little proud of the wall, drawn first), then the glass
+                m.face([P(tc - w_ / 2 - fw, zz - fw), P(tc + w_ / 2 + fw, zz - fw), P(tc + w_ / 2 + fw, zz + hh + fw), P(tc - w_ / 2 - fw, zz + hh + fw)], (0.62, 0.57, 0.47))
+                m.face([P(tc - 0.25, zz - 1.3), P(tc + 0.25, zz - 1.3), P(tc + 0.35, zz - fw), P(tc - 0.35, zz - fw)], (0.2, 0.16, 0.12))   # damp stain under the sill
+            m.face([P(tc - w_ / 2, zz), P(tc + w_ / 2, zz), P(tc + w_ / 2, zz + hh), P(tc - w_ / 2, zz + hh)], (0.02, 0.02, 0.025), 2 if glow else 1)
+            if hi_shutters and not glow:
                 sc_ = (0.05, 0.12, 0.06) if rnd.random() < 0.6 else (0.12, 0.06, 0.03)
-                for sg_ in (-1, 1):
-                    c0_, c1_ = (tc + sg_ * ww / 2, tc + sg_ * (ww / 2 + 0.5))
-                    m.face([t(*pos(c0_, zz)), t(*pos(c1_, zz)), t(*pos(c1_, zz + hh)), t(*pos(c0_, zz + hh))], sc_)
+                if rnd.random() < 0.4:   # closed persiane: slatted panel over the glass
+                    m.face([P(tc - w_ / 2 - fw, zz - fw), P(tc + w_ / 2 + fw, zz - fw), P(tc + w_ / 2 + fw, zz + hh + fw), P(tc - w_ / 2 - fw, zz + hh + fw)], sc_)
+                else:                    # open, folded against the wall on both sides
+                    for sg_ in (-1, 1):
+                        c0_, c1_ = (tc + sg_ * (ww / 2 + fw), tc + sg_ * (ww / 2 + fw + 0.5))
+                        m.face([P(c0_, zz), P(c1_, zz), P(c1_, zz + hh), P(c0_, zz + hh)], sc_)
 
 
 def house(m, t, w, d, fl, wc, rc, rnd, hi, lit, fh=3.1, a0=0.0, b0=0.0, door=True, extras=True, laundry=False):
     h = fl * fh
     block(m, t, w, d, -6.0, h, wc, a0=a0, b0=b0)
-    gable(m, t, w, d, h, d * 0.19, rc, wc, a0=a0, b0=b0)
+    rh = d * rnd.uniform(0.15, 0.27)               # varied pitches
+    gable(m, t, w, d, h, rh, rc, wc, ov=rnd.uniform(0.5, 0.9), a0=a0, b0=b0)
+    if hi and extras:
+        iron = (0.04, 0.04, 0.04)
+        for k in range(int(w / 0.55)):             # rafter ends under the front eave
+            xa = a0 - w / 2 + 0.3 + k * 0.55
+            block(m, t, 0.1, 0.35, h - 0.12, h + 0.05, (0.12, 0.07, 0.04), top=True, a0=xa, b0=b0 - d / 2 - 0.2)
+        gx = a0 + rnd.choice((-1, 1)) * (w / 2 + 0.06)   # drainpipe at a corner
+        block(m, t, 0.12, 0.12, -0.5, h, iron, top=True, a0=gx, b0=b0 - d / 2 - 0.06)
+        if rnd.random() < 0.5:                      # lower annex: irregular footprint
+            sg = rnd.choice((-1, 1)); aw = rnd.uniform(3.5, 6.0)
+            block(m, t, aw, d * 0.6, -6.0, fh * 1.3, wc, a0=a0 + sg * (w / 2 + aw / 2), b0=b0 - d * 0.1)
+            gable(m, t, aw, d * 0.6, fh * 1.3, d * 0.1, rc, wc, ov=0.4, a0=a0 + sg * (w / 2 + aw / 2), b0=b0 - d * 0.1)
+        for _ in range(rnd.randint(0, 2)):          # plaster fallen away: exposed brick or stone
+            pa = a0 + rnd.uniform(-w / 2 + 1.5, w / 2 - 1.5); pz = rnd.uniform(0.3, max(0.5, h - 2.5))
+            br_ = rnd.random() < 0.6
+            Q(m, t, [(pa - 0.9, b0 - d / 2 - 0.05, pz), (pa + 0.9, b0 - d / 2 - 0.05, pz), (pa + 0.8, b0 - d / 2 - 0.05, pz + 1.3), (pa - 0.7, b0 - d / 2 - 0.05, pz + 1.2)], (0.4, 0.18, 0.1) if br_ else (0.34, 0.3, 0.24), 4 if br_ else 0)
     if hi:
         yf, ys = b0 - d / 2 - 0.08, 0.08
         wins(m, t, a0 - w / 2 + 0.8, a0 + w / 2 - 0.8, 0.0, fl, fh, lambda tc, z: (tc, yf, z), rnd, lit, door)
@@ -249,7 +275,7 @@ def route(p0, p1, ds=14.0, maxgrade=0.07):
     return np.array(out)
 
 
-def ribbon(room, name, pts, width, col, amp=0.0, seed=0, step=10.0, walls=True):
+def ribbon(room, name, pts, width, col, amp=0.0, seed=0, step=10.0, walls=True, edge=None):
     """Road strip draped over the real ground (+15 cm); where the cross slope exceeds ~14 % a stone retaining wall holds the uphill bank."""
     B = C["B"]
     pts = np.array(pts, float)
@@ -272,6 +298,13 @@ def ribbon(room, name, pts, width, col, amp=0.0, seed=0, step=10.0, walls=True):
     me = B.mesh_from(name, V[0] + V[1], [(i, i + 1, n + i + 1, n + i) for i in range(n - 1)])
     me.materials.append(col)
     B.new_obj(name, me, room)
+    if edge is not None:   # lighter verge strips (worn gravel shoulders) just outside the asphalt, slightly lower
+        for sg in (-1, 1):
+            a_, b_ = (Lp - nrm * 0.0, Lp - nrm * 0.7) if sg < 0 else (Rp, Rp + nrm * 0.7)
+            Ve = [[(C["x0"] - a, b, float(z) - 0.03) for (a, b), z in zip(P, Z(P) + 0.15 + 0.0003 * u)] for P in (a_, b_)]
+            me2 = B.mesh_from(name + "E", Ve[0] + Ve[1], [(i, i + 1, n + i + 1, n + i) for i in range(n - 1)])
+            me2.materials.append(edge)
+            B.new_obj(name + "E", me2, room)
     if walls:
         cross = (Z(c + nrm * (w / 2 + 3)) - Z(c - nrm * (w / 2 + 3))) / (w[:, 0] + 6)
         for i in range(n - 1):
@@ -358,17 +391,38 @@ def cascina(kind, hi, rnd):
 
 
 def tower(m, t, hgt, rnd):
-    """Brick campanile: shaft, clock, belfry with four arched openings, cornice, pyramidal coppi cap."""
-    br = (0.34, 0.12, 0.065); w = 7.4
+    """Brick campanile: shaft in bands, clock, open belfry (corner and middle piers: sky shows through), dentil cornice, pyramid with cusp."""
+    br = (0.34, 0.12, 0.065); w = 7.4; st = (0.5, 0.4, 0.27)
     block(m, t, w, w, -8.0, hgt, br, mat=4)
+    for zb_ in (hgt * 0.33, hgt * 0.66):   # stone string courses
+        block(m, t, w + 0.4, w + 0.4, zb_, zb_ + 0.5, st, top=True)
     zb = hgt
-    block(m, t, w - 0.6, w - 0.6, zb, zb + 8.0, br, mat=4)
-    for sgn in (-1, 1):   # belfry openings on all four faces (front/back and sides)
-        for ac in (-1.4, 1.4):
-            arch(m, t, ac, zb + 1.8, 1.6, 2.8, yy=sgn * (w / 2 - 0.3 + 0.05))
-            m.face([t(sgn * (w / 2 - 0.25), ac - 0.8, zb + 1.8), t(sgn * (w / 2 - 0.25), ac + 0.8, zb + 1.8), t(sgn * (w / 2 - 0.25), ac + 0.8, zb + 5.4), t(sgn * (w / 2 - 0.25), ac - 0.8, zb + 5.4)], (0.02, 0.02, 0.025), 1)
-    block(m, t, w + 1.0, w + 1.0, zb + 8.0, zb + 9.0, (0.45, 0.33, 0.2), top=True)
+    block(m, t, w + 0.5, w + 0.5, zb, zb + 0.6, st, top=True)          # belfry floor
+    bw = w - 0.6
+    for ax in (-bw / 2 + 0.7, 0.0, bw / 2 - 0.7):                       # 3x3 piers -> two open bays per face
+        for ay in (-bw / 2 + 0.7, 0.0, bw / 2 - 0.7):
+            if abs(ax) + abs(ay) < 0.1:
+                block(m, t, 1.0, 1.0, zb + 0.6, zb + 8.0, (0.2, 0.2, 0.2), top=True)   # the bell's dark mass in the middle
+            else:
+                block(m, t, 1.3, 1.3, zb + 0.6, zb + 8.0, br, mat=4)
+    for sgn in (-1, 1):                                                   # arch heads over the bays
+        for ac in (-bw / 4 - 0.1, bw / 4 + 0.1):
+            for (ya, xa) in ((sgn * (bw / 2 + 0.01), None), (None, sgn * (bw / 2 + 0.01))):
+                pts = [(ac - 1.2, 0, 0), (ac + 1.2, 0, 0)] + [(ac + 1.2 * math.cos(k * math.pi / 6), 0, 1.2 * math.sin(k * math.pi / 6)) for k in range(7)]
+                if ya is not None:
+                    m.face([t(p[0], ya, zb + 5.3 + p[2]) for p in pts], br, 4)
+                else:
+                    m.face([t(xa, p[0], zb + 5.3 + p[2]) for p in pts], br, 4)
+    block(m, t, w + 1.0, w + 1.0, zb + 8.0, zb + 9.0, st, top=True)
+    for k in range(int((w + 1.0) / 0.9)):                                  # dentils under the cornice
+        for sgn in (-1, 1):
+            xa = -(w + 1.0) / 2 + 0.45 + k * 0.9
+            block(m, t, 0.4, 0.5, zb + 7.6, zb + 8.0, st, top=True, a0=xa, b0=sgn * (w / 2 + 0.3))
+            block(m, t, 0.5, 0.4, zb + 7.6, zb + 8.0, st, top=True, a0=sgn * (w / 2 + 0.3), b0=xa)
     pyramid(m, t, w, w, zb + 9.0, 9.0, (0.28, 0.09, 0.05), ov=0.3)
+    block(m, t, 0.5, 0.5, zb + 17.5, zb + 19.0, st, top=True)                # cusp: ball and cross
+    block(m, t, 0.12, 0.12, zb + 19.0, zb + 21.0, (0.05, 0.05, 0.05), top=True)
+    block(m, t, 1.0, 0.1, zb + 20.0, zb + 20.12, (0.05, 0.05, 0.05), top=True)
     Q(m, t, [(-1.5, -w / 2 - 0.1, zb - 7.0), (1.5, -w / 2 - 0.1, zb - 7.0), (1.5, -w / 2 - 0.1, zb - 4.0), (-1.5, -w / 2 - 0.1, zb - 4.0)], (0.75, 0.7, 0.6))   # clock face
     for k in range(3):   # slit windows up the shaft
         Q(m, t, [(-0.3, -w / 2 - 0.08, 4.0 + k * 9), (0.3, -w / 2 - 0.08, 4.0 + k * 9), (0.3, -w / 2 - 0.08, 6.5 + k * 9), (-0.3, -w / 2 - 0.08, 6.5 + k * 9)], (0.02, 0.02, 0.025), 1)
@@ -498,7 +552,7 @@ def mats_(B):
         gm = N_("ShaderNodeVectorMath"); gm.operation = "SCALE"; gm.inputs["Scale"].default_value = gain
         n_.links.new(mx.outputs[2], gm.inputs[0]); n_.links.new(gm.outputs[0], b_.inputs["Base Color"])
         r = img(mp["Rough"], True); n_.links.new(r.outputs["Color"], b_.inputs["Roughness"])
-        nm = N_("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value = nrm
+        nm = N_("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value = 1.0
         n_.links.new(img(mp["nor_gl"], True).outputs["Color"], nm.inputs["Color"]); n_.links.new(nm.outputs[0], b_.inputs["Normal"])
         return mt
     mound = main.copy(); mound.name = "Settle_Mound"
@@ -506,13 +560,14 @@ def mats_(B):
     tex(main, "plastered_wall_02", 0.35); tex(roof, "roof_tiles", 0.8, 2.2); tex(brick, "red_brick", 0.5, 2.0)
     dark = B.plain("Settle_Win", (0.02, 0.02, 0.025), 0.2)
     litm = B.plain("Settle_Lit", (1.0, 0.5, 0.15), 0.5, emit=14.0)
-    ro = B.plain("Settle_Gravel", (0.3, 0.27, 0.22), 0.9)
-    asp = B.plain("Settle_Asphalt", (0.05, 0.05, 0.055), 0.8)
+    verge = B.plain("Settle_Verge", (0.3, 0.27, 0.2), 0.95); C["edge"] = verge
+    ro = B.plain("Settle_Gravel", (0.22, 0.18, 0.12), 0.95)
+    asp = B.plain("Settle_Asphalt", (0.045, 0.045, 0.05), 0.85)
     B.hazify(mound, 60000.0)
     C["mound"] = mound
-    for mt in (main, mound, dark, litm, ro, asp, roof, brick):   # no Fresnel sheen at grazing view angles (the built-in terrain does the same)
+    for mt in (main, mound, dark, litm, ro, asp, roof, brick, verge):   # no Fresnel sheen at grazing view angles (the built-in terrain does the same)
         mt.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.0
-    for mt, L in ((main, 10000.0), (roof, 10000.0), (brick, 10000.0), (dark, 10000.0), (litm, 12000.0), (ro, 8000.0), (asp, 8000.0)):
+    for mt, L in ((main, 10000.0), (roof, 10000.0), (brick, 10000.0), (dark, 10000.0), (litm, 12000.0), (ro, 8000.0), (asp, 8000.0), (verge, 8000.0)):
         B.hazify(mt, L)
     return [main, dark, litm, roof, brick], ro, asp
 
@@ -521,7 +576,7 @@ def apply(B, room, el, az):
     import hills
     assert hasattr(hills, "terrain_height"), "run --ext hills before settlements"
     rnd = __import__("random").Random(7)
-    C.update(B=B, hills=hills, x0=-B.RX / 2 - B.WALL_T, lit=0.2 if el < 9 else 0.0, walls=M(), cyp_pts=[])
+    C.update(B=B, hills=hills, x0=-B.RX / 2 - B.WALL_T, lit=0.02 if el < 9 else 0.0, lit_left=3, walls=M(), cyp_pts=[])
     B.EXTERIOR_OBJS = tuple(B.EXTERIOR_OBJS) + ("Settle",)   # keep the --quality final grunge pass off these
     mats, gravel, asphalt = mats_(B)
     C["mats"] = mats
@@ -544,10 +599,10 @@ def apply(B, room, el, az):
     # roads: contour-following strade bianche from the foreground crossroads (with pilone) up to the village and out to the farms
     X = (430.0, -140.0)
     foot = (UC0 - 80, VC + 30)
-    ra = ribbon(room, "Settle_RoadA", np.vstack([route((300, -330), X), route(X, foot)]), 4.0, gravel, amp=8, seed=1)
+    ra = ribbon(room, "Settle_RoadA", np.vstack([route((300, -330), X), route(X, foot)]), 4.5, asphalt, amp=8, seed=1, edge=C["edge"])
     for (u, v, k) in cs:
-        ribbon(room, f"Settle_Road{k}", route(X if k % 2 else foot, (u - 25, v)), 3.5, gravel, amp=6, seed=20 + k)
-    ribbon(room, "Settle_RoadRidge", [(UC0 + 12, VC - 600), (UC0 + 14, VC - 300), (UC0 + 10, VC), (UC0 + 12, VC + 300), (UC0 + 12, VC + 560)], 5.0, asphalt, amp=3, seed=3, walls=False)
+        ribbon(room, f"Settle_Road{k}", route(X if k % 2 else foot, (u - 25, v)), 3.0, gravel, amp=6, seed=20 + k)
+    ribbon(room, "Settle_RoadRidge", [(UC0 + 12, VC - 600), (UC0 + 14, VC - 300), (UC0 + 10, VC), (UC0 + 12, VC + 300), (UC0 + 12, VC + 560)], 4.5, asphalt, amp=3, seed=3, walls=False, edge=C["edge"])
     ribbon(room, "Settle_RoadLane", [foot, (UC0 - 30, VC - 40), (UC0 + 12, VC - 10)], 3.5, asphalt, amp=3, seed=7, walls=False)
     # pilone votivo at the crossroads (instanced mesh)
     pu, pv = X[0] - 6.0, X[1] - 5.0
