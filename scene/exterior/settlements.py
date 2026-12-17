@@ -27,6 +27,9 @@ STRIP = 0.5 if FINAL else 1.5       # coppi row pitch (m) in the roof geometry
 RIDGE_SEG = 18 if FINAL else 6
 UC0, VC = 1620.0, -200.0           # village crest distance (bearing -7 deg, 1.63 km) and lateral position
 C = {}
+# Footprints of everything built as geometry: (name, u, v, radius_m); u = distance out from the window wall, v = room-local y (the same frame as
+# hills.terrain_height(x0 - u, v)). The village is fixed; apply() appends each cascina (radius 45 m) once its site is chosen.
+SETTLEMENTS = [("village", UC0, VC, 260.0)]
 
 
 def UC(v):
@@ -668,6 +671,7 @@ def apply(B, room, el, az):
     for (u, v, k) in cs:
         hi = math.hypot(u, v) < LOD_HI
         me = cascina(k, hi, rnd).mesh(f"Settle_CascinaProto{k}")
+        SETTLEMENTS.append((f"cascina{k}", float(u), float(v), 45.0))
         z = ground(u, v)
         gu, gv = (ground(u + 8, v) - ground(u - 8, v)) / 16, (ground(u, v + 8) - ground(u, v - 8)) / 16
         rz = math.atan2(gu, -gv)   # long axis along the contour
