@@ -307,11 +307,12 @@ def rest_papers(scene):
         bvh = BVHTree.FromPolygons(V, F)
         dg.update(); vs, _ = tri(o)
         lift = -1.0
-        for v in vs[::7]:
+        for v in vs:
             hit = bvh.ray_cast(v + Vector((0, 0, 0.08)), Vector((0, 0, -1)), 0.3)
             assert hit[0] is not None, f"{o.name}: nothing under {tuple(round(c, 3) for c in v)}"
             lift = max(lift, hit[0].z + 0.0003 - v.z)
         o.location.z += lift
+        bpy.context.view_layer.update()   # matrix_world is stale until this; the next sheet reads it
         support.append(o)
     dg.update()
 
