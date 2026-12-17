@@ -111,15 +111,15 @@ def wood_mats(name, tint, tile=0.5, coat=0.0, bare=(1.0, 0.8, 0.62), grain_gain=
         wob = g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 45.0, "Detail": 3.0}).outputs["Fac"]
         obxy = g.n("ShaderNodeVectorMath", {0: ob, 1: (1.0, 1.0, 0.0)}, operation="MULTIPLY").outputs[0]
         ring = None
-        for cx, cy, rr, k in ((0.36, -0.13, 0.036, 1.0), (0.405, -0.075, 0.034, 0.8), (-0.47, 0.10, 0.041, 0.55), (0.12, 0.17, 0.030, 0.45)):
+        for cx, cy, rr, k in ((0.36, -0.13, 0.036, 1.0), (0.405, -0.075, 0.034, 0.18), (-0.47, 0.10, 0.041, 0.55), (0.12, 0.17, 0.030, 0.35)):   # one strong, one nearly gone
             dd = g.n("ShaderNodeVectorMath", {0: obxy, 1: (cx, cy, 0.0)}, operation="DISTANCE").outputs["Value"]
             dz = g.m("ADD", g.m("SUBTRACT", dd, rr), g.m("MULTIPLY_ADD", wob, 0.007, -0.0035))   # uneven, not a true circle
-            band = g.m("MULTIPLY", g.m("MAXIMUM", g.rng(g.m("ABSOLUTE", dz), 0.0008, 0.0032, k, 0.0), g.m("MULTIPLY", g.rng(dz, -0.024, -0.004, 0.0, 0.35 * k), g.rng(dz, -0.002, -0.004))), g.rng(g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 30.0 + 7 * k, "Detail": 2.0}).outputs["Fac"], 0.47, 0.58, 0.0, 1.0))   # partial arcs: gaps where the noise is low
+            band = g.m("MULTIPLY", g.m("MAXIMUM", g.rng(g.m("ABSOLUTE", dz), 0.0, 0.0045, k, 0.0), g.m("MULTIPLY", g.rng(dz, -0.024, -0.004, 0.0, 0.35 * k), g.rng(dz, -0.002, -0.004))), g.rng(g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 30.0 + 7 * k, "Detail": 2.0}).outputs["Fac"], 0.47, 0.58, 0.0, 1.0))   # partial arcs: gaps where the noise is low
             ring = band if ring is None else g.m("MAXIMUM", ring, band)
         sc1 = TL.instance(nt, "TL_MicroScratches", ob, Scale=450.0, Density=0.45, Width=0.05, Direction=(1.0, 0.25, 0.0), Spread=0.7, Strength=1.0)
         sc2 = TL.instance(nt, "TL_MicroScratches", ob, Scale=110.0, Density=0.35, Width=0.025, Direction=(0.8, -0.6, 0.0), Spread=0.5, Strength=1.0)
         scr = g.m("MAXIMUM", sc1.outputs["Mask"], sc2.outputs["Mask"])
-        col = g.mix(g.m("MULTIPLY", ring, 0.42), col, (0.50, 0.42, 0.33, 1))                  # whitish water rings under the wax
+        col = g.mix(g.m("MULTIPLY", ring, 0.2), col, (0.50, 0.42, 0.33, 1))                  # whitish water rings under the wax
         col = g.mix(g.m("MULTIPLY", scr, 0.35), col, light)
         rough = g.m("MULTIPLY_ADD", ring, 0.3, rough); rough = g.m("MULTIPLY_ADD", scr, 0.25, rough)
         nrm = g.n("ShaderNodeBump", {"Height": g.m("MINIMUM", sc1.outputs["Height"], sc2.outputs["Height"]), "Strength": 0.25, "Distance": 0.0003, "Normal": nrm}).outputs[0]

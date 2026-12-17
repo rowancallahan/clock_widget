@@ -266,12 +266,14 @@ def shade_mats(lit):
     ang = g.n("ShaderNodeMath", {0: sx.outputs["Y"], 1: sx.outputs["X"]}, operation="ARCTAN2").outputs[0]
     wipe = g.m("MULTIPLY", g.rng(g.m("ABSOLUTE", g.m("SUBTRACT", ang, 0.6)), 0.25, 0.6, 1.0, 0.0), g.rng(sx.outputs["Z"], 0.40, 0.36, 0.0, 1.0))   # hand-grab arc at the rim
     fp = TL.instance(gm.node_tree, "TL_Fingerprint", ob, Scale=55.0, RidgesPerPrint=22.0, Sparsity=0.2, Strength=1.0)
+    speck = g.rng(g.n("ShaderNodeTexVoronoi", {"Vector": ob, "Scale": 900.0}).outputs["Distance"], 0.05, 0.18, 1.0, 0.0)   # fine specks
+    top = g.m("ADD", g.m("MULTIPLY", top, g.m("ADD", 1.0, g.rng(sx.outputs["Z"], 0.41, 0.445))), g.m("MULTIPLY", speck, 0.5))   # 2x on the top third
     du = g.m("MULTIPLY", g.m("MULTIPLY", dust_mask(g, 9.0, 1.0), top), g.m("SUBTRACT", 1.0, g.m("MAXIMUM", wipe, g.m("MULTIPLY", fp.outputs["Mask"], 3.0))), clamp=True)
     rv = g.rng(g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 40.0, "Detail": 3.0}).outputs["Fac"], 0.3, 0.7, 0.12, 0.18)
     g.link(g.m("ADD", g.m("ADD", rv, g.m("MULTIPLY", du, 0.35)), g.m("MULTIPLY", g.m("MULTIPLY", wipe, fp.outputs["Mask"]), 0.15), clamp=True), b.inputs["Roughness"])
     out = [n for n in gm.node_tree.nodes if n.type == "OUTPUT_MATERIAL"][0]
-    dd = g.n("ShaderNodeBsdfDiffuse", {"Color": (0.42, 0.39, 0.33, 1)}).outputs[0]       # grey-beige dust film
-    g.link(g.n("ShaderNodeMixShader", {0: g.m("MULTIPLY", du, 0.55), 1: b.outputs[0], 2: dd}).outputs[0], out.inputs[0])
+    dd = g.n("ShaderNodeBsdfDiffuse", {"Color": (0.50, 0.47, 0.40, 1)}).outputs[0]       # grey-beige dust film
+    g.link(g.n("ShaderNodeMixShader", {0: g.m("MULTIPLY", du, 0.8), 1: b.outputs[0], 2: dd}).outputs[0], out.inputs[0])
     gm.diffuse_color = (0.01, 0.12, 0.03, 1)
     om = bpy.data.materials.new("ShadeOpal"); om.use_nodes = True
     nt = om.node_tree; nt.nodes.clear(); g = wood.G(nt)
@@ -366,6 +368,25 @@ def period_cover(k):
     p = os.path.join(tempfile.gettempdir(), f"period_cover_{k}.png"); im.save(p)
     img = bpy.data.images.load(p); img.pack()
     return img
+
+
+def used_pencil():
+    """Pencil_2 becomes a used stub: body cut to 9 cm, eraser worn down and grubby, chewed (squashed) ferrule, blunt crooked tip."""
+    L, L2 = 0.175, 0.09
+    sh = (L - L2) / 2
+    ob = {o.name: o for o in bpy.data.objects if o.name.startswith("Pencil_2_")}
+    assert set(ob) >= {"Pencil_2_body", "Pencil_2_tip", "Pencil_2_lead", "Pencil_2_ferr", "Pencil_2_eras"}, sorted(ob)
+    ob["Pencil_2_body"].scale.z = L2 / L
+    for k in ("tip", "lead"):
+        ob[f"Pencil_2_{k}"].location.x -= sh
+    for k in ("ferr", "eras"):
+        ob[f"Pencil_2_{k}"].location.x += sh
+    ob["Pencil_2_eras"].scale.z = 0.35; ob["Pencil_2_eras"].location.x += 0.002
+    ob["Pencil_2_ferr"].scale = (0.75, 1.1, 1.0)
+    ob["Pencil_2_tip"].scale.z = 0.8; ob["Pencil_2_tip"].rotation_euler.z += math.radians(4)
+    ob["Pencil_2_lead"].scale.z = 0.4; ob["Pencil_2_lead"].location.x -= 0.0035
+    ob["Pencil_2_eras"].data = ob["Pencil_2_eras"].data.copy()
+    ob["Pencil_2_eras"].data.materials[0] = B.plain("PencilErasWorn", (0.42, 0.30, 0.28), 0.9)
 
 
 def period_covers():
@@ -500,4 +521,5 @@ def apply(B_, room, el=None, az=None):
                 if m and m.name.startswith("Brass") and m.name != "BrassAged":
                     o.data.materials[k] = brass_aged()
     period_covers()
+    used_pencil()
     print("furniture: hero pieces built (INT_QUALITY=%s)" % q, flush=True)
