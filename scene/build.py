@@ -29,6 +29,7 @@ PAN = 0.03                 # panelling build-up from the wall surface (furniture
 CAM_BASE_INSET = 0.43      # base standing spot: this far from both walls of the SE corner (m)
 CAM_FWD = 1.4              # wanted walk toward the clock from the base spot (about 2 steps); reduced if the framing needs it
 CAM_YAW0, CAM_PITCH0 = 26.0, 6.0   # deg: base look (yaw from -X towards +Y, pitch down)
+CAM_POSE_DEFAULT = (-0.379, -1.583, 1.55, 45.36, 1.82, 88.0)   # room x, y, eye z, yaw, pitch(down), hfov
 EYE_Z = 1.62               # standing adult eye height (DIMENSIONS.md)
 HFOV_MIN, HFOV_MAX, PITCH_MAX = 65.0, 80.0, 8.0   # horizontal field of view limits (deg), max look-down (deg)
 CLOCK_Y = -1.45            # clock centre along the window wall (left of the window)
@@ -1462,6 +1463,13 @@ def solve_camera(aspect=1.6):
         x, y, z = proj(w2, v)
         return not ((z > 0.05) & (abs(x) < 1.02) & (abs(y) < 1.02)).any()
     bx0, by0 = hx - CAM_BASE_INSET, -hy + CAM_BASE_INSET
+    if not os.environ.get("CAM_POSE") and not os.environ.get("CAM_MATCH_LIVE") and not os.environ.get("CAM_FORCE_FWD") and not os.environ.get("CAM_SOLVE"):
+        # DEFAULT: fixed pose fitted (least squares on the screen boxes) to the loved live framing base.jpg in the real-scale room: the clock is
+        # deliberately cropped left/top (dial top-left), window centred, cork board right with all 4 notes in frame, south window out of frame.
+        # Set CAM_SOLVE=1 to use the constraint solver below instead; CAM_POSE="x,y,z,yaw,pitch,hfov" overrides.
+        return list(CAM_POSE_DEFAULT), 0.0
+    if os.environ.get("CAM_POSE"):   # preview: "x,y,z,yaw,pitch,hfov" in room coords, bypasses the solver
+        return [float(t) for t in os.environ["CAM_POSE"].split(",")], 0.0
     if os.environ.get("CAM_MATCH_LIVE"):   # preview: live_base.blend framing (2.05 m from the window wall, yaw 26, 3 deg up, hfov 98)
         return [-hx + 2.05, -0.05, 26.0, -3.0, 98.0], 0.0
     if os.environ.get("CAM_FORCE_FWD"):   # preview only: walk exactly this far with the base look, framing not enforced
@@ -1485,12 +1493,15 @@ def solve_camera(aspect=1.6):
 
 
 def build_camera(room):
-    (cx, cy, yaw, pit, hf), fwd_ = solve_camera()
-    print(f"CAMERA pos ({cx:.3f}, {cy:.3f}, {EYE_Z}) yaw {yaw:.2f} pitch {pit:.2f} hfov {hf:.2f} walked {fwd_:.2f} m")
-    assert HFOV_MIN <= hf <= HFOV_MAX or os.environ.get("CAM_MATCH_LIVE")
+    v_, fwd_ = solve_camera()
+    cx, cy, yaw, pit, hf = v_[:5]; ez = EYE_Z
+    if len(v_) == 6:
+        cx, cy, ez, yaw, pit, hf = v_
+    print(f"CAMERA pos ({cx:.3f}, {cy:.3f}, {ez}) yaw {yaw:.2f} pitch {pit:.2f} hfov {hf:.2f} walked {fwd_:.2f} m")
+    assert HFOV_MIN <= hf <= HFOV_MAX or len(v_) == 6 or os.environ.get("CAM_MATCH_LIVE") or os.environ.get("CAM_POSE")
     cd = bpy.data.cameras.new("Cam")
     cd.lens, cd.sensor_width, cd.clip_end = 18.0 / math.tan(math.radians(hf / 2)), 36, 300000
-    co = new_obj("Camera", cd, room, (cx, cy, EYE_Z))
+    co = new_obj("Camera", cd, room, (cx, cy, ez))
     f, _, _ = _cam_basis(yaw, pit)
     co.rotation_euler = Vector(f).to_track_quat("-Z", "Y").to_euler()
     bpy.context.scene.camera = co
@@ -1753,7 +1764,7 @@ def main():
     cy.use_denoising = True
     cy.max_bounces = 4 if q == "draft" else 12
     cy.use_adaptive_sampling = True
-    sc.render.resolution_x, sc.render.resolution_y = (960, 600) if q == "draft" else (3840, 2400)
+    sc.render.resolution_x, sc.render.resolution_y = (int(os.environ.get("RES_W", 960)), int(os.environ.get("RES_H", 600))) if q == "draft" else (3840, 2400)
     sc.render.resolution_percentage = 100
     sc.view_settings.view_transform = "AgX"
     sc.view_settings.exposure = a.ev if a.ev is not None else (1.0 if el > 20 else (0.8 if el > 3 else 1.8))
