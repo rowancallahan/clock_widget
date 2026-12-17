@@ -19,6 +19,9 @@ print(f"{'item':32} {'spec W/D/H':22} {'scene footprint/H':22} result")
 for line in open(SPEC):
     c = [x.strip() for x in line.split("|")[1:-1]]
     if len(c) < 6 or c[0] in ("Item",) or c[0].startswith("---") or not c[5]: continue
+    import re
+    tag = re.search(r"\[layout:([a-z0-9,]+)\]", c[4]); LAY = os.environ.get("LAYOUT", "") or "default"
+    if tag and LAY not in tag.group(1).split(","): continue   # row belongs to another LAYOUT
     w, d, h = num(c[1]), num(c[2]), num(c[3])
     sz = bbox(c[5])
     if sz is None and "[layout:" in c[4]: continue   # row belongs to the other LAYOUT

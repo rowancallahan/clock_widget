@@ -21,20 +21,24 @@ import fetch  # noqa: E402
 
 ROOM_ROT = 55.0            # deg: local -X wall normal -> azimuth 285 (west window: afternoon sun, sunset)
 WALL_AZ = 285.0   # main window facing; --facing overrides (ROOM_ROT = WALL_AZ - 230)
-RX, RY, H = 3.6, 4.2, 2.7  # room (DIMENSIONS.md): depth (x), width along the window wall (y), ceiling height
+LAYOUT = os.environ.get("LAYOUT", "")   # "headon": smaller window + library bookcases; "headon2": closer view, 3.4 x 3.8 room, 3.1 ceiling, board + desk + chair on the window wall, south window at the left edge
+HEADON2 = LAYOUT == "headon2"
+HEADON = LAYOUT in ("headon", "headon2")
+RX, RY, H = (3.4, 3.8, 3.1) if HEADON2 else (3.6, 4.2, 2.7)  # room (DIMENSIONS.md): depth (x), width along the window wall (y), ceiling height
+DADO = 1.10 if HEADON2 else 0.90   # panelling (wainscot) height; headon2: warm lime plaster above
 WALL_T = 0.3
 ASPECT = 2880 / 1864       # 15-inch MacBook Air screen (2880 x 1864): render aspect for drafts and finals
 def _res_h(w):            # render height for width w at ASPECT
     return int(round(w / ASPECT))
-LAYOUT = os.environ.get("LAYOUT", "")   # "headon": smaller window + library bookcases (view straight at the window wall)
-HEADON = LAYOUT == "headon"
-if HEADON:   # main window along local y: 1.30 wide x 1.40 high, sill top 0.85 (head 2.25)
+if HEADON2:   # along the 3.8 m wall: clock | 0.20 | window 1.30 | desk + board; window kept at the same 0.20 gap from the clock
+    WIN_Y0, WIN_Y1, SILL, WIN_TOP = -1.02, 0.28, 0.85, 2.25
+elif HEADON:   # main window along local y: 1.30 wide x 1.40 high, sill top 0.85 (head 2.25)
     WIN_Y0, WIN_Y1, SILL, WIN_TOP = -0.95, 0.35, 0.85, 2.25
 else:        # 1.5 wide x 1.5 high, sill top 0.85
     WIN_Y0, WIN_Y1, SILL, WIN_TOP = -0.85, 0.65, 0.85, 2.35
 WIN2_TOP = 2.35            # south window head (unchanged by LAYOUT)
 SHELF_PITCH, SHELF_T, SHELF_D = 0.33, 0.03, 0.30   # library bookcase: board pitch, board thickness, depth
-WIN2_X0, WIN2_X1 = 0.1, 1.6   # second window on the left (south) wall, behind/left of the camera
+WIN2_X0, WIN2_X1 = (-1.30, -0.45) if HEADON2 else (0.1, 1.6)   # second window on the left (south) wall, behind/left of the camera
 PAN = 0.03                 # panelling build-up from the wall surface (furniture stands off this surface)
 CAM_BASE_INSET = 0.43      # base standing spot: this far from both walls of the SE corner (m)
 CAM_FWD = 1.4              # wanted walk toward the clock from the base spot (about 2 steps); reduced if the framing needs it
@@ -42,7 +46,7 @@ CAM_YAW0, CAM_PITCH0 = 26.0, 6.0   # deg: base look (yaw from -X towards +Y, pit
 CAM_POSE_DEFAULT = (-0.379, -1.583, 1.55, 45.36, 1.82, 88.0)   # room x, y, eye z, yaw, pitch(down), hfov
 EYE_Z = 1.62               # standing adult eye height (DIMENSIONS.md)
 HFOV_MIN, HFOV_MAX, PITCH_MAX = 65.0, 80.0, 8.0   # horizontal field of view limits (deg), max look-down (deg)
-CLOCK_Y = -1.45            # clock centre along the window wall (left of the window)
+CLOCK_Y = -1.52 if HEADON2 else -1.45            # clock centre along the window wall (left of the window)
 DOX, DOY = -(RX / 2 - 1.8), RY / 2 - 2.1   # shift of the desk-top props authored for the old 3.6 x 4.2 room
 RUG_W, RUG_D = 2.0, 3.0    # rug footprint (x, y), DIMENSIONS.md
 A = {}  # args
@@ -516,17 +520,22 @@ def build_room(room, mats):
         op = win if k == "W" else (win2 if k == "S" else None)
         L = 2 * w.half
         # backing slab up to the top rail
-        for i, (t0, t1, z0, z1) in enumerate(cut(-w.half, w.half, 0, 2.5, op)):
+        for i, (t0, t1, z0, z1) in enumerate(cut(-w.half, w.half, 0, DADO + 0.03 if HEADON2 else 2.5, op)):
             w.box(f"PanSlab_{k}{i}", t0, t1, z0, z1, 0, 0.012, mats["panel"], room)
         # traditional layout: moulded skirting (0.15), dado rail at 0.90, stiles 0.10, tall raised panels 0.45-0.60 wide, two tiers
         vm = mats["rail_vx"] if w.axis == "x" else mats["rail_vy"]
-        for rn, (z0, z1, dep) in {"skirt": (0, 0.15, 0.022), "skirtcap": (0.15, 0.17, 0.03), "chair": (0.875, 0.915, 0.024),
-                                  "chaircap": (0.915, 0.93, 0.03), "top": (2.42, 2.5, 0.03)}.items():
+        rails = {"skirt": (0, 0.15, 0.022), "skirtcap": (0.15, 0.17, 0.03), "chair": (DADO - 0.025, DADO + 0.015, 0.024),
+                 "chaircap": (DADO + 0.015, DADO + 0.03, 0.03), "top": (2.42, 2.5, 0.03)}
+        if HEADON2:   # wainscot only: no top rail, plaster above the dado
+            rails.pop("top")
+            for i, (t0, t1, a, b) in enumerate(cut(-w.half, w.half, DADO + 0.03, H, op)):
+                w.box(f"PlasterUp_{k}{i}", t0, t1, a, b, 0, PAN, mats["plasterup"], room)
+        for rn, (z0, z1, dep) in rails.items():
             for i, (t0, t1, a, b) in enumerate(cut(-w.half, w.half, z0, z1, op)):
                 bev(w.box(f"Rail_{k}_{rn}{i}", t0, t1, a, b, 0, dep, mats["rail"], room), 0.004, 2)
         n = max(3, round(L / 0.6))
         sw = 0.10
-        zones = ((0.17, 0.875), (0.93, 2.42))
+        zones = ((0.17, DADO - 0.025),) if HEADON2 else ((0.17, 0.875), (0.93, 2.42))
         for j in range(n + 1):
             t = -w.half + j * L / n
             for zi, (z0, z1) in enumerate(zones):
@@ -570,7 +579,7 @@ def build_room(room, mats):
     # second window, south (left) wall (same frame and glass; own portal light is made in build_sky)
     cx2, wl2 = (WIN2_X0 + WIN2_X1) / 2, WIN2_X1 - WIN2_X0
     yw = -hy - 0.04
-    box("Win2_Sill", (cx2, -hy + 0.01, SILL - 0.015), (1.6, 0.22, 0.03), wm, room)
+    box("Win2_Sill", (cx2, -hy + 0.01, SILL - 0.015), (wl2 + 0.1 if HEADON2 else 1.6, 0.22, 0.03), wm, room)
     box("Win2_Top", (cx2, yw, WIN2_TOP - f / 2), (wl2, 0.1, f), wm, room)
     box("Win2_L", (WIN2_X0 + f / 2, yw, zc), (f, 0.1, WIN2_TOP - SILL), wm, room)
     box("Win2_R", (WIN2_X1 - f / 2, yw, zc), (f, 0.1, WIN2_TOP - SILL), wm, room)
@@ -694,6 +703,45 @@ def library_case(name, y0, y1, nshelf, mat, rnd, x0):
             yy += w + 0.002
 
 
+NOTE_TODO = ["to do\n- call the vet\n- pay rent\n- buy stamps", "Thu\n- train tickets\n- email Marta\n- water plants", "shopping\n- bread\n- olive oil\n- tomatoes", "gym 6pm\n- laundry\n- fix shelf\n- call mum"]
+
+
+def add_note_text(m, i, col):
+    """Handwritten to-do text (Caveat) on the paper colour, plugged into the NoteInk Base Color."""
+    from PIL import Image, ImageDraw, ImageFont
+    import tempfile
+    W_, H_ = 432, 558
+    im = Image.new("RGB", (W_, H_), tuple(int(c * 255) for c in col)); d = ImageDraw.Draw(im)
+    f_ = ImageFont.truetype(os.path.join(HERE, "overlay", "Caveat.ttf"), 64)
+    d.multiline_text((34, 50), NOTE_TODO[i], font=f_, fill=(25, 25, 55), spacing=14)
+    p_ = os.path.join(tempfile.gettempdir(), f"note_todo_{i}.png"); im.save(p_)
+    nt = m.node_tree; t = nt.nodes.new("ShaderNodeTexImage"); t.image = bpy.data.images.load(p_); t.image.pack()
+    nt.links.new(t.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
+
+
+def add_dial_events(clock_root):
+    """3 sample event sectors: coloured glaze pie slices on the dial face (just in front of the glass, under the hands)."""
+    import bmesh
+    EV = [(9.0, 10.5, (0.85, 0.30, 0.22)), (13.0, 14.0, (0.15, 0.55, 0.65)), (16.0, 17.5, (0.40, 0.62, 0.25))]
+    DY = -0.1215
+    bm = bmesh.new()
+    for k_, (h0, h1, col) in enumerate(EV):
+        a0, a1 = (h0 % 12) * 30, (h1 % 12) * 30
+        n = max(2, int((a1 - a0) / 3)); ring = []
+        for j in range(n + 1):
+            a = math.radians(a0 + (a1 - a0) * j / n)
+            for r in (0.07, 0.128):
+                ring.append(bm.verts.new((r * math.sin(a), DY, 1.732 + r * math.cos(a))))
+        for j in range(n):
+            f = bm.faces.new((ring[2 * j], ring[2 * j + 1], ring[2 * j + 3], ring[2 * j + 2])); f.material_index = k_
+    me = bpy.data.meshes.new("Events"); bm.to_mesh(me); bm.free()
+    ev = bpy.data.objects.new("Events", me); bpy.context.scene.collection.objects.link(ev); ev.parent = clock_root
+    for h0, h1, col in EV:
+        m = bpy.data.materials.new("Ev"); m.use_nodes = True; bs = m.node_tree.nodes["Principled BSDF"]
+        bs.inputs["Base Color"].default_value = (*col, 1); bs.inputs["Roughness"].default_value = 0.6; bs.inputs["Alpha"].default_value = 0.75
+        me.materials.append(m)
+
+
 def build_furniture(room, mats):
     rnd = random.Random(7)
     r2 = random.Random(41)
@@ -701,8 +749,9 @@ def build_furniture(room, mats):
     hx, hy = RX / 2, RY / 2
     q = A["quality"]
     wall_w, wall_n = -hx + PAN, hy - PAN     # panelled wall surfaces (west = window wall, north = desk wall)
-    box("Rug", (-0.4, 0.3, 0.005), (RUG_W, RUG_D, 0.01), mats["rug"], room)
+    box("Rug", (-0.4, 0.0, 0.005) if HEADON2 else (-0.4, 0.3, 0.005), (RUG_W, RUG_D, 0.01), mats["rug"], room)
     # --- desk 1.40 x 0.70 x 0.75 against the north (right) wall, 0.02 gap
+    seg0 = set(bpy.data.objects.keys())
     dx0 = wall_w + 0.02
     dx1 = dx0 + 1.40
     dy = wall_n - 0.02 - 0.35
@@ -781,10 +830,36 @@ def build_furniture(room, mats):
         for lp in me_.loops:
             uv.data[lp.index].uv = pts[order[lp.vertex_index]][3:5]
         o = new_obj(f"Note_{i}", me_, room, (bx + dxx, nface, bz + dz), (0, 0, math.radians(rd)))
-        o.data.materials.append(note_mat(i, note_col[i]))   # NoteInk_i: swap Base Color for a text texture (UV "UV", 0..1)
+        nm_i = note_mat(i, note_col[i])
+        add_note_text(nm_i, i, note_col[i])
+        o.data.materials.append(nm_i)   # NoteInk_i: swap Base Color for a text texture (UV "UV", 0..1)
         px_ = bx + dxx + math.sin(math.radians(rd)) * 0.12
         cyl(f"Pin_{i}", (px_, nface - 0.004, bz + dz + 0.12), 0.0065, 0.004, pin_m, room, rot=(math.radians(90), 0, 0), seg=12)
         cyl(f"PinShaft_{i}", (px_, nface - 0.0015, bz + dz + 0.12), 0.0012, 0.004, brass_mat(), room, rot=(math.radians(90), 0, 0), seg=6)
+    if HEADON2:   # desk, props, board and notes were laid out on the north wall; swing them onto the window wall, right of the window
+        ycd = 1.13
+        M = Matrix.Translation(Vector((wall_w + wall_n, ycd - dcx, 0))) @ Matrix.Rotation(math.radians(90), 4, "Z")
+        for nm_ in set(bpy.data.objects.keys()) - seg0:
+            o = bpy.data.objects[nm_]
+            if o.parent == room:
+                o.matrix_basis = M @ o.matrix_basis
+            elif o.parent is None:
+                print("WARN unparented in desk segment", nm_)
+        # wooden desk chair (seat 0.45, overall 0.95), pulled out and angled
+        chair = new_obj("ChairRoot", None, room, (-0.55, 0.85, 0), (0, 0, math.radians(165 + 0)))
+        cm = mats["desk"]
+        def cb(nm, p, sz):
+            return box(f"Chair_{nm}", p, sz, cm, chair)
+        cb("Seat", (0, 0, 0.43), (0.44, 0.42, 0.04))
+        for i_, (lx, ly) in enumerate(((0.19, 0.18), (0.19, -0.18), (-0.19, 0.18), (-0.19, -0.18))):
+            cb(f"Leg{i_}", (lx, ly, 0.205), (0.04, 0.04, 0.41))
+        for i_, ly in enumerate((0.18, -0.18)):   # rear posts run up to 0.95
+            cb(f"Post{i_}", (-0.19, ly, 0.70), (0.04, 0.04, 0.49))
+        for i_, zz in enumerate((0.88, 0.76)):
+            cb(f"Rail{i_}", (-0.19, 0, zz), (0.03, 0.32, 0.07 if i_ == 0 else 0.05))
+        for i_, ly in enumerate((-0.08, 0.0, 0.08)):
+            cb(f"Slat{i_}", (-0.19, ly, 0.64), (0.02, 0.03, 0.12))
+        cb("Stretch", (0, 0, 0.12), (0.34, 0.03, 0.03))
     # --- no bookcases: panelled walls only
     enc = append_objs(fetch.fetch_model("book_encyclopedia_set_01", q), lambda n: "book" in n)
     for o in enc + bs_t:
@@ -794,7 +869,8 @@ def build_furniture(room, mats):
         xc = wall_w + PAN
         rb = random.Random(5)
         library_case("BkUnder", WIN_Y0, WIN_Y1, 2, mats["desk"], rb, xc)
-        library_case("BkTall", WIN_Y1 + 0.20, WIN_Y1 + 0.95, 6, mats["desk"], rb, xc)
+        if not HEADON2:
+            library_case("BkTall", WIN_Y1 + 0.20, WIN_Y1 + 0.95, 6, mats["desk"], rb, xc)
     else:
         # low shelf under the window: 1.20 x 0.30 x 0.55, books 0.20-0.27 tall and 0.02-0.05 thick standing on it
         cyw = (WIN_Y0 + WIN_Y1) / 2
@@ -830,6 +906,7 @@ def build_furniture(room, mats):
             im.filepath = os.path.join(tex_dir, os.path.basename(im.filepath))
     for o in co:
         o.parent = place_fit_clock
+    add_dial_events(place_fit_clock)
     # soft room light: big diffuse warm-white ceiling panel (daylight normally drowns it; keeps the walls/clock readable)
     ld = bpy.data.lights.new("CeilingLight", "AREA"); ld.shape = "SQUARE"; ld.energy, ld.size = 15.0 * RX * RY / 15.12, 3.0 * RX / 3.6
     ld.color = (1.0, 0.78, 0.55)   # ~3500 K
@@ -883,7 +960,7 @@ def assert_dimensions(room):
         ("Cork board + frame", "CorkBoard,BoardFrame_*", (1.20, 0.03), 0.90), ("Note sheet 0", "Note_0", (0.279, 0.216), None),
         ("Note sheet 1", "Note_1", (0.279, 0.216), None), ("Note sheet 2", "Note_2", (0.279, 0.216), None), ("Note sheet 3", "Note_3", (0.279, 0.216), None),
         *((("Bookcase under window", "BkUnder_*", (1.30, 0.30), 2 * SHELF_PITCH + SHELF_T),
-           ("Bookcase tall", "BkTall_*", (0.75, 0.30), 6 * SHELF_PITCH + SHELF_T)) if HEADON else (("Low shelf", "LowShelf", (1.20, 0.30), 0.55),)),
+           *(() if HEADON2 else (("Bookcase tall", "BkTall_*", (0.75, 0.30), 6 * SHELF_PITCH + SHELF_T),))) if HEADON else (("Low shelf", "LowShelf", (1.20, 0.30), 0.55),)),
         ("Rug", "Rug", (RUG_D, RUG_W), 0.01)]
     for label, pats, foot, hh_ in SPEC:
         lo, hi = group(pats); d = hi - lo
@@ -894,7 +971,7 @@ def assert_dimensions(room):
             assert close(d.z, hh_), f"{label}: height {d.z:.3f} != {hh_}"
         print(f"DIM {label:20s} {[round(v, 3) for v in got]} h {d.z:.3f}")
         assert all(close(a, b) for a, b in zip(got, want)), f"{label}: footprint {got} != {want}"
-    GROUPS = {"Clock": "Clock_*", "Desk": "Desk_*", "Lamp": "DeskLamp*", "Board": "CorkBoard,BoardFrame_*", **({"CaseUnder": "BkUnder_*", "CaseTall": "BkTall_*"} if HEADON else {"Shelf": "LowShelf", "SmallBooks": "SmallBook_*"}),
+    GROUPS = {"Clock": "Clock_*", "Desk": "Desk_*", "Lamp": "DeskLamp*", "Board": "CorkBoard,BoardFrame_*", **({"CaseUnder": "BkUnder_*", **({} if HEADON2 else {"CaseTall": "BkTall_*"}), **({"Chair": "Chair_*"} if HEADON2 else {})} if HEADON else {"Shelf": "LowShelf", "SmallBooks": "SmallBook_*"}),
               "DeskBooks": "DeskBook_*", "Plant": "DeskPlant_*", "Vase": "Vase_*", "PenCup": "PenCup,Pen",
               "Ink": "Inkwell", "Notebook": "Notebook_*", "Papers": "Paper_*", "Pencils": "Pencil_*", "PenBlack": "PenBlack_*"}
     box_ = {k: group(v) for k, v in GROUPS.items()}
@@ -1944,6 +2021,7 @@ def main():
     mats = {
         "floor": pbr("Floor", "wood_floor", 0.5, (0.85, 0.75, 0.65), color=(0.4, 0.28, 0.18)),
         "plaster": pbr("Plaster", "plastered_wall_03", 0.4, (1.0, 0.95, 0.85), color=(0.85, 0.8, 0.7)),
+        "plasterup": pbr("PlasterUp", "plastered_wall_03", 0.4, (1.9, 1.65, 1.2), color=(1.0, 0.93, 0.76)),   # warm lime plaster, off-white/ochre
         "ceiling": pbr("Ceiling", "white_stucco", 0.4, (0.37, 0.31, 0.23), color=(0.85, 0.8, 0.7)),
         "panel": pbr("Panel", "dark_wood", 0.6, (2.0, 3.6, 4.0), color=(0.25, 0.15, 0.09), vary=True),
         "rail": pbr("Rail", "dark_wood", 0.6, (2.6, 4.6, 5.2), color=(0.3, 0.18, 0.1), vary=True),
