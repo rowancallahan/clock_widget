@@ -1,10 +1,10 @@
 # GPU time budget (hours) of the one-time render: SHARE (95 %) goes to the exterior plates, the rest to the interior keys + the (static) matte.
 # Inputs are seconds per sample at FINAL size, measured by preflight on the GPU it runs on (the plate figure includes SS^2 and the window-only border).
 # Live and daily parts (sprites, relight passes) are NOT in this budget.
-PRICE = {"L4": 0.80, "4090": 0.55, "L40S": 1.00}                  # $/h: g6.xlarge on-demand; RunPod/Vast RTX 4090 midpoint of the 0.40-0.70 range
-PRICE_RANGE = {"L4": (0.80, 0.80), "4090": (0.40, 0.70), "L40S": (0.80, 1.60)}   # L40S 48 GB: ASSUMED rental range
-VRAM_GB = {"L4": 24, "4090": 24, "L40S": 48}
-SPEED = {"L4": 1.0, "4090": 3.0, "L40S": 3.5}                    # Cycles OptiX speed relative to the L4. ASSUMPTION (not measured here): override with SPEED_4090=...
+PRICE = {"L4": 0.80, "4090": 0.55, "L40S": 1.00, "H100": 2.50, "B200": 5.00}                  # $/h: g6.xlarge on-demand; RunPod/Vast RTX 4090 midpoint of the 0.40-0.70 range
+PRICE_RANGE = {"L4": (0.80, 0.80), "4090": (0.40, 0.70), "L40S": (0.80, 1.60), "H100": (1.50, 3.50), "B200": (3.00, 7.00)}   # L40S 48 GB: ASSUMED rental range
+VRAM_GB = {"L4": 24, "4090": 24, "L40S": 48, "H100": 80, "B200": 180}
+SPEED = {"L4": 1.0, "4090": 3.0, "L40S": 3.5, "H100": 2.0, "B200": 3.0}   # H100/B200 have NO ray-tracing cores: Cycles OptiX traverses in software, so they are slower than their price suggests (guesses). Speeds are relative to the L4, ASSUMED, not measured: override with SPEED_4090=...
 SHARE, MATTE_SPP, MIN_PLATE_SPP, MIN_INT_SPP = 0.95, 64, 16, 16
 OVH_TILE_S, OVH_INT_S = 1.0, 2.0                    # ASSUMED fixed seconds per plate tile / interior frame (time-of-day sync, denoise setup, EXR write)
 ASSUMED_L4_SEC_PER_SPP = {"plate": 0.20, "interior": 0.40, "matte": 0.05}   # ASSUMED placeholders for the printout; `run.sh preflight` replaces them by measurements

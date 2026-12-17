@@ -47,3 +47,5 @@ if part == "plate":
     a = L.read_exr(out); x0, y0, x1, y1 = box
     a[..., 3] = 0; a[y0:y1, x0:x1, 3] = cov; assert a[..., :3].max() > 0, "empty plate"
     L.write_exr(S, a, out, depth="16")
+import resource
+open(out[:-4] + ".rss", "w").write(str(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1048576))   # peak RAM of this process in GB (preflight memory budget)

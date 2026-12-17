@@ -15,7 +15,7 @@ run(f"{R}/build.py", "--time", "15:00", "--quality", "final", "--clouds", "1", "
 assert os.path.getsize(f"{O}/t.blend") > 1_000_000
 run(f"{R}/check_dims.py", f"{O}/t.blend")
 run(f"{R}/gpurender/gate.py", f"{O}/t.blend")   # quality gate (no-op until gpurender/quality_gate.py exists), before any timing
-peak = [0.0]
+peak = {}   # part -> peak GPU memory GB
 # instancing check: exterior meshes must share data (collection instances / linked duplicates / geometry nodes), not be realised copies
 import bpy
 bpy.ops.wm.open_mainfile(filepath=f"{O}/t.blend")
@@ -25,10 +25,10 @@ print(f"exterior: {len(ext)} objects, {total / 1e6:.1f} M polys, {uniq / 1e6:.1f
 assert uniq <= float(os.environ.get("MAX_UNIQUE_EXT_MPOLY", 60)) * 1e6, f"{uniq / 1e6:.0f} M unique exterior polys: scatter must be instanced; lower the module density (meadow K, vineyard LOD) or raise MAX_UNIQUE_EXT_MPOLY"
 def t(part, n):   # wall time of one half-size render; for the plate also the peak GPU memory (nvidia-smi polled once a second)
     t0 = time.time(); os.environ["PASSES"] = "0"
-    if part == "plate" and os.environ["GPU"] == "1":
+    if os.environ["GPU"] == "1":
         pr = subprocess.Popen([PY, f"{R}/gpurender/split.py", part, f"{O}/t.blend", f"{O}/{part}.exr", str(n), str(PW), str(PH), str(SS)], stdout=subprocess.DEVNULL)
         while pr.poll() is None:
-            peak[0] = max(peak[0], float(subprocess.check_output(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"], text=True).split()[0]) / 1024); time.sleep(1)
+            peak[part] = max(peak.get(part, 0), float(subprocess.check_output(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"], text=True).split()[0]) / 1024); time.sleep(1)
         assert pr.returncode == 0; return time.time() - t0
     run(f"{R}/gpurender/split.py", part, f"{O}/t.blend", f"{O}/{part}.exr", str(n), str(PW), str(PH), *([str(SS)] if part == "plate" else [])); return time.time() - t0
 sec = {}
@@ -40,8 +40,14 @@ if os.environ["GPU"] == "1":
     name = subprocess.check_output(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], text=True).splitlines()[0]
     kind = os.environ.get("GPU_KIND") or next((k for k in budget.PRICE if k in name), None); assert kind, f"unknown GPU '{name}': set GPU_KIND=L4|4090|L40S"
     vram = float(subprocess.check_output(["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"], text=True).split()[0]) / 1024
-    print(f"plate peak GPU memory {peak[0]:.1f} of {vram:.0f} GB (half-size test; the final run is the same scene, plate memory scales with the window box only)")
-    assert peak[0] < 0.85 * vram, f"plate needs {peak[0]:.1f} GB of {vram:.0f}: use a bigger GPU (L40S 48 GB / A6000) or lower exterior module density"
+    px_extra = (W * H - PW * PH) * 200 / 1e9   # ESTIMATE: full-size framebuffer + denoiser buffers ~200 B/px more than the half-size test (plate: SS^2, window box only, same order)
+    rss = {q: float(open(f"{O}/{q}.rss").read()) for q in ("plate", "interior", "matte")}
+    ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 2**30
+    print(f"memory budget (VRAM measured at half size + {px_extra:.1f} GB framebuffer estimate; RAM = peak RSS of the process):")
+    for q in ("plate", "interior", "matte"):
+        v = peak[q] + px_extra * (SS * SS if q == "plate" else 1) * (0.5 if q == "plate" else 1)
+        print(f"  {q:8s} VRAM {peak[q]:.1f} measured -> ~{v:.1f} GB at full size | RAM {rss[q]:.1f} GB | fits: " + ", ".join(f"{g} GB {'yes' if v < 0.85 * g and rss[q] < 0.85 * ram else 'NO'}" for g in (24, 48, 80)))
+    assert max(peak.values()) + px_extra * SS * SS / 2 < 0.85 * vram and max(rss.values()) < 0.85 * ram, f"does not fit this machine ({vram:.0f} GB VRAM, {ram:.0f} GB RAM): use a bigger GPU (L40S 48 GB / A6000) or lower exterior module density"
     speed = {"4090": float(os.environ["SPEED_4090"])} if "SPEED_4090" in os.environ else None
     plans = {}
     for opt in ("B", "A"):
