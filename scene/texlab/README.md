@@ -59,3 +59,29 @@ Deegan et al. 1997 (coffee-ring), Larkin & Fletcher 2007 (fingerprint phase mode
 - Touch/dust fields use Euclidean (not geodesic) distance and per-island UV edges (box proxies: true geometric edges; real meshes: UV seams ≈ edges only if unwrapped that way).
 - 8k hero sets are memory-hungry (float32 accumulators); lower `--max-res` or split the object UVs.
 - Craquelure needs cells ≥ 6 texels: at draft res large surfaces (desk) skip it (printed).
+
+## Procedural shader versions: `nodes.py` (resolution-independent)
+Blender node groups generated in Python (no images, no UVs): fed a **position in metres** (Geometry > Position, or Texture Coordinate > Object), every `Scale`
+is features/metre, so detail stays sharp at any zoom and is stable per world/object. Import:
+```python
+import sys; sys.path.insert(0, "scene/texlab"); import nodes
+n = nodes.instance(nt, "TL_WoodPores", geometry.outputs["Position"], Scale=900.0)   # builds the group on first use
+nodes.hook(nt, bsdf, n, rough=1.0, bump=0.3)       # Height->Bump->Normal (chains an existing Normal link), Roughness += delta (clamped)
+```
+Outputs on all groups: `Height` (0..1, 0.5 flat → Bump), `Roughness` (delta), `Mask`. Extras: `Color` (multiply factor, 1 = unchanged) on DustCrevice/WoodPores/PaperFibre; `Tangent`+`Anisotropy` on MicroScratches.
+
+| group | inputs (besides Vector) | notes |
+|---|---|---|
+| `TL_MicroScratches` | Scale 600, Density, Width, Direction, Spread, Strength | 3 stretched-noise ridge layers; `Tangent`=Direction → Principled Tangent, `Anisotropy` → Anisotropic |
+| `TL_DustCrevice` | Scale, Amount, CreviceDistance | up-facing (world normal Z) × AO crevice weighting (Cycles AO node, needs Cycles; EEVEE approximates) × clumping |
+| `TL_Fingerprint` | Scale 55, RidgesPerPrint, Sparsity, Strength | one candidate print per Voronoi cell, random rotation/existence, ridge sine + warp; Roughness delta is negative (oil) |
+| `TL_WoodPores` | Scale, Grain, Density, RingScale | slit pores along `Grain`, earlywood/latewood rings |
+| `TL_LeatherGrain` | Scale, Depth, Wear | pebble creases (Voronoi edge) + wrinkles; rubbed tops smoother |
+| `TL_PlasterTrowel` | Scale, Strength | per-cell stroke direction, lap ridges, mottling |
+| `TL_PaperFibre` | Scale, Density, Strength | 4 orientations of fine stretched noise + cloudy formation |
+| `TL_StonePitting` | Scale, Density, Depth | two pit size classes (Voronoi radius threshold) + fine grain |
+
+`python scene/texlab/nodes_demo.py` renders `scene/previews/texlab_nodes.png` (each group at 1× and 6× zoom, left/right pairs, row-major in the order above).
+**Honest status:** all eight build and render under Blender 5.3 (bpy). Scratches, wood, leather, plaster, paper and pitting read as intended; they are first-pass looks,
+not tuned against references. `TL_Fingerprint` is the weakest: at the demo's sample count its ridges are barely resolved (needs a close camera, Scale ≈ 40 and Sparsity ≈ 0).
+`TL_DustCrevice` is only meaningful on curved/occluded geometry (flat plane shows just the clump noise). The plaster 'Wave' bands show a cell-border discontinuity.
