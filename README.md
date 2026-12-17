@@ -14,7 +14,7 @@ This compiles `main.swift`, packs `clock-desktop.html` into `~/Applications/Cloc
 
 ## Calendar (optional)
 
-Put your calendar's secret iCal address (Google Calendar → Settings → your calendar → Integrate calendar) in `~/Clock/ical.txt`. With no file there is no calendar. The app downloads it every 5 minutes. Never commit that file: the address gives read access to your calendar.
+Easiest: 🕰 menu → **Calendar link…**, paste, Save (empty + Save removes it). Or put your calendar's secret iCal address (Google Calendar → Settings → your calendar → Integrate calendar) in `~/Clock/ical.txt`. With no file there is no calendar. The app downloads it every 5 minutes. Never commit that file: the address gives read access to your calendar.
 
 ## Layout
 

@@ -22,6 +22,8 @@ final class App: NSObject, NSApplicationDelegate {
             m.representedObject = v; m.target = self; menu.addItem(m)
         }
         menu.addItem(.separator())
+        let cal = NSMenuItem(title: "Calendar link…", action: #selector(editCalendar), keyEquivalent: ",")
+        cal.target = self; menu.addItem(cal)
         let login = NSMenuItem(title: "Start at login", action: #selector(toggleLogin(_:)), keyEquivalent: "")
         login.target = self; login.state = SMAppService.mainApp.status == .enabled ? .on : .off; menu.addItem(login)
         menu.addItem(NSMenuItem(title: "Quit Clock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
@@ -78,6 +80,27 @@ final class App: NSObject, NSApplicationDelegate {
             let arg = String(data: js, encoding: .utf8)!.dropFirst().dropLast()
             DispatchQueue.main.async { self.webs.forEach { $0.evaluateJavaScript("icsUse(\(arg),'From your iCal link')") } }
         }.resume()
+    }
+
+    // A small window to paste the secret iCal address; saved to ~/Clock/ical.txt. Empty clears it.
+    @objc func editCalendar() {
+        NSApp.activate(ignoringOtherApps: true)
+        let a = NSAlert()
+        a.messageText = "Calendar link"
+        a.informativeText = "Paste your calendar's secret address in iCal format (Google Calendar → Settings → your calendar → Integrate calendar). Leave empty for no calendar."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 420, height: 24))
+        field.placeholderString = "https://calendar.google.com/calendar/ical/…/basic.ics"
+        field.stringValue = (try? String(contentsOf: icalFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        a.accessoryView = field
+        a.addButton(withTitle: "Save"); a.addButton(withTitle: "Cancel")
+        a.window.initialFirstResponder = field
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        let link = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if link.isEmpty { try? FileManager.default.removeItem(at: icalFile); load(); return }
+        precondition(link.hasPrefix("https://"), "Calendar link must start with https://")
+        try! FileManager.default.createDirectory(at: icalFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try! link.write(to: icalFile, atomically: true, encoding: .utf8)
+        load()
     }
 
     @objc func pick(_ m: NSMenuItem) { view = m.representedObject as! String; UserDefaults.standard.set(view, forKey: "view"); load() }
