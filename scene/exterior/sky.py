@@ -212,7 +212,9 @@ def _world(B, el, az):
     shadow = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MIX"); shadow.inputs[7].default_value = (2.4, 3.0, 5.2, 1)
     sw = N.math("MULTIPLY", N.math("MULTIPLY", anti, low), N.ramp(z, 0.075, 0.0, 0.0, 0.8))
     nt.links.new(sw, shadow.inputs[0]); nt.links.new(belt.outputs[2], shadow.inputs[6])
-    sky = shadow.outputs[2]
+    zf = N.vmath("SCALE", shadow.outputs[2]); zf.inputs["Scale"].default_value = 1.0
+    nt.links.new(N.ramp(z, 0.04, 0.55, 1.0, ZENITH_FALL), zf.inputs["Scale"])   # 0.5-1 stop zenith falloff, no clouds involved
+    sky = zf.outputs[0]
     hdri = SKY_MODE == "hdri" and el < 12   # the day HDRI (cloud_layers) was grey and dull here; 15:00 uses the Nishita sky
     if hdri:   # photographic sky for camera rays: clamp its own (clipped, pale) sun, our disc replaces it
         col, _ = _hdri_node(nt, "sunset" if el < 12 else "day", sv, dn)
@@ -534,6 +536,7 @@ def _golden_sun(B, room, el, az):
 
 FILL_LOW = float(os.environ.get("SKY_FILL", 0.0))   # world fill at sunset: lower fill = deeper shadows outside (the room gets 45% of its old sky light)
 FILL = 1.0
+ZENITH_FALL = float(os.environ.get("ZENITH_FALL", 0.62))   # sky brightness at the zenith relative to the horizon band
 BLUE_GAIN = float(os.environ.get("BLUE_GAIN", 1.0))
 GROUND_GAIN = float(os.environ.get("GROUND_GAIN", 0.5))
 DEBUG = os.environ.get("SKY_DEBUG", "")   # bisect switches: nofog, nosunfog, noalps, nofill
