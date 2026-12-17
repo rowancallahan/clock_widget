@@ -15,13 +15,18 @@ Adds (all objects are named `VineRows_*`, materials `Vine*`, so finish_materials
   * VineRows_Roses: a rose bush (leaves + flowers) at each row end.
 """
 import math
+import os
 import bpy
 import numpy as np
 
+QUALITY = os.environ.get("EXT_QUALITY", "preview")   # "final": 2.4x leaf density, near LOD to 120 m, 10-sided posts, 6-sided wires, finest hedge/ground sampling
+assert QUALITY in ("preview", "final")
+FINAL = QUALITY == "final"
 MEADOW_U = 19.0                 # no vines nearer than this (house meadow)
 CAM = np.array([-3.15, 0.45])   # camera in plan (u, v); LOD distances
 WEDGE = 27.0                    # deg: only the part of the terrain the window can see is built
-NEAR_R, HEDGE_R, POST_R, WIRE_R, FAR_R = 50.0, 700.0, 450.0, 90.0, 650.0
+NEAR_R, HEDGE_R, POST_R, WIRE_R, FAR_R = (120.0 if FINAL else 50.0), 700.0, 450.0, (150.0 if FINAL else 90.0), 650.0
+PSEG, WSEG = (10, 6) if FINAL else (6, 4)
 WIRES = (0.75, 1.15, 1.50, 1.95)
 PROF = np.array([(-.17, .60), (-.24, .78), (-.27, 1.2), (-.26, 1.6), (-.21, 1.9), (.21, 1.9), (.26, 1.6), (.27, 1.2), (.24, .78), (.17, .60)])
 # (centre u, v, half length along rows, half width, fallback heading deg)
@@ -463,7 +468,7 @@ def apply(B, room, el, az):
                     rr = R[k, i0:i1 + 1]
                     xyz = lambda idx, h=0.0: to_room(B, PP[k, idx, 0], PP[k, idx, 1], Z[k, idx] + h)
                     # hedge ribbon
-                    ih = stride_idx(i0, i1, rr, [(100, 1), (300, 3), (1e9, 6)])
+                    ih = stride_idx(i0, i1, rr, [(300, 1), (500, 2), (1e9, 4)] if FINAL else [(100, 1), (300, 3), (1e9, 6)])
                     P3 = np.stack([PP[k, ih, 0], PP[k, ih, 1], Z[k, ih]], 1)
                     Tg = np.gradient(P3[:, :2], axis=0); Tg /= np.linalg.norm(Tg, axis=1, keepdims=True)
                     Nn = np.stack([-Tg[:, 1], Tg[:, 0]], 1)
@@ -496,7 +501,7 @@ def apply(B, room, el, az):
                         mid = np.ones(len(sp), bool); mid[0] = not start_real; mid[-1] = not end_real   # real ends get end posts below
                         sel = keep & mid
                         base = to_room(B, pu[sel], pv[sel], pz[sel] - 0.15)
-                        V, F = prisms(base, np.array([0, 0, 1.0]), 0.045, 2.15, seg=6)
+                        V, F = prisms(base, np.array([0, 0, 1.0]) + rng.normal(0, 0.035, (len(base), 3)), rng.uniform(0.04, 0.05, len(base)), rng.uniform(2.05, 2.2, len(base)), seg=PSEG)   # leaning, uneven posts
                         Po.add(V, F, 1.0)
                         for flag, ie, sgn in ((start_real, 0, -1), (end_real, len(sp) - 1, 1)):
                             if not flag or dist(np.array([[pu[ie], pv[ie]]]))[0] > POST_R:
@@ -540,7 +545,11 @@ def apply(B, room, el, az):
                         iw = ih[dist(PP[k, ih]) < WIRE_R]
                         if len(iw) > 3:
                             for hw in WIRES:
-                                Vw, Fw = tube(xyz(iw, hw), 0.003)
+                                W3 = xyz(iw, hw)
+                                cw = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(W3, axis=0), axis=1))])
+                                x_ = (cw % 5.5) / 5.5
+                                W3[:, 2] -= 0.025 * 4 * x_ * (1 - x_)        # catenary-like sag between posts
+                                Vw, Fw = tube(W3, 0.003, seg=WSEG)
                                 Wi.add(Vw, Fw, 1.0)
                     if rr.min() < 200:   # trunks, one per vine
                         sp = np.arange(0.3, cl[-1], 1.0)
@@ -563,7 +572,7 @@ def apply(B, room, el, az):
                         nplant += len(sp)
                         n_ = len(sp)
                         rp = dist(np.stack([pu, pv], 1))
-                        NLp = np.where(rp < 28, 420, 230)
+                        NLp = (np.where(rp < 28, 420, 230) * (2.4 if FINAL else 1.0)).astype(int)
                         pi_ = np.repeat(np.arange(n_), NLp); NLt = len(pi_)
                         side = rng.choice([-1.0, 1.0, 0.0], size=NLt, p=[0.4, 0.4, 0.2])    # 0 = top
                         lat_ = np.where(side == 0, rng.uniform(-0.22, 0.22, NLt), side * rng.uniform(0.17, 0.30, NLt))
