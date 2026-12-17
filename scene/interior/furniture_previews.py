@@ -24,6 +24,7 @@ SHOTS = {  # name: (glob, dir (room-local), dist (m), centre offset (room-local)
     "lamp2": ("DeskLamp*", (1.0, -0.5, 0.2), 0.75, (0, 0, 0.02), 50),
     "lamp_top": ("DeskLamp_Shade", (1.0, -0.4, 0.75), 0.5, (0, 0, 0.0), 50),
     "pencils": ("Pencil_*", (0.3, 0.2, 1.0), 0.24, (0, 0, 0.0), 50),
+    "pencil_gilt": ("Pencil_1_gilt", (0.4, 0.3, 0.8), 0.06, (0, 0, 0.0), 50),
     "pencil_tips": ("Pencil_2_tip", (0.6, 0.4, 0.5), 0.07, (0, 0, 0.0), 50),
     "lamp_low": ("DeskLamp_Shade", (1.0, -0.4, -0.18), 0.45, (0, 0, -0.01), 50),
 }

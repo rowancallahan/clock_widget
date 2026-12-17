@@ -92,7 +92,10 @@ def build(B):
     cb.inputs["Roughness"].default_value = 0.8
     g.link(g.n("ShaderNodeBump", {"Height": rough, "Strength": 0.5, "Distance": 0.0001}).outputs[0], cb.inputs["Normal"])     # rough sawn / knifed grain
     lead = _plain("PencilGraphite", (0.06, 0.06, 0.065), 0.35, 0.3)
-    gilt = _plain("PencilGilt", (0.75, 0.56, 0.25), 0.4, 1.0)
+    gilt = _plain("PencilGilt", (0.434, 0.266, 0.045), 0.35, 1.0)      # #b08d3c gold foil
+    g = wood.G(gilt.node_tree); out = [n for n in gilt.node_tree.nodes if n.type == "OUTPUT_MATERIAL"][0]
+    worn = g.rng(g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeTexCoord").outputs["Object"], "Scale": 1500.0, "Detail": 4.0}).outputs["Fac"], 0.46, 0.50)   # ~60 % rubbed off
+    g.link(g.n("ShaderNodeMixShader", {0: worn, 1: gilt.node_tree.nodes["Principled BSDF"].outputs[0], 2: g.n("ShaderNodeBsdfTransparent").outputs[0]}).outputs[0], out.inputs[0])
     spec = {"Pencil_0": (0.150, (0.80, 0.55, 0.05), True), "Pencil_1": (0.165, (0.10, 0.24, 0.48), False), "Pencil_2": (0.090, (0.55, 0.09, 0.07), False)}
     for nm, (L, col, teeth) in spec.items():
         e = bpy.data.objects[nm]
