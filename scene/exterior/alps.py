@@ -195,7 +195,7 @@ def make_material(B, el):
     bw = N("ShaderNodeRGBToBW"); L(sky_c, bw.inputs[0])
     tint = (0.60 + 0.06 * kk, 0.64 + 0.16 * kk, 0.95 + 0.05 * kk, 1)                 # blue-violet at sunset, neutral by day
     vio = mix(0.0, tint, tint)
-    gray = N("ShaderNodeCombineColor"); [L(math_("MULTIPLY", bw.outputs[0], 0.50 + 0.32 * kk), gray.inputs[i]) for i in range(3)]
+    gray = N("ShaderNodeCombineColor"); [L(math_("MULTIPLY", bw.outputs[0], 0.40 + 0.42 * kk), gray.inputs[i]) for i in range(3)]
     cool = mix(0.30 * (1 - kk), mulc(gray.outputs[0], vio), sky_c)       # luminance of the airlight in a cool hue, a little warm glow left
     band = mix(0.9 * kk, sky_c, hz)         # base band: the horizon sky near sunset, neutral pale blue-white by day (the sky texture is orange at midday)
     L(mix(math_("SUBTRACT", 1.0, rng(attr("Base").outputs["Fac"], 0.0, 0.2)), cool, band), em.inputs["Color"])
@@ -281,6 +281,9 @@ def verify(B, obj, obs, data, tol_deg=0.003):
     return dict(az=d_az, el_top=d_el_top, skyline=d_sky)
 
 
+_GAIN_DONE = False
+
+
 def apply(B, room, el, az):
     import bpy
     for o in [o for o in bpy.data.objects if o.name.startswith("Alps_Hills") or o.name == "Alps_Range"]:   # built-in alps()
@@ -289,6 +292,9 @@ def apply(B, room, el, az):
         bpy.data.meshes.remove(me)
         for mt in mats:
             bpy.data.materials.remove(mt)
+    global _GAIN_DONE
+    assert not _GAIN_DONE, "alps.apply ran twice: the exterior gain would be applied twice"
+    _GAIN_DONE = True
     if "aerial" in B.A["ext"].split(","):   # aerial.py (which skips Alps_*) shows the sky and everything else x AERIAL_GAIN: keep the range's radiance in step
         AIR["gain"] = float(os.environ.get("AERIAL_GAIN", 2.0))
     v_, _ = B.solve_camera()
@@ -302,8 +308,10 @@ def apply(B, room, el, az):
     o = B.new_obj("Alps_Real", me, room)
     o.data.materials.append(make_material(B, el))
     o.visible_shadow = o.visible_diffuse = o.visible_glossy = False     # a backdrop: it must not shade or light the room or the near scene
+    o["alps"] = True      # aerial.py skips objects with this property (and names starting Alps_): its haze and gain must not stack on ours
     o["air_scale"] = AIR["scale"]
     o["scale"] = SCALE
+    assert not any(n.bl_idname == "ShaderNodeGroup" for n in o.data.materials[0].node_tree.nodes), "an aerial node group is already in the Alps material"
     if os.environ.get("ALPS_VERIFY", "1") == "1":
         verify(B, o, obs, data)
     return o
