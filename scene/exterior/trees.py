@@ -25,7 +25,7 @@ FIN = QUALITY == "final"
 Q = dict(
     tex="4k" if FIN else "2k", heights="2k" if FIN else "1k", leaf_tile=1024 if FIN else 512, cedar_tile=2048 if FIN else 768,
     bark_amp=0.07 if FIN else 0.035, ring0=0.05 if FIN else 0.14, ring1=0.12 if FIN else 0.35, leaf_mult=2 if FIN else 1,
-    cedar_card=0.55 if FIN else 0.9, cedar_dens=1.5 if FIN else 1.0, NV=5 if FIN else 3, far=3600.0 if FIN else 2600.0,
+    cedar_card=0.45 if FIN else 0.65, cedar_dens=1.6 if FIN else 1.7, NV=5 if FIN else 3, far=3600.0 if FIN else 2600.0,
     lod=(160.0, 600.0) if FIN else (110.0, 450.0), dens=1.4 if FIN else 1.0)
 # Poly Haven (CC0) bark scans: species -> (asset id, tile size m, tint multiplier)
 BARK = {"oak": ("bark_brown_02", 1.6, (0.34, 0.31, 0.27)), "hornbeam": ("bark_willow_02", 1.4, (0.38, 0.38, 0.37)), "poplar": ("bark_willow", 1.6, (0.55, 0.53, 0.50)),
@@ -34,9 +34,12 @@ BARK = {"oak": ("bark_brown_02", 1.6, (0.34, 0.31, 0.27)), "hornbeam": ("bark_wi
 VINE_PARCELS = [(58, -8, 85, 30, -14), (150, 20, 80, 42, -40), (215, -75, 120, 55, 12), (330, 60, 130, 70, -30), (470, -150, 170, 90, 25),
                 (520, 50, 170, 100, -5), (700, 160, 220, 120, 35), (760, -90, 230, 120, 70), (960, 40, 300, 160, -20)]   # vineyard.py footprints (cu, cv, half len, half width, heading)
 VILLAGE = (2100.0, -240.0, 160.0)     # settlements.py ridge village: keep woods off it
+CEDAR_D, CEDAR_FRAC = 125.0, 0.62      # hero cedar: distance from the camera (m) and position across the window (0 = left edge, 1 = right edge)
 CEDAR_UV = (94.0, 63.0)               # hero cedar position (u out from the window wall, v lateral): ground there is ~30 m below the eye
-KNOLL = (22.0, 40.0)                  # cedar knoll: height (m) and gaussian radius (m). The hills ground drops ~38 m below the sill beyond 80 m and the meadow brow
+KNOLL = (22.0, 40.0)  # (nominal height, sigma); the height is recomputed per camera so the cedar's base clears the skyline                  # cedar knoll: height (m) and gaussian radius (m). The hills ground drops ~38 m below the sill beyond 80 m and the meadow brow
                                       # hides everything below -10.8 deg, so a 25 m tree standing on the valley slope would show only its top; the knoll lifts it into view
+_KN = [CEDAR_UV[0], CEDAR_UV[1]]            # knoll centre actually used (set in apply)
+_CAM = [(-3.15, 0.45)]                # camera (u, v) actually used (set in apply)
 CONE = (-70.0, 100.0)                 # bearing (deg clockwise from the window normal) range that gets trees
 
 
@@ -207,7 +210,11 @@ class Ground:
         assert "hills" in sys.modules and hasattr(sys.modules["hills"], "terrain_height"), "--ext hills must run before --ext trees"
         s.H = sys.modules["hills"]; s.B = B
         s.x0 = -B.RX / 2 - B.WALL_T
-        s.cu, s.cv = 0.0, 0.0
+        cp = [float(t_) for t_ in os.environ["CAM_POSE"].split(",")] if os.environ.get("CAM_POSE") else list(B.CAM_POSE_DEFAULT)
+        s.cam = (s.x0 - cp[0], cp[1]); s.eye = cp[2]
+        du = -s.cam[0]                                                           # camera to window plane
+        s.wb = tuple(math.degrees(math.atan2(y - s.cam[1], du)) for y in (B.WIN_Y0, B.WIN_Y1))   # bearings the window frames (deg from the window normal)
+        _CAM[0] = s.cam
         ho = bpy.data.objects["Hills"]
         n = len(ho.data.vertices); co = np.empty(n * 3, np.float32); ho.data.vertices.foreach_get("co", co); co = co.reshape(-1, 3)
         cov = np.empty(n * 4, np.float32); ho.data.color_attributes["Cover"].data.foreach_get("color", cov); cov = cov.reshape(-1, 4)
@@ -238,9 +245,10 @@ class Ground:
         s.H.terrain_height = terrain_height
         s.knoll_xy = (u0, v0, sig)
 
-    def build_brow(s, cam=(-1.72, -1.58), eye=1.55, bmin=-75.0, bmax=105.0, db=0.25):
+    def build_brow(s, bmin=-75.0, bmax=105.0, db=0.25):
         """Skyline of the ground from the window camera: brow[b, d] = max elevation angle (deg) of the terrain nearer than d along bearing b."""
-        s.cam, s.eye, s.bmin, s.db = cam, eye, bmin, db
+        cam, eye = s.cam, s.eye
+        s.bmin, s.db = bmin, db
         s.ds = np.concatenate([np.arange(4.0, 400.0, 2.0), np.arange(400.0, Q["far"] + 300.0, 10.0)])
         s.bs = np.arange(bmin, bmax + db, db)
         BB, DD = np.meshgrid(s.bs, s.ds, indexing="ij")
@@ -277,7 +285,7 @@ class Ground:
 def blocked(u, v, B):
     """True where trees must stay out: vineyard parcels, cedar knoll, ridge village, house meadow."""
     u, v = np.asarray(u, float), np.asarray(v, float)
-    bad = (u < 42) | (np.hypot(u - CEDAR_UV[0], v - CEDAR_UV[1]) < 70.0) | (np.hypot(u - VILLAGE[0], v - VILLAGE[1]) < VILLAGE[2])
+    bad = (u < 42) | (np.hypot(u - _KN[0], v - _KN[1]) < 70.0) | (np.hypot(u - VILLAGE[0], v - VILLAGE[1]) < VILLAGE[2])
     for (cu, cv, a, b, head) in VINE_PARCELS:
         h = math.radians(head); du, dv = u - cu, v - cv
         al = du * math.cos(h) + dv * math.sin(h); be = -du * math.sin(h) + dv * math.cos(h)
@@ -285,7 +293,8 @@ def blocked(u, v, B):
     return bad
 
 
-def bearing(u, v, cam=(-3.15, 0.45)):
+def bearing(u, v, cam=None):
+    cam = cam or _CAM[0]
     return np.degrees(np.arctan2(np.asarray(v) - cam[1], np.asarray(u) - cam[0]))
 
 
@@ -323,8 +332,8 @@ def stream_paths(G, rng, n=3):
     tries = 0
     while len(paths) < n and tries < 400:
         tries += 1
-        r = rng.uniform(380, 1100); th = math.radians(rng.uniform(24, 56))
-        p = np.array([r * math.cos(th) - 1.7, r * math.sin(th) - 1.6])
+        r = rng.uniform(380, 1100); th = math.radians(rng.uniform(G.wb[0] - 4, G.wb[1] + 4))
+        p = np.array([r * math.cos(th) + G.cam[0], r * math.sin(th) + G.cam[1]])
         pts = [p.copy()]; vel = np.zeros(2)
         for _ in range(400):
             i = int(np.clip((p[0] - us[0]) / du, 0, len(us) - 1)); j = int(np.clip((p[1] - vs[0]) / du, 0, len(vs) - 1))
@@ -351,8 +360,19 @@ def apply(B, room, el, az):
         bpy.data.objects.remove(o, do_unlink=True)
     rng = np.random.default_rng(2026)
     G = Ground(B, room); x0 = G.x0
-    cu0, cv0 = (float(t_) for t_ in os.environ.get("CEDAR_UV", f"{CEDAR_UV[0]},{CEDAR_UV[1]}").split(","))
-    G.knoll(cu0, cv0, *KNOLL)
+    G.build_brow()
+    if os.environ.get("CEDAR_UV"):
+        cu0, cv0 = (float(t_) for t_ in os.environ["CEDAR_UV"].split(","))
+    else:                                                                       # right of the window centre, CEDAR_D m out
+        bc = G.wb[0] + CEDAR_FRAC * (G.wb[1] - G.wb[0])
+        cu0, cv0 = G.cam[0] + CEDAR_D * math.cos(math.radians(bc)), G.cam[1] + CEDAR_D * math.sin(math.radians(bc))
+    _KN[:] = [cu0, cv0]
+    d_c = math.hypot(cu0 - G.cam[0], cv0 - G.cam[1]); b_c = math.degrees(math.atan2(cv0 - G.cam[1], cu0 - G.cam[0]))
+    brow = G.brow[int(round((b_c - G.bmin) / G.db)), int(np.searchsorted(G.ds, d_c)) - 1]
+    z0 = float(G.z(cu0, cv0)); need = G.eye + d_c * math.tan(math.radians(brow + 1.5)) - z0         # base must clear the nearer skyline by 1.5 deg
+    kh = float(np.clip(need, 0.0, 34.0))
+    print(f"trees: cedar at u={cu0:.0f} v={cv0:.0f} d={d_c:.0f} m bearing {b_c:.1f} (window {G.wb[0]:.1f}..{G.wb[1]:.1f}), ground {z0:.1f} m, skyline {brow:.1f} deg, knoll {kh:.1f} m", flush=True)
+    G.knoll(cu0, cv0, kh, KNOLL[1])
     G.build_brow()
     L_HAZE = float(os.environ.get("HILLS_HAZE_L", 50000.0))
     NV = Q["NV"]
@@ -367,7 +387,7 @@ def apply(B, room, el, az):
         leafm[k] = (leaf_material(B, f"TreeLeaf_{k}", at, (0.80, 0.85, 0.80), L_HAZE), leaf_material(B, f"TreeBlob_{k}", ac, (0.55, 0.60, 0.55), L_HAZE, "blob"),
                     leaf_material(B, f"TreeClump_{k}", ac, (0.80, 0.85, 0.80), L_HAZE))
     cat = LT.atlas("cedar", Q["cedar_tile"])
-    cedar_leaf = leaf_material(B, "CedarNeedles", cat, (0.62, 0.70, 0.74), L_HAZE, trans=0.32)
+    cedar_leaf = leaf_material(B, "CedarNeedles", cat, (0.55, 0.62, 0.64), L_HAZE, trans=0.2)
     cedar_blob = leaf_material(B, "CedarCore", cat, (0.30, 0.35, 0.35), L_HAZE, "blob", trans=0.2)
 
     # ---- prototypes (skeleton variants x LODs)
@@ -388,7 +408,7 @@ def apply(B, room, el, az):
     items = []
     cone_r = np.sqrt(rng.uniform(70.0 ** 2, Q["far"] ** 2, 600000)); cone_t = rng.uniform(CONE[0], CONE[1], 600000)
     # the camera sits ~3 m behind the wall; sample polar around it, thinning with distance (more trees close in)
-    cu_ = cone_r * np.cos(np.radians(cone_t)) - 3.15; cv_ = cone_r * np.sin(np.radians(cone_t)) + 0.45
+    cu_ = cone_r * np.cos(np.radians(cone_t)) + G.cam[0]; cv_ = cone_r * np.sin(np.radians(cone_t)) + G.cam[1]
     sp_r = np.clip(8.0 + cone_r / 260.0, 8.0, 17.0) * Q["dens"] ** -0.5          # crown spacing grows from 8 to 17 m
     w = G.wood(cu_, cv_)
     p_acc = np.clip((w - 0.30) / 0.45, 0, 1) ** 1.2
@@ -424,20 +444,21 @@ def apply(B, room, el, az):
                         items.append(("poplar", q[0], q[1], rng.uniform(0.75, 1.15)))
     n_pop = len(items) - n_wood
     for sp_ in sps:
-        print(f"trees: stream {len(sp_)} pts from (u,v)=({sp_[0, 0]:.0f},{sp_[0, 1]:.0f}) to ({sp_[-1, 0]:.0f},{sp_[-1, 1]:.0f}) bearing {bearing(sp_[0, 0] + 1.7, sp_[0, 1] + 1.6):.0f}..{bearing(sp_[-1, 0] + 1.7, sp_[-1, 1] + 1.6):.0f}", flush=True)
+        print(f"trees: stream {len(sp_)} pts from (u,v)=({sp_[0, 0]:.0f},{sp_[0, 1]:.0f}) to ({sp_[-1, 0]:.0f},{sp_[-1, 1]:.0f}) bearing {bearing(sp_[0, 0], sp_[0, 1]):.0f}..{bearing(sp_[-1, 0], sp_[-1, 1]):.0f}", flush=True)
 
     # hazelnut orchards: 5 x 5 m grids on gentle, non-wooded, not-south-facing ground
     orch = []; fail = {}
     tries = 0
-    while len(orch) < 9 and tries < 6000:
+    while len(orch) < 9 and tries < 12000:
         tries += 1
-        r = rng.uniform(230, 1300); th = math.radians(rng.uniform(16, 60))
-        u0, v0 = r * math.cos(th) - 1.7, r * math.sin(th) - 1.6
-        rot = rng.uniform(-0.6, 0.6); nu_, nv_ = int(rng.integers(12, 30)), int(rng.integers(10, 22))
+        r = rng.uniform(230, 1300); th = math.radians(rng.uniform(G.wb[0] - 14, G.wb[1] + 14))
+        u0, v0 = r * math.cos(th) + G.cam[0], r * math.sin(th) + G.cam[1]
+        rot = rng.uniform(-0.6, 0.6); nu_, nv_ = int(rng.integers(10, 26)), int(rng.integers(8, 20))
         ca, sa = math.cos(rot), math.sin(rot)
         ii, jj = np.meshgrid(np.arange(nu_), np.arange(nv_), indexing="ij")
         U = u0 + ii.ravel() * 5.0 * ca - jj.ravel() * 5.0 * sa; V = v0 + ii.ravel() * 5.0 * sa + jj.ravel() * 5.0 * ca
-        why = "hidden" if G.visible(U, V, 4.0, 0.2).mean() < 0.65 else "blocked" if blocked(U, V, B).any() else "wood" if G.wood(U, V).max() > 0.45 else "slope" if G.slope(U, V)[0].max() > 0.22 else "south" if G.south(U, V).mean() > 0.6 else None
+        bl = blocked(U, V, B)
+        why = "hidden" if G.visible(U, V, 4.0, 0.2).mean() < 0.5 else "blocked" if bl.mean() > 0.15 else "wood" if G.wood(U, V).mean() > 0.3 else "slope" if np.percentile(G.slope(U, V)[0], 90) > 0.22 else "south" if G.south(U, V).mean() > 0.6 else None
         fail[why] = fail.get(why, 0) + 1
         if why:
             continue
@@ -445,7 +466,7 @@ def apply(B, room, el, az):
             continue
         if any(np.min(np.hypot(sp_[:, 0] - u0, sp_[:, 1] - v0)) < 40 for sp_ in sps):
             continue
-        orch.append((u0, v0, U, V))
+        orch.append((u0, v0, U[~bl], V[~bl]))
     assert len(orch) >= 3, f"only {len(orch)} orchard sites {fail}"
     for (_, _, U, V) in orch:
         vm = G.visible(U, V, 4.0, 0.2)
@@ -453,7 +474,7 @@ def apply(B, room, el, az):
             items.append(("hazel", u + rng.normal(0, 0.25), v + rng.normal(0, 0.25), rng.uniform(0.85, 1.15) * rng.choice([1.0, 1.0, 0.8])))
     n_haz = len(items) - n_wood - n_pop
     for (u0, v0, U, V) in orch:
-        print(f"trees: orchard at (u,v)=({u0:.0f},{v0:.0f}) d {math.hypot(u0 + 1.7, v0 + 1.6):.0f} m bearing {bearing(u0 + 1.7, v0 + 1.6):.0f}  {len(U)} trees", flush=True)
+        print(f"trees: orchard at (u,v)=({u0:.0f},{v0:.0f}) d {math.hypot(u0 - G.cam[0], v0 - G.cam[1]):.0f} m bearing {bearing(u0, v0):.0f}  {len(U)} trees", flush=True)
 
     # walnuts by the house and hedgerows along contour field boundaries and the meadow edge
     items += [("walnut", cu0 + 14.0, cv0 + 19.0, 1.0), ("walnut", cu0 - 8.0, cv0 + 27.0, 0.88)]      # farmstead walnuts on the cedar knoll, right of the cedar
@@ -475,15 +496,15 @@ def apply(B, room, el, az):
             d = (d + 0.25 * (cd if float(sl) > 0.03 else d) + rng.normal(0, curl, 2)); d /= np.linalg.norm(d)
     n_h0 = len(items)
     for k_ in range(60):
-        r = rng.uniform(220, 1200); th = math.radians(rng.uniform(10, 62))
-        hedge_line((r * math.cos(th) - 1.7, r * math.sin(th) - 1.6), (math.cos(rng.uniform(0, 6.3)), math.sin(rng.uniform(0, 6.3))), rng.uniform(140, 420), 0.05)
+        r = rng.uniform(220, 1200); th = math.radians(rng.uniform(G.wb[0] - 10, G.wb[1] + 10))
+        hedge_line((r * math.cos(th) + G.cam[0], r * math.sin(th) + G.cam[1]), (math.cos(rng.uniform(0, 6.3)), math.sin(rng.uniform(0, 6.3))), rng.uniform(140, 420), 0.05)
     for (a, b) in (((48.0, -330.0), (48.0, -70.0)), ((48.0, 90.0), (48.0, 300.0))):                # meadow edge in front of the vines
         hedge_line(a, (0.0, 1.0), b[1] - a[1], 0.0, 6.0, 10 ** 6)
     n_hedge = len(items) - n_h0
     assert len(items) > 1500, len(items)
 
     # ---- instances: one geometry-nodes "instance on points" object per (species, LOD)
-    cam_u, cam_v = -3.15, 0.45
+    cam_u, cam_v = G.cam
     pts = {}
     for idx, (k, u, v, sc) in enumerate(items):
         d = math.hypot(u - cam_u, v - cam_v)
@@ -519,4 +540,4 @@ def apply(B, room, el, az):
     me.materials.append(barkm["cedar"]); me.materials.append(cedar_leaf); me.materials.append(cedar_blob)
     B.new_obj("CedarHero", me, room, (x0 - u, v, z), (0, 0, 0.7))
     print(f"trees: {sum(n.values())} instances LOD0/1/2 = {n[0]}/{n[1]}/{n[2]}  woods {n_wood} poplars {n_pop} hazel {n_haz} ({len(orch)} orchards) hedge {n_hedge}"
-          f"  + hero cedar {len(me.polygons)} quads, {_t.time() - t0:.1f}s [{QUALITY}]")
+          f"  + hero cedar {len(me.polygons)} quads, {_t.time() - t0:.1f}s [{QUALITY}] peak RSS {__import__('resource').getrusage(__import__('resource').RUSAGE_SELF).ru_maxrss / 1e6:.1f} GB")

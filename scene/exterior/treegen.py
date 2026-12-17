@@ -312,7 +312,7 @@ def build_cedar(rng, H, qual, bark_h, bark_tile):
     acc = Acc()
     S_ = H / 25.0
     stems = []
-    for k, (zs, lean, hf, r0) in enumerate(((0.0, (0.0, 0.0), 0.95, 1.25 * S_), (4.8 * S_, (3.0, -1.8), 0.74, 0.55 * S_), (6.4 * S_, (-2.6, 2.4), 0.66, 0.46 * S_))):
+    for k, (zs, lean, hf, r0) in enumerate(((0.0, (0.0, 0.0), 0.96, 1.25 * S_), (4.8 * S_, (3.0, -1.8), 0.74, 0.55 * S_), (6.4 * S_, (-2.6, 2.4), 0.66, 0.46 * S_))):
         top = H * hf
         z = np.linspace(zs, top, 14)
         t = (z - zs) / (top - zs)
@@ -363,6 +363,9 @@ def build_cedar(rng, H, qual, bark_h, bark_tile):
                     # plate: flat disc of foliage around the shoot's outer 80 %
                     cx = sp_[2:].mean(0); pr = (1.45 + 0.9 * (1 - frac) + 0.8 * rng.random()) * S_ * (1 + 0.4 * Ls / (6 * S_))
                     plate_pts.append((cx, pr, sd, frac, zt, Ls, lp[i_]))
+    for (path, r) in stems:                                              # foliage cap on every leader: no bare pole above the top tier
+        top = path[-1]
+        plate_pts.append((top + np.array([0, 0, 0.1 * S_]), 1.7 * S_, np.array([1.0, 0.0, 0.0]), 0.97, top[2], 2.0 * S_, top - np.array([0, 0, 0.5 * S_])))
     # cards for each plate (two layers); cores under each plate
     csize = qual["cedar_card"]
     for (cx, pr, sd, frac, zt, Ls, p0) in plate_pts:

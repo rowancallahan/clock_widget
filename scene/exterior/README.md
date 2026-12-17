@@ -59,3 +59,10 @@ environment for the whole session, so no reference URLs can be listed and no sid
 
 ## Merged stack (scene-layout)
 Order matters: `--ext sky,vineyard,hills,settlements,meadow` (sky first; vineyard before hills). Needs pyproj + rasterio for the hills Sentinel drape.
+
+### trees: LOD bands, camera, memory (update)
+Placement now derives from the real camera (`CAM_POSE` / `B.CAM_POSE_DEFAULT`, so the approved `LAYOUT=headon2` pose) and the window's bearing range: the hero cedar stands 125 m out at 62 % across the window; its knoll height is computed so the base clears the skyline (3 m on the merged stack's terrain).
+LOD bands (distance from the camera): 0-110 m (final 160) full geometry: displaced bark tubes + photo leaf-spray cards; 110-450 m (final 600) 1.2 m photo leaf-clump cards over thin limbs plus a dark core; beyond: foliage blobs textured with the leaf-clump atlas
+(box-projected, alpha holes), 5 variants x mirroring x scale/lean jitter. Only skyline-visible trees are built (beyond ~1.2 km almost nothing is, so there is no separate canopy-texture band). The hero cedar is the only full-detail object past 110 m.
+Memory: the trees module adds ~1 GB (process peak after the module on the full stack: 2.9 GB before the render; instanced meshes are shared). True octahedral impostors / canopy-texture terrain patches were NOT built: the LOD2 blob already costs ~3k quads per tree instance mesh and there are only ~5.5k instances.
+Stack: `LAYOUT=headon2 python build.py --ext sky,vineyard,hills,trees,settlements,meadow`. Close-up: `previews/ext_trees_window_2030_stack.png` (window crop at 2x frame resolution, 64 spp).
