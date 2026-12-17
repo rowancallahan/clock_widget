@@ -187,9 +187,11 @@ def house(m, t, w, d, fl, wc, rc, rnd, hi, lit, fh=3.1, a0=0.0, b0=0.0, door=Tru
                     c = [(0.9, 0.9, 0.88), (0.15, 0.25, 0.6), (0.7, 0.12, 0.1), (0.85, 0.8, 0.3)][k % 4]
                     x0_ = ba - 1.2 + k * 0.4
                     Q(m, t, [(x0_, bb - 0.6, fh + 0.2), (x0_ + 0.3, bb - 0.6, fh + 0.2), (x0_ + 0.3, bb - 0.6, fh + 1.0), (x0_, bb - 0.6, fh + 1.0)], c)
-        if rnd.random() < 0.55:   # chimney, brick
-            block(m, t, 0.7, 0.7, h + d * 0.1, h + d * 0.19 + 1.3, (0.3, 0.12, 0.07), top=True, a0=a0 + rnd.uniform(-w / 3, w / 3), b0=b0 + d * 0.12, mat=4)
-        if rnd.random() < 0.12:   # TV aerial
+        if rnd.random() < 0.8:   # chimney with a cap, brick
+            ca = a0 + rnd.uniform(-w / 3, w / 3)
+            block(m, t, 0.7, 0.7, h + d * 0.1, h + d * 0.19 + 1.3, (0.3, 0.12, 0.07), top=True, a0=ca, b0=b0 + d * 0.12, mat=4)
+            block(m, t, 1.0, 1.0, h + d * 0.19 + 1.3, h + d * 0.19 + 1.5, (0.25, 0.22, 0.2), top=True, a0=ca, b0=b0 + d * 0.12)
+        if rnd.random() < 0.2:   # TV aerial
             aa = a0 + rnd.uniform(-w / 3, w / 3)
             block(m, t, 0.05, 0.05, h + d * 0.19 - 0.3, h + d * 0.19 + 2.6, iron, top=True, a0=aa, b0=b0)
             block(m, t, 1.2, 0.04, h + d * 0.19 + 2.3, h + d * 0.19 + 2.35, iron, top=True, a0=aa, b0=b0)
@@ -201,29 +203,8 @@ def arch(m, t, ac, z0, w, h, col=(0.02, 0.02, 0.025), yy=0.0):
     m.face([t(*p) for p in pts], col, 1)
 
 
-def broadleaf(rnd, kind):
-    """Low-poly broadleaf: 0 hazelnut bush, 1 walnut/oak with trunk and 3 crown lobes, 2 poplar (tall narrow). Foliage colour, material slot 5 (no texture)."""
-    m = M(); trunk = (0.1, 0.07, 0.05)
-    cols = [(0.1, 0.15, 0.04), (0.09, 0.14, 0.04), (0.14, 0.2, 0.06)][kind]
-    lobes = [[(0, 0, 1.6, 2.2)], [(0, 0, 6.5, 4.5), (2.5, 1.0, 5.5, 3.2), (-2.2, -1.2, 5.8, 3.0)], [(0, 0, 8.0, 1.8), (0, 0, 12.0, 1.5), (0, 0, 15.5, 1.1)]][kind]
-    if kind:
-        block(m, T(0, 0, 0, 0), 0.5, 0.5, 0, 4.5 if kind == 1 else 3.0, trunk, top=True)
-    for (cx, cy, cz, r) in lobes:
-        rz = r * (2.2 if kind == 2 else 0.85)
-        for i in range(4):
-            for k in range(8):
-                a0, a1 = k * math.pi / 4, (k + 1) * math.pi / 4
-                z0, z1 = cz + rz * math.cos(i * math.pi / 4), cz + rz * math.cos((i + 1) * math.pi / 4)
-                r0, r1 = r * math.sin(i * math.pi / 4), r * math.sin((i + 1) * math.pi / 4)
-                jt = 1 + 0.12 * math.sin(k * 2.3 + i * 1.7 + cz)
-                p = [(cx + r0 * math.cos(a0) * jt, cy + r0 * math.sin(a0) * jt, z0), (cx + r0 * math.cos(a1) * jt, cy + r0 * math.sin(a1) * jt, z0),
-                     (cx + r1 * math.cos(a1) * jt, cy + r1 * math.sin(a1) * jt, z1), (cx + r1 * math.cos(a0) * jt, cy + r1 * math.sin(a0) * jt, z1)]
-                m.face(p, tuple(np.array(cols) * (0.8 + 0.4 * ((i + k) % 3) / 2)), 5)
-    return m
-
-
 def cypress(rnd, hgt=13.0):
-    m = M(); col = (0.018, 0.04, 0.018)
+    m = M(); col = (0.008, 0.016, 0.008)
     zs = np.linspace(0, hgt, 7)
     rr = [1.4, 1.75, 1.7, 1.45, 1.05, 0.55, 0.0]
     for i in range(6):
@@ -418,7 +399,7 @@ def cascina(kind, hi, rnd):
 
 def tower(m, t, hgt, rnd):
     """Brick campanile: shaft in bands, clock, open belfry (corner and middle piers: sky shows through), dentil cornice, pyramid with cusp."""
-    br = (0.34, 0.12, 0.065); w = 7.4; st = (0.5, 0.4, 0.27)
+    br = (0.3, 0.16, 0.11); w = 7.4; st = (0.5, 0.4, 0.27)
     block(m, t, w, w, -8.0, hgt, br, mat=4)
     for zb_ in (hgt * 0.33, hgt * 0.66):   # stone string courses
         block(m, t, w + 0.4, w + 0.4, zb_, zb_ + 0.5, st, top=True)
@@ -538,7 +519,7 @@ def village(room, rnd):
             t = T(v, uc, hh, th + (math.pi / 2 if rnd.random() < 0.1 else 0.0) + rnd.uniform(-0.07, 0.07))
             lau = (not laundry_done) and tr == -20.0 and abs(sc - 40) < 25 and fl >= 2
             laundry_done = laundry_done or lau
-            house(m, t, w, d, fl, wc, rnd.choice([(0.30, 0.12, 0.07), (0.24, 0.14, 0.1), (0.2, 0.17, 0.14), (0.27, 0.17, 0.1)]), rnd, True, lit, laundry=lau)
+            house(m, t, w, d, fl, wc, jit(rnd.choice([(0.27, 0.17, 0.12), (0.22, 0.16, 0.12), (0.2, 0.17, 0.15), (0.3, 0.2, 0.14)]), rnd, 0.2), rnd, True, lit, laundry=lau)
             s_ += w + rnd.uniform(0.0, 1.2)
     def at(sc, tr=-4.0):
         v = VC + sc; uc = float(UC(v)) + tr
@@ -600,7 +581,7 @@ def mats_(B):
     roof, brick = main.copy(), main.copy(); roof.name, brick.name = "Settle_Roof", "Settle_Brick"
     tex(main, "plastered_wall_02", 0.35); tex(roof, "roof_tiles", 0.8, 2.2); tex(brick, "red_brick", 0.5, 2.0)
     dark = B.plain("Settle_Win", (0.02, 0.02, 0.025), 0.2)
-    litm = B.plain("Settle_Lit", (1.0, 0.5, 0.15), 0.5, emit=14.0)
+    litm = B.plain("Settle_Lit", (1.0, 0.62, 0.3), 0.5, emit=5.0)
     verge = B.plain("Settle_Verge", (0.3, 0.27, 0.2), 0.95); C["edge"] = verge
     ro = B.plain("Settle_Gravel", (0.22, 0.18, 0.12), 0.95)
     asp = B.plain("Settle_Asphalt", (0.045, 0.045, 0.05), 0.85)
@@ -652,9 +633,13 @@ def apply(B, room, el, az):
     for (u, v, k) in cs:
         hi = math.hypot(u, v) < LOD_HI
         me = cascina(k, hi, rnd).mesh(f"Settle_CascinaProto{k}")
-        rz = rnd.uniform(-0.6, 0.6); z = ground(u, v)
+        z = ground(u, v)
+        gu, gv = (ground(u + 8, v) - ground(u - 8, v)) / 16, (ground(u, v + 8) - ground(u, v - 8)) / 16
+        rz = math.atan2(gu, -gv)   # long axis along the contour
+        rz = rz - math.pi * np.sign(rz) if abs(rz) > math.pi / 2 else rz
+        rz = float(np.clip(rz, -0.9, 0.9))
         print(f"cascina{k} u={u:.0f} v={v:.0f} bearing={math.degrees(math.atan2(v, u)):.1f} elev={math.degrees(math.atan2(z - 1.4, math.hypot(u, v))):.2f}")
-        B.new_obj(f"Settle_Cascina{k}", me, room, (C["x0"] - u, v, z), (0, 0, rz))
+        B.new_obj(f"Settle_Cascina{k}", me, room, (C["x0"] - u, v, z), (0, 0, rz)).scale = (rnd.uniform(0.7, 1.4), rnd.uniform(0.7, 1.4), 1.0)
         C["cyp_pts"].append((u - 22.0, v + 4.5 + 14.0 * math.sin(rz)) if k % 2 == 0 else (u - 22.0, v - 4.5))   # one cypress at most farms; the Langhe have few
         for q_ in range(3):
             C["tree_pts"].append((u + rnd.uniform(-40, 40), v + rnd.uniform(-40, 40), 1))
@@ -665,10 +650,18 @@ def apply(B, room, el, az):
             C["tree_pts"].append((u - 6.0, v - 5.0, 1))
     for (u, v) in C["cyp_pts"]:
         B.new_obj("Settle_Cypress", cyp, room, (C["x0"] - u, v, ground(u, v)), (0, 0, 0)).scale = (1.0, 1.0, rnd.uniform(0.85, 1.15))
-    protos = [broadleaf(rnd, k).mesh(f"Settle_TreeProto{k}") for k in (0, 1, 2)]   # hazelnut bush, walnut/oak, poplar
-    for (u, v, k) in C["tree_pts"]:
-        o = B.new_obj("Settle_Tree", protos[k], room, (C["x0"] - u, v, ground(u, v)), (0, 0, rnd.uniform(0, 6.28)))
-        o.scale = (1, 1, 1) if k == 2 else (rnd.uniform(0.8, 1.3),) * 3
+    protos = {"broad": B._proto("tree_small_02", ["tree_small_02_LOD1", "tree_small_02_trunk"], "final" if FINAL else "draft"),
+              "oak": B._proto("jacaranda_tree", ["jacaranda_tree_LOD1", "jacaranda_tree_trunk_LOD1"], "final" if FINAL else "draft")}   # Poly Haven CC0 models (as in build.scatter_trees)
+    for n_, (u, v, k) in enumerate(C["tree_pts"]):
+        objs, zmin, hh, wd = protos["broad" if k == 0 or k == 2 else "oak"]
+        hgt = {0: rnd.uniform(3.5, 5.0), 1: rnd.uniform(8, 13), 2: rnd.uniform(16, 22)}[k]   # hazelnut / walnut / poplar
+        sc_ = hgt / hh
+        e = B.new_obj(f"Settle_Tree{n_}", None, room, (C["x0"] - u, v, ground(u, v) - zmin * sc_), (0, 0, rnd.uniform(0, 6.28)))
+        sx = sc_ * (0.45 if k == 2 else rnd.uniform(0.85, 1.2))   # poplars are narrow
+        e.scale = (sx, sx, sc_)
+        for o in objs:
+            c_ = o.copy(); c_.hide_render = False; c_.hide_viewport = False
+            bpy.context.scene.collection.objects.link(c_); c_.parent = e
     cb = ciabot(rnd).mesh("Settle_CiabotProto"); nc = 0
     while nc < (40 if FINAL else 14):
         R = rnd.uniform(300, 1400); thd = rnd.uniform(-25, 28); u, v = R * math.cos(math.radians(thd)), R * math.sin(math.radians(thd))
