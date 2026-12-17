@@ -87,3 +87,20 @@ At runtime the app draws the to-do text (handwriting font) into each note's quad
 onto the dial ellipse with a perspective warp, multiplies by that keyframe's light map, and composites
 under the occlusion mask. Cross-fading keyframes cross-fades the light maps too, so text darkens
 with the evening light. Editing a to-do or getting a new event costs one 2D composite, never a render.
+
+## Live layers, decided (Dec 2026)
+
+The 2D painted overlay was rejected: it looked painted on. The live parts are rendered by Blender in the scene's real light.
+
+**Clock hands: pre-rendered.** They are 3D, chunky, stand off the dial and cast shadows, so they are rendered, never drawn.
+- Each hand is rendered alone in a small dial-sized crop, with the dial as a Cycles *shadow catcher*. That gives a hand layer with colour, coverage and its own shadow.
+- Positions: minute hand 60, hour hand 144 (every 5 min), second hand 60.
+- Lighting: the dial's light changes slowly, so these crops are rendered at one lighting keyframe every 30 min (34 keyframes) and cross-faded between them.
+- That is about 264 crops × 34 keyframes ≈ 9,000 small renders, a few hours on one GPU.
+- Stacking at runtime: dial → hour (+shadow) → minute (+shadow) → second. Hands do not shadow each other; that is acceptable.
+
+**Day's events: big highlighted pie sectors on the dial, updated daily, no re-render.**
+- With each dial crop we also store the diffuse light passes (direct + indirect) and the dial's albedo.
+- A new event colouring is a new albedo: the dial texture with tinted sectors. The result is `beauty + light × (new_albedo − old_albedo)`, the standard albedo-swap / relight trick. It is exact for the flat, matte dial paint and instant for every keyframe.
+
+**To-do notes:** the same albedo swap on the notes (flat matte paper). A real region re-render stays available as a check.
