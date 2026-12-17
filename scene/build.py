@@ -174,8 +174,10 @@ def pbr(name, tex_id=None, scale=1.0, tint=(1, 1, 1), rough=0.6, color=(0.5, 0.5
         mp = nt.nodes.new("ShaderNodeMapping")
         mp.inputs["Scale"].default_value = (scale,) * 3
         mp.inputs["Rotation"].default_value = rot
-        if world:   # shared world-space coords: one continuous texture across all pieces and corners
-            gg = nt.nodes.new("ShaderNodeNewGeometry"); nt.links.new(gg.outputs["Position"], mp.inputs["Vector"])
+        if world:   # shared room-local coords (Room empty): one continuous, axis-aligned texture across all pieces and corners
+            assert "Room" in bpy.data.objects, "Room must exist before world materials"
+            tc.object = bpy.data.objects["Room"]
+            nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
         else:
             nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
         rnd_ = None
@@ -193,6 +195,17 @@ def pbr(name, tex_id=None, scale=1.0, tint=(1, 1, 1), rough=0.6, color=(0.5, 0.5
         d = img_node(nt, maps["Diffuse"])
         nt.links.new(mp.outputs[0], d.inputs["Vector"])
         dcol = d.outputs["Color"]
+        if world:   # anti-tiling: second sample at another scale/rotation, mixed by large-scale noise
+            mp2 = nt.nodes.new("ShaderNodeMapping")
+            mp2.inputs["Scale"].default_value = (scale * 0.37,) * 3
+            mp2.inputs["Rotation"].default_value = (0.4, 0.7, 0.55); mp2.inputs["Location"].default_value = (0.31, 0.77, 0.13)
+            nt.links.new(tc.outputs["Object"], mp2.inputs["Vector"])
+            d2 = img_node(nt, maps["Diffuse"]); nt.links.new(mp2.outputs[0], d2.inputs["Vector"])
+            nz = nt.nodes.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 0.7; nz.inputs["Detail"].default_value = 2
+            nt.links.new(tc.outputs["Object"], nz.inputs["Vector"])
+            mx2 = nt.nodes.new("ShaderNodeMix"); mx2.data_type = "RGBA"
+            nt.links.new(nz.outputs["Fac"], mx2.inputs[0]); nt.links.new(dcol, mx2.inputs[6]); nt.links.new(d2.outputs["Color"], mx2.inputs[7])
+            dcol = mx2.outputs[2]
         if gain:   # keep only the texture's luminance detail (colour comes from tint)
             bw = nt.nodes.new("ShaderNodeRGBToBW"); nt.links.new(dcol, bw.inputs[0])
             gm = nt.nodes.new("ShaderNodeMath"); gm.operation = "MULTIPLY"; gm.inputs[1].default_value = gain
@@ -471,6 +484,32 @@ def place_fit(objs, name, parent, loc, rotz=0.0, height=None):
 
 
 # ----------------------------------------------------------------------------- room
+def moulding(name, w, t0, t1, z0, z1, base, prof, mat, parent):
+    """Mitred picture-frame moulding as ONE welded mesh around the opening (t0..t1, z0..z1) on wall w.
+    prof = [(inset from opening edge outward... measured inward into the frame, depth above wall)]; consecutive profile points are joined by quads, so corners mitre exactly."""
+    import bmesh
+    bm = bmesh.new()
+    rings = []
+    for u, d in prof:
+        pts = [(t0 + u, z0 + u), (t1 - u, z0 + u), (t1 - u, z1 - u), (t0 + u, z1 - u)]
+        rings.append([bm.verts.new(_wall_pt(w, t, z, d)) for t, z in pts])
+    for a, b in zip(rings, rings[1:]):
+        for k in range(4):
+            bm.faces.new((a[k], a[(k + 1) % 4], b[(k + 1) % 4], b[k]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
+    o = new_obj(name, me, parent)
+    o.data.materials.append(mat)
+    m = o.modifiers.new("es", "EDGE_SPLIT"); m.split_angle = math.radians(35)
+    for p in me.polygons: p.use_smooth = True
+    return o
+
+
+def _wall_pt(w, t, z, d):
+    c = w.pos + w.sgn * d
+    return (c, t, z) if w.axis == "x" else (t, c, z)
+
+
 class Wall:
     """Wall in room-local coordinates; t = coordinate along the wall, z up, o = distance into the room."""
     def __init__(self, axis, pos, sgn, half):
@@ -557,9 +596,9 @@ def build_room(room, mats):
                 dj = rj.uniform(-0.001, 0.001)
                 ins, bw = 0.045, 0.02
                 bev(w.box(f"PanRaised_{k}{j}_{zi}", ta + ins, tb - ins, z0 + ins, z1 - ins, 0, 0.028 + dj, vm, room), 0.008, 3)
-                for nm_, (t0, t1, a, b) in {"l": (ta, ta + bw, z0, z1), "r": (tb - bw, tb, z0, z1),
-                                            "b": (ta + bw, tb - bw, z0, z0 + bw), "t": (ta + bw, tb - bw, z1 - bw, z1)}.items():
-                    bev(w.box(f"PanBead_{k}{j}_{zi}{nm_}", t0, t1, a, b, 0, 0.02 + dj, mats["rail"], room), 0.004, 2)
+                # sticking moulding around the panel: one mitred welded mesh (ogee-ish profile), not four butted boxes
+                moulding(f"PanMould_{k}{j}_{zi}", w, ta, tb, z0, z1, 0.022,
+                         [(0, 0.022 + 0.0), (0, 0.030), (0.004, 0.0345), (0.010, 0.036), (0.016, 0.0345), (0.021, 0.031), (0.027, 0.0245), (0.033, 0.0165)], mats["rail"], room)
         # cornice (stepped)
         for ci, (z0, z1, dep) in enumerate(((2.5, 2.58, 0.06), (2.58, 2.65, 0.10), (2.65, 2.7, 0.14))):
             z0, z1 = z0 + H - 2.7, z1 + H - 2.7   # cornice hangs from the ceiling

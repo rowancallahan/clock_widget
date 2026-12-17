@@ -137,7 +137,7 @@ def walnut(m, res):
     d = t.img(tx["Diffuse"], mp.outputs[0])
     mean = VENEER_MEAN
     d = t.vec("ADD", t.vec("MULTIPLY", t.vec("SUBTRACT", d, mean), 2.0), mean)                       # the veneer is very even: stretch the figure about its mean
-    tone = t.math("ADD", 0.7, t.math("MULTIPLY", fr(23.1), 0.6))                                    # per-board brightness
+    tone = t.math("ADD", 0.9, t.math("MULTIPLY", fr(23.1), 0.2))                                    # per-board brightness
     hue = t.math("SUBTRACT", fr(3.7), 0.5)
     tint = t.comb(t.math("MULTIPLY", tone, target[0] / mean[0]), t.math("MULTIPLY", t.math("MULTIPLY", tone, t.math("ADD", 1.0, t.math("MULTIPLY", hue, 0.12))), target[1] / mean[1]),
                   t.math("MULTIPLY", t.math("MULTIPLY", tone, t.math("ADD", 1.0, t.math("MULTIPLY", hue, 0.3))), target[2] / mean[2]))
@@ -174,7 +174,8 @@ def clock(m):
 def plaster(m):
     (b,) = bsdf_of(m)
     t = N(m.node_tree)
-    P = t.node("ShaderNodeNewGeometry").outputs["Position"]                                             # world space: continuous across walls
+    tcn = t.node("ShaderNodeTexCoord"); tcn.object = bpy.data.objects["Room"]
+    P = tcn.outputs["Object"]                                                                           # room-local space: continuous across all wall pieces and corners
     lo, mid = t.noise(P, 1.4, 3), t.noise(P, 5.0, 5)
     trowel = t.noise(t.vec("MULTIPLY", P, (2.5, 2.5, 0.5)), 9.0, 4)                                     # smeared patches
     f = t.math("ADD", 0.9, t.math("MULTIPLY", lo, 0.22))                                                 # low-frequency tone
@@ -186,8 +187,18 @@ def plaster(m):
     band = t.rng(t.math("ADD", z, rag), 0.0, 0.6, 1.0, 0.0)
     col = t.mul(col, (0.8, 0.77, 0.72, 1), t.math("MULTIPLY", band, 0.85))                              # darker toward the floor
     col = t.mul(col, (0.72, 0.69, 0.64, 1), t.math("SUBTRACT", 1.0, t.ao(0.45)))   # soft corner AO
+    # large-scale variation: tonal drift, repaired patches (different tone + smoother), damp stains running down from the ceiling
+    drift = t.noise(P, 0.35, 3)                                                                          # metre-scale cloud
+    col = t.mul(col, t.comb(t.math("ADD", 0.84, t.math("MULTIPLY", drift, 0.34)), t.math("ADD", 0.86, t.math("MULTIPLY", drift, 0.28)), t.math("ADD", 0.9, t.math("MULTIPLY", drift, 0.2))))
+    pm = t.rng(t.noise(P, 0.9, 4, 0.6), 0.52, 0.58, 0.0, 1.0)                                            # hard-edged patch mask (~1 m blobs)
+    col = t.mul(col, (1.12, 1.06, 0.92, 1), pm)                                                          # fresh lime patch: lighter, warmer
+    zz = t.sep(P)[2]
+    streak = t.noise(t.vec("MULTIPLY", P, (3.0, 3.0, 0.25)), 2.0, 3)                                     # vertical streaks
+    stain = t.math("MULTIPLY", t.rng(streak, 0.55, 0.75, 0.0, 1.0), t.rng(zz, 1.8, 3.1, 0.0, 1.0))
+    col = t.mul(col, (0.7, 0.62, 0.5, 1), t.math("MULTIPLY", stain, 0.6))
     t.put(b.inputs["Base Color"], col)
     h = t.math("ADD", t.math("MULTIPLY", lo, 0.5), t.math("ADD", t.math("MULTIPLY", mid, 0.3), t.math("MULTIPLY", trowel, 0.5)))
+    h = t.math("SUBTRACT", h, t.math("MULTIPLY", pm, 0.35))                                           # patches sit slightly proud and flatter
     t.put(b.inputs["Normal"], t.bump(h, 0.35, 0.006, normal_src(b.inputs["Normal"])))
     t.put(b.inputs["Roughness"], t.math("ADD", src(t, b.inputs["Roughness"]), t.math("MULTIPLY", t.math("SUBTRACT", trowel, 0.5), 0.2), clamp=True))
 
