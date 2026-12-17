@@ -21,7 +21,7 @@ How to read the tables:
 | 6 | Sepia postcard on a pin, santino tucked behind the cork-board frame | M | S | D | done |
 | 7 | Hairline plaster cracks from the window-head (lintel) corners and from the cornice down the W/N corner | M | S | D | done |
 | 8 | Nail holes and lighter filler patches on the plaster | L–M | S | D | done |
-| 9 | Fruit on the bookcase top: glazed terracotta bowl, white table grapes settled berry by berry, an apple; a cut apple with its slice beside it (no interpenetration, asserted) | M–H | M | D (fruit.py) | done |
+| 9 | Fruit on the bookcase top: terracotta bowl (honey glaze, roughness 0.3, glaze pooled in the well, a bare-clay chip on the rim); white table grapes on a real branched rachis (every berry on its own pedicel, oval 15–22 mm, a few shrivelled, SSS 4/3/1.5 mm, faint bloom), dropped rigidly then each berry swung on its pedicel until it rests, ≥3 berries resting on bowl/apple (asserted); bowl apple; cut apple + solid wedge slice with core outline, almond seed cavities, vascular ring, pips, tan oxidation, moist flesh (no interpenetration, asserted) | M–H | M | D (fruit.py) | done |
 | 10 | Dip pen (lacquered holder, cork grip, steel nib) on the papers, with an ink blot | L–M | S | D | done |
 | 11 | Matchbox, tray half open, generic "Fiammiferi di sicurezza · Monopolio di Stato" label (no price: a 1974 price is unverified), two spent matches | L–M | S | D | done |
 | 12 | Reading glasses, lenses down on the notebook, temples folded | L–M | S | D | done |
@@ -195,4 +195,4 @@ Known limits:
   - Lamp flex in twisted cloth to match `Det_Flex*`.
   - Sill pot-ring.
   - The `Det_` wiring ends at its own rotary switch on the W wall. Their S-wall switch and socket are untouched.
-- **grime:** taken over in round 2 (`scene/interior/grime2.py`): dust on tops with clean footprints, soot above the lamp, hand grease by the switch, chair-back dents. Still open for the grime owner: soot/grease for the object-audit S-wall switch, dust on book page tops.
+- **grime:** dust tuned in round 4 (beige film, partial clean footprint under the key, softer glass disc). Taken over in round 2 (`scene/interior/grime2.py`): dust on tops with clean footprints, soot above the lamp, hand grease by the switch, chair-back dents. Still open for the grime owner: soot/grease for the object-audit S-wall switch, dust on book page tops.
