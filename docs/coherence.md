@@ -10,15 +10,16 @@
 
 **Runtime fixes.** `scene/coherence.py` makes the small fixes at build time. Put it last in both hooks: `--int furniture[,details,books,rug],coherence --ext [...,]coherence`. It only touches objects that exist, so it is safe on any branch. Preview: `scene/previews/coherence_room_2030.png` (headon2, 20:30, 32 samples, `--int furniture,coherence --ext coherence`).
 
+**Excluded:** the pinned cork-board notes (`Note_*`, `NoteInk_*`). They are placeholders for the user's own live to-dos, which the web app overlays in the user's language, so their paper and text stay exactly as in scene-layout.
+
 Verdicts: ok, fix, remove, done. **done** means `coherence.py` fixes it at runtime; the owner should still fix the source.
 
 ## Interior
 
 | Item | Verdict | Why | Owner branch | Concrete fix |
 |---|---|---|---|---|
-| Pinned notes text | done | Were "call the vet" and "pay rent": English, and a farmer or tenant voice | scene-layout (build.py:709) | Now "notaio / ore 11" and "lettera / a Pina". Owner: change `NOTE_TODO` to match |
-| Note paper | done | US Letter size and legal-yellow paper; Italy used A4 / carta da lettere | scene-layout (build.py:772,813) | Paper colour changed to warm white. Owner: resize notes and `Paper_*` to A4, 0.210 × 0.297 |
-| Note font (Caveat) | fix | 2010s marker-style script | scene-layout, scene-details | Draw pencil/ink strokes, or use a period copperplate-like hand. Keep it small |
+| Loose desk papers (`Paper_*`) | fix | US Letter size; Italy used A4 / carta da lettere | scene-layout (build.py:772) | Resize to A4, 0.210 × 0.297 |
+| Caveat font (calendar pencil note in scene-details) | fix | 2010s marker-style script | scene-details | Draw pencil strokes, or drop the note (already dropped in the coherence calendar) |
 | Notebook elastic band | done (hidden) | Moleskine look (1997+) | scene-layout (build.py:680) | Delete `Notebook_band`; use a cloth- or leather-bound taccuino |
 | Pencils: yellow, brass ferrule, pink eraser | done | American school pencil | scene-layout (build.py:646) | Yellow is now dark varnish; ferrule and eraser hidden. Owner: delete them in `pencil()` |
 | Push pins: pink, orange | done | Read 1990s+ | scene-layout (build.py:814) | Recoloured red and white. Owner: prefer brass drawing pins (puntine) |
@@ -85,7 +86,7 @@ Verdicts: ok, fix, remove, done. **done** means `coherence.py` fixes it at runti
 - **scene-layout (build owner):**
   - `DeskLampLight` position.
   - Ceiling fixture.
-  - Port the note, pencil, pin and notebook fixes into build.py.
+  - Port the pencil, pin and notebook fixes into build.py; A4 desk papers.
   - Pines and jacaranda in `scatter_trees`.
   - One shared `--int` hook signature.
 - **scene-hero-props:**

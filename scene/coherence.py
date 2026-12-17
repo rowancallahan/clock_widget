@@ -19,9 +19,7 @@ SANTI = ["Ss. Sangue", "Ottone", "Tommaso", "Elisabetta", "Antonio M.", "Maria G
          "Benedetto", "Fortunato", "Enrico", "Camillo", "Bonaventura", "B.V. Carmelo", "Alessio", "Federico", "Vincenzo", "Elia",
          "Lorenzo", "M. Maddalena", "Brigida", "Cristina", "Giacomo", "Anna", "Pantaleone", "Nazario", "Marta", "Pietro C.", "Ignazio"]
 assert len(SANTI) == _cal.monthrange(YEAR, MONTH)[1]
-# Pinned notes: a letter-writer's reminders, Italian, short enough to fit the sheet (asserted when drawn).
-NOTES = ["notaio\nore 11", "lettera\na Pina"]
-NOTE_PAPER = [(0.80, 0.77, 0.66), (0.78, 0.76, 0.69)]   # carta da lettere, no US legal yellow
+# Pinned cork-board notes are excluded: they are placeholders for the user's live to-dos (overlaid by the web app).
 PIN_COLS = {"PinHead5": (0.70, 0.08, 0.06), "PinHead6": (0.92, 0.92, 0.88)}   # 1990s pink/orange -> red/white
 PENCIL_COLS = {"PencilYellow": (0.05, 0.03, 0.02)}   # Italian school pencil: dark varnish, no ferrule/eraser
 FONT_DIR = "/usr/share/fonts/truetype/liberation"
@@ -103,22 +101,9 @@ def _swap_image(base, make):
     return len(hits)
 
 
-def notes(B):
-    from PIL import ImageFont
-    f_ = ImageFont.truetype(os.path.join(B.HERE, "overlay", "Caveat.ttf"), 156)
-    for ln in "\n".join(NOTES).split("\n"):
-        assert f_.getlength(ln) < 432 * 0.86, f"note line too wide for the sheet: {ln!r}"
-    B.NOTE_TODO[:] = NOTES
-    for i, col in enumerate(NOTE_PAPER):
-        m = bpy.data.materials.get(f"NoteInk_{i}")
-        assert m is not None, f"NoteInk_{i} missing"
-        B.add_note_text(m, i, col)   # new image node relinked into Base Color
-
 
 def apply(B, room, *rest):
     n = {}
-    if bpy.data.materials.get("NoteInk_0") and not getattr(B, "_coh_notes", False):
-        notes(B); B._coh_notes = True; n["notes"] = 2
     for o in bpy.data.objects:
         nm = o.name
         if nm.startswith("Notebook_band") or (nm.startswith("Pencil_") and nm.endswith(("_eras", "_ferr"))):   # Moleskine band; US ferrule+eraser
