@@ -174,8 +174,12 @@ def exterior_materials(B, room):
             mats = {s.material.original for s in ob.material_slots if s.material} | {m.original for m in getattr(ob.data, "materials", []) if m}
             cache[ob.name] = (np.array([(*c, 1.0) for c in ob.bound_box]), mats)
         bb, mats = cache[ob.name]
-        xmin = (bb @ (inv @ np.array(ins.matrix_world)).T)[:, 0].min()
-        (ext if xmin < x_out else inn).update(mats)
+        xs = (bb @ (inv @ np.array(ins.matrix_world)).T)[:, 0]
+        if xs.min() < x_out:
+            ext.update(mats)
+        elif xs.max() > -B.RX / 2:   # reaches into the room
+            inn.update(mats)
+        # else: wall zone / within 1 m outside: no visible haze, no wrap
     both = {m.name for m in ext & inn} - {"Dots Stroke"}
     assert not both, f"materials shared by exterior and interior objects: {sorted(both)}"
     return [m for m in ext if m.use_nodes and m.node_tree.get_output_node("CYCLES") and m.node_tree.get_output_node("CYCLES").inputs["Surface"].links]
