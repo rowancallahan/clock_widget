@@ -44,7 +44,7 @@ def mixc_val(nt, f, a, b):
     return n.outputs[0]
 
 
-def apply(B, room):
+def apply(B, room, el=None, az=None):
     mats = bpy.data.materials
     for nm, axis, seed in (("Clock_Brass", "Y", 1), ("Brass", "Z", 2)):
         m = mats[nm]; assert m.use_nodes; polish(m, axis, None, seed=seed)

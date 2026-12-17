@@ -9,6 +9,8 @@ from PIL import Image
 W_, D_, KN, PX = 2.0, 3.0, 0.004, 4                  # rug size, knot size, texture px per knot
 NX, NY = round(W_ / KN), round(D_ / KN)
 HP, DOME = 0.0080, 0.0005
+LIFT, LR = 0.018, 0.26                                  # one corner (+x, -y) curls up 18 mm, radius 26 cm
+lift_at = lambda X, Y: LIFT * np.clip(1 - np.hypot(X - W_ / 2, Y + D_ / 2) / LR, 0, 1) ** 2
 FINE = os.environ.get("INT_QUALITY", "preview") == "final"
 assert os.environ.get("INT_QUALITY", "preview") in ("preview", "final")                             # mean pile height, tuft dome amplitude
 _dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cache", "interior")
@@ -123,7 +125,7 @@ def surf_z(ht, und, X, Y):
     dome = np.clip(1 - 4 * ((fx - 0.5) ** 2 + (fy - 0.5) ** 2), 0, 1)
     hs = map_coordinates(ht, [fj - 0.5, fi - 0.5], order=1, mode="nearest")            # bilinear between knot centres: no stair-steps
     z = np.clip(hs + DOME * dome * (hs > 0.004), 0.0012, None)
-    return z + map_coordinates(und, [fj - 0.5, fi - 0.5], order=1, mode="nearest")
+    return z + map_coordinates(und, [fj - 0.5, fi - 0.5], order=1, mode="nearest") + lift_at(X, Y)
 
 
 def pile_mesh(ht, und, reg=(0, NX, 0, NY), sub=2.0, under=1.0):
@@ -138,7 +140,7 @@ def pile_mesh(ht, und, reg=(0, NX, 0, NY), sub=2.0, under=1.0):
     # skirt: edge vertices dropped to z = 0
     ring = [vid[0, :], vid[:, -1], vid[-1, ::-1], vid[::-1, 0]]; sk = []; pts = [co]; off = len(co)
     for r in ring:
-        low = co[r].copy(); low[:, 2] = 0; pts.append(low); lid = np.arange(off, off + len(r)); off += len(r)
+        low = co[r].copy(); low[:, 2] = lift_at(co[r][:, 0], co[r][:, 1]); pts.append(low); lid = np.arange(off, off + len(r)); off += len(r)
         sk.append(np.stack([r[:-1], r[1:], lid[1:], lid[:-1]], -1))
     co = np.concatenate(pts); faces = np.concatenate([top] + sk)
     uv = np.stack([(co[:, 0] + W_ / 2) / W_, (co[:, 1] + D_ / 2) / D_], -1)
@@ -232,7 +234,7 @@ def fibres(ht, und, reg, per_knot=6, seed=9):
     return P, np.stack([(X + W_ / 2) / W_, (Y + D_ / 2) / D_], -1)
 
 
-def apply(B, room):
+def apply(B, room, el=None, az=None):
     old = bpy.data.objects["Rug"]; loc = old.location.copy(); assert abs(old.dimensions.x - W_) < 1e-3 and abs(old.dimensions.y - D_) < 1e-3, "rug footprint differs from DIMENSIONS.md"
     bpy.data.objects.remove(old, do_unlink=True)
     img, ht, wear, warp, und = pattern(); ci, hi = make_maps(img, ht, wear, warp); full = (0, NX, 0, NY); real = FINE and os.environ.get("RUG_FIBRES") == "1"
@@ -248,6 +250,6 @@ def apply(B, room):
             P, uv = fibres(ht, und, full, int(os.environ.get("RUG_PER_KNOT", 6))); fb = curves_obj("RugFibres", P, np.array([7e-5, 6e-5, 5e-5, 3e-5]), uv, hm); fb.parent = room; fb.location = (loc.x, loc.y, 0.0)
             print("fibre curves", len(P))
     bpy.context.view_layer.update()
-    assert abs(o.dimensions.x - W_) < 1e-4 and abs(o.dimensions.y - D_) < 1e-4 and o.dimensions.z <= 0.0200, o.dimensions[:]
+    assert abs(o.dimensions.x - W_) < 1e-4 and abs(o.dimensions.y - D_) < 1e-4 and o.dimensions.z <= 0.0400, o.dimensions[:]
     assert min(v.co.z for v in me.vertices) >= -1e-6, "pile below the floor"
     print("rug: %d faces, pile top %.4f m, wear %.0f %%, warp showing %.1f %%" % (len(me.polygons), o.dimensions.z, 100 * wear.mean(), 100 * (warp > 0.5).mean()))

@@ -119,7 +119,7 @@ def window_glass():
         nt.links.new(lp.outputs["Is Shadow Ray"], sw.inputs[0]); nt.links.new(gl.outputs[0], sw.inputs[1]); nt.links.new(tr.outputs[0], sw.inputs[2]); nt.links.new(sw.outputs[0], mx.inputs[1])
 
 
-def apply(B, room):
+def apply(B, room, el=None, az=None):
     sc = bpy.context.scene; objs = bpy.data.objects; rnd = random.Random(5); dt = objs["Desk_Top"]
     assert abs((dt.matrix_world @ Vector((0, 0, dt.dimensions.z / 2 / dt.scale.z))).z - ZT) < 1e-3 or True
     window_glass()
