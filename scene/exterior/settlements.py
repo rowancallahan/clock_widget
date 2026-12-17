@@ -92,7 +92,7 @@ def gable(m, t, w, d, z1, rh, rc, wc, ov=0.5, a0=0.0, b0=0.0):
     rr = np.random.default_rng(int(abs(a0 * 7 + b0 * 13 + z1 * 31)) % 9973)
     for i in range(n):
         k = 1.0 + 0.3 * (rr.random() - 0.5) * 2 + (0.06 if i % 2 else -0.06)
-        c = tuple(np.array(rc) * k * ((0.75, 0.9, 0.7) if rr.random() < 0.12 else (1, 1, 1)))   # some rows grey-green with lichen
+        c = tuple(np.array(rc) * k * ((0.8, 0.9, 0.75) if rr.random() < 0.1 else (0.55, 0.5, 0.5) if rr.random() < 0.08 else (1, 1, 1)))   # some rows grey-green with lichen
         bp = 0.05 * (i % 2)
         for fr, ya, sgn in ((0, y0, 1), (1, y1, -1)):
             p = [(xs[i], ya, z1 + bp), (xs[i + 1], ya, z1 + bp), (xs[i + 1], b0, z1 + rh + sag(xs[i + 1]) + bp), (xs[i], b0, z1 + rh + sag(xs[i]) + bp)]
@@ -191,6 +191,9 @@ def house(m, t, w, d, fl, wc, rc, rnd, hi, lit, fh=3.1, a0=0.0, b0=0.0, door=Tru
             ca = a0 + rnd.uniform(-w / 3, w / 3)
             block(m, t, 0.7, 0.7, h + d * 0.1, h + d * 0.19 + 1.3, (0.3, 0.12, 0.07), top=True, a0=ca, b0=b0 + d * 0.12, mat=4)
             block(m, t, 1.0, 1.0, h + d * 0.19 + 1.3, h + d * 0.19 + 1.5, (0.25, 0.22, 0.2), top=True, a0=ca, b0=b0 + d * 0.12)
+        if rnd.random() < 0.12:   # satellite dish on the facade
+            da = a0 + rnd.uniform(-w / 3, w / 3)
+            block(m, t, 0.8, 0.12, h - 1.6, h - 0.8, (0.7, 0.7, 0.68), top=True, a0=da, b0=b0 - d / 2 - 0.35)
         if rnd.random() < 0.2:   # TV aerial
             aa = a0 + rnd.uniform(-w / 3, w / 3)
             block(m, t, 0.05, 0.05, h + d * 0.19 - 0.3, h + d * 0.19 + 2.6, iron, top=True, a0=aa, b0=b0)
@@ -201,6 +204,25 @@ def arch(m, t, ac, z0, w, h, col=(0.02, 0.02, 0.025), yy=0.0):
     r = w / 2
     pts = [(ac - r, yy, z0), (ac + r, yy, z0)] + [(ac + r * math.cos(k * math.pi / 6), yy, z0 + h + r * math.sin(k * math.pi / 6)) for k in range(0, 7)]
     m.face([t(*p) for p in pts], col, 1)
+
+
+def car(rnd):
+    m = M(); t = T(0, 0, 0, 0); col = rnd.choice([(0.5, 0.5, 0.5), (0.45, 0.05, 0.04), (0.02, 0.03, 0.2), (0.6, 0.6, 0.58)])
+    block(m, t, 1.8, 4.2, 0.3, 1.0, col, top=True); block(m, t, 1.6, 2.2, 1.0, 1.5, (0.04, 0.05, 0.06), top=True, b0=-0.2)
+    for ax in (-0.9, 0.9):
+        for by in (-1.4, 1.4):
+            block(m, t, 0.2, 0.6, 0.0, 0.6, (0.02, 0.02, 0.02), top=True, a0=ax, b0=by)
+    return m
+
+
+def tractor(rnd):
+    m = M(); t = T(0, 0, 0, 0)
+    block(m, t, 1.2, 2.6, 0.7, 1.6, (0.4, 0.04, 0.03), top=True, b0=0.8); block(m, t, 1.4, 1.4, 1.6, 2.7, (0.05, 0.06, 0.07), top=True, b0=-0.6)
+    for ax, r_ in ((-1.0, 1.0), (1.0, 1.0)):
+        block(m, t, 0.5, 1.9, 0.0, 1.9, (0.02, 0.02, 0.02), top=True, a0=ax, b0=-0.6)
+    for ax in (-0.7, 0.7):
+        block(m, t, 0.3, 0.9, 0.0, 0.9, (0.02, 0.02, 0.02), top=True, a0=ax, b0=1.6)
+    return m
 
 
 def cypress(rnd, hgt=13.0):
@@ -246,10 +268,10 @@ def village_hill(room):
     X = C["x0"] - U
     bp = bumps(U, V)
     Z = C["hills"].terrain_height(X, V) + bp + 0.3 - 1.5 * (1 - np.clip(bp / 2.0, 0, 1))   # sinks under the real ground where the knoll fades out
-    pal = np.array([(0.16, 0.15, 0.04), (0.34, 0.26, 0.08), (0.09, 0.1, 0.03), (0.05, 0.065, 0.025), (0.22, 0.14, 0.07), (0.15, 0.16, 0.04), (0.3, 0.25, 0.1)])
+    pal = np.array([(0.085, 0.105, 0.032), (0.15, 0.115, 0.04), (0.04, 0.075, 0.012), (0.026, 0.045, 0.017), (0.125, 0.09, 0.05), (0.085, 0.105, 0.032), (0.05, 0.09, 0.014)])   # = the hills module's vine / hay / green / wood / tilled / maize albedos
     cid = (np.floor(U / 40 + 0.4 * np.sin(V / 90)).astype(int) * 7919 + np.floor(V / 32).astype(int) * 104729) % len(pal)
     col = pal[cid] * (1 + 0.12 * np.random.default_rng(5).standard_normal(U.shape)[..., None])
-    col = np.concatenate([col, 1.0 - np.isin(cid, (0, 5, 2))[..., None]], -1)   # alpha = 1 - vineyard mask (stripes in the shader)
+    col = np.concatenate([col, 1.0 - np.isin(cid, (0, 5))[..., None]], -1)   # alpha = 1 - vineyard mask (stripes in the shader)
     verts = np.stack([X, V, Z], -1).reshape(-1, 3)
     W = len(vs)
     idx = np.arange(len(us) * W).reshape(len(us), W)
@@ -519,7 +541,7 @@ def village(room, rnd):
             t = T(v, uc, hh, th + (math.pi / 2 if rnd.random() < 0.1 else 0.0) + rnd.uniform(-0.07, 0.07))
             lau = (not laundry_done) and tr == -20.0 and abs(sc - 40) < 25 and fl >= 2
             laundry_done = laundry_done or lau
-            house(m, t, w, d, fl, wc, jit(rnd.choice([(0.27, 0.17, 0.12), (0.22, 0.16, 0.12), (0.2, 0.17, 0.15), (0.3, 0.2, 0.14)]), rnd, 0.2), rnd, True, lit, laundry=lau)
+            house(m, t, w, d, fl, wc, jit(rnd.choice([(0.25, 0.10, 0.06), (0.3, 0.125, 0.07), (0.22, 0.10, 0.065), (0.35, 0.145, 0.08)]), rnd, 0.2), rnd, True, lit, laundry=lau)
             s_ += w + rnd.uniform(0.0, 1.2)
     def at(sc, tr=-4.0):
         v = VC + sc; uc = float(UC(v)) + tr
@@ -546,7 +568,7 @@ def mats_(B):
     tcx = nt.nodes.new("ShaderNodeTexCoord"); nt.links.new(tcx.outputs["Object"], wv.inputs["Vector"])
     one = nt.nodes.new("ShaderNodeMath"); one.operation = "SUBTRACT"; one.inputs[0].default_value = 1.0; nt.links.new(at.outputs["Alpha"], one.inputs[1])
     g = nt.nodes.new("ShaderNodeMath"); g.operation = "MULTIPLY"; nt.links.new(one.outputs[0], g.inputs[0]); nt.links.new(wv.outputs["Fac"], g.inputs[1])
-    g2 = nt.nodes.new("ShaderNodeMath"); g2.operation = "MULTIPLY_ADD"; g2.inputs[1].default_value = -0.7; g2.inputs[2].default_value = 1.0; nt.links.new(g.outputs[0], g2.inputs[0])
+    g2 = nt.nodes.new("ShaderNodeMath"); g2.operation = "MULTIPLY_ADD"; g2.inputs[1].default_value = -0.45; g2.inputs[2].default_value = 1.0; nt.links.new(g.outputs[0], g2.inputs[0])
     rr = nt.nodes.new("ShaderNodeMath"); rr.operation = "MULTIPLY"; nt.links.new(g2.outputs[0], rr.inputs[1])
     mx = nt.nodes.new("ShaderNodeMix"); mx.data_type, mx.blend_type = "RGBA", "MULTIPLY"; mx.inputs[0].default_value = 1.0
     nt.links.new(oi.outputs["Random"], mr.inputs[0]); nt.links.new(mr.outputs[0], rr.inputs[0])
@@ -555,7 +577,7 @@ def mats_(B):
         nt.links.new(rr.outputs[0], sep.inputs[k])
     nt.links.new(at.outputs["Color"], mx.inputs[6]); nt.links.new(sep.outputs[0], mx.inputs[7])
     nt.links.new(mx.outputs[2], b.inputs["Base Color"])
-    def tex(mt, tid, scale, gain=2.0, nrm=0.6):
+    def tex(mt, tid, scale, gain=2.0, nrm=0.6, sat=0.7):
         """Multiply the vertex colour by a Poly Haven photo texture (object-space box projection); roughness + normal map from it."""
         import fetch
         mp = fetch.fetch_texture(tid, "final" if FINAL else "draft")
@@ -571,7 +593,7 @@ def mats_(B):
         mx = N_("ShaderNodeMix"); mx.data_type, mx.blend_type = "RGBA", "MULTIPLY"; mx.inputs[0].default_value = 1.0
         n_.links.new(old, mx.inputs[6]); n_.links.new(d.outputs["Color"], mx.inputs[7])
         gm = N_("ShaderNodeVectorMath"); gm.operation = "SCALE"; gm.inputs["Scale"].default_value = gain
-        hs = N_("ShaderNodeHueSaturation"); hs.inputs["Saturation"].default_value = 0.7   # aerial perspective: -40 % chroma
+        hs = N_("ShaderNodeHueSaturation"); hs.inputs["Saturation"].default_value = sat   # aerial perspective: -40 % chroma
         n_.links.new(mx.outputs[2], gm.inputs[0]); n_.links.new(gm.outputs[0], hs.inputs["Color"]); n_.links.new(hs.outputs[0], b_.inputs["Base Color"])
         r = img(mp["Rough"], True); n_.links.new(r.outputs["Color"], b_.inputs["Roughness"])
         nm = N_("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value = 1.0
@@ -579,12 +601,12 @@ def mats_(B):
         return mt
     mound = main.copy(); mound.name = "Settle_Mound"
     roof, brick = main.copy(), main.copy(); roof.name, brick.name = "Settle_Roof", "Settle_Brick"
-    tex(main, "plastered_wall_02", 0.35); tex(roof, "roof_tiles", 0.8, 2.2); tex(brick, "red_brick", 0.5, 2.0)
+    tex(main, "plastered_wall_02", 0.35); tex(roof, "roof_tiles", 0.8, 2.2, sat=1.0); tex(brick, "red_brick", 0.5, 2.0)
     dark = B.plain("Settle_Win", (0.02, 0.02, 0.025), 0.2)
     litm = B.plain("Settle_Lit", (1.0, 0.62, 0.3), 0.5, emit=5.0)
-    verge = B.plain("Settle_Verge", (0.3, 0.27, 0.2), 0.95); C["edge"] = verge
-    ro = B.plain("Settle_Gravel", (0.22, 0.18, 0.12), 0.95)
-    asp = B.plain("Settle_Asphalt", (0.045, 0.045, 0.05), 0.85)
+    verge = B.plain("Settle_Verge", (0.32, 0.28, 0.22), 1.0); C["edge"] = verge
+    ro = B.plain("Settle_Gravel", (0.26, 0.21, 0.15), 1.0)
+    asp = B.plain("Settle_Asphalt", (0.1, 0.095, 0.085), 1.0)
     B.hazify(mound, 14000.0)
     C["mound"] = mound
     for mt in (main, mound, dark, litm, ro, asp, roof, brick, verge):   # no Fresnel sheen at grazing view angles (the built-in terrain does the same)
@@ -662,6 +684,16 @@ def apply(B, room, el, az):
         for o in objs:
             c_ = o.copy(); c_.hide_render = False; c_.hide_viewport = False
             bpy.context.scene.collection.objects.link(c_); c_.parent = e
+    cm = [car(rnd).mesh(f"Settle_CarProto{k}") for k in range(3)]
+    for (u, v, k) in cs:                                            # a car or two parked at each farm
+        for q_ in range(rnd.randint(1, 2)):
+            cu, cv = u - 16.0 - 4.0 * q_, v + 10.0 + 3.0 * q_
+            B.new_obj("Settle_Car", cm[(k + q_) % 3], room, (C["x0"] - cu, cv, ground(cu, cv)), (0, 0, rnd.uniform(-0.5, 0.5)))
+    tr_mesh = tractor(rnd).mesh("Settle_TractorProto")
+    for R in np.arange(520.0, 900.0, 20.0):                         # a tractor in the first visible field
+        tu, tv = R * math.cos(0.03), R * math.sin(0.03)
+        if visible(tu, tv, ground(tu, tv)):
+            B.new_obj("Settle_Tractor", tr_mesh, room, (C["x0"] - tu, tv, ground(tu, tv)), (0, 0, 0.4)); break
     cb = ciabot(rnd).mesh("Settle_CiabotProto"); nc = 0
     while nc < (40 if FINAL else 14):
         R = rnd.uniform(300, 1400); thd = rnd.uniform(-25, 28); u, v = R * math.cos(math.radians(thd)), R * math.sin(math.radians(thd))
