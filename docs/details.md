@@ -13,7 +13,7 @@ How to read the tables:
 
 | # | Detail | Payoff | Cost | Owner | Status |
 |---|---|---|---|---|---|
-| 1 | Surface wiring: twisted cloth flex on porcelain knobs under the cornice, round junction box, drop to a rotary switch | H (a 2.3 m line across the top of the frame) | M | D | done |
+| 1 | Surface wiring: twisted cloth flex on porcelain knobs high on the window wall (above the lintel; run height = highest with ≥3 mm clearance from everything, ray-cast checked), round junction box, drop beside the cork board to a rotary switch | H (a 3.6 m line across the top of the frame) | M | D | done |
 | 2 | Wall calendar: July 1974 stationer's calendar (scene-coherence: Monday 15 July 1974) on the old picture nail, today circled in red pencil | H | M | D | done |
 | 3 | Ghost of a removed frame (cleaner, less yellowed rectangle with a dust line on top) behind the calendar | M | S | D | done |
 | 4 | Enamel tin thermometer between the clock and the window (unbranded face) | M | S | D | done |
@@ -157,6 +157,7 @@ How to read the tables:
 Known limits:
 - Cobweb threads are 0.2–0.3 mm. At draft resolution they are almost invisible; at the 2880 GPU final they show as glints in the window backlight.
 - The floor-wear strip is mostly under the rug at the default camera.
+- Every turned (lathe) part is 0.3–1 % out of round; glossy porcelain, enamel, bakelite, lacquer and glass get roughness-only wear (wipes, polish).
 - `--int` hook: `build.py` calls `apply(B, room, el, az)`. `scene-hero-furniture` is merged into this branch, and `furniture.apply` is now `(B_, room, el=None, az=None)`. `--int furniture,details` and `--int details` both build and pass `assert_dimensions`.
 - `grime2.py` (called last by `details.apply`) copies a material before dusting it when the material is also used by an object that should stay clean (e.g. Walnut on the desk), and assigns the copy at object level.
 

@@ -103,10 +103,12 @@ def grid(name, w, h, nx, ny, disp, mat, parent=None, loc=(0, 0, 0), rot=(0, 0, 0
 
 
 def lathe(name, prof, mat, parent=None, loc=(0, 0, 0), rot=(0, 0, 0), seg=20, sy=1.0):
-    """Revolve [(r, z), ...] about local Z (sy squashes the y axis)."""
+    """Revolve [(r, z), ...] about local Z (sy squashes the y axis). Every turned part is 0.3-1 % out of round (seeded by its name)."""
+    e = random.Random(name).uniform(0.003, 0.01) * random.Random(name + "s").choice((-1, 1))
+    sx, sy = 1 + e, sy * (1 - e)
     vs, fs = [], []
     for r, z in prof:
-        vs += [(r * math.cos(2 * math.pi * k / seg), sy * r * math.sin(2 * math.pi * k / seg), z) for k in range(seg)]
+        vs += [(sx * r * math.cos(2 * math.pi * k / seg), sy * r * math.sin(2 * math.pi * k / seg), z) for k in range(seg)]
     for i in range(len(prof) - 1):
         for k in range(seg):
             a, b = i * seg + k, i * seg + (k + 1) % seg
@@ -157,14 +159,30 @@ def top(x, y, z0=1.6):
 
 
 # ----------------------------------------------------------------------------- details
-def wiring(xw):
-    """1930s-50s surface wiring: brown twisted cloth flex on glazed porcelain knobs 2 cm off the plaster, under the cornice,
-    through a round porcelain junction box, down the strip between window and board to a rotary porcelain switch."""
-    so, zr, yc, zs = 0.02, 2.80, 0.455, 1.43
-    por, cloth, bak = M("Porcelain", (0.86, 0.84, 0.78), 0.12, coat=0.6), M("ClothFlex", (0.16, 0.10, 0.06), 0.9, sheen=0.4), M("Bakelite", (0.03, 0.018, 0.012), 0.3, coat=0.4)
+def wall_clear(xw, y, z):
+    """True if nothing but the window-wall plaster lies within 6 cm in front of the wall at (y, z), with 3 mm to spare."""
+    p, _ = cast((xw + 0.06, y, z), (-1, 0, 0))
+    return p.x <= xw + 0.003
+
+
+def wiring(xw, yn):
+    """1930s-50s surface wiring: brown twisted cloth flex on glazed porcelain knobs 2 cm off the plaster, high along the window wall
+    (above the lintel), through a round porcelain junction box, down the strip between the cork board and the N corner to a rotary
+    porcelain switch. The run height is the highest one whose whole footprint (cable, knobs, box, switch + 3 mm) is clear of every
+    other object (lintel, beams, board, plant), checked by ray casts; asserted."""
+    so, yc, zs = 0.02, yn - 0.075, 1.45
+    y0, jy = -1.86, -0.30
+    def run_clear(zr):
+        h = all(wall_clear(xw, y / 100, zr + dz) for y in range(int(y0 * 100), int(yc * 100) + 1) for dz in (-0.027, -0.012, 0.0, 0.006))
+        v = all(wall_clear(xw, yc + dy, z / 100) for z in range(int((zs - 0.07) * 100), int(zr * 100) + 1) for dy in (-0.008, 0.0, 0.008))
+        sw = all(wall_clear(xw, yc + dy, zs - 0.032 + dz) for dy in (-0.036, 0.0, 0.036) for dz in (-0.036, 0.0, 0.036))
+        jb = all(wall_clear(xw, jy + dy, zr + dz) for dy in (-0.04, 0.0, 0.04) for dz in (-0.04, 0.0, 0.04))
+        return h and v and sw and jb
+    zr = next((z / 100 for z in range(282, 250, -1) if run_clear(z / 100)), None)
+    assert zr is not None, "no clear height for the wiring run between 2.82 and 2.51 m"
+    por, cloth, bak = M("Porcelain", (0.86, 0.84, 0.78), 0.12, coat=0.6, patina=(0.86, 0.84, 0.78)), M("ClothFlex", (0.16, 0.10, 0.06), 0.9, sheen=0.4), M("Bakelite", (0.03, 0.018, 0.012), 0.3, coat=0.4, patina=(0.03, 0.018, 0.012))
     screw = M("ScrewSteel", (0.35, 0.33, 0.30), 0.45, 1.0, patina=(0.12, 0.09, 0.07))
-    y0 = -1.86
-    knobs_h = [y0 + 0.06 + 0.31 * k for k in range(8) if y0 + 0.06 + 0.31 * k < yc - 0.08]
+    knobs_h = [y0 + 0.06 + 0.31 * k for k in range(14) if y0 + 0.06 + 0.31 * k < yc - 0.08]
     knobs_v = [zr - 0.12 - 0.30 * k for k in range(5) if zr - 0.12 - 0.30 * k > zs + 0.08]
     # centreline: horizontal run with ~2 mm sag between knobs, rounded corner, vertical drop
     cl, R = [], 0.04
@@ -200,7 +218,6 @@ def wiring(xw):
         lathe(f"Det_Knob{i}", prof, por, loc=(xw, y, z), rot=rot, seg=16)
         lathe(f"Det_KnobScrew{i}", [(0.0, 0.0), (0.0032, 0.0), (0.003, 0.0012), (0.0, 0.0016)], screw, loc=(xw + 0.0368, y, z), rot=rot, seg=10)
     # round junction box (scatola di derivazione) on the run, lid screw; short branch up into the cornice
-    jy = -0.30
     lathe("Det_JBox", [(0.0, 0.0), (0.037, 0.0), (0.037, 0.022), (0.034, 0.028), (0.030, 0.031), (0.0, 0.032)], por, loc=(xw, jy, zr), rot=rot, seg=32)
     lathe("Det_JBoxScrew", [(0.0, 0.0), (0.004, 0.0), (0.0037, 0.0014), (0.0, 0.0019)], screw, loc=(xw + 0.0318, jy, zr), rot=rot, seg=12)
     zc = cast((xw + 0.03, jy, 2.6), (0, 0, 1))[0].z
@@ -314,7 +331,7 @@ def board_extras(xc):
     u, v = Vector((0, math.cos(ang), math.sin(ang))) * 0.14, Vector((0, -math.sin(ang), math.cos(ang))) * 0.09
     quad("Det_Postcard", c, u, v, M("Postcard", (1, 1, 1), 0.55, img="postcard"))
     p = c + v * 0.42
-    ball("Det_PostPin", (p.x + 0.0045, p.y, p.z), 0.0042, M("PinGreen", (0.05, 0.25, 0.10), 0.25, coat=0.5), sub=2)
+    ball("Det_PostPin", (p.x + 0.0045, p.y, p.z), 0.0042, M("PinGreen", (0.05, 0.25, 0.10), 0.25, coat=0.5, patina=(0.05, 0.25, 0.10)), sub=2)
 
 
 def espagnolette():
@@ -349,7 +366,7 @@ def desk_props(el):
     rnd = random.Random(21)
     zp, nm = top(-1.22, 1.00)
     assert nm.startswith("Paper"), f"expected the papers under the pen, hit {nm}"
-    lac, cork_, steel = M("PenLacquer", (0.02, 0.015, 0.012), 0.25, coat=0.6), M("PenCork", (0.45, 0.33, 0.22), 0.85), M("NibSteel", (0.55, 0.55, 0.56), 0.2, 1.0, patina=(0.05, 0.05, 0.08))
+    lac, cork_, steel = M("PenLacquer", (0.02, 0.015, 0.012), 0.25, coat=0.6, patina=(0.02, 0.015, 0.012)), M("PenCork", (0.45, 0.33, 0.22), 0.85), M("NibSteel", (0.55, 0.55, 0.56), 0.2, 1.0, patina=(0.05, 0.05, 0.08))
     ang = math.radians(118)
     g = group("Det_DipPen", (-1.22, 1.00, zp + 0.0048), ang)
     rot = (0, math.pi / 2, 0)
@@ -415,10 +432,10 @@ def thermometer(xw):
     """Enamel tin thermometer between the clock and the window, 27 C alcohol column, two screws."""
     y, z = -1.13, 1.50
     g = group("Det_Thermo", (xw, y, z))
-    B.box("Det_ThermoPlate", (0.0015, 0, 0), (0.003, 0.045, 0.22), M("Enamel", (0.86, 0.85, 0.80), 0.25, coat=0.5), g); reg(bpy.data.objects["Det_ThermoPlate"])
+    B.box("Det_ThermoPlate", (0.0015, 0, 0), (0.003, 0.045, 0.22), M("Enamel", (0.86, 0.85, 0.80), 0.25, coat=0.5, patina=(0.86, 0.85, 0.80)), g); reg(bpy.data.objects["Det_ThermoPlate"])
     quad("Det_ThermoFace", (0.0032, 0, 0), (0, 0.045, 0), (0, 0, 0.22), M("ThermoFace", (1, 1, 1), 0.25, img="thermo", coat=0.6), g)
     zt = lambda T: 0.11 - 0.22 * (930 - 760 * (T + 20) / 70) / 1100
-    glass, red = M("TubeGlass", (1, 1, 1), 0.03, trans=1.0, ior=1.5), M("Alcohol", (0.6, 0.03, 0.02), 0.2)
+    glass, red = M("TubeGlass", (1, 1, 1), 0.03, trans=1.0, ior=1.5, patina=(1, 1, 1)), M("Alcohol", (0.6, 0.03, 0.02), 0.2)
     tube("Det_ThermoTube", [(0.0062, 0, zt(-24)), (0.0062, 0, zt(53))], 0.0024, glass)
     bpy.data.objects["Det_ThermoTube"].parent = g
     tube("Det_ThermoColumn", [(0.0062, 0, zt(-24)), (0.0062, 0, zt(27))], 0.0009, red, g)
@@ -441,7 +458,7 @@ def apply(B_, room, el=None, az=None):
     assert nm.startswith("Cork"), f"expected the cork board, hit {nm}"
     assert -1.75 < xw < -1.6 and 1.8 < yn < 1.95 and -1.95 < ys < -1.8, (xw, yn, ys)
     # all casts first (they must not hit our own objects), then build
-    wiring(xw); wall_marks(xw, yn); cobwebs(xw, yn, ys); window_strand(xw); calendar(yn); board_extras(xc.x); espagnolette(); floor_wear(xw)
+    wiring(xw, yn); wall_marks(xw, yn); cobwebs(xw, yn, ys); window_strand(xw); calendar(yn); board_extras(xc.x); espagnolette(); floor_wear(xw)
     desk_props(el); clock_key(); thermometer(xw)
     import fruit; fruit.apply(sys.modules[__name__])
     import grime2; grime2.apply(sys.modules[__name__], ROOM)
