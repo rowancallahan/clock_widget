@@ -157,7 +157,7 @@ def img_node(nt, path, noncolor=False):
     return n
 
 
-def pbr(name, tex_id=None, scale=1.0, tint=(1, 1, 1), rough=0.6, color=(0.5, 0.5, 0.5), metal=0.0, rot=(0, 0, 0), vary=False, gain=None):
+def pbr(name, tex_id=None, scale=1.0, tint=(1, 1, 1), rough=0.6, color=(0.5, 0.5, 0.5), metal=0.0, rot=(0, 0, 0), vary=False, gain=None, world=False):
     """Material from a Poly Haven texture id, box-projected on object coords (no UVs needed).
     draft: diffuse + roughness. final: + normal map + displacement."""
     m = bpy.data.materials.new(name)
@@ -174,7 +174,10 @@ def pbr(name, tex_id=None, scale=1.0, tint=(1, 1, 1), rough=0.6, color=(0.5, 0.5
         mp = nt.nodes.new("ShaderNodeMapping")
         mp.inputs["Scale"].default_value = (scale,) * 3
         mp.inputs["Rotation"].default_value = rot
-        nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+        if world:   # shared world-space coords: one continuous texture across all pieces and corners
+            gg = nt.nodes.new("ShaderNodeNewGeometry"); nt.links.new(gg.outputs["Position"], mp.inputs["Vector"])
+        else:
+            nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
         rnd_ = None
         if vary:   # each board shows a different patch of the texture, and a slightly different brightness
             oi = nt.nodes.new("ShaderNodeObjectInfo")
@@ -712,8 +715,12 @@ def add_note_text(m, i, col):
     import tempfile
     W_, H_ = 432, 558
     im = Image.new("RGB", (W_, H_), tuple(int(c * 255) for c in col)); d = ImageDraw.Draw(im)
-    f_ = ImageFont.truetype(os.path.join(HERE, "overlay", "Caveat.ttf"), 128)
-    d.multiline_text((38, 120), NOTE_TODO[i], font=f_, fill=(25, 25, 55), spacing=8)
+    f_ = ImageFont.truetype(os.path.join(HERE, "overlay", "Caveat.ttf"), 156)   # widest line ~70 % of the sheet width, centred
+    lines = NOTE_TODO[i].split("\n")
+    ln_h = 135
+    y0 = (H_ - ln_h * len(lines)) // 2 - 30
+    for k_, ln_ in enumerate(lines):
+        d.text((W_ / 2, y0 + k_ * ln_h), ln_, font=f_, fill=(18, 18, 40), anchor="mt")
     p_ = os.path.join(tempfile.gettempdir(), f"note_todo_{i}.png"); im.save(p_)
     nt = m.node_tree; t = nt.nodes.new("ShaderNodeTexImage"); t.image = bpy.data.images.load(p_); t.image.pack()
     nt.links.new(t.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
@@ -2037,8 +2044,8 @@ def main():
     room = new_obj("Room", None, None, (0, 0, 0), (0, 0, math.radians(ROOM_ROT)))
     mats = {
         "floor": pbr("Floor", "wood_floor", 0.5, (0.85, 0.75, 0.65), color=(0.4, 0.28, 0.18)),
-        "plaster": pbr("Plaster", "plastered_wall_03", 0.4, (1.0, 0.95, 0.85), color=(0.85, 0.8, 0.7)),
-        "plasterup": pbr("PlasterUp", "plastered_wall_03", 0.4, (1.9, 1.65, 1.2), color=(1.0, 0.93, 0.76)),   # warm lime plaster, off-white/ochre
+        "plaster": pbr("Plaster", "plastered_wall_03", 0.4, (1.0, 0.95, 0.85), color=(0.85, 0.8, 0.7), world=True),
+        "plasterup": pbr("PlasterUp", "plastered_wall_03", 0.4, (1.9, 1.65, 1.2), color=(1.0, 0.93, 0.76), world=True),   # warm lime plaster, off-white/ochre
         "ceiling": pbr("Ceiling", "white_stucco", 0.4, (0.37, 0.31, 0.23), color=(0.85, 0.8, 0.7)),
         "panel": pbr("Panel", "dark_wood", 0.6, (2.0, 3.6, 4.0), color=(0.25, 0.15, 0.09), vary=True),
         "rail": pbr("Rail", "dark_wood", 0.6, (2.6, 4.6, 5.2), color=(0.3, 0.18, 0.1), vary=True),
