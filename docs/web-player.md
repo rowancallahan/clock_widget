@@ -27,3 +27,9 @@ Mock set: 4 tiny CPU renders (720 px, 8 spp: 17:30, 19:00, 20:00, 20:30), blank 
 
 ## Edit page
 `edit.html` (served next to `index.html`; the Mac app's "Edit notes" opens it) writes `localStorage` keys `clock.todos`, `clock.ics`, `clock.icsurl`, same origin as the wallpaper, and can export/import `today.json` ([format](today-json.md)). The wallpaper reads them on load and on a `storage` event; a calendar URL is refetched on each load and at midnight. Real calendar data or URLs are never committed.
+
+## Opt-in interactive layer (`?interactive=1`)
+`interactive.js` is dynamically imported only with the flag; flag off = never fetched, no listeners, no extra draws. Today it is an empty hook. Planned there, not built yet: click/C/Esc zoom to the clock dial with a close-up plate, and a pluggable time source (real clock default, a Pomodoro clock mapping 25 min onto the frame range, no direct `Date.now()` elsewhere).
+
+## Perf baseline (flag off; `node test_perf.js packdir record|check`, within 2%)
+Recorded in `scene/live/perf_baseline.json` from the player before the flag existed (real 1440x932 pack, 4 mock frames, fake clock 17:30 UTC, headless Chromium, median of 3 loads): 2,105,432 bytes loaded, JS heap 1,713,808 B after GC, 1020 dust-canvas clears per minute (measured 20 s x 3). The check also asserts `interactive.js` is requested only with the flag. Re-record when the pack changes (new frames/sprites).

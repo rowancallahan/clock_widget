@@ -20,6 +20,6 @@ for f in os.listdir(o):
     if f != "sprites" and f != "index.html": shutil.move(f"{o}/{f}", f"{o}/sprites/{f}")
 HERE = os.path.dirname(os.path.abspath(__file__))
 shutil.copy(f"{HERE}/player.html", f"{o}/index.html")   # wallpaper: scene, clock, notes, no controls
-for f in ("edit.html", "store.js"): shutil.copy(f"{HERE}/{f}", f"{o}/{f}")   # edit.html: to-dos + calendar (the Mac app's "Edit notes")
+for f in ("edit.html", "store.js", "interactive.js"): shutil.copy(f"{HERE}/{f}", f"{o}/{f}")   # edit.html: to-dos + calendar (the Mac app's "Edit notes")
 if FRAMES: shutil.copytree(FRAMES, f"{o}/frames", dirs_exist_ok=True)
 print("packed", list(M["layers"]))

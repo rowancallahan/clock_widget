@@ -276,6 +276,7 @@ document.addEventListener("visibilitychange", () => { clearTimeout(timer); if (!
   for (const f of FR.frames) for (const n of Object.keys(RL.regions)) assert(f.overlays[n], `frame ${f.t}: no overlay mask for ${n}`);
   await refresh(false); await showFrame(nearestFrame(clockNow()));
   addEventListener("storage", e => e.key && e.key.startsWith("clock.") && refresh(false));   // edit.html open in the same browser (only once loaded)
+  if (Q.has("interactive")) import("./interactive.js").then(m => m.init({clockNow}));   // opt-in; flag off: nothing fetched, no listeners
   tick(); document.body.dataset.up = 1;
 })();
 </script></body></html>
