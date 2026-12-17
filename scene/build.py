@@ -83,6 +83,43 @@ def cyl(name, c, r, h, mat, parent, rot=(0, 0, 0), seg=16):
     return o
 
 
+def rod(name, p0, p1, r, mat, parent, seg=12):
+    """Cylinder between two points (parent-local)."""
+    a, b = Vector(p0), Vector(p1)
+    d = b - a
+    assert d.length > 1e-6, name
+    o = cyl(name, tuple((a + b) / 2), r, d.length, mat, parent, seg=seg)
+    o.rotation_euler = d.to_track_quat("Z", "Y").to_euler()
+    return o
+
+
+def desk_lamp(parent, loc, rotz, el):
+    """Clean two-segment articulated desk lamp (replaces the rigged asset, whose arm vanished): ~0.55 m tall."""
+    import bmesh
+    paint = plain("LampPaint", (0.75, 0.22, 0.05), 0.35, metal=0.3)
+    steel = plain("LampSteel", (0.55, 0.55, 0.55), 0.3, metal=1.0)
+    e = new_obj("DeskLamp", None, parent, loc, (0, 0, rotz))
+    cyl("LampBase", (0, 0, 0.012), 0.085, 0.024, paint, e, seg=32)
+    cyl("LampBaseTop", (0, 0, 0.03), 0.03, 0.02, steel, e, seg=16)
+    p1, p2, p3 = (0, 0, 0.04), (0.11, 0, 0.30), (0.27, 0, 0.47)
+    for i, (a, b) in enumerate(((p1, p2), (p2, p3))):
+        rod(f"LampArm{i}", a, b, 0.006, paint, e)
+        d = (Vector(b) - Vector(a)); n = Vector((0, 1, 0)).cross(d).normalized() * 0.012
+        rod(f"LampArmB{i}", Vector(a) + n, Vector(b) + n, 0.003, steel, e, seg=8)   # parallelogram bar
+    for i, p in enumerate((p1, p2, p3)):
+        o = cyl(f"LampJoint{i}", p, 0.014, 0.03, steel, e, rot=(math.radians(90), 0, 0), seg=16)
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=False, segments=32, radius1=0.075, radius2=0.025, depth=0.11)
+    me = bpy.data.meshes.new("LampShade"); bm.to_mesh(me); bm.free()
+    sh = new_obj("LampShade", me, e, (p3[0] + 0.028, 0, p3[2] - 0.021), (0, math.radians(-53), 0))
+    for p_ in me.polygons:
+        p_.use_smooth = True
+    sh.data.materials.append(paint)
+    bulb = plain("LampBulb", (1.0, 0.85, 0.6), 0.3, emit=(3.0 if el < 8 else 0.0))
+    bo = cyl("LampBulb", (p3[0] + 0.048, 0, p3[2] - 0.036), 0.022, 0.05, bulb, e, rot=(0, math.radians(-53), 0), seg=12)
+    return e
+
+
 def img_node(nt, path, noncolor=False):
     n = nt.nodes.new("ShaderNodeTexImage")
     n.image = bpy.data.images.load(path, check_existing=True)
@@ -368,6 +405,45 @@ def fill_bookcase(e, shelf_blend, books, rnd, tops, flat_prob=0.12):
             x += w + 0.002
 
 
+def desk_props(room, dcx, dy, zt):
+    """Pencils, a pen and a small closed notebook (own RNG: leaves the layout stream untouched)."""
+    r2 = random.Random(99)
+    wood = plain("PencilYellow", (0.85, 0.62, 0.08), 0.4)
+    tipm = plain("PencilWood", (0.75, 0.55, 0.35), 0.8)
+    lead = plain("PencilLead", (0.03, 0.03, 0.03), 0.5)
+    eras = plain("PencilEraser", (0.8, 0.45, 0.45), 0.8)
+    ferr = plain("PencilFerrule", (0.7, 0.7, 0.65), 0.3, metal=1.0)
+    L = 0.175
+    def pencil(name, x, y, rz, col=wood):
+        e = new_obj(name, None, room, (x, y, zt + 0.0035), (0, 0, math.radians(rz)))
+        cyl(name + "_body", (0, 0, 0), 0.0035, L, col, e, rot=(0, math.radians(90), 0), seg=6)
+        import bmesh
+        bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, segments=6, radius1=0.0035, radius2=0.0004, depth=0.016)
+        me = bpy.data.meshes.new(name + "_tip"); bm.to_mesh(me); bm.free()
+        t = new_obj(name + "_tip", me, e, (L / 2 + 0.008, 0, 0), (0, math.radians(90), 0)); t.data.materials.append(tipm)
+        cyl(name + "_lead", (L / 2 + 0.0165, 0, 0), 0.0006, 0.003, lead, e, rot=(0, math.radians(90), 0), seg=6)
+        cyl(name + "_ferr", (-L / 2 - 0.002, 0, 0), 0.0037, 0.006, ferr, e, rot=(0, math.radians(90), 0), seg=8)
+        cyl(name + "_eras", (-L / 2 - 0.007, 0, 0), 0.0033, 0.006, eras, e, rot=(0, math.radians(90), 0), seg=8)
+    pencil("Pencil_0", dcx - 0.02, dy - 0.27, 12)
+    pencil("Pencil_1", dcx + 0.03, dy - 0.255, 28, plain("PencilBlue", (0.1, 0.25, 0.5), 0.4))
+    pencil("Pencil_2", dcx - 0.08, dy - 0.24, -5, plain("PencilRed", (0.6, 0.1, 0.08), 0.4))
+    # a black fountain pen next to them
+    pen = plain("PenBlack", (0.02, 0.02, 0.03), 0.25)
+    e = new_obj("Pen_Black", None, room, (dcx + 0.13, dy - 0.2, zt + 0.007), (0, 0, math.radians(-20)))
+    cyl("Pen_body", (0, 0, 0), 0.007, 0.14, pen, e, rot=(0, math.radians(90), 0), seg=16)
+    cyl("Pen_cap", (0.045, 0, 0), 0.0078, 0.05, plain("PenGold", (0.75, 0.6, 0.2), 0.25, metal=1.0), e, rot=(0, math.radians(90), 0), seg=16)
+    cyl("Pen_nib", (-0.08, 0, 0), 0.003, 0.02, plain("PenNib", (0.7, 0.7, 0.7), 0.2, metal=1.0), e, rot=(0, math.radians(90), 0), seg=8)
+    # small closed notebook (leather cover, cream page block, elastic band)
+    nb = new_obj("Notebook", None, room, (dcx - 0.32, dy - 0.12, zt), (0, 0, math.radians(15)))
+    cov = plain("NotebookCover", (0.07, 0.18, 0.12), 0.55)
+    pag = plain("NotebookPages", (0.85, 0.8, 0.65), 0.9)
+    box("NB_bottom", (0, 0, 0.002), (0.15, 0.21, 0.004), cov, nb)
+    box("NB_top", (0, 0, 0.0158), (0.15, 0.21, 0.004), cov, nb)
+    box("NB_spine", (-0.073, 0, 0.009), (0.006, 0.21, 0.018), cov, nb)
+    box("NB_pages", (0.002, 0, 0.009), (0.142, 0.2, 0.012), pag, nb)
+    box("NB_band", (0.045, 0, 0.0095), (0.012, 0.215, 0.0215), plain("NotebookBand", (0.02, 0.02, 0.02), 0.5), nb)
+
+
 def build_furniture(room, mats):
     rnd = random.Random(7)
     hx, hy = RX / 2, RY / 2
@@ -387,11 +463,7 @@ def build_furniture(room, mats):
     for i in range(5):
         box(f"Paper_{i}", (dcx + rnd.uniform(-0.2, 0.2), dy - 0.1 + rnd.uniform(-0.15, 0.1), zt + 0.0015 * i),
             (0.21, 0.297, 0.001), paper, room, rotz=math.radians(rnd.uniform(-30, 30)))
-    lamp = append_objs(fetch.fetch_model("desk_lamp_arm_01", q))
-    for o in lamp:   # the asset's power cords deform into the window view: drop them
-        if "wire" in o.name:
-            o.hide_render = o.hide_viewport = True
-    place_fit(lamp, "DeskLamp", room, (dx0 + 0.25, dy + 0.15, zt), math.radians(-90), 0.55)
+    desk_lamp(room, (dx0 + 0.25, dy + 0.15, zt), 0.0, sun_at(A["time"])[0])
     bs = append_objs(fetch.fetch_model("decorative_book_set_01", q), lambda n: "cover" in n)
     for i in range(3):    # stack of books on the desk
         s = bs[i * 7 % len(bs)]
@@ -411,6 +483,7 @@ def build_furniture(room, mats):
     cyl("Pen", (dcx + 0.2, dy + 0.1, zt + 0.006), 0.006, 0.15, plain("Pen", (0.7, 0.55, 0.15), 0.3, metal=1.0), room, rot=(0, math.radians(90), math.radians(35)))
     vase = append_objs(fetch.fetch_model("brass_vase_01", q))
     place_fit(vase, "Vase", room, (dcx - 0.1, dy + 0.28, zt), 0.0, 0.25)
+    desk_props(room, dcx, dy, zt)
     # --- cork board with 7 post-its on the north wall above the desk
     bx, bz = dcx + 0.08, 1.62
     by = hy - PAN - 0.012
@@ -420,14 +493,21 @@ def build_furniture(room, mats):
     box("BoardFrame_L", (bx - 0.645, by, bz), (0.03, 0.04, 0.85), mats["frame_dark"], room)
     box("BoardFrame_R", (bx + 0.645, by, bz), (0.03, 0.04, 0.85), mats["frame_dark"], room)
     cols = [(1.0, 0.92, 0.35), (0.98, 0.6, 0.7), (0.5, 0.85, 0.95), (0.7, 0.95, 0.55), (1.0, 0.75, 0.3), (1.0, 0.92, 0.35), (0.98, 0.6, 0.7)]
-    spots = [(-0.45 + 0.3 * (i % 4) + rnd.uniform(-0.03, 0.03), 0.25 - 0.25 * (i // 4) + rnd.uniform(-0.03, 0.03)) for i in range(12)]
+    for _ in range(12):   # keep the rnd stream identical to the older 12-note layout (the shelf books depend on it)
+        rnd.uniform(-0.03, 0.03); rnd.uniform(-0.03, 0.03)
     cols = cols * 2
-    for i, ((dxx, dz), c) in enumerate(zip(spots, cols)):
-        s = 0.15
-        v = [(-s / 2, 0, -s / 2), (s / 2, 0, -s / 2), (s / 2, 0, s / 2), (-s / 2, 0, s / 2)]   # faces -Y (into the room)
+    # 4 notes, 0.27 m (~1.8x), all inside the visible part of the board (board-local x -0.60..0.42)
+    note_pos = [(-0.40, 0.15, 4.0), (0.0, 0.19, -5.0), (-0.20, -0.17, -3.0), (0.20, -0.15, 6.0)]
+    for i in range(12):
+        rr = rnd.uniform(-8, 8)
+        if i >= 4:
+            continue
+        dxx, dz, rd = note_pos[i]
+        s_ = 0.27
+        v = [(-s_ / 2, 0, -s_ / 2), (s_ / 2, 0, -s_ / 2), (s_ / 2, 0, s_ / 2), (-s_ / 2, 0, s_ / 2)]   # BL, BR, TR, TL; faces -Y (into the room)
         o = new_obj(f"Note_{i}", mesh_from(f"Note_{i}", v, [(0, 1, 2, 3)]), room,
-                    (bx + dxx, by - 0.0135, bz + dz), (0, 0, math.radians(rnd.uniform(-8, 8))))
-        o.data.materials.append(plain("NoteInk", c, 0.9))   # slot "NoteInk": swap Base Color for a text texture
+                    (bx + dxx, by - 0.0135, bz + dz), (0, 0, math.radians(rd)))
+        o.data.materials.append(plain("NoteInk", cols[i], 0.9))   # slot "NoteInk": swap Base Color for a text texture
     # --- bookcases: A on the west wall left of the clock (partly out of frame), B on the north wall right of the desk
     shelf_blend = fetch.fetch_model("wooden_bookshelf_worn", q)
     enc = append_objs(fetch.fetch_model("book_encyclopedia_set_01", q), lambda n: "book" in n)
