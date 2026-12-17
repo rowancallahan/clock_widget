@@ -407,7 +407,8 @@ def sweep(name, parent, tubes, mats, seg=16, loc=(0, 0, 0), rot=(0, 0, 0), smoot
         Bn = np.cross(T, N)
         s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
         rr = R[:, None] * (t["shape"](th, s) if "shape" in t else 1.0)
-        fy = t.get("fy", 1.0)
+        fy = np.asarray(t.get("fy", 1.0), float)
+        fy = fy[:, None, None] if fy.ndim else fy        # scalar or per-ring squash
         X = P[:, None, :] + rr[..., None] * (np.cos(th)[None, :, None] * N[:, None, :] + fy * np.sin(th)[None, :, None] * Bn[:, None, :])
         X = X.reshape(-1, 3); V.append(X)
         i, j = np.meshgrid(np.arange(K - 1), np.arange(seg), indexing="ij"); i, j = i.ravel(), j.ravel()
