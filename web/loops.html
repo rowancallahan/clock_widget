@@ -1,5 +1,5 @@
 <!doctype html><meta charset="utf-8"><title>loops test</title>
-<!-- ?plate=..&mask=..&meta=..[&plate2=..] ; plate2 crossfades in after 2 s (base <img> and canvas together) -->
+<!-- ?plate=..&sun=..&mask=..&meta=..[&plate2=..&sun2=..][&manual=1]; key 2 crossfades in after 2 s (base <img> and canvas together) -->
 <style>body{margin:0;background:#111}#h{position:relative;width:100vw}#h img{width:100%;display:block}
 #h img.next{position:absolute;left:0;top:0;opacity:0;transition:opacity 3s linear}</style>
 <div id="h"><img id="plate"></div>
@@ -7,16 +7,16 @@
 import { startLoops } from './loops.js';
 const q = new URLSearchParams(location.search);
 const load = (src) => new Promise((ok, no) => Object.assign(new Image(), { onload() { ok(this); }, onerror: no, src }));
-const [plate, mask, meta] = await Promise.all([load(q.get('plate')), load(q.get('mask')), fetch(q.get('meta')).then((r) => r.json())]);
+const [plate, sun, mask, meta] = await Promise.all([load(q.get('plate')), load(q.get('sun')), load(q.get('mask')), fetch(q.get('meta')).then((r) => r.json())]);
 const h = document.getElementById('h');
 document.getElementById('plate').src = plate.src;
-window.loops = startLoops(h, plate, mask, meta, { fps: +(q.get('fps') || 24) });
+window.loops = startLoops(h, { plate, sun }, mask, meta, { fps: +(q.get('fps') || 24), dapple: +(q.get('dapple') ?? 0.25) });
 if (q.get('plate2')) {
-  const p2 = await load(q.get('plate2'));
-  window.crossfade = (now) => {   // exposed so the capture script can drive it on its own clock
-    const im = Object.assign(new Image(), { src: p2.src, className: 'next' });
+  const next = { plate: await load(q.get('plate2')), sun: await load(q.get('sun2')) };
+  window.crossfade = (now) => {   // exposed so a capture script can drive it on its own clock
+    const im = Object.assign(new Image(), { src: next.plate.src, className: 'next' });
     h.insertBefore(im, loops.canvas); requestAnimationFrame(() => { im.style.opacity = 1; });
-    return loops.setPlate(p2, 3, now);
+    return loops.setKey(next, 3, now);
   };
   if (!q.get('manual')) setTimeout(() => window.crossfade(), 2000);
 }

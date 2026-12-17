@@ -9,13 +9,15 @@ Numbers marked (est) are estimates. Nothing here was measured on a Mac: this was
 | What | Number |
 |---|---|
 | Mask render (`--aov-loops`), 2880×1864, 16 spp emission-only, CPU | **34 s** (beauty draft at the same size: 145 s) |
-| Mask render at 960 wide | ~15 s |
-| Swaying region (bbox of sway > 0, padded) | 617×784 px = **0.48 Mpx = 9 % of the frame** |
+| Sun mask (`<out>_sun.png`), half size, 32 spp direct sun only | **25 s** (95 s at full size, no visible gain) |
+| Masks redone from a saved `<out>.blend` (sun + mask) | 62 s |
+| Canvas (bbox of swaying + solid sill pixels, padded) | 1006×1120 px = **1.13 Mpx = 21 % of the frame** (grass alone: 0.48 Mpx) |
 | Max displacement, coordinate-plate test, 40 frames over 60 s | **3.16 px** (bounds: 2 px everywhere, 3.5 px for tall near tips, at 2880) |
-| Pixels moving ≥ 1 px | ~6 % of the canvas on average (lulls included), 8–18 % of the near meadow |
-| Frame time in SwiftShader (CPU rasteriser) | 15 ms. Not representative; a Mac GPU does 0.48 Mpx × ~7 fetches in well under 0.1 ms (est) |
+| Pixels moving ≥ 1 px | ~3–6 % of the canvas on average (lulls included), 8–18 % of the near meadow |
+| Same mask rendered at 15:00 and 15:20 | differs by ≤ 4/255 in 0.13 % of pixels (sampling noise) |
+| Frame time in SwiftShader (CPU rasteriser) | 15 ms. Not representative; a Mac GPU does ~1 Mpx × 3–9 fetches in well under 0.2 ms (est) |
 
-The masks do not depend on the sun: **one mask per camera/layout**, shared by every minute still.
+The sway/class/depth mask does not depend on the sun: **one per camera/layout**, shared by every minute still. The sun mask is per lighting key (per still).
 
 ## Options compared
 
@@ -36,49 +38,83 @@ The masks do not depend on the sun: **one mask per camera/layout**, shared by ev
 - **Dust motes: (d)** as ~40 absolutely positioned CSS elements with compositor-only `transform`/`opacity` keyframe animations, clipped to the beam polygon (`clip-path`). This avoids app wakeups (verify with the `realtime-overlays.md` §7 protocol). Use canvas at 15–20 Hz only if the motes need per-frame beam-mask lookups.
 - **(b) rendered loops: reject** for all of these. The only defensible use is one hero object that needs real 3D motion and has no strong sun dependence (none in this scene).
 - **Heat haze: skip.** The far hills are 1–3° of the view and sit in the low-depth-resolution band. Any shimmer visible at ≤ 0.5 px reads as compression noise. If wanted, it is a 5-line addition to the (a) shader: tiny vertical `off` gated by `B > 0.75`, so no new bake.
-- **Leaf dapple on the sill:** only plausible where something outside casts it (the sill geranium, the vine). Use a blurred, slowly translating dapple texture with `mix-blend-mode: multiply` (±5 %) over the sill rect. Mask it by the sunlit area from the sun light group (`no-rerender-tricks.md`), per lighting key. This is a CSS animation, ~0 mW (est). Prototyped in `loops.js` (see below).
+- **Leaf dapple on the sill:** only plausible where something outside casts it (the sill geranium, the vine). Use a blurred, slowly translating dapple texture with `mix-blend-mode: multiply` (±5 %) over the sill rect. Mask it by the sunlit area from a sun-only render, per lighting key. Implemented inside the loops WebGL canvas (see below), not as CSS, to avoid WKWebView repaints.
 
 ## (a) as implemented
 
-**Masks** (`python scene/build.py ... --aov-loops` writes `<out>_loops.png` and `<out>_loops.json` after the beauty render):
-- R = sway weight = `k(material) · clamp(height above terrain / href, 0, 1)^1.5`. Height above terrain comes from `terrain_h` baked into a 1024² float texture, so instanced grass, vines and Poly Haven trees all work without per-object data. `k`/`href` per material class: grass 1.0/0.8 m, flowers 0.8/0.6 m, geranium 0.5, vine leaves 0.6/1.8 m, tree foliage 0.35/12 m. Everything else, and interior plants, is 0.
-- G = class/8 (0 static, 1 grass, 2 flowers, 3 vine, 4 tree, 5 sill = dapple receiver (inner sill board + meadow `SillStone`), 6 cloud, 7 sky).
-- B = log2(1 + distance m)/11, 1 = sky.
-- JSON: camera hfov (88° here) and size, so the shader can put pixels back on the ground plane.
-- How: every material's shader leaves are swapped for one emission node group; Mix/Transparent nodes stay, so alpha-cut cards keep their shape. Glass is hidden from camera. The view transform is Raw, there is 1 bounce, no denoise and no compositor. True Cycles AOVs would need a multilayer EXR reader in the web pipeline; an 8-bit PNG is what the browser texture gets anyway.
-- Masks can be redone from the saved `<out>.blend` without the beauty render: open it and call `loops_aov.render(build, png)` (36 s at 2880).
-- Class names are matched by regex in `CLASSES`: a new exterior module must name its foliage materials to match (or add a row), otherwise it is static.
+**Bake** (`python scene/build.py ... --aov-loops`; after the beauty render it writes three files next to `<out>.png`):
 
-**Wind model** (`web/loops.js`; test page `web/loops.html?plate=..&mask=..&meta=..[&plate2=..]`):
-- Each pixel is put back on the ground plane from its depth and the hfov (lateral, forward in metres, camera frame).
-- A 2-octave noise field (7 m and 2.5 m cells) is advected downwind at 2 m/s (`speed`, asserted to be 1–3 m/s). Gusts are coherent patches that travel across the field and get smaller and faster on screen with perspective.
-- Tips lag the base by 0.6 s × weight. A whole-field lull envelope (1D noise of time, ~20–40 s) drops motion to 20 %. A small smooth-noise flutter keeps calm grass from freezing.
-- Bend goes downwind with a slight dip of the tips. Grass > vines > trees comes from the per-material `k` in the mask.
-- Bounds: `maxPx2880` = 2 px everywhere; `tipPx2880` = 3.5 px for tall blades (weight > 0.55) nearer than 12–25 m. Here the tall foreground grass is at 11–33 m, not the 3–8 m one might guess. Asserted `maxPx <= tipPx <= 4`; the direction vector is normalised, so the bound holds by construction. **Measured: max 3.16 px over 40 samples across 60 s (coordinate plate); ~6 % of canvas pixels move ≥ 1 px on average, 8–18 % of the near meadow.**
-- Visibility: at 2 px the far field reads as "breathing", not wind. The 3.5 px foreground tips are what sell it (see `loops_meadow2x.mp4`). For scale, real grass at 15 m swaying 15 cm is ~15 px at this focal length, so even 3.5 px is understated. Raising `tipPx2880` toward 4 is the knob, if wanted.
-- Weight is dilated 2 px (max of 4 taps) so blade edges also pull over the ground behind them.
-- Occluder guard: a displaced sample is rejected if it is static and nearer than the pixel (mullion, fence post, pot). Frames never smear into grass (frame area max diff 1/255 in the capture). Sky is passed through untouched.
-- 24 fps via `setTimeout` + `requestAnimationFrame`, stopped on `visibilitychange`; `powerPreference: 'low-power'`; `alpha:false`. Errors throw (no WebGL, plate/mask/meta mismatch, empty mask, no sill pixels, bounds, shader compile).
+| File | Per | Content |
+|---|---|---|
+| `<out>_loops.png` | layout | 8-bit RGB, linear. R = sway weight `k(material) · clamp(height above terrain / href, 0, 1)^1.5`. G = class/8 (0 static, 1 grass, 2 flowers, 3 vine, 4 tree, 5 sill = dapple receiver, 6 cloud, 7 sky). B = log2(1 + distance m)/11, 1 = sky |
+| `<out>_loops.json` | layout | `{hfov, w, h}` (hfov 88° here) |
+| `<out>_sun.png` | lighting key | 8-bit grey, half size, linear: sun visibility × cos(incidence) |
 
-**Crossfade:** `loops.setPlate(img, seconds)` uploads the next minute's plate into a second texture. The shader mixes the two, and the textures swap when the fade ends; it returns a Promise. The host fades its base `<img>` over the same time (`loops.html` does both). This was tested in the capture: a 15:00 → 15:20 plate fade over 3 s, and the Promise resolved.
+- **Sway weight:** height above terrain comes from `terrain_h` baked into a 1024² float texture, so instanced grass, vines and Poly Haven trees work without per-object data. `k`/`href` per material class: grass 1.0/0.8 m, flowers 0.8/0.6 m, geranium 0.5, vine leaves 0.6/1.8 m, tree foliage 0.35/12 m. Everything else, and interior plants, is 0.
+- **Sun mask:** every surface is white diffuse, the sun lamp alone runs at strength π (other lights off, world black, no bounces). That is the sun light group's direct diffuse divided by albedo and sun colour. It keeps alpha-cut leaf shadows (the geranium's shadow on the ledge is in it) and the mullion shadows, and replaces the earlier luma threshold.
+- **How:** each pass swaps every material's surface-shader leaves for one node (white diffuse, then the mask emission group). Mix and Transparent nodes stay, Add becomes a 50/50 mix, and Principled alpha is kept, so cutouts survive. Glass is hidden from camera and shadow. The view is Raw, with no denoise and no compositor. True Cycles AOVs would need a multilayer EXR reader in the web pipeline; 8-bit PNGs are what the browser texture gets anyway.
+- **Re-bake without the beauty:** open the saved `<out>.blend` and call `loops_aov.render(build, "<out>_loops.png")`.
+- Class names are matched by regex in `CLASSES` (`loops_aov.py`): a new exterior module must name its foliage materials to match (or add a row), otherwise it is static. `Win_Sill` gets its own material copy in the mask pass because it shares the frame material.
 
-**Sill dapple (CSS, no per-frame JS):**
-- The receiver area is class 5, eroded 3 px. Anti-aliased sky/frame edges average to the same G value, so the raw class test picks up the whole window outline.
-- It is intersected with "sunlit": plate luma above 150, ramped. That becomes an alpha mask (`mask-image` data URL).
-- Inside: two tiling layers of blurred leaf blobs (generated once on a canvas), moved by Web Animations `transform` keyframes with irregular timing (5.3 s and 3.1 s, ±9 and ±5 plate px). The layer is `mix-blend-mode: multiply` at 35 %.
-- Transform-only animation should stay on the compositor. **Verify in WKWebView**: `mask-image` + `mix-blend-mode` may force repaints, in which case switch to a pre-multiplied PNG and plain opacity.
-- Limits: the dapple is a soft generic texture, and the luma threshold is per still. Per lighting key it should come from the sun light group (`no-rerender-tricks.md`), not from luma.
+**Wind** (shader, grass/vine/tree pixels):
+- Each pixel goes back on the ground plane from its depth and the hfov (lateral, forward in metres, camera frame).
+- A 2-octave noise field (7 m and 2.5 m cells) is advected downwind at 2 m/s (`speed`, asserted 1–3 m/s). Gusts travel across the field and get smaller and faster on screen with perspective.
+- Tips lag the base by 0.6 s × weight. A whole-field lull envelope (~20–40 s) drops motion to 20 %, and a small smooth-noise flutter keeps calm grass from freezing.
+- Bend goes downwind with a slight dip of the tips. Grass > vines > trees comes from `k` in the mask.
+- **Bounds:** `maxPx2880` = 2 px everywhere; `tipPx2880` = 3.5 px for tall blades nearer than 12–25 m (the tall grass here is at 11–33 m). Asserted `maxPx <= tipPx <= 4`. The direction is normalised, so the bound holds by construction; measured max 3.16 px. **Held at 3.5 px until the user comments.**
+- Weight is dilated 2 px so blade edges also pull over the ground behind them.
+- Occluder guard: a displaced sample is rejected if it is static and nearer than the pixel (mullion, fence post, pot). The frame area is unchanged in captures (max diff 1/255). Sky passes through.
+
+**Leaf dapple** (shader, sill pixels; replaces the CSS version, so there is no `mask-image`/`mix-blend-mode` repaint risk in WKWebView):
+- Only on class 5 pixels whose 3 px neighbours are also class 5. Anti-aliased sky/frame edges average to the same G value, so the raw test also hits the window outline.
+- `colour *= 1 − dapple · sun · leaf`. `sun` comes from the sun mask (crossfaded with the plate). `leaf` is sparse, soft-edged 3-octave noise in sill pixels (~24 px blobs, rotated octaves to hide the value-noise grid), shifted by the same gust signal and lulls as the grass. `dapple` = 0.25 (asserted ≤ 0.6).
+- Result: leaf shadows only where the sun actually lands (they stop at the mullion shadows), and they sway with the wind (`loops_sill2x.mp4`).
+- Cost: the canvas grows from 0.48 to 1.13 Mpx because the sill sits below the grass. Pixels that are neither grass nor sill cost 1–2 fetches and return the plate. If the measured power is too high, split into two canvases (grass, sill); the shader is the same.
+
+**Crossfade:** `setKey({plate, sun}, seconds)` uploads into the B textures, mixes plate and sun mask in the shader, swaps A/B at the end and returns a Promise. The host fades its base `<img>` over the same seconds. Tested 15:00 → 15:20 over 3 s.
+
+**Pausing:**
+- Own timer: `setTimeout(1000/fps)` → `requestAnimationFrame` → draw, cleared on `visibilitychange`.
+- `startLoops` chains onto `window.__setPaused(bool)`. The Mac app on `scene-macapp` (`mac/StudyWallpaper/.../main.swift`) already calls that hook from `NSWindow.didChangeOcclusionStateNotification`, `NSWorkspace.screensDidSleep/Wake` and screen lock, and its user script also holds rAF callbacks while paused.
+- So no Swift change is needed: occluded, display asleep or locked means the timer is cleared and nothing wakes. The previous `__setPaused` is still called, and `stop()` restores it.
+- Tested headless: pause stops the loop, resume restarts it, the host's hook is still called. Not yet run in the real app.
+
+## Integration into the web player (`scene-webapp2`, `scene/live/player.html`)
+
+The player shows the frame nearest the clock time from `frames/frames.json`, crossfading two `<img>` with a 4 s CSS opacity transition. It runs one `setTimeout` timer at 18 fps that is cleared while `document.hidden`, and uses `LAYOUT=headon2` at 1440×932. Steps:
+
+1. **Bake.** For the layout, render once with `--aov-loops` and keep `<key>_loops.png` + `<key>_loops.json`. For every frame, render with `--aov-loops` (or re-bake from its `.blend`) and keep `<frame>_sun.png`. The masks need the layout's exterior modules (`--ext meadow,vineyard`) to match the frames.
+2. **Pack** (`pack.py` / `manifest.py`). Copy them next to the frames and extend `frames.json`:
+   ```json
+   {"W": 1440, "H": 932,
+    "loops": {"mask": "loops_mask.png", "meta": "loops_mask.json"},
+    "frames": [{"t": "17:30", "file": "f_1730.jpg", "sun_mask": "s_1730.png", "...": "..."}]}
+   ```
+   The mask/meta size sets the pixel grid. Plates (`file`) and sun masks may be any size of the same aspect (asserted). The mask is pixel-exact, so keep it at the plate's full resolution.
+3. **Files to include:** `web/loops.js` (ES module, no dependencies). Serve it next to `player.html`.
+4. **Start** (once the first frame is shown):
+   ```js
+   import { startLoops } from './loops.js';
+   const loops = startLoops(bgHost, { plate: firstImg, sun: firstSunImg }, maskImg, meta, { ownTimer: false });
+   ```
+   `bgHost` is the positioned element that holds the two background `<img>` at 100 % width. The canvas is appended to it and positioned in %, so it follows any scaling. It sits above both `<img>`, so append it after them and below the notes/hands layers.
+5. **Drive from the player's timer:** in the existing 18 fps tick, call `loops.draw(performance.now() / 1000)`. With `ownTimer: false` loops starts no timer of its own, so the player keeps a single timer and its existing `document.hidden` handling covers loops too. The Mac app's `__setPaused` hold on rAF does not reach a `setTimeout` loop, so the player should check `window.__paused` in its tick (or wrap `__setPaused` as loops does).
+6. **Frame change:** where the player starts the `<img>` crossfade, also call `loops.setKey({ plate: nextImg, sun: nextSunImg }, fadeSeconds)` with the same duration (4 s). Wait for the Promise before starting another fade (it throws if one is running).
+7. **Options:** `maxPx2880` 2, `tipPx2880` 3.5 (≤ 4), `wind` [x, y] direction in the camera's ground plane (default [1, −0.35]: left to right, slightly away), `speed` 1–3 m/s, `dapple` 0–0.6. Night frames: the sun mask is black, so the dapple vanishes; the grass keeps moving under the lull envelope.
+8. **Errors:** everything throws (no WebGL, aspect mismatch, empty mask, bounds, shader compile). Let it reach the player's red `#err` banner.
+
+Not done here: the player edits themselves (`scene-webapp2` is another branch), a `headon2` bake, and a Mac `powermetrics` run.
 
 **Still to do for production:**
-1. In WKWebView, also pause on `NSWindow.occlusionState` and screen sleep; `visibilitychange` alone does not fire for a covered desktop window.
-2. Measure with `powermetrics` (A/B/A, `realtime-overlays.md` §7). If 24 Hz costs > ~30 mW, drop to 15 Hz.
-3. Sunlit mask for the dapple from the sun light group per lighting key, and the dapple direction from the sun azimuth.
-4. Optional: render masks at final quality once per layout change, and commit them next to the stills.
+1. Measure with `powermetrics` (A/B/A, `realtime-overlays.md` §7) in the Mac app. If 18–24 Hz over 1.1 Mpx costs > ~30 mW, split the canvas or drop to 15 Hz.
+2. Bake masks for `headon2`, then check its class table: its window and sill names differ from the default layout's.
+3. Optional: render the sway mask at final quality once per layout, and commit the masks next to the stills.
 
 **Previews** (`scene/previews/`):
-- `loops_window.mp4`: 6 s at 1:1, full window region. Contains the crossfade (15:00 → 15:20 plate, from 2 s to 5 s) and the sill dapple.
-- `loops_meadow2x.mp4`: 6 s, 2× nearest-neighbour crop of the near meadow.
+- `loops_window.mp4`: 6 s at 1:1, the whole canvas. Contains the 15:00 → 15:20 crossfade (2–5 s) and the dapple.
+- `loops_meadow2x.mp4`: 2× nearest crop of the near meadow.
+- `loops_sill2x.mp4`: 2× crop of the sunlit sill with the dapple.
 - `loops_frames.png`: 6 frames, ⅓ s apart, plus |frame − frame0|×4.
-- `loops_masks.png`: still with the crop box | R sway | G class.
+- `loops_masks.png`: frame | R sway | G class | sun mask.
 
-The previews were rendered headless (Chromium/SwiftShader) with a deterministic clock, so frame pacing is exact, not live.
+The previews were rendered headless (Chromium/SwiftShader) with a deterministic clock.

@@ -1,8 +1,10 @@
-"""--aov-loops: one extra cheap render of the masks web/loops.js needs, written next to the beauty.
+"""--aov-loops: two cheap extra renders for web/loops.js, written next to the beauty.
 
-    <out>_loops.png, 16-bit RGB, linear ("Raw" view):
+    <out>_sun.png, 8-bit grey, half size, linear: sun visibility x cos(incidence) on white diffuse (per lighting key).
+
+    <out>_loops.png, 8-bit RGB, linear ("Raw" view, per layout):
       R = sway weight 0..1: stiffness(material) * (height above terrain / href)^1.5
-      G = class / 8 (CLASSES below; 0 = static or interior; 5 = window sill board, dapple receiver; 7/8 = sky)
+      G = class / 8 (CLASSES below; 0 = static or interior; 5 = sill, dapple receiver; 7/8 = sky)
       B = log2(1 + camera distance m) / 11 (1 = sky)
 
 Every material's surface shaders are swapped for one emission node group; Mix and Transparent
@@ -83,15 +85,14 @@ def mask_group(B):
     return g
 
 
-def swap(mat, g):
+def swap(mat, leaf):
+    """Replace every surface shader leaf of mat with leaf(nt) (an output socket); keep Mix/Transparent and alpha."""
     nt = mat.node_tree
     out = nt.get_output_node("CYCLES")
     if out is None:
         return 0
     N, L = nt.nodes.new, nt.links.new
-    k, c, h = classify(mat.name)
-    em = N("ShaderNodeGroup"); em.node_tree = g
-    em.inputs["k"].default_value, em.inputs["cls"].default_value, em.inputs["href"].default_value = k, c, h
+    em = leaf(nt)
     for lk in list(out.inputs["Volume"].links):
         nt.links.remove(lk)
     n_ = [0]
@@ -102,7 +103,7 @@ def swap(mat, g):
         src = sock.links[0].from_node
         if src.type == "MIX_SHADER":
             visit(src.inputs[1]); visit(src.inputs[2])
-        elif src.type == "ADD_SHADER":   # mask + mask would double: make it a 50/50 mix
+        elif src.type == "ADD_SHADER":   # leaf + leaf would double: make it a 50/50 mix
             mx = N("ShaderNodeMixShader"); mx.inputs[0].default_value = 0.5
             for i in (0, 1):
                 if src.inputs[i].links: L(src.inputs[i].links[0].from_socket, mx.inputs[i + 1])
@@ -112,39 +113,78 @@ def swap(mat, g):
         elif src.type == "BSDF_PRINCIPLED" and (src.inputs["Alpha"].links or src.inputs["Alpha"].default_value < 1):
             mx = N("ShaderNodeMixShader"); mx.inputs[0].default_value = src.inputs["Alpha"].default_value
             if src.inputs["Alpha"].links: L(src.inputs["Alpha"].links[0].from_socket, mx.inputs[0])
-            L(N("ShaderNodeBsdfTransparent").outputs[0], mx.inputs[1]); L(em.outputs[0], mx.inputs[2]); L(mx.outputs[0], sock)
+            L(N("ShaderNodeBsdfTransparent").outputs[0], mx.inputs[1]); L(em, mx.inputs[2]); L(mx.outputs[0], sock)
             n_[0] += 1
         else:
-            L(em.outputs[0], sock); n_[0] += 1
+            L(em, sock); n_[0] += 1
     visit(out.inputs["Surface"])
     return n_[0]
 
 
+def _render(sc, path, mode):
+    sc.render.image_settings.color_mode = mode
+    sc.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+
+
 def render(B, out_png):
+    """Two passes after the beauty: <out>_sun.png (per lighting key) then <out>_loops.png (per layout)."""
     sc = bpy.context.scene
-    g = mask_group(B)
+    mats = [m for m in bpy.data.materials if m.users and m.node_tree]
     sill = bpy.data.objects["Win_Sill"]   # shares the frame material: give it its own class
     sill.data.materials[0] = sill.data.materials[0].copy(); sill.data.materials[0].name = "LoopSill"
-    mats = [m for m in bpy.data.materials if m.users and m.node_tree]
-    n = sum(swap(m, g) for m in mats)
-    swaying = [m.name for m in mats if classify(m.name)[0] > 0]
-    assert n > 0 and swaying, "no materials swapped / nothing sways"
-    print(f"aov-loops: {n} shader leaves in {len(mats)} materials; swaying: {len(swaying)}")
-    for o in bpy.data.objects:   # see through glass: masks must describe what is behind it
+    mats.append(sill.data.materials[0])
+    for o in bpy.data.objects:   # see through glass: masks and sun describe what is behind it
         if o.type == "MESH" and any(ms and "glass" in ms.name.lower() for ms in o.data.materials):
-            o.visible_camera = False
+            o.visible_camera = False; o.visible_shadow = False
     w = bpy.data.worlds.new("LoopSky"); w.use_nodes = True
-    w.node_tree.nodes["Background"].inputs["Color"].default_value = (*SKY, 1)
     sc.world = w
     sc.view_settings.view_transform = "Raw"; sc.view_settings.look = "None"; sc.view_settings.exposure = 0.0
     sc.render.use_compositing = False
-    cy = sc.cycles
-    cy.samples, cy.use_denoising, cy.use_adaptive_sampling = 16, False, False
-    cy.max_bounces, cy.transparent_max_bounces = 0, 32
     sc.render.image_settings.file_format = "PNG"; sc.render.image_settings.color_depth = "8"
-    sc.render.image_settings.color_mode = "RGB"
-    sc.render.filepath = out_png
-    bpy.ops.render.render(write_still=True)
+    cy = sc.cycles
+    cy.use_denoising, cy.use_adaptive_sampling, cy.max_bounces, cy.transparent_max_bounces = False, False, 0, 32
+
+    # sun pass: white diffuse everywhere, sun lamp only at strength pi -> value = visibility * cos(incidence).
+    # Equivalent to the sun light group's direct diffuse divided by albedo and sun colour; alpha-cut leaves cast true shadows.
+    suns = [o for o in bpy.data.objects if o.type == "LIGHT" and o.data.type == "SUN"]
+    assert len(suns) == 1, f"expected one sun lamp, got {len(suns)}"
+    for o in bpy.data.objects:
+        if o.type == "LIGHT" and o not in suns:
+            o.hide_render = True
+    suns[0].data.energy = math.pi if suns[0].data.energy > 0 else 0.0   # night/below horizon stays black
+    suns[0].data.color = (1, 1, 1)
+    w.node_tree.nodes["Background"].inputs["Color"].default_value = (0, 0, 0, 1)
+    def white(nt):
+        d = nt.nodes.new("ShaderNodeBsdfDiffuse"); d.inputs["Color"].default_value = (1, 1, 1, 1)
+        return d.outputs[0]
+    n = sum(swap(m, white) for m in mats)
+    assert n > 0
+    cy.samples = 32
+    sc.render.resolution_percentage = 50   # soft mask, sampled by uv: half size is plenty and 4x cheaper
+    sun_png = out_png[:-len("_loops.png")] + "_sun.png"
+    assert out_png.endswith("_loops.png")
+    _render(sc, sun_png, "BW")
+    sc.render.resolution_percentage = 100
+    print(f"aov-loops -> {sun_png}")
+
+    # mask pass (sun-independent)
+    g = mask_group(B)
+    def mask(nt):
+        em = nt.nodes.new("ShaderNodeGroup"); em.node_tree = g
+        return em.outputs[0]
+    for m in mats:
+        k, c, h = classify(m.name)
+        swap(m, mask)
+        grp = [x for x in m.node_tree.nodes if x.type == "GROUP" and x.node_tree == g]
+        for x in grp:
+            x.inputs["k"].default_value, x.inputs["cls"].default_value, x.inputs["href"].default_value = k, c, h
+    swaying = [m.name for m in mats if classify(m.name)[0] > 0]
+    assert swaying, "nothing sways"
+    print(f"aov-loops: {len(mats)} materials; swaying: {len(swaying)}")
+    w.node_tree.nodes["Background"].inputs["Color"].default_value = (*SKY, 1)
+    cy.samples = 16
+    _render(sc, out_png, "RGB")
     cd = sc.camera.data
     hfov = math.degrees(2 * math.atan(cd.sensor_width / 2 / cd.lens))
     assert cd.sensor_fit in ("AUTO", "HORIZONTAL") and sc.render.resolution_x >= sc.render.resolution_y
