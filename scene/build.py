@@ -97,7 +97,7 @@ def desk_lamp(parent, loc, rotz, el):
     """Clean two-segment articulated desk lamp (replaces the rigged asset, whose arm vanished): ~0.55 m tall."""
     import bmesh
     paint = plain("LampPaint", (0.75, 0.22, 0.05), 0.35, metal=0.3)
-    steel = plain("LampSteel", (0.55, 0.55, 0.55), 0.3, metal=1.0)
+    steel = brass_mat()
     e = new_obj("DeskLamp", None, parent, loc, (0, 0, rotz))
     cyl("LampBase", (0, 0, 0.012), 0.085, 0.024, paint, e, seg=32)
     cyl("LampBaseTop", (0, 0, 0.03), 0.03, 0.02, steel, e, seg=16)
@@ -129,7 +129,7 @@ def img_node(nt, path, noncolor=False):
     return n
 
 
-def pbr(name, tex_id=None, scale=1.0, tint=(1, 1, 1), rough=0.6, color=(0.5, 0.5, 0.5), metal=0.0):
+def pbr(name, tex_id=None, scale=1.0, tint=(1, 1, 1), rough=0.6, color=(0.5, 0.5, 0.5), metal=0.0, rot=(0, 0, 0), vary=False, gain=None):
     """Material from a Poly Haven texture id, box-projected on object coords (no UVs needed).
     draft: diffuse + roughness. final: + normal map + displacement."""
     m = bpy.data.materials.new(name)
@@ -145,15 +145,39 @@ def pbr(name, tex_id=None, scale=1.0, tint=(1, 1, 1), rough=0.6, color=(0.5, 0.5
         tc = nt.nodes.new("ShaderNodeTexCoord")
         mp = nt.nodes.new("ShaderNodeMapping")
         mp.inputs["Scale"].default_value = (scale,) * 3
+        mp.inputs["Rotation"].default_value = rot
         nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+        rnd_ = None
+        if vary:   # each board shows a different patch of the texture, and a slightly different brightness
+            oi = nt.nodes.new("ShaderNodeObjectInfo")
+            cx = nt.nodes.new("ShaderNodeCombineXYZ")
+            for k_, f_ in enumerate((5.0, 7.3, 3.1)):
+                mm = nt.nodes.new("ShaderNodeMath"); mm.operation = "MULTIPLY"; mm.inputs[1].default_value = f_
+                nt.links.new(oi.outputs["Random"], mm.inputs[0]); nt.links.new(mm.outputs[0], cx.inputs[k_])
+            nt.links.new(cx.outputs[0], mp.inputs["Location"])
+            br = nt.nodes.new("ShaderNodeMath"); br.operation = "MULTIPLY_ADD"
+            br.inputs[1].default_value = 0.5; br.inputs[2].default_value = 0.78
+            nt.links.new(oi.outputs["Random"], br.inputs[0])
+            rnd_ = br.outputs[0]
         d = img_node(nt, maps["Diffuse"])
         nt.links.new(mp.outputs[0], d.inputs["Vector"])
+        dcol = d.outputs["Color"]
+        if gain:   # keep only the texture's luminance detail (colour comes from tint)
+            bw = nt.nodes.new("ShaderNodeRGBToBW"); nt.links.new(dcol, bw.inputs[0])
+            gm = nt.nodes.new("ShaderNodeMath"); gm.operation = "MULTIPLY"; gm.inputs[1].default_value = gain
+            nt.links.new(bw.outputs[0], gm.inputs[0]); dcol = gm.outputs[0]
         mix = nt.nodes.new("ShaderNodeMix")
         mix.data_type, mix.blend_type = "RGBA", "MULTIPLY"
         mix.inputs[0].default_value = 1.0
         mix.inputs[7].default_value = (*tint, 1)
-        nt.links.new(d.outputs["Color"], mix.inputs[6])
-        nt.links.new(mix.outputs[2], b.inputs["Base Color"])
+        nt.links.new(dcol, mix.inputs[6])
+        out_col = mix.outputs[2]
+        if rnd_ is not None:
+            mv = nt.nodes.new("ShaderNodeMix"); mv.data_type, mv.blend_type = "RGBA", "MULTIPLY"
+            mv.inputs[0].default_value = 1.0
+            nt.links.new(out_col, mv.inputs[6]); nt.links.new(rnd_, mv.inputs[7])
+            out_col = mv.outputs[2]
+        nt.links.new(out_col, b.inputs["Base Color"])
         r = img_node(nt, maps["Rough"], True)
         nt.links.new(mp.outputs[0], r.inputs["Vector"])
         nt.links.new(r.outputs["Color"], b.inputs["Roughness"])
@@ -186,6 +210,132 @@ def plain(name, color, rough=0.6, emit=0.0, metal=0.0):
         b.inputs["Emission Strength"].default_value = emit
     m.diffuse_color = (*color, 1)
     return m
+
+
+_MC = {}
+
+
+def brass_mat():
+    """Brushed brass: metallic, anisotropic-looking noise on roughness and bump (no CC0 brass texture is reachable)."""
+    if "b" in _MC:
+        return _MC["b"]
+    m = bpy.data.materials.new("Brass"); m.use_nodes = True
+    nt = m.node_tree; b = nt.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = (0.80, 0.58, 0.24, 1); b.inputs["Metallic"].default_value = 1.0
+    tc = nt.nodes.new("ShaderNodeTexCoord"); mp = nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (300.0, 6.0, 6.0)
+    nt.links.new(tc.outputs["Object"], mp.inputs[0])
+    nz = nt.nodes.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 1.0; nz.inputs["Detail"].default_value = 3
+    nt.links.new(mp.outputs[0], nz.inputs["Vector"])
+    mr = nt.nodes.new("ShaderNodeMapRange"); mr.inputs[3].default_value = 0.22; mr.inputs[4].default_value = 0.5
+    nt.links.new(nz.outputs["Fac"], mr.inputs[0]); nt.links.new(mr.outputs[0], b.inputs["Roughness"])
+    bp = nt.nodes.new("ShaderNodeBump"); bp.inputs["Strength"].default_value = 0.15
+    nt.links.new(nz.outputs["Fac"], bp.inputs["Height"]); nt.links.new(bp.outputs[0], b.inputs["Normal"])
+    m.diffuse_color = (0.8, 0.58, 0.24, 1)
+    _MC["b"] = m
+    return m
+
+
+def cork_mat():
+    """Cork board: voronoi granules + dark flecks, bumpy."""
+    m = bpy.data.materials.new("Cork"); m.use_nodes = True
+    nt = m.node_tree; b = nt.nodes["Principled BSDF"]
+    b.inputs["Roughness"].default_value = 0.92
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    vo = nt.nodes.new("ShaderNodeTexVoronoi"); vo.inputs["Scale"].default_value = 140.0
+    nt.links.new(tc.outputs["Object"], vo.inputs["Vector"])
+    nz = nt.nodes.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 9.0; nz.inputs["Detail"].default_value = 6
+    nt.links.new(tc.outputs["Object"], nz.inputs["Vector"])
+    cr = nt.nodes.new("ShaderNodeValToRGB")
+    cr.color_ramp.elements[0].color = (0.20, 0.10, 0.04, 1); cr.color_ramp.elements[1].color = (0.62, 0.42, 0.22, 1)
+    cr.color_ramp.elements[0].position = 0.25; cr.color_ramp.elements[1].position = 0.75
+    mu = nt.nodes.new("ShaderNodeMath"); mu.operation = "MULTIPLY"
+    nt.links.new(vo.outputs["Distance"], mu.inputs[0]); nt.links.new(nz.outputs["Fac"], mu.inputs[1])
+    sc_ = nt.nodes.new("ShaderNodeMath"); sc_.operation = "MULTIPLY"; sc_.inputs[1].default_value = 2.2
+    nt.links.new(mu.outputs[0], sc_.inputs[0]); nt.links.new(sc_.outputs[0], cr.inputs[0])
+    nt.links.new(cr.outputs[0], b.inputs["Base Color"])
+    bp = nt.nodes.new("ShaderNodeBump"); bp.inputs["Strength"].default_value = 0.6; bp.inputs["Distance"].default_value = 0.002
+    nt.links.new(vo.outputs["Distance"], bp.inputs["Height"]); nt.links.new(bp.outputs[0], b.inputs["Normal"])
+    m.diffuse_color = (0.5, 0.35, 0.2, 1)
+    return m
+
+
+def note_mat(i, color):
+    """Post-it paper: plain colour in Base Color (a later pass swaps in a text texture), paper-fibre bump."""
+    m = plain(f"NoteInk_{i}", color, 0.88)
+    nt = m.node_tree; b = nt.nodes["Principled BSDF"]
+    tc = nt.nodes.new("ShaderNodeTexCoord"); mp = nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (500.0, 40.0, 500.0)
+    nt.links.new(tc.outputs["Object"], mp.inputs[0])
+    nz = nt.nodes.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 1.0; nz.inputs["Detail"].default_value = 4
+    nt.links.new(mp.outputs[0], nz.inputs["Vector"])
+    bp = nt.nodes.new("ShaderNodeBump"); bp.inputs["Strength"].default_value = 0.12; bp.inputs["Distance"].default_value = 0.0005
+    nt.links.new(nz.outputs["Fac"], bp.inputs["Height"]); nt.links.new(bp.outputs[0], b.inputs["Normal"])
+    return m
+
+
+def book_mat(col, leather):
+    key = (col, leather)
+    if key not in _MC:
+        if leather:
+            _MC[key] = pbr(f"Book_L{len(_MC)}", "brown_leather", 2.0, tuple(3.2 * c for c in col), gain=4.0, rough=0.5)
+        else:
+            _MC[key] = pbr(f"Book_C{len(_MC)}", "quatrefoil_jacquard_fabric", 3.0, tuple(3.8 * c for c in col), gain=6.0, rough=0.8)
+    return _MC[key]
+
+
+def glass_mat(name, uaxis):
+    """Window glass with a faint grey-brown grime film: heavier at the corners and bottom edge, smudgy streaks, see-through."""
+    m = bpy.data.materials.new(name); m.use_nodes = True
+    nt = m.node_tree
+    for n_ in list(nt.nodes):
+        if n_.type != "OUTPUT_MATERIAL":
+            nt.nodes.remove(n_)
+    out = nt.nodes["Material Output"]
+    gl = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    gl.inputs["Base Color"].default_value = (1, 1, 1, 1); gl.inputs["Roughness"].default_value = 0.0
+    gl.inputs["Transmission Weight"].default_value = 1.0; gl.inputs["IOR"].default_value = 1.0
+    dd = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    dd.inputs["Base Color"].default_value = (0.26, 0.21, 0.15, 1); dd.inputs["Roughness"].default_value = 0.75
+    dd.inputs["Specular IOR Level"].default_value = 0.25
+    tc = nt.nodes.new("ShaderNodeTexCoord"); sp = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(tc.outputs["Generated"], sp.inputs[0])
+    def mth(op, a=None, b=None, c=None, clamp=False):
+        n_ = nt.nodes.new("ShaderNodeMath"); n_.operation = op; n_.use_clamp = clamp
+        for i, v in enumerate((a, b, c)):
+            if isinstance(v, (int, float)):
+                n_.inputs[i].default_value = v
+            elif v is not None:
+                nt.links.new(v, n_.inputs[i])
+        return n_.outputs[0]
+    u, v = sp.outputs[uaxis], sp.outputs["Z"]
+    def rng_(x, a, b, c, d):
+        n_ = nt.nodes.new("ShaderNodeMapRange"); n_.clamp = True
+        for i, val in zip((1, 2, 3, 4), (a, b, c, d)):
+            n_.inputs[i].default_value = val
+        nt.links.new(x, n_.inputs[0]); return n_.outputs[0]
+    edge_u = rng_(mth("MINIMUM", u, mth("SUBTRACT", 1.0, u)), 0.0, 0.14, 1.0, 0.0)
+    edge_v = rng_(mth("MINIMUM", v, mth("SUBTRACT", 1.0, v)), 0.0, 0.14, 1.0, 0.0)
+    corner = mth("MULTIPLY", edge_u, edge_v)
+    edges = mth("MAXIMUM", mth("MULTIPLY", edge_u, 0.45), mth("MULTIPLY", edge_v, 0.45))
+    bottom = rng_(v, 0.0, 0.35, 1.0, 0.0)
+    nz = nt.nodes.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 3.5; nz.inputs["Detail"].default_value = 6
+    mp = nt.nodes.new("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (1.0, 1.0, 5.0)   # vertical wipe streaks
+    nt.links.new(tc.outputs["Generated"], mp.inputs[0]); nt.links.new(mp.outputs[0], nz.inputs["Vector"])
+    smudge = rng_(nz.outputs["Fac"], 0.42, 0.7, 0.0, 1.0)
+    base = mth("ADD", mth("ADD", mth("MULTIPLY", bottom, 0.45), edges), mth("MULTIPLY", corner, 0.5))
+    fac = mth("ADD", mth("MULTIPLY", mth("ADD", base, 0.15), mth("ADD", 0.35, mth("MULTIPLY", smudge, 0.65))), 0.03, clamp=True)
+    fac = mth("MULTIPLY", fac, 0.5, clamp=True)
+    mx = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(fac, mx.inputs[0]); nt.links.new(gl.outputs[0], mx.inputs[1]); nt.links.new(dd.outputs[0], mx.inputs[2])
+    nt.links.new(mx.outputs[0], out.inputs["Surface"])
+    return m
+
+
+def bev(o, w=0.008, seg=2):
+    m = o.modifiers.new("bev", "BEVEL")
+    m.width = min(w, min(o.dimensions) * 0.35); m.segments = seg; m.limit_method = "ANGLE"
+    return o
 
 
 def rug_mat():
@@ -221,6 +371,10 @@ def rug_mat():
     mu = nt.nodes.new("ShaderNodeMix"); mu.data_type, mu.blend_type = "RGBA", "MULTIPLY"; mu.inputs[0].default_value = 1
     nt.links.new(ramp.outputs[0], mu.inputs[6]); nt.links.new(ck.outputs["Color"], mu.inputs[7])
     nt.links.new(mu.outputs[2], b.inputs["Base Color"])
+    fz = nt.nodes.new("ShaderNodeTexNoise"); fz.inputs["Scale"].default_value = 300.0; fz.inputs["Detail"].default_value = 2
+    nt.links.new(tc.outputs["Object"], fz.inputs["Vector"])
+    fb = nt.nodes.new("ShaderNodeBump"); fb.inputs["Strength"].default_value = 0.5; fb.inputs["Distance"].default_value = 0.003
+    nt.links.new(fz.outputs["Fac"], fb.inputs["Height"]); nt.links.new(fb.outputs[0], b.inputs["Normal"])
     m.diffuse_color = (0.4, 0.07, 0.06, 1)
     return m
 
@@ -286,9 +440,10 @@ def cut(t0, t1, z0, z1, op):
 
 
 def build_room(room, mats):
+    rj = random.Random(3)
     hx, hy = RX / 2, RY / 2
     box("Floor", (0, 0, -0.05), (RX, RY, 0.1), mats["floor"], room)
-    box("Ceiling", (0, 0, H + 0.05), (RX, RY, 0.1), mats["plaster"], room)
+    box("Ceiling", (0, 0, H + 0.05), (RX, RY, 0.1), mats["ceiling"], room)
     # coffered ceiling: crossing beams
     for i, x in enumerate((-1.5, 0.0, 1.5)):
         box(f"Beam_x{i}", (x, 0, H - 0.06), (0.16, RY, 0.12), mats["rail"], room)
@@ -311,17 +466,35 @@ def build_room(room, mats):
         # backing slab, floor to 2.65
         for i, (t0, t1, z0, z1) in enumerate(cut(-w.half, w.half, 0, 2.65, op)):
             w.box(f"PanSlab_{k}{i}", t0, t1, z0, z1, 0, 0.03, mats["panel"], room)
-        # rails (horizontal): base, chair rail, top rail
-        for rn, (z0, z1, dep) in {"base": (0, 0.12, 0.08), "chair": (0.92, 1.02, 0.07), "top": (2.55, 2.65, 0.06)}.items():
+        # traditional layout: moulded skirting, thin chair rail, narrow stiles, tall raised panels in two tiers
+        vm = mats["rail_vx"] if w.axis == "x" else mats["rail_vy"]
+        for rn, (z0, z1, dep) in {"skirt": (0, 0.14, 0.04), "skirtcap": (0.14, 0.165, 0.052), "chair": (0.94, 0.985, 0.05),
+                                  "chaircap": (0.985, 1.01, 0.062), "top": (2.55, 2.65, 0.06)}.items():
             for i, (t0, t1, a, b) in enumerate(cut(-w.half, w.half, z0, z1, op)):
-                w.box(f"Rail_{k}_{rn}{i}", t0, t1, a, b, 0, dep, mats["rail"], room)
-        # stiles
-        n = max(2, round(L / 0.85))
+                bev(w.box(f"Rail_{k}_{rn}{i}", t0, t1, a, b, 0, dep, mats["rail"], room), 0.006, 2)
+        n = max(3, round(L / 0.62))
+        sw = 0.075
         for j in range(n + 1):
             t = -w.half + j * L / n
-            for zi, (z0, z1) in enumerate(((0.12, 0.92), (1.02, 2.55))):
-                for i, (t0, t1, a, b) in enumerate(cut(t - 0.045, t + 0.045, z0, z1, op)):
-                    w.box(f"Stile_{k}{j}_{zi}{i}", max(t0, -w.half), min(t1, w.half), a, b, 0, 0.05, mats["rail"], room)
+            for zi, (z0, z1) in enumerate(((0.165, 0.94), (1.01, 2.55))):
+                for i, (t0, t1, a, b) in enumerate(cut(t - sw / 2, t + sw / 2, z0, z1, op)):
+                    bev(w.box(f"Stile_{k}{j}_{zi}{i}", max(t0, -w.half), min(t1, w.half), a, b, 0, 0.045, vm, room), 0.005, 2)
+        for j in range(n):
+            ta, tb = -w.half + j * L / n + sw / 2, -w.half + (j + 1) * L / n - sw / 2
+            for zi, (z0, z1) in enumerate(((0.165, 0.94), (1.01, 2.55))):
+                if op and op[1] > ta and op[0] < tb and op[3] > z0 and op[2] < z1:
+                    if zi == 0 and op[2] - 0.04 - z0 >= 0.30:
+                        z1 = op[2] - 0.04
+                    else:
+                        continue
+                if tb - ta < 0.3:
+                    continue
+                dj = rj.uniform(-0.002, 0.002)
+                ins, bw = 0.05, 0.022
+                bev(w.box(f"PanRaised_{k}{j}_{zi}", ta + ins, tb - ins, z0 + ins, z1 - ins, 0, 0.05 + dj, vm, room), 0.012, 3)
+                for nm_, (t0, t1, a, b) in {"l": (ta, ta + bw, z0, z1), "r": (tb - bw, tb, z0, z1),
+                                            "b": (ta + bw, tb - bw, z0, z0 + bw), "t": (ta + bw, tb - bw, z1 - bw, z1)}.items():
+                    bev(w.box(f"PanBead_{k}{j}_{zi}{nm_}", t0, t1, a, b, 0, 0.042 + dj, mats["rail"], room), 0.006, 2)
         # cornice (stepped)
         for ci, (z0, z1, dep) in enumerate(((2.65, 2.78, 0.10), (2.78, 2.9, 0.17), (2.9, 3.0, 0.25))):
             w.box(f"Cornice_{k}{ci}", -w.half, w.half, z0, z1, 0, dep, mats["rail"], room)
@@ -337,10 +510,7 @@ def build_room(room, mats):
         box(f"Win_MullV{i}", (-hx - 0.04, yy, zc), (0.06, 0.05, WIN_TOP - SILL), wm, room)
     box("Win_MullH", (-hx - 0.04, cy, zc + 0.1), (0.06, wl, 0.05), wm, room)
     if A["quality"] == "final":
-        g = plain("Glass", (1, 1, 1), 0.0)
-        b = g.node_tree.nodes["Principled BSDF"]
-        b.inputs["Transmission Weight"].default_value = 1.0
-        b.inputs["IOR"].default_value = 1.0   # thin pane: no refraction blur
+        g = glass_mat("Win_Glass", "Y")
         gl = box("Win_Glass", (-hx - 0.09, cy, zc), (0.01, wl, WIN_TOP - SILL), g, room)
         gl.visible_shadow = gl.visible_diffuse = gl.visible_transmission = False   # sun and sky light pass straight in
     # second window, south (left) wall (same frame and glass; own portal light is made in build_sky)
@@ -354,7 +524,7 @@ def build_room(room, mats):
         box(f"Win2_MullV{i}", (xx, yw, zc), (0.05, 0.06, WIN_TOP - SILL), wm, room)
     box("Win2_MullH", (cx2, yw, zc + 0.1), (wl2, 0.06, 0.05), wm, room)
     if A["quality"] == "final":
-        gl2 = box("Win2_Glass", (cx2, -hy - 0.09, zc), (wl2, 0.01, WIN_TOP - SILL), g, room)
+        gl2 = box("Win2_Glass", (cx2, -hy - 0.09, zc), (wl2, 0.01, WIN_TOP - SILL), glass_mat("Win2_Glass", "X"), room)
         gl2.visible_shadow = gl2.visible_diffuse = gl2.visible_transmission = False
 
 
@@ -412,7 +582,7 @@ def desk_props(room, dcx, dy, zt):
     tipm = plain("PencilWood", (0.75, 0.55, 0.35), 0.8)
     lead = plain("PencilLead", (0.03, 0.03, 0.03), 0.5)
     eras = plain("PencilEraser", (0.8, 0.45, 0.45), 0.8)
-    ferr = plain("PencilFerrule", (0.7, 0.7, 0.65), 0.3, metal=1.0)
+    ferr = brass_mat()
     L = 0.175
     def pencil(name, x, y, rz, col=wood):
         e = new_obj(name, None, room, (x, y, zt + 0.0035), (0, 0, math.radians(rz)))
@@ -431,11 +601,12 @@ def desk_props(room, dcx, dy, zt):
     pen = plain("PenBlack", (0.02, 0.02, 0.03), 0.25)
     e = new_obj("Pen_Black", None, room, (dcx + 0.13, dy - 0.2, zt + 0.007), (0, 0, math.radians(-20)))
     cyl("Pen_body", (0, 0, 0), 0.007, 0.14, pen, e, rot=(0, math.radians(90), 0), seg=16)
-    cyl("Pen_cap", (0.045, 0, 0), 0.0078, 0.05, plain("PenGold", (0.75, 0.6, 0.2), 0.25, metal=1.0), e, rot=(0, math.radians(90), 0), seg=16)
-    cyl("Pen_nib", (-0.08, 0, 0), 0.003, 0.02, plain("PenNib", (0.7, 0.7, 0.7), 0.2, metal=1.0), e, rot=(0, math.radians(90), 0), seg=8)
+    cyl("Pen_cap", (0.045, 0, 0), 0.0078, 0.05, brass_mat(), e, rot=(0, math.radians(90), 0), seg=16)
+    cyl("Pen_nib", (-0.08, 0, 0), 0.003, 0.02, brass_mat(), e, rot=(0, math.radians(90), 0), seg=8)
     # small closed notebook (leather cover, cream page block, elastic band)
     nb = new_obj("Notebook", None, room, (dcx - 0.32, dy - 0.12, zt), (0, 0, math.radians(15)))
     cov = plain("NotebookCover", (0.07, 0.18, 0.12), 0.55)
+    cov = pbr("NotebookCover", "brown_leather", 1.5, (0.20, 0.60, 0.42), gain=4.0, rough=0.55)
     pag = plain("NotebookPages", (0.85, 0.8, 0.65), 0.9)
     box("NB_bottom", (0, 0, 0.002), (0.15, 0.21, 0.004), cov, nb)
     box("NB_top", (0, 0, 0.0158), (0.15, 0.21, 0.004), cov, nb)
@@ -446,6 +617,7 @@ def desk_props(room, dcx, dy, zt):
 
 def build_furniture(room, mats):
     rnd = random.Random(7)
+    r2 = random.Random(41)
     hx, hy = RX / 2, RY / 2
     q = A["quality"]
     # rug with pattern, armchair
@@ -496,18 +668,22 @@ def build_furniture(room, mats):
     for _ in range(12):   # keep the rnd stream identical to the older 12-note layout (the shelf books depend on it)
         rnd.uniform(-0.03, 0.03); rnd.uniform(-0.03, 0.03)
     cols = cols * 2
-    # 4 notes, 0.27 m (~1.8x), all inside the visible part of the board (board-local x -0.60..0.42)
-    note_pos = [(-0.40, 0.15, 4.0), (0.0, 0.19, -5.0), (-0.20, -0.17, -3.0), (0.20, -0.15, 6.0)]
+    # 4 notes, 0.33 m (~2.2x the first layout), deeper colours; all inside the visible part of the board (board-local x -0.60..0.45)
+    note_pos = [(-0.36, 0.17, 3.0), (0.06, 0.19, -4.0), (-0.33, -0.19, -3.0), (0.09, -0.17, 5.0)]
+    note_col = [(0.70, 0.42, 0.02), (0.72, 0.20, 0.14), (0.04, 0.34, 0.37), (0.30, 0.46, 0.22)]   # deep yellow, coral, teal, sage
     for i in range(12):
         rr = rnd.uniform(-8, 8)
         if i >= 4:
             continue
         dxx, dz, rd = note_pos[i]
-        s_ = 0.27
+        s_ = 0.33
         v = [(-s_ / 2, 0, -s_ / 2), (s_ / 2, 0, -s_ / 2), (s_ / 2, 0, s_ / 2), (-s_ / 2, 0, s_ / 2)]   # BL, BR, TR, TL; faces -Y (into the room)
-        o = new_obj(f"Note_{i}", mesh_from(f"Note_{i}", v, [(0, 1, 2, 3)]), room,
-                    (bx + dxx, by - 0.0135, bz + dz), (0, 0, math.radians(rd)))
-        o.data.materials.append(plain("NoteInk", cols[i], 0.9))   # slot "NoteInk": swap Base Color for a text texture
+        me_ = mesh_from(f"Note_{i}", v, [(0, 1, 2, 3)])
+        uv = me_.uv_layers.new(name="UV")
+        for li, uvc in zip(me_.polygons[0].loop_indices, ((0, 0), (1, 0), (1, 1), (0, 1))):
+            uv.data[li].uv = uvc
+        o = new_obj(f"Note_{i}", me_, room, (bx + dxx, by - 0.0135, bz + dz), (0, 0, math.radians(rd)))
+        o.data.materials.append(note_mat(i, note_col[i]))   # NoteInk_i: swap Base Color for a text texture (UV "UV", 0..1)
     # --- bookcases: A on the west wall left of the clock (partly out of frame), B on the north wall right of the desk
     shelf_blend = fetch.fetch_model("wooden_bookshelf_worn", q)
     enc = append_objs(fetch.fetch_model("book_encyclopedia_set_01", q), lambda n: "book" in n)
@@ -527,7 +703,9 @@ def build_furniture(room, mats):
     yy = WIN_Y0 + 0.2
     while yy < WIN_Y1 - 0.25:
         w, hb = rnd.uniform(0.03, 0.06), rnd.uniform(0.14, 0.22)
-        box("SmallBook", (sx + 0.02, yy + w / 2, 0.5 + hb / 2), (0.18, w, hb), plain("Book", rnd.choice(bcol), 0.5), room)
+        bc_ = rnd.choice(bcol)
+        bk = box("SmallBook", (sx + 0.02, yy + w / 2, 0.5 + hb / 2), (0.18, w, hb), book_mat(bc_, r2.random() < 0.6), room)
+        bev(bk, 0.003, 1)
         yy += w + 0.004
     # --- grandfather clock flat against the west wall, left of the window, facing +X
     clk = A['clock']
@@ -552,7 +730,7 @@ def build_furniture(room, mats):
     hh, mh, sh_ = [bpy.data.objects.get(n) for n in ("Clock_HourHand", "Clock_MinuteHand", "Clock_SecondHand")]
     h, mi = int(A["time"][:2]) % 12, int(A["time"][3:])
     t = h * 3600 + mi * 60
-    for o, ang in ((hh, t / 43200 * 2 * math.pi), (mh, (t % 3600) / 3600 * 2 * math.pi), (sh_, 0)):
+    for o, ang in ((hh, t / 43200 * 2 * math.pi - math.radians(226.8)), (mh, (t % 3600) / 3600 * 2 * math.pi), (sh_, 0)):
         if o:
             o.rotation_euler = (0, ang, 0)
     body = bpy.data.objects.get("Clock_Body")
@@ -1041,6 +1219,112 @@ def lamp_light(room, el):
     new_obj("DeskLampLight", ld, room, (-1.9, RY / 2 - 0.45, 1.15))
 
 
+# ----------------------------------------------------------------------------- surface imperfection
+SKIP_MATS = ("Glass", "Cloud", "Sun", "Alps", "Terrain", "Vine", "Tree", "Cedar", "GroundNE", "Atmos", "Mote", "Bulb", "Lbl", "lbl", "Haze")
+EXTERIOR_OBJS = ("Terrain", "VineRows", "Trees", "Alps", "GroundNE", "Cloud", "Cedar", "Tree", "Sky", "Sun", "Mote", "Atmos", "Haze")
+
+
+def grunge(m, dirt=0.0, dust=0.0, rough_amp=1.0):
+    """Add to an interior material: roughness/specular noise (reflections break up), dirt smudges (heavier low down and in
+    corners, room-local coords) and a pale dust layer on upward-facing surfaces (normal Z x noise)."""
+    nt = m.node_tree
+    b = nt.nodes.get("Principled BSDF")
+    assert b is not None, m.name
+    N_ = nt.nodes.new
+    def math_(op, a=None, bb=None, c=None, clamp=False):
+        n_ = N_("ShaderNodeMath"); n_.operation = op; n_.use_clamp = clamp
+        for i, val in enumerate((a, bb, c)):
+            if isinstance(val, (int, float)):
+                n_.inputs[i].default_value = val
+            elif val is not None:
+                nt.links.new(val, n_.inputs[i])
+        return n_.outputs[0]
+    def rng_(v, a, bb, c, d):
+        n_ = N_("ShaderNodeMapRange"); n_.clamp = True
+        for i, val in zip((1, 2, 3, 4), (a, bb, c, d)):
+            n_.inputs[i].default_value = val
+        nt.links.new(v, n_.inputs[0])
+        return n_.outputs[0]
+    def noise(vec, scale, detail=5):
+        n_ = N_("ShaderNodeTexNoise"); n_.inputs["Scale"].default_value = scale; n_.inputs["Detail"].default_value = detail
+        nt.links.new(vec, n_.inputs["Vector"])
+        return n_.outputs["Fac"]
+    def source(sock, default):
+        if sock.links:
+            return sock.links[0].from_socket
+        n_ = N_("ShaderNodeValue"); n_.outputs[0].default_value = default
+        return n_.outputs[0]
+    geo = N_("ShaderNodeNewGeometry")
+    pos = geo.outputs["Position"]
+    n_macro, n_fine = noise(pos, 3.0, 6), noise(pos, 38.0, 4)
+    r0 = source(b.inputs["Roughness"], b.inputs["Roughness"].default_value)
+    var = math_("MULTIPLY", math_("SUBTRACT", math_("ADD", math_("MULTIPLY", n_macro, 0.45), math_("MULTIPLY", n_fine, 0.35)), 0.4), rough_amp)
+    rough = math_("ADD", r0, var, clamp=True)
+    sp = math_("ADD", 0.4, math_("MULTIPLY", math_("SUBTRACT", n_fine, 0.5), 0.45 * rough_amp), clamp=True)
+    nt.links.new(sp, b.inputs["Specular IOR Level"])
+    if b.inputs["Base Color"].links:
+        col = b.inputs["Base Color"].links[0].from_socket
+    else:
+        n_ = N_("ShaderNodeRGB"); n_.outputs[0].default_value = tuple(b.inputs["Base Color"].default_value); col = n_.outputs[0]
+    if dirt > 0:
+        mp = N_("ShaderNodeMapping"); mp.vector_type = "POINT"; mp.inputs["Rotation"].default_value = (0, 0, -math.radians(ROOM_ROT))
+        nt.links.new(pos, mp.inputs["Vector"])
+        sx = N_("ShaderNodeSeparateXYZ"); nt.links.new(mp.outputs[0], sx.inputs[0])
+        low = rng_(sx.outputs["Z"], 0.0, 1.5, 1.0, 0.0)
+        dxw = math_("SUBTRACT", RX / 2, math_("ABSOLUTE", sx.outputs["X"]))
+        dyw = math_("SUBTRACT", RY / 2, math_("ABSOLUTE", sx.outputs["Y"]))
+        corner = rng_(math_("MAXIMUM", dxw, dyw), 0.0, 0.8, 1.0, 0.0)
+        top = rng_(sx.outputs["Z"], 2.4, 3.0, 0.0, 0.6)
+        base = math_("ADD", math_("ADD", math_("MULTIPLY", low, 0.7), math_("MULTIPLY", corner, 0.8)), top)
+        sm1 = rng_(noise(pos, 5.0, 5), 0.42, 0.72, 0.0, 1.0)
+        sm2 = rng_(n_fine, 0.4, 0.7, 0.0, 1.0)
+        d = math_("ADD", math_("MULTIPLY", base, math_("ADD", 0.25, math_("MULTIPLY", sm1, 0.75))), math_("MULTIPLY", sm2, 0.10), clamp=True)
+        mx = N_("ShaderNodeMix"); mx.data_type, mx.blend_type = "RGBA", "MULTIPLY"
+        nt.links.new(math_("MULTIPLY", d, dirt), mx.inputs[0]); nt.links.new(col, mx.inputs[6])
+        mx.inputs[7].default_value = (0.42, 0.36, 0.30, 1)
+        col = mx.outputs[2]
+    if dust > 0:
+        nrm = N_("ShaderNodeSeparateXYZ"); nt.links.new(geo.outputs["Normal"], nrm.inputs[0])
+        up = rng_(nrm.outputs["Z"], 0.80, 0.98, 0.0, 1.0)
+        dn = rng_(noise(pos, 11.0, 5), 0.30, 0.65, 0.35, 1.0)
+        mask = math_("MULTIPLY", math_("MULTIPLY", up, dn), dust)
+        mx2 = N_("ShaderNodeMix"); mx2.data_type = "RGBA"
+        nt.links.new(mask, mx2.inputs[0]); nt.links.new(col, mx2.inputs[6])
+        mx2.inputs[7].default_value = (0.60, 0.56, 0.48, 1)
+        col = mx2.outputs[2]
+        rough = math_("ADD", math_("MULTIPLY", rough, math_("SUBTRACT", 1.0, mask)), math_("MULTIPLY", 0.9, mask), clamp=True)
+    nt.links.new(rough, b.inputs["Roughness"])
+    nt.links.new(col, b.inputs["Base Color"])
+
+
+GRUNGE = {   # material-name prefix -> (dirt, dust, rough_amp)
+    "Plaster": (0.8, 0.0, 0.8), "Ceiling": (0.7, 0.0, 0.8), "Panel": (0.7, 0.0, 1.0), "Rail": (0.55, 0.45, 1.0), "RailVX": (0.55, 0.25, 1.0), "RailVY": (0.55, 0.25, 1.0),
+    "Floor": (0.6, 0.15, 1.0), "Desk": (0.35, 0.28, 1.0), "Frame": (0.3, 0.6, 1.0), "FrameDark": (0.2, 0.5, 1.0),
+    "Book": (0.0, 0.6, 0.8), "Paper": (0.0, 0.3, 0.5), "Cork": (0.2, 0.15, 0.8),
+}
+
+
+def finish_materials(room):
+    """Run grunge() over every interior material (anything on a non-exterior object)."""
+    used = {}
+    for o in bpy.data.objects:
+        if o.type != "MESH" or o.name.startswith(EXTERIOR_OBJS) or o.hide_render:
+            continue
+        for sl in o.material_slots:
+            if sl.material and sl.material.use_nodes:
+                used[sl.material.name] = sl.material
+    n = 0
+    for name, m in used.items():
+        if name.startswith(SKIP_MATS) or name.startswith(("NoteInk", "Rug", "lbl", "SunDisc")):
+            continue
+        if not m.node_tree.nodes.get("Principled BSDF"):
+            continue
+        dirt, dust, amp = GRUNGE.get(name.split(".")[0], (0.0, 0.35, 0.8))
+        grunge(m, dirt, dust, amp)
+        n += 1
+    print(f"grunge on {n} materials")
+
+
 # ----------------------------------------------------------------------------- plan view
 def plan_view(room, el, az, cam):
     import bmesh
@@ -1141,12 +1425,15 @@ def main():
     mats = {
         "floor": pbr("Floor", "wood_floor", 0.5, (0.85, 0.75, 0.65), color=(0.4, 0.28, 0.18)),
         "plaster": pbr("Plaster", "plastered_wall_03", 0.4, (1.0, 0.95, 0.85), color=(0.85, 0.8, 0.7)),
-        "panel": pbr("Panel", "black_walnut_veneer_01", 0.6, (0.42, 0.24, 0.13), color=(0.25, 0.15, 0.09)),
-        "rail": pbr("Rail", "black_walnut_veneer_01", 0.6, (0.55, 0.31, 0.17), color=(0.3, 0.18, 0.1)),
+        "ceiling": pbr("Ceiling", "white_stucco", 0.4, (0.37, 0.31, 0.23), color=(0.85, 0.8, 0.7)),
+        "panel": pbr("Panel", "dark_wood", 0.6, (2.0, 3.6, 4.0), color=(0.25, 0.15, 0.09), vary=True),
+        "rail": pbr("Rail", "dark_wood", 0.6, (2.6, 4.6, 5.2), color=(0.3, 0.18, 0.1), vary=True),
+        "rail_vx": pbr("RailVX", "dark_wood", 0.6, (2.6, 4.6, 5.2), color=(0.3, 0.18, 0.1), vary=True, rot=(math.radians(90), 0, 0)),
+        "rail_vy": pbr("RailVY", "dark_wood", 0.6, (2.6, 4.6, 5.2), color=(0.3, 0.18, 0.1), vary=True, rot=(0, math.radians(90), 0)),
         "frame": plain("Frame", (0.88, 0.86, 0.8), 0.5),
         "frame_dark": plain("FrameDark", (0.2, 0.12, 0.07), 0.5),
         "desk": pbr("Desk", "wood_table_worn", 0.6, (0.7, 0.62, 0.55), color=(0.4, 0.3, 0.2)),
-        "cork": plain("Cork", (0.55, 0.38, 0.22), 0.9),
+        "cork": cork_mat(),
         "rug": rug_mat(),
     }
     if "room" in parts:
@@ -1183,6 +1470,8 @@ def main():
         plan_view(room, el, az, cam)
         sc.view_settings.view_transform = "Standard"
         sc.view_settings.exposure = 0
+    if q == "final":
+        finish_materials(room)
     repair_images()
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.splitext(os.path.abspath(a.out))[0] + ".blend")
