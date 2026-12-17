@@ -11,7 +11,8 @@ Human reference: the camera eye is at 1.62 m (a standing adult). The horizontal 
 | Window sill board | 1.60 | 0.22 | 0.03 | | Win_Sill |
 | Grandfather clock | 0.60 | 0.28 | 2.10 | back 0.015 from the wall; dial Ø 0.30 centred at 1.70 | Clock_Body |
 | Desk | 1.40 | 0.70 | 0.75 | against the right wall, 0.02 gap | Desk_* |
-| Desk lamp | 0.18 base | — | 0.50 | | DeskLamp* |
+| Desk lamp | 0.18 base | — | 0.50 | procedural banker's-style lamp [props:off] | DeskLamp* |
+| Desk lamp, --props | 0.32 | 0.17 | 0.42 | Poly Haven `desk_lamp_arm_01` clamp-on architect lamp scaled to 0.42 high (0.36-0.45), footprint follows from the asset [props:on] | DeskLamp* |
 | Pen / pencil | 0.008 Ø | — | 0.14 / 0.19 long | lying on the desk | Pen |
 | Notebook (A5) | 0.148 | 0.21 | 0.015 | | Notebook* |
 | Paper on desk (Letter) | 0.216 | 0.279 | — | | Paper_0 |

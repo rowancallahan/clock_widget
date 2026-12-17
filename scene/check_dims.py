@@ -11,7 +11,8 @@ def num(t):
 def bbox(pats):
     obs = [o for o in S.objects if o.type == "MESH" and not o.hide_render and any(fnmatch.fnmatch(o.name, p.strip()) for p in pats.split(","))]
     if not obs: return None
-    pts = [Ri @ (o.matrix_world @ Vector(c)) for o in obs for c in o.bound_box]
+    dg = bpy.context.evaluated_depsgraph_get()   # evaluated: armature/geometry-nodes props (lookdev/props.py lamp) are posed by modifiers
+    pts = [Ri @ (e.matrix_world @ Vector(c)) for e in (o.evaluated_get(dg) for o in obs) for c in e.bound_box]
     lo = Vector([min(p[i] for p in pts) for i in range(3)]); hi = Vector([max(p[i] for p in pts) for i in range(3)])
     return hi - lo
 bad = 0
@@ -22,6 +23,8 @@ for line in open(SPEC):
     import re
     tag = re.search(r"\[layout:([a-z0-9,]+)\]", c[4]); LAY = os.environ.get("LAYOUT", "") or "default"
     if tag and LAY not in tag.group(1).split(","): continue   # row belongs to another LAYOUT
+    pt = re.search(r"\[props:(on|off)\]", c[4])
+    if pt and (pt.group(1) == "on") != (bpy.data.objects.get("PropsRoot") is not None): continue   # row belongs to the other props mode
     w, d, h = num(c[1]), num(c[2]), num(c[3])
     sz = bbox(c[5])
     if sz is None and "[layout:" in c[4]: continue   # row belongs to the other LAYOUT

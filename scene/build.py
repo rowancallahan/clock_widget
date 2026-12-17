@@ -2004,6 +2004,7 @@ def main():
     ap.add_argument("--atmos", action="store_true", help="final only: room sunbeam volume, dust motes, distance haze")
     ap.add_argument("--haze", type=float, default=0.000008)
     ap.add_argument("--grime", type=float, nargs="?", const=1.0, default=0.0, help="opt-in dust/grime/smudges (lookdev/grime.py); optional strength, default 1.0")
+    ap.add_argument("--props", action="store_true", help="opt-in real Poly Haven desk/shelf props (lookdev/props.py, LAYOUT=headon2)")
     ap.add_argument("--parts", default="room,furniture,exterior,clouds")
     a = ap.parse_args()
     A.update(vars(a))
@@ -2076,6 +2077,8 @@ def main():
     if q == "final":
         finish_materials(room)
         build_compositor()
+    if a.props:
+        sys.path.insert(0, os.path.join(HERE, "lookdev")); import props; props.apply(sc, {"room": room, "quality": q})
     if a.grime:
         sys.path.insert(0, os.path.join(HERE, "lookdev")); import grime; grime.apply(sc, a.grime)
     repair_images()
