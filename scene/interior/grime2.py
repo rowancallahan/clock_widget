@@ -73,7 +73,7 @@ def dust_tops(D, cleans):
     done, n = {}, 0
     for pat, k in DUST:
         hit = [o for o in objs if _match(o, pat)]
-        assert hit or pat == "Win_*", f"dust: nothing matches {pat}"
+        assert hit or pat != "BkUnder_*", "dust: no bookcase (BkUnder_*)"   # rails/cornice/beams/frames differ per layout
         for o in hit:
             for sl in o.material_slots:
                 m = sl.material
@@ -115,7 +115,11 @@ def apply(D, room):
     sw = bpy.data.objects["Det_SwBase"].location
     D.quad("Det_Grease", (xw + 0.0010, sw.y, sw.z), (0, 0.16, 0), (0, 0, 0.16), D.M("Grease", (1, 1, 1), 0.32, img="grease"))
     # chair-back dents on the N dado rail
+    # chair-back dents: on the N dado rail when there is panelling, else scuffs on the limewashed dado band at crest height
     p, nm = D.cast((-0.80, 1.4, 1.10), (0, 1, 0))
-    assert nm.startswith("Rail"), f"expected the N dado rail, hit {nm}"
+    if not nm.startswith("Rail"):
+        assert nm.startswith("PlasterUp"), f"expected the N dado rail or plaster, hit {nm}"
+        p, nm = D.cast((-0.80, 1.4, 0.92), (0, 1, 0))
+        assert nm.startswith("PlasterUp"), nm
     D.quad("Det_Dents", (-0.80, p.y - 0.0006, p.z), (0.30, 0, 0), (0, 0, 0.04), D.M("Dents", (1, 1, 1), 0.6, img="dents", bump=0.6))
     dust_tops(D, [(ck, "rect", (0.042, 0.036)), (cg, "disc", 0.031)])
