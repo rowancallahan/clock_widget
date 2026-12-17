@@ -36,14 +36,15 @@ Assets (all CC0, Poly Haven):
 - Procedural (no scan used): mid / far grass cards, seed heads (rye, brome, dactylis, avena styles), chicory, poppy capsules, Queen Anne's lace, geranium + terracotta pot, fence, barrow, wall-stone shapes.
 - Not done: scanned flowers (Poly Haven has none for chicory / poppy / Queen Anne's lace); the volume haze is left to the sky module.
 
-## aerial.py (`--ext ...,aerial`, must be last)
+## aerial.py (`--ext sky,vineyard,hills,settlements,meadow,aerial`, must be last)
 Aerial perspective and exterior exposure for everything outside the window wall (objects and instances, found by room-local bounding box).
-- Haze: Beer-Lambert, V = 18 km at camera height, exponential haze density with height (`AERIAL_HS`, default 1000 m), exact optical depth along the ray. Level rays: T = 0.71 / 0.34 / 0.11 at 1.6 / 5 / 10 km. In-scatter = horizon sky colour in the view direction (same Sky Texture as the world) (its aerosol term warms it towards the sun; no extra aureole, which made far ridges brighter than the sky).
-- Exposure: exterior, sky (camera rays) and sun disc x`AERIAL_GAIN` (default 2 = +1 stop) for camera rays and rays through the glass only; room lighting is unchanged. AgX tone mapping as before.
-- Shader node group, not a compositor Z mix: Z/mist hold the window glass in final renders, so there is no exterior depth to mix on; the group adds ~35 scalar nodes per exterior shader and no rays or passes.
-- Replaces every `B.hazify` mix (stripped) and the `--atmos` AtmosHaze volume. Clouds (volumes) get neither haze nor gain.
-- Self-test: `python scene/exterior/aerial.py` renders the transmittance group on planes at 1.6 / 5 / 10 km and asserts it matches within 0.01.
-- Known conflict (not aerial): `vineyard` cannot run after `hills` (it needs the built-in `VineRows` that hills deletes, and seats vines on the built-in terrain).
+- Haze: a summer valley layer. Extinction sigma(z) = sigma_floor * exp(-(z_asl - 250 m) / H), H = 400 m (`AERIAL_H`), V = 12 km on the plain, under 10 % of that above 1200 m. Optical depth is exact along each ray. Room floor = 500 m asl. Asserted T: level rays at camera height 0.76 / 0.42 / 0.18 at 1.6 / 5 / 10 km; rays down to the plain 0.30 / 0.09 at 5 / 10 km; Monviso (45 km, 3841 m) 0.39; the Alps_Range peak line of sight >= 0.35 (0.47 in the stack).
+- In-scatter: the world's camera-ray colour just above the horizon at the view azimuth, baked once per build from a 720 x 4 equirectangular render of the final world (works with sky.py or the built-in world), so far ridges fade exactly into the sky behind them.
+- Exposure: exterior and world x`AERIAL_GAIN` (default 2 = +1 stop) for camera rays and rays through the glass only; room lighting is unchanged. AgX as before.
+- Shader node group, not a compositor Z mix: Z/mist hold the window glass in final renders, so there is no exterior depth to mix on; the group adds ~40 scalar nodes and one 1-D image lookup per exterior shader, no rays, passes or volume steps. Exterior materials get emission sampling NONE: otherwise the in-scatter emission makes every exterior triangle a mesh light (+6 GB in the full stack, OOM on 16 GB).
+- Replaces every `B.hazify` mix, sky.py's `SkyHaze*` volumes and the `--atmos` AtmosHaze volume. Edits sky.py's `Alps_Range` colours (snow above 3300 m, warm at low sun). Clouds (volumes) get neither haze nor gain.
+- hills.py keeps sky.py's `Alps_Range` when sky is loaded (it used to delete it with the built-in backdrops).
+- Self-test: `python scene/exterior/aerial.py` renders the transmittance group (asserts within 0.01 of the Python formula) and checks the horizon bake orientation.
 
 ## sky.py (`--ext sky`)
 - `SKY_MODE=proc` (default: Nishita + procedural gradient/clouds) or `hdri` (optional photo sky for the evening, grey-pink in practice). `EXT_QUALITY=preview|final`: final downloads the largest HDRI (16-24k), uses 7 haze layers, volume step rate 0.5, 1024 steps.
@@ -54,4 +55,4 @@ Aerial perspective and exterior exposure for everything outside the window wall 
 - Update: procedural sky clouds are off by default (`SKY_CLOUDS=1` re-enables; the cloud agents own clouds). Sun disc is a real 0.53 deg disc (radiance 60) that clips white with an orange aureole. `SunExt` ~2500 K, `SkyFillExt` (blue, exterior-only) fills shade, haze has its own unshadowed sun copy (`SunFog`). A faint vertical band near x=210 in the 20:30 close-up is not yet explained.
 
 ## Merged stack (scene-layout)
-Order matters: `--ext sky,vineyard,hills,settlements,meadow` (sky first; vineyard before hills). Needs pyproj + rasterio for the hills Sentinel drape.
+Order matters: `--ext sky,vineyard,hills,settlements,meadow,aerial` (sky first; vineyard before hills; aerial last). Needs pyproj + rasterio for the hills Sentinel drape.

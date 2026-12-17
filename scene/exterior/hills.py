@@ -196,7 +196,7 @@ def apply(B, room, el, az):
 
     bpy = B.bpy
     for o in list(bpy.data.objects):                                    # built-ins this module replaces
-        if o.name == "Terrain" or o.name.startswith(("Alps_Hills", "Alps_Range")):
+        if o.name == "Terrain" or o.name.startswith("Alps_Hills") or (o.name.startswith("Alps_Range") and "sky" not in sys.modules):   # keep sky's Alps
             bpy.data.objects.remove(o, do_unlink=True)
     for o in bpy.data.objects:                                          # built-ins re-seated onto the new ground
         if o.parent == room and (o.name == "Cedar" or o.name.startswith("Tree_")) and o.type == "EMPTY":
