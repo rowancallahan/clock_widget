@@ -445,6 +445,11 @@ def build_furniture(room, mats):
             im.filepath = os.path.join(tex_dir, os.path.basename(im.filepath))
     for o in co:
         o.parent = place_fit_clock
+    # warm fill from behind/right of the viewer so the clock reads at every hour
+    ld = bpy.data.lights.new("ClockFill", "AREA"); ld.energy, ld.size, ld.color = 20.0, 0.6, (1.0, 0.85, 0.65); ld.spread = math.radians(40)
+    lo = new_obj("ClockFill", ld, room, (0.9, 0.2, 2.4))
+    tgt = Vector((-hx + PAN + 0.32, -0.55, 1.5))
+    lo.rotation_euler = (tgt - lo.location).to_track_quat("-Z", "Y").to_euler()
     hh, mh, sh_ = [bpy.data.objects.get(n) for n in ("Clock_HourHand", "Clock_MinuteHand", "Clock_SecondHand")]
     h, mi = int(A["time"][:2]) % 12, int(A["time"][3:])
     t = h * 3600 + mi * 60
