@@ -39,7 +39,9 @@ Z_ASL0 = 500.0                                       # room floor, m asl (hills.
 Z_FLOOR = 250.0                                      # valley floor / plain, m asl
 H = float(os.environ.get("AERIAL_H", 400.0))         # haze scale height, m
 V_DAY, V_EVE = 45000.0, 40000.0                     # visibility on the plain (m): 15:00 / 20:30 (the 2-60 km band must keep its detail)
-AIRLIGHT_K = 0.8                                     # airlight source = 0.8 x horizon sky radiance (the sky also holds the upper air)
+AIRLIGHT_K = 0.9                                     # airlight source = 0.9 x the 2-5 deg sky (the sky also holds the upper air)
+ALPS_TAU, ALPS_K = 1.6, 0.6                          # AerialExplicit (Alps): extra optical depth for the long free-air path, darker airlight
+                                                     # (room-view targets: Alps keep 15-25 % contrast and stay darker than the sky above)
 OFF = os.environ.get("AERIAL_OFF", "0") == "1"       # A/B: no haze at all (T = 1); groups still exist for alps.py
 SIG_F = 3.912 / V_EVE                                # extinction at the valley floor (1/m); set per build by set_sun(el)
 NEAR0, NEAR1 = 300.0, 1000.0                         # haze ramps in between these distances (m)
@@ -165,6 +167,8 @@ def t_group(explicit=False):
             box = M("SUBTRACT", _map(g, d, a - BAND_W, a + BAND_W, 0.0, 1.0, smooth=True), _map(g, d, b - BAND_W, b + BAND_W, 0.0, 1.0, smooth=True))
             dh = M("ADD", dh, M("MULTIPLY", box, M("SUBTRACT", b * (1 + STEP * k), d)))
     tau = M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", dh, f), sig_c), _map(g, d, NEAR0, NEAR1, 0.0, 1.0, smooth=True)), brk)
+    if explicit:
+        tau = M("MULTIPLY", tau, ALPS_TAU)
     g.links.new(M("EXPONENT", M("MULTIPLY", tau, -1.0)), go.inputs["T"])
     lp = g.nodes.new("ShaderNodeLightPath").outputs
     through = M("MULTIPLY", lp["Is Transmission Ray"], M("LESS_THAN", M("ADD", lp["Diffuse Depth"], lp["Glossy Depth"]), 0.5))   # not translucent leaves
@@ -209,7 +213,7 @@ def a_group(horizon, sun_dir, explicit=False):
     hs = N("ShaderNodeHueSaturation"); L(_map(g, cosaz, 0.0, 1.0, SAT_AWAY, SAT_SUN, smooth=True), hs.inputs["Saturation"])
     L(im.outputs["Color"], hs.inputs["Color"])
     em = N("ShaderNodeEmission"); L(hs.outputs["Color"], em.inputs["Color"])
-    L(M("MULTIPLY", M("ADD", M("MULTIPLY", M("SUBTRACT", tg.outputs["Break"], 1.0), GLOW_BREAK / BREAK), 1.0), AIRLIGHT_K), em.inputs["Strength"])
+    L(M("MULTIPLY", M("ADD", M("MULTIPLY", M("SUBTRACT", tg.outputs["Break"], 1.0), GLOW_BREAK / BREAK), 1.0), ALPS_K if explicit else AIRLIGHT_K), em.inputs["Strength"])
     # haze: fac = 1 - (1 - T) * Direct; Mix(fac, inscatter, surface)
     fac = M("SUBTRACT", 1.0, M("MULTIPLY", M("SUBTRACT", 1.0, tg.outputs["T"]), direct))
     hz = N("ShaderNodeMixShader"); L(fac, hz.inputs[0]); L(em.outputs[0], hz.inputs[1]); L(gi.outputs["Surface"], hz.inputs[2])
@@ -403,7 +407,7 @@ def selftest():
     bpy.context.active_object.data.materials.append(me)
     bpy.ops.render.render(write_still=True)
     got = np.array(bpy.data.images.load(sc.render.filepath, check_existing=False).pixels[:]).reshape(32, 160, 4)[16, 80, 0]
-    lo, hi = trans(66800, 3841 - Z_ASL0, 0, 1 + BREAK), trans(66800, 3841 - Z_ASL0, 0, 1 - BREAK)
+    lo, hi = trans(66800, 3841 - Z_ASL0, 0, (1 + BREAK) * ALPS_TAU), trans(66800, 3841 - Z_ASL0, 0, (1 - BREAK) * ALPS_TAU)
     print(f"explicit Monviso: rendered T={got:.3f} (band {lo:.3f}..{hi:.3f})")
     assert lo - 0.01 <= got <= hi + 0.01, (got, lo, hi)
     # bake mapping: a world coloured by direction must give (x, y) = (sin az, cos az) at u = az / 360 + 0.5
