@@ -44,7 +44,7 @@ BREAK, BREAK_SCALE = 0.2, 1 / 2500.0                 # +-20 % density breakup, n
 SAT_AWAY, SAT_SUN = 0.35, 0.6                        # in-scatter saturation away from / towards the sun
 GLOW_BREAK = 0.15                                    # +-15 % in-scatter brightness from the same noise (visible where T ~ 0)
 RIDGE_BANDS = os.environ.get("AERIAL_RIDGE_BANDS", "0") == "1"   # matte-painting value steps at hills.py's ridge ladder (off by default)
-RIDGES = (2600.0, 4100.0, 5900.0, 8200.0)            # hills.py height_enu ladder crests (m); band k = (crest k-1, crest k], first from 1500 m
+RIDGES = (2600.0, 4100.0, 5900.0, 8200.0)            # hills.py height_enu ladder crests (m); band k = (crest k-1, crest k], first from 2000 m
 STEP, BAND_W = 0.12, 60.0                            # band k is hazed as if at crest_k * (1 + STEP * k); soft band edges +-BAND_W m
 HZ_W = 720                                           # horizon bake: 0.5 deg per texel
 
@@ -122,7 +122,7 @@ def t_group():
     g.links.new(brk, go.inputs["Break"])
     dh = d
     if RIDGE_BANDS:   # flat haze inside each ridge band, a step at each crest: d -> crest distance of its band (x 1 + STEP k)
-        lo = (1500.0,) + RIDGES[:-1]
+        lo = (2000.0,) + RIDGES[:-1]   # first band starts behind the village (1.6 km)
         for k, (a, b) in enumerate(zip(lo, RIDGES), 1):
             box = M("SUBTRACT", _map(g, d, a - BAND_W, a + BAND_W, 0.0, 1.0, smooth=True), _map(g, d, b - BAND_W, b + BAND_W, 0.0, 1.0, smooth=True))
             dh = M("ADD", dh, M("MULTIPLY", box, M("SUBTRACT", b * (1 + STEP * k), d)))
