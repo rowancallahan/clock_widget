@@ -26,11 +26,23 @@ SKY_MODE = os.environ.get("SKY_MODE", "proc")        # "proc" (Nishita + procedu
 assert SKY_MODE in ("hdri", "proc"), SKY_MODE
 HDRI = {"sunset": ("kloppenheim_06", 0, 0), "day": ("cloud_layers", 20, 8192)}   # name, final-res label (k), width; preview uses 8k
 HERE = os.path.dirname(os.path.abspath(__file__))
+CLOUDS = os.environ.get("SKY_CLOUDS", "0") == "1"   # procedural world-shader clouds: off, the cloud agents own the clouds (blotchy noise otherwise)
 SKY = {}     # interface for other ext modules (clouds, alps), filled by build_sky: sun_dir, sun_color, horizon_rgb, sky_world, mode
 SUN_R = math.radians(0.2665)      # solar angular radius
-SIGMA0 = 8.5e-5
+SIGMA0 = 1.25e-4                  # extinction at the valley floor (1/m): milky plain, V ~ 15-20 km at the floor
+Z_FLOOR = -202.0                  # room-local z of the Po/Cuneo plain (house ground is -2.5 m, ~450 m asl; plain ~250 m asl)
+H_SCALE = 420.0                   # scale height of the humid boundary layer (m); almost clear above ~1.2 km
 NEAR_CLEAR = 2500.0               # haze starts this far out: the 0-2.5 km foreground is clear                   # extinction at the surface (1/m), summed over the nested layers
-LAYERS = ((6000.0, 0.15), (2200.0, 0.30), (900.0, 0.55))   # (top height m, fraction of SIGMA0)
+LAYER_H = (150.0, 350.0, 600.0, 900.0, 1300.0, 2000.0)      # tops above the floor (m) of nested boxes, ~exp(-h/H)
+LAYER_H_FINAL = (75.0, 150.0, 250.0, 350.0, 475.0, 600.0, 750.0, 900.0, 1100.0, 1300.0, 1650.0, 2000.0)
+
+
+def _layers(hs):
+    """[(top z, fraction of the floor density)] whose nested sum approximates exp(-h/H): density d at slab mid-heights."""
+    mids = [(0.0 if i == 0 else hs[i - 1]) for i in range(len(hs))]
+    mids = [(m + h) / 2 for m, h in zip(mids, hs)]
+    d = [math.exp(-m / H_SCALE) for m in mids] + [0.0]
+    return [(Z_FLOOR + h, (d[i] - d[i + 1]) / d[0]) for i, h in enumerate(hs)]
 
 
 def _lerp(a, b, t):
@@ -150,7 +162,7 @@ def _world(B, el, az):
     nt.links.new(dn, sk.inputs["Vector"])
     # fair-weather deepening of the zenith, kept pale near the horizon (as before: multiply by a blue, weight by height)
     deep = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
-    deep.inputs[7].default_value = (0.32, 0.60, 1.0, 1.0)
+    deep.inputs[7].default_value = (0.16, 0.42, 1.0, 1.0)
     nt.links.new(N.ramp(z, 0.03, 0.55, 0.0, 0.9), deep.inputs[0]); nt.links.new(sk.outputs[0], deep.inputs[6])
     # warm band hugging the horizon, strongest towards the sun's side (cosine of the azimuth difference)
     dsun = N.vmath("DOT_PRODUCT", N.vmath("MULTIPLY", dn, (1, 1, 0)).outputs[0], (sv[0] / max(1e-6, math.hypot(sv[0], sv[1])), sv[1] / max(1e-6, math.hypot(sv[0], sv[1])), 0)).outputs["Value"]
@@ -171,7 +183,12 @@ def _world(B, el, az):
     hs = N.node("ShaderNodeHueSaturation")               # Nishita in thick haze is milky: push chroma, pull value
     hs.inputs["Saturation"].default_value = 1.15 + 0.85 * low; hs.inputs["Value"].default_value = 0.62 + 0.3 * k
     nt.links.new(wm.outputs[2], hs.inputs["Color"])
-    sky = hs.outputs[0]
+    # clear soft-blue upper sky (the Nishita sunset zenith goes violet): blend towards a blue above ~6 deg, less so right round the sun
+    ub = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MIX")
+    ub.inputs[7].default_value = (*(c * BLUE_GAIN for c in _lerp((1.0, 3.8, 9.0), (1.2, 4.2, 12.0), k)), 1)
+    nt.links.new(N.math("MULTIPLY", N.ramp(z, 0.08, 0.32), N.math("SUBTRACT", 1.0, N.math("MULTIPLY", wsun, 0.3))), ub.inputs[0])
+    nt.links.new(hs.outputs[0], ub.inputs[6])
+    sky = ub.outputs[2]
     hdri = SKY_MODE == "hdri" and el < 12   # the day HDRI (cloud_layers) was grey and dull here; 15:00 uses the Nishita sky
     if hdri:   # photographic sky for camera rays: clamp its own (clipped, pale) sun, our disc replaces it
         col, _ = _hdri_node(nt, "sunset" if el < 12 else "day", sv, dn)
@@ -188,8 +205,8 @@ def _world(B, el, az):
     r = N.math("DIVIDE", ang, SUN_R)
     mu = N.math("SQRT", N.math("MAXIMUM", N.math("SUBTRACT", 1.0, N.math("MULTIPLY", r, r)), 0.0))
     edge = N.ramp(r, 1.12, 0.92)                                    # soft anti-aliased limb
-    sun_c = _lerp((1.0, 0.20, 0.015), (1.0, 0.85, 0.65), k ** 2)           # deep orange-gold low, pale gold high
-    S = 1.0 - 0.1 * k
+    sun_c = _lerp((1.0, 0.78, 0.50), (1.0, 0.95, 0.85), k)           # deep orange-gold low, pale gold high
+    S = 60.0
     limb = []
     for u in (0.50, 0.72, 0.95):                                    # R,G,B limb darkening (blue falls off fastest)
         limb.append(N.math("SUBTRACT", 1.0, N.math("MULTIPLY", N.math("SUBTRACT", 1.0, mu), u)))
@@ -201,8 +218,8 @@ def _world(B, el, az):
     disc = disc.outputs[0]
     # bloom: aerosol forward-scatter halo (tight) + broad warm glow
     ad = N.math("DIVIDE", ang, math.radians(2.2))
-    halo = N.math("DIVIDE", 0.30 * (0.4 + 0.6 * low), N.math("POWER", N.math("ADD", 1.0, N.math("MULTIPLY", ad, ad)), 1.5))
-    glow = N.math("MULTIPLY", N.math("EXPONENT", N.math("MULTIPLY", N.math("DIVIDE", ang, math.radians(20.0)), -1.0)), 0.07 * (0.4 + 0.6 * low))
+    halo = N.math("DIVIDE", 1.2 * (0.4 + 0.6 * low), N.math("POWER", N.math("ADD", 1.0, N.math("MULTIPLY", ad, ad)), 1.5))
+    glow = N.math("MULTIPLY", N.math("EXPONENT", N.math("MULTIPLY", N.math("DIVIDE", ang, math.radians(8.0)), -1.0)), 0.30 * (0.4 + 0.6 * low))
     bloom_c = _lerp((1.0, 0.38, 0.09), (1.0, 0.85, 0.65), k)
     bloom = N.vmath("SCALE", bloom_c); nt.links.new(N.math("ADD", halo, glow), bloom.inputs["Scale"])
     sun_add = N.vmath("ADD", disc, bloom.outputs[0]).outputs[0]
@@ -243,7 +260,7 @@ def _world(B, el, az):
     clear = N.ramp(ang, math.radians(8.0), math.radians(22.0))
     cl_a = N.math("MULTIPLY", N.math("MULTIPLY", cl_a, clear), N.ramp(z, 0.035, 0.20, 0.0, 1.0))
     cl_a = N.math("MULTIPLY", cl_a, above)
-    if hdri:
+    if hdri or not CLOUDS:
         cl_a = N.math("MULTIPLY", cl_a, 0.0)                 # the photo already has clouds; the procedural ones are off
     # lit from below: warm where it faces the sun, thick cores shade towards grey-violet, thin edges glow
     lit_c = _lerp((1.0, 0.42, 0.24), (1.0, 0.97, 0.92), 1 - low)
@@ -267,7 +284,7 @@ def _world(B, el, az):
     cm = N.math("MAXIMUM", lp.outputs["Is Camera Ray"], lp.outputs["Is Transmission Ray"])
     tone = N.vmath("SCALE", cam_rgb); tone.inputs["Scale"].default_value = float(os.environ.get("HDRI_GAIN", 0.14)) if hdri else 0.03 + 0.07 * k
     tone = N.vmath("ADD", tone.outputs[0], sun_vis.outputs[0])   # the sun is not toned down: it must stay far above the sky
-    lightsky = _room_sky(B, N, nt, dn, sv)
+    lightsky = N.vmath("SCALE", _room_sky(B, N, nt, dn, sv)); lightsky.inputs["Scale"].default_value = 1.0 - (1.0 - FILL_LOW) * low * _ss((el + 1.0) / 4.0); lightsky = lightsky.outputs[0]   # full sky fill again once the sun is down: twilight must not be black
     fin = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MIX")
     nt.links.new(cm, fin.inputs[0]); nt.links.new(lightsky, fin.inputs[6]); nt.links.new(tone.outputs[0], fin.inputs[7])
     bg = N.node("ShaderNodeBackground")
@@ -310,7 +327,30 @@ def _strip_hazify(mats):
     return n
 
 
-LAYERS_FINAL = ((6000.0, 0.06), (4200.0, 0.08), (3000.0, 0.10), (2200.0, 0.14), (1500.0, 0.18), (1000.0, 0.20), (600.0, 0.24))   # ~exp(-z/1.5 km)
+
+
+HAZE = os.environ.get("SKY_HAZE", "0") == "1"
+HAZE_GAIN = float(os.environ.get("HAZE_GAIN", 1.0))
+
+
+def _horizon_colour(B, N, nt, el, az):
+    """Sky colour at the horizon in the viewing direction, toned like the camera-ray sky (same grade as _world)."""
+    low = 1.0 - _ss((el + 2) / 22.0); k = _ss(el / 25.0)
+    sv = tuple(B.sun_vec(max(el, -3), az))
+    inc = N.node("ShaderNodeNewGeometry").outputs["Incoming"]
+    d = N.vmath("MULTIPLY", inc, (-1.0, -1.0, 0.0)).outputs[0]                    # view direction, flattened onto the horizon
+    d = N.vmath("NORMALIZE", N.vmath("ADD", d, (0.0, 0.0, 0.03)).outputs[0]).outputs[0]
+    sk = N.node("ShaderNodeTexSky", sky_type="MULTIPLE_SCATTERING", sun_disc=False, sun_direction=sv)
+    sk.air_density, sk.aerosol_density, sk.ozone_density = 1.0, 1.0 + 0.6 * low, 1.0
+    nt.links.new(d, sk.inputs["Vector"])
+    ang = N.math("ARCCOSINE", N.math("MINIMUM", N.vmath("DOT_PRODUCT", d, sv).outputs["Value"], 1.0))
+    wsun = N.math("MULTIPLY", N.math("EXPONENT", N.math("MULTIPLY", N.math("DIVIDE", ang, math.radians(26.0)), -1.0)), low)
+    wm = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY"); wm.inputs[7].default_value = (2.7, 0.95, 0.28, 1.0)
+    nt.links.new(wsun, wm.inputs[0]); nt.links.new(sk.outputs[0], wm.inputs[6])
+    hs = N.node("ShaderNodeHueSaturation"); hs.inputs["Saturation"].default_value = 1.15 + 0.85 * low; hs.inputs["Value"].default_value = 0.62 + 0.3 * k
+    nt.links.new(wm.outputs[2], hs.inputs["Color"])
+    tone = N.vmath("SCALE", hs.outputs[0]); tone.inputs["Scale"].default_value = 0.03 + 0.07 * k
+    return tone.outputs[0]
 
 
 def _volume_layers(B, room, el, az):
@@ -320,27 +360,31 @@ def _volume_layers(B, room, el, az):
     L = 140000.0
     sig = SIGMA0 * (1.0 + 0.0 * k)
     names = []
-    for i, (top, frac) in enumerate(LAYERS_FINAL if QUALITY == "final" else LAYERS):
-        zb = -400.0
+    for i, (top, frac) in enumerate(_layers(LAYER_H_FINAL if QUALITY == "final" else LAYER_H)):
+        zb = Z_FLOOR - 400.0
         m = bpy.data.materials.new(f"SkyHaze{i}"); m.use_nodes = True
         nt = m.node_tree
         for n_ in list(nt.nodes):
             if n_.type != "OUTPUT_MATERIAL":
                 nt.nodes.remove(n_)
         N = _N(nt)
+        # pure extinction (albedo 0) + emission = in-scatter. Emission is deterministic: no world-light sampling in the volume (which
+        # showed up as vertical sectors via the window portals) and no noise. Colour = the sky at the horizon in the view direction,
+        # so distant things fade to the sky colour behind them (aerial perspective).
         sc_ = N.node("ShaderNodeVolumeScatter")
-        # albedo carries the same 0.18 toning as the camera-ray sky; anisotropy gives the glow towards the sun
-        alb = _lerp((0.95, 0.80, 0.70), (0.80, 0.86, 0.98), 1 - low)
-        sc_.inputs["Color"].default_value = (*((0.09 + 0.14 * (1 - low)) * c for c in alb), 1)
-        sc_.inputs["Anisotropy"].default_value = 0.25
+        sc_.inputs["Color"].default_value = (0, 0, 0, 1)
         sc_.inputs["Density"].default_value = sig * frac
+        em = N.node("ShaderNodeEmission")
+        nt.links.new(_horizon_colour(B, N, nt, el, az), em.inputs["Color"])
+        em.inputs["Strength"].default_value = sig * frac * HAZE_GAIN
         ab = N.node("ShaderNodeVolumeAbsorption")                 # blue-eating: reddens the path to the sun, cools nothing else
         ab.inputs["Color"].default_value = (1.0, 0.93 - 0.08 * low, 0.80 - 0.18 * low, 1)
         ab.inputs["Density"].default_value = sig * frac * (0.10 + 0.25 * low)
-        ad = N.node("ShaderNodeAddShader")
-        nt.links.new(sc_.outputs[0], ad.inputs[0]); nt.links.new(ab.outputs[0], ad.inputs[1])
-        nt.links.new(ad.outputs[0], nt.nodes["Material Output"].inputs["Volume"])
-        o = B.cube_obj(f"SkyHaze{i}", room, (x0 - L / 2, 0.0, (top + zb) / 2), (L, 2 * L, top - zb), m)
+        a1, a2 = N.node("ShaderNodeAddShader"), N.node("ShaderNodeAddShader")
+        nt.links.new(sc_.outputs[0], a1.inputs[0]); nt.links.new(ab.outputs[0], a1.inputs[1])
+        nt.links.new(a1.outputs[0], a2.inputs[0]); nt.links.new(em.outputs[0], a2.inputs[1])
+        nt.links.new(a2.outputs[0], nt.nodes["Material Output"].inputs["Volume"])
+        o = B.cube_obj(f"SkyHaze{i}", room, (x0 - L * (1 + 0.013 * i) / 2, 0.0, (top + zb) / 2), (L * (1 + 0.013 * i), 2 * L * (1 + 0.017 * i), top - zb), m)   # unequal footprints: coincident faces of overlapping volumes made sectors
         o.visible_diffuse = o.visible_glossy = o.visible_shadow = False
         names.append(o.name)
     cy = bpy.context.scene.cycles
@@ -392,43 +436,96 @@ def _exterior(B, room):
     return out
 
 
+def _darken_ground(factor):
+    """Lit grass wants ~0.12-0.18 linear: scale the Terrain base colour (less green bounce into the shadows)."""
+    for m in bpy.data.materials:
+        if not m.name.startswith("Terrain") or not m.use_nodes:
+            continue
+        b = m.node_tree.nodes.get("Principled BSDF")
+        assert b is not None, m.name
+        inp = b.inputs["Base Color"]
+        mx = m.node_tree.nodes.new("ShaderNodeMix"); mx.data_type, mx.blend_type = "RGBA", "MULTIPLY"
+        mx.inputs[0].default_value = 1.0; mx.inputs[7].default_value = (factor, factor, factor, 1)
+        if inp.links:
+            src = inp.links[0].from_socket; m.node_tree.links.new(src, mx.inputs[6])
+        else:
+            mx.inputs[6].default_value = inp.default_value
+        m.node_tree.links.new(mx.outputs[2], inp)
+
+
 def _golden_sun(B, room, el, az):
     """Keep the approved interior lamp, but light the outside with a second, much stronger warm sun (transmittance at the
     low elevation: airmass ~9 -> T = 0.16/0.06/0.012 in R/G/B), linked so each sun only lights its own side."""
     old = bpy.data.objects["Sun"]
     ext = _exterior(B, room)
-    ce, ci = bpy.data.collections.new("ExtLit"), bpy.data.collections.new("IntLit")
+    ce, ci, ch = (bpy.data.collections.new(n) for n in ("ExtLit", "IntLit", "HazeLit"))
     ext_set = set(ext)
     for o in bpy.data.objects:
         if o.type == "LIGHT":
             continue
-        (ce if o in ext_set else ci).objects.link(o)
+        (ce if o in ext_set else (ch if o.name.startswith("SkyHaze") else ci)).objects.link(o)
     low = 1.0 - _ss((el + 2) / 22.0)
     ld = bpy.data.lights.new("SunExt", "SUN"); ld.angle = math.radians(0.53)
-    ld.energy = (6.0 + 14.0 * low) * float(os.environ.get("SUN_EXT", 2.5)) if el > 0 else 0.0
-    ld.color = _lerp((1.0, 0.36, 0.08), (1.0, 0.95, 0.88), 1 - low)
+    ld.energy = (5.4 * (1 - low) + 20.0 * low * float(os.environ.get("SUN_EXT", 4.8))) if el > 0 else 0.0   # day: like the room sun
+    ld.color = _lerp((1.0, 0.44, 0.11), (1.0, 0.95, 0.88), 1 - low)   # ~2500 K
     so = bpy.data.objects.new("SunExt", ld); bpy.context.scene.collection.objects.link(so)
     so.rotation_euler = old.rotation_euler
     so.light_linking.receiver_collection = ce
+    # blue-violet shade: a soft sky-blue fill that lights only the exterior
+    fl = bpy.data.lights.new("SkyFillExt", "SUN"); fl.angle = math.radians(70); fl.energy = 2.2 * (0.5 + 0.5 * low) if el > 0 else 2.2 * 0.5 * _ss((el + 7.0) / 7.0)   # dusk: fades out by -7 deg
+    fl.color = (0.30, 0.45, 1.0)
+    fo = bpy.data.objects.new("SkyFillExt", fl); bpy.context.scene.collection.objects.link(fo)
+    fo.rotation_euler = (math.radians(15), 0, 0)
+    fo.light_linking.receiver_collection = ce
+    # fog gets its own copy of the old sun whose shadows are not blocked by anything: no hill/tree streaks in the haze
+    fg = bpy.data.lights.new("SunFog", "SUN"); fg.angle = old.data.angle; fg.energy = old.data.energy; fg.color = old.data.color
+    go = bpy.data.objects.new("SunFog", fg); bpy.context.scene.collection.objects.link(go)
+    go.rotation_euler = old.rotation_euler
+    go.light_linking.receiver_collection = ch
+    go.light_linking.blocker_collection = bpy.data.collections.new("NoBlockers")
+    if "nosunfog" in DEBUG:
+        fg.energy = 0.0
     old.light_linking.receiver_collection = ci
     SKY["ext_sun"] = so.name
+    _darken_ground(1.0 - (1.0 - GROUND_GAIN) * low)
+    if "noportal" in DEBUG:
+        for pn in ("WindowPortal", "WindowPortal2"):
+            bpy.data.objects[pn].hide_render = True
+    if "noglass" in DEBUG:
+        for o in bpy.data.objects:
+            if o.type == "MESH" and any(m and m.name.startswith("Glass") for m in o.data.materials):
+                o.hide_render = True
     return len(ext)
+
+
+FILL_LOW = float(os.environ.get("SKY_FILL", 0.0))   # world fill at sunset: lower fill = deeper shadows outside (the room gets 45% of its old sky light)
+FILL = 1.0
+BLUE_GAIN = float(os.environ.get("BLUE_GAIN", 1.0))
+GROUND_GAIN = float(os.environ.get("GROUND_GAIN", 0.5))
+DEBUG = os.environ.get("SKY_DEBUG", "")   # bisect switches: nofog, nosunfog, noalps, nofill
 
 
 def apply(B, room, el, az):
     _backdrops(B, room, el)
+    if "noalps" in DEBUG:
+        for o in [o for o in bpy.data.objects if o.name.startswith("Alps_")]:
+            o.hide_render = True
     orig_sky, orig_cl, orig_hz = B.build_sky, B.build_clouds, B.hazify
     B.hazify = lambda mat, L, gain=1.0, cap=0.9: None          # later ext modules: no per-material fog, the volume handles it
     B.build_clouds = lambda preset: []                          # clouds live in the sky-dome world shader
 
     def build_sky(el_, az_):
         orig_sky(el_, az_)                                      # Sun lamp, window portals, the lamp aim assert
-        d = bpy.data.objects.get("SunDisc")
-        assert d is not None
-        bpy.data.objects.remove(d, do_unlink=True)             # the disc is drawn in the world shader instead
+        d = bpy.data.objects.get("SunDisc")                     # build_sky only makes it for el > -1
+        assert d is not None or el_ <= -1, "SunDisc missing above the horizon"
+        if d is not None:
+            bpy.data.objects.remove(d, do_unlink=True)         # the disc is drawn in the world shader instead
         _world(B, el_, az_)
         n = _strip_hazify(bpy.data.materials)
-        names = _volume_layers(B, room, el_, az_)
+        names = _volume_layers(B, room, el_, az_) if HAZE else []   # haze now belongs to aerial.py; SKY_HAZE=1 brings the volume back
+        if "nofog" in DEBUG:
+            for n_ in names:
+                bpy.data.objects[n_].hide_render = True
         nl = _golden_sun(B, room, el_, az_)
         print(f"sky: {nl} exterior objects lit by SunExt; world rebuilt, {n} hazify mixes removed, haze {names}", flush=True)
     B.build_sky = build_sky
