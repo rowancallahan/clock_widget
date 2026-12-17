@@ -1,0 +1,49 @@
+# Pre-render live clock layers: base (no hands/pendulum), then pendulum, hour, minute, second sprites
+# with their shadows (Cycles shadow catcher). usage: python sprites.py scene.blend outdir samples [quick]
+import bpy, sys, math, json, os
+from mathutils import Vector
+from bpy_extras.object_utils import world_to_camera_view as w2c
+blend, od, N = sys.argv[1], sys.argv[2], int(sys.argv[3]); quick = len(sys.argv) > 4
+bpy.ops.wm.open_mainfile(filepath=blend); S = bpy.context.scene
+if os.environ.get("GPU") == "1":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")); from gpurender import gpu; gpu.enable(S)
+W, H = S.render.resolution_x, S.render.resolution_y; assert W > 0 and H > 0
+S.cycles.samples = N; S.render.use_persistent_data = True
+O = bpy.data.objects
+MOV = ["Clock_Pendulum", "Clock_HourHand", "Clock_MinuteHand", "Clock_SecondHand"]
+REST = {"Clock_HourHand": 226.8, "Clock_MinuteHand": 0.0, "Clock_SecondHand": 0.0, "Clock_Pendulum": 0.0}
+AMP = 4.0   # pendulum swing, degrees each side
+def setang(nm, deg): O[nm].rotation_euler = (0, math.radians(deg - REST[nm]), 0)
+def px(p): v = w2c(S, S.camera, p); return v.x * W, (1 - v.y) * H
+def box(nm, angs):   # pixel box covering the object at all angles, padded
+    xs, ys = [], []
+    for a in angs:
+        setang(nm, a); bpy.context.view_layer.update()
+        o = O[nm]
+        for c in o.bound_box:
+            x, y = px(o.matrix_world @ Vector(c)); xs.append(x); ys.append(y)
+    p = 10
+    return [max(0, int(min(xs)) - p), max(0, int(min(ys)) - p), min(W, int(max(xs)) + p), min(H, int(max(ys)) + p)]
+LAYERS = {"pendulum": ("Clock_Pendulum", [-AMP + 2 * AMP * i / 15 for i in range(16)]),
+          "hour": ("Clock_HourHand", [i * 7.5 for i in range(48)]),
+          "minute": ("Clock_MinuteHand", [i * 6.0 for i in range(60)]),
+          "second": ("Clock_SecondHand", [i * 6.0 for i in range(60)])}
+if quick: LAYERS = {k: (n, a[::4]) for k, (n, a) in LAYERS.items()}
+meta = {"W": W, "H": H, "amp": AMP, "layers": {}}
+for k, (nm, angs) in LAYERS.items():
+    meta["layers"][k] = {"box": box(nm, angs), "angles": angs}
+# 1) base: everything except the moving parts
+for nm in MOV: O[nm].hide_render = True
+S.render.use_border = False; S.render.film_transparent = False
+S.render.filepath = f"{od}/base.png"; bpy.ops.render.render(write_still=True); print("BASE", flush=True)
+# 2) sprites: full scene with only this moving part; alpha comes later from the difference to base (post.py)
+S.render.use_border = True; S.render.use_crop_to_border = True
+for k, (nm, angs) in LAYERS.items():
+    for m in MOV: O[m].hide_render = m != nm
+    x0, y0, x1, y1 = meta["layers"][k]["box"]
+    S.render.border_min_x, S.render.border_max_x = x0 / W, x1 / W
+    S.render.border_min_y, S.render.border_max_y = 1 - y1 / H, 1 - y0 / H
+    for i, a in enumerate(angs):
+        setang(nm, a); S.render.filepath = f"{od}/{k}_{i:03d}.png"; bpy.ops.render.render(write_still=True)
+    print("LAYER", k, len(angs), flush=True)
+json.dump(meta, open(f"{od}/meta.json", "w"), indent=1)
