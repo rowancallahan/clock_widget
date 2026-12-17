@@ -2026,6 +2026,7 @@ def main():
     ap.add_argument("--grime", type=float, nargs="?", const=1.0, default=0.0, help="opt-in dust/grime/smudges (lookdev/grime.py); optional strength, default 1.0")
     ap.add_argument("--materials", action="store_true", help="opt-in photographic material pass (lookdev/materials.py), runs before --grime")
     ap.add_argument("--parts", default="room,furniture,exterior,clouds")
+    ap.add_argument("--ext", default="", help="comma list of scene/exterior/<name>.py modules, applied after the built-in exterior")
     ap.add_argument("--terrain", action="store_true", help="real Langhe DEM out to Monviso (lookdev/terrain.py) instead of procedural hills")
     a = ap.parse_args()
     A.update(vars(a))
@@ -2071,6 +2072,10 @@ def main():
         cedar(room, u=CRATE_U, v=CRATE_V, height=26.0)
         scatter_trees(room)
         alps(room, el)
+        # Exterior swarm: each --ext name is scene/exterior/<name>.py with apply(B, room, el, az); B is this module.
+        for nm_ in [n for n in a.ext.split(",") if n]:
+            sys.path.insert(0, os.path.join(HERE, "exterior")); __import__(nm_).apply(sys.modules[__name__], room, el, az)
+            print("ext", nm_, flush=True)
     if "clouds" in parts:
         build_clouds(a.clouds)
     build_sky(el, az)
