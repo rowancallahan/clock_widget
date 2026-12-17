@@ -1231,6 +1231,8 @@ def alps(room, el):
 
 def build_clouds(preset):
     """5 seeded presets of 2-4 clouds; drift is a formula of time (0.35 deg azimuth per hour)."""
+    from lookdev.clouds import add_clouds   # seeded real-scale cumulus + cirrus; the code below is the old presets
+    return add_clouds(bpy.context.scene, "draft" if A["quality"] == "draft" else "volume", seed=preset, sun_az=sun_at(A["time"])[1], sun_el=sun_at(A["time"])[0])
     import bmesh
     rnd = random.Random(1000 + preset)
     n = rnd.randint(2, 4)
