@@ -314,7 +314,7 @@ def ground_mat(B, name, kind, sun):
         hgt = pebbles.outputs["Distance"]; bs = 0.7
     else:   # meadow ground: straw / olive patches, dark cracks
         patch, mid, fine = noise(0.09, 3), noise(1.2), noise(14.0, 3)
-        base = mix(rng_(patch, 0.38, 0.62), (0.17, 0.14, 0.035, 1), (0.07, 0.1, 0.018, 1))
+        base = mix(rng_(patch, 0.38, 0.62), (0.25, 0.18, 0.045, 1), (0.075, 0.105, 0.016, 1))   # vineyard.py alley grass: green with straw patches
         base = mix(0.35, base, mix(rng_(fine, 0.3, 0.7), (0.7, 0.7, 0.7, 1), (1.25, 1.2, 1.1, 1)), "MULTIPLY")
         cr = N("ShaderNodeTexVoronoi"); cr.feature = "DISTANCE_TO_EDGE"; cr.inputs["Scale"].default_value = 3.0; L(tc.outputs["Object"], cr.inputs["Vector"])
         col = mix(rng_(cr.outputs["Distance"], 0.005, 0.02), (0.04, 0.05, 0.015, 1), base)
@@ -685,7 +685,7 @@ def apply(B, room, el, az):
     n_mid = grass_set("MeadowMid", mid, sample(int(26000 * K * (UM - UN) / 17), UN, UM, -34, 34, meadow_density), 0.8, 1.4, 0.0, 0.012, [0, 1], [2], [3, 4, 5, 6])
     n_far = grass_set("MeadowFar", far, sample(int(52000 * K * (76 - UM) / 36), UM, 76.0, -58, 58, meadow_density), 0.9, 1.5, 0.5, 0.01, [0, 1], [2], [3, 4, 5, 6])
     # ---- mown lawn carpet: instanced tufts of real blades (not cards), dense near the window, 8-20 cm
-    mat_lawn = foliage(B, "LawnBlade", None, c0=(0.04, 0.07, 0.012), c1=(0.13, 0.19, 0.03), trans=0.35, rim=0.25, tint=0.5)
+    mat_lawn = foliage(B, "LawnBlade", None, c0=(0.05, 0.075, 0.012), c1=(0.098, 0.137, 0.021), trans=0.35, rim=0.25, tint=0.5)
     lawn = [_blade_clump(rng, nb_, hr_, mat_lawn, f"Lawn{i}", w=0.0032, r0max=0.05) for i, (nb_, hr_) in enumerate(((34 if FIN else 22, (0.07, 0.18)), (30 if FIN else 20, (0.05, 0.14)), (36 if FIN else 24, (0.09, 0.21))))]
     cm = M()
     for _ in range(5):   # clover: stems with 3 round leaflets + a white head
