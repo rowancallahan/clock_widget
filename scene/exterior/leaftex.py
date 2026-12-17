@@ -143,7 +143,7 @@ def atlas(name, tile):
     rng = np.random.default_rng(sum(map(ord, name)))
     A = Image.new("RGBA", (tile * 2, tile * 2), (0, 0, 0, 0))
     if name == "cedar":
-        tiles = [cedar_spray(tile, rng, (44, 84, 70)) for _ in range(4)]
+        tiles = [cedar_spray(tile, rng, (30, 62, 52)) for _ in range(4)]
     else:
         base = name[:-6] if name.endswith("_clump") else name
         crops = [c for s in SETS[base] for c in acg_crops(s, "4K" if tile >= 1024 else "2K")]
