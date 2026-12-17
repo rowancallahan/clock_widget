@@ -577,7 +577,7 @@ def mats_(B):
         nt.links.new(rr.outputs[0], sep.inputs[k])
     nt.links.new(at.outputs["Color"], mx.inputs[6]); nt.links.new(sep.outputs[0], mx.inputs[7])
     nt.links.new(mx.outputs[2], b.inputs["Base Color"])
-    def tex(mt, tid, scale, gain=2.0, nrm=0.6, sat=0.7, haze=0.12):
+    def tex(mt, tid, scale, gain=2.0, nrm=0.6, sat=0.7, haze=0.0 if "aerial" in __import__("sys").modules["__main__"].A["ext"] else 0.12):  # aerial owns haze when loaded
         """Multiply the vertex colour by a Poly Haven photo texture (object-space box projection); roughness + normal map from it."""
         import fetch
         mp = fetch.fetch_texture(tid, "draft")   # 1k: the village is under 1000 px wide even in the 2880 render; 4k x3 plus the hills pushed the final render past the 16 GB limit
