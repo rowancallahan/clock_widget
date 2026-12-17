@@ -47,18 +47,18 @@ Assets (all CC0, Poly Haven):
 - Procedural (no scan used): mid / far grass cards, seed heads (rye, brome, dactylis, avena styles), chicory, poppy capsules, Queen Anne's lace, geranium + terracotta pot, fence, barrow, wall-stone shapes.
 - Not done: scanned flowers (Poly Haven has none for chicory / poppy / Queen Anne's lace); the volume haze is left to the sky module.
 
-## aerial.py (`--ext sky,vineyard,hills,settlements,meadow,aerial`, must be last)
+## aerial.py (`--ext sky,vineyard,hills,settlements,meadow,alps,aerial`, must be last)
 Aerial perspective and exterior exposure for everything outside the window wall (objects and instances, found by room-local bounding box).
-- Haze: a summer valley layer. Extinction sigma(z) = sigma_floor * exp(-(z_asl - 250 m) / H), H = 400 m (`AERIAL_H`), V = 12 km on the plain, under 10 % of that above 1200 m. Optical depth is exact along each ray. Room floor = 500 m asl. Asserted T: level rays at camera height 0.76 / 0.42 / 0.18 at 1.6 / 5 / 10 km; rays down to the plain 0.30 / 0.09 at 5 / 10 km; Monviso (45 km, 3841 m) 0.39; the Alps_Range peak line of sight >= 0.35 (0.47 in the stack).
+- Haze: a summer valley layer. Extinction sigma(z) = sigma_floor * exp(-(z_asl - 250 m) / H), H = 400 m (`AERIAL_H`), V = 12 km on the plain, under 10 % of that above 1200 m. Optical depth is exact along each ray. Room floor = 500 m asl. Asserted T: level rays at camera height 0.76 / 0.42 / 0.18 at 1.6 / 5 / 10 km; rays down to the plain 0.30 / 0.09 at 5 / 10 km.
 - In-scatter: the world's camera-ray colour just above the horizon at the view azimuth, baked once per build from a 720 x 4 equirectangular render of the final world (works with sky.py or the built-in world), so far ridges fade exactly into the sky behind them.
 - Exposure: exterior and world x`AERIAL_GAIN` (default 2 = +1 stop) for camera rays and rays through the glass only; room lighting is unchanged. AgX as before.
 - Shader node group, not a compositor Z mix: Z/mist hold the window glass in final renders, so there is no exterior depth to mix on; the group adds ~40 scalar nodes and one 1-D image lookup per exterior shader, no rays, passes or volume steps. Exterior materials get emission sampling NONE: otherwise the in-scatter emission makes every exterior triangle a mesh light (+6 GB in the full stack, OOM on 16 GB).
-- Replaces every `B.hazify` mix, sky.py's `SkyHaze*` volumes and the `--atmos` AtmosHaze volume. Edits sky.py's `Alps_Range` colours (snow above 3300 m, warm at low sun). Clouds (volumes) get neither haze nor gain.
-- hills.py keeps sky.py's `Alps_Range` when sky is loaded (it used to delete it with the built-in backdrops).
+- Replaces every `B.hazify` mix, sky.py's `SkyHaze*` volumes and the `--atmos` AtmosHaze volume. Skips objects named `Alps_*` or with `alps=True`: alps.py's forced-perspective range (0.26-3.8 km in the scene) bakes its own haze. Clouds (volumes) get neither haze nor gain.
+- Full stack at 1440 px peaks at ~13 GB (CPU render).
 - Self-test: `python scene/exterior/aerial.py` renders the transmittance group (asserts within 0.01 of the Python formula) and checks the horizon bake orientation.
 
 ## Merged stack (scene-layout)
-Order matters: `--ext sky,vineyard,hills,settlements,meadow,aerial` (sky first; vineyard before hills; aerial last). Needs pyproj + rasterio for the hills Sentinel drape.
+Order matters: `--ext sky,vineyard,hills,settlements,meadow,alps,aerial` (sky first; vineyard before hills; alps last-but-one; aerial last). alps needs scipy. Needs pyproj + rasterio for the hills Sentinel drape.
 
 ## alps.py (`--ext alps`): the real Cottian Alps
 Removes the built-in `alps()` objects (Alps_Hills0-2, Alps_Range). Observer 44.6416 N, 7.9326 E, eye 4.05 m above the DEM (about 508 m).
