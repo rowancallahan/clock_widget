@@ -49,20 +49,20 @@ def hewn_beam(o, seed):
     def fn(p, nrm, co):
         a = co[long_ax] / L0 + 0.5                       # 0..1 along the beam
         u = co[1 - long_ax]; w = co[2]
-        bow = Vector((0, 0, 0)); bow[1 - long_ax] = 0.007 * math.sin(math.pi * a + ph) ; bow[2] = -0.005 * math.sin(math.pi * a * 1.3 + ph * 2)
+        bow = Vector((0, 0, 0)); bow[1 - long_ax] = 0.016 * math.sin(math.pi * a + ph) ; bow[2] = -0.010 * math.sin(math.pi * a * 1.3 + ph * 2)
         taper = 1.0 - 0.02 * a
         sq = Vector((0, 0, 0)); sq[1 - long_ax] = -w * 0.012 * (a - 0.5); sq[2] = u * 0.012 * (a - 0.5)   # out of square (twist)
         cs = Vector((0, 0, 0)); cs[1 - long_ax] = u * (taper - 1); cs[2] = w * (taper - 1)
         g = co[long_ax]
-        q = (g * 9.0 + ph, u * 4.0, w * 4.0)
+        q = (g * 7.0 + ph, u * 6.0, w * 6.0)
         facet = n1(q, 1.0)
-        facet = round(facet * 3) / 3 * 0.5 + facet * 0.5                                   # flat adze scoops
+        facet = round(facet * 3) / 3                                   # flat adze scoops
         grain = fbm((g * 3.0, u * 70.0, w * 70.0), 1.0, ph, 2)
         crack = 1 - abs(n1((g * 1.6 + ph, u * 55.0, w * 55.0), 1.0))                        # thin ridge = check along the grain
-        depth = max(0.0, (crack - 0.93)) * 0.12 * max(0.0, n1((g * 1.0, u * 3.0, w * 3.0), 1.0, ph) + 0.1)
-        return bow + sq + cs - nrm * (depth) + nrm * (0.0028 * facet + 0.0010 * grain)
+        depth = max(0.0, (crack - 0.90)) * 0.35 * max(0.0, n1((g * 1.0, u * 3.0, w * 3.0), 1.0, ph) + 0.1)
+        return bow + sq + cs - nrm * (depth) + nrm * (0.0075 * facet + 0.0025 * grain)
     process(o, EDGE_BEAM, fn)
-    b = o.modifiers.new("worn", "BEVEL"); b.width = 0.011; b.segments = 3; b.limit_method = "ANGLE"
+    b = o.modifiers.new("worn", "BEVEL"); b.width = 0.018; b.segments = 4; b.limit_method = "ANGLE"
 
 
 EDGE_BEAM = 0.03
