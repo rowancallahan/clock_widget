@@ -19,14 +19,14 @@ import os
 import bpy
 import numpy as np
 
-QUALITY = os.environ.get("EXT_QUALITY", "preview")   # "final": 2.4x leaf density, near LOD to 120 m, 10-sided posts, 6-sided wires, finest hedge/ground sampling
+QUALITY = os.environ.get("EXT_QUALITY", "preview")   # "final": 8K ambientCG maps, 1.5x leaf density, near LOD to 90 m, 2.8x grass density to 55 m, berries to 40 m, 10-sided posts, 6-sided wires, finer hedge sampling (sized to fit ~16 GB)
 assert QUALITY in ("preview", "final")
 FINAL = QUALITY == "final"
 HAZE_L = 4000.0
 MEADOW_U = 14.0                 # no vines nearer than this (house meadow)
 CAM = np.array([-3.15, 0.45])   # camera in plan (u, v); LOD distances
 WEDGE = 27.0                    # deg: only the part of the terrain the window can see is built
-NEAR_R, HEDGE_R, POST_R, WIRE_R, FAR_R = (120.0 if FINAL else 60.0), 700.0, 450.0, (150.0 if FINAL else 90.0), 650.0
+NEAR_R, HEDGE_R, POST_R, WIRE_R, FAR_R = (90.0 if FINAL else 60.0), 700.0, 450.0, (150.0 if FINAL else 90.0), 650.0
 PSEG, WSEG = (10, 6) if FINAL else (6, 4)
 WIRES = (0.75, 1.15, 1.50, 1.95)
 PROF = np.array([(-.17, .60), (-.24, .78), (-.27, 1.2), (-.26, 1.6), (-.21, 1.9), (.21, 1.9), (.26, 1.6), (.27, 1.2), (.24, .78), (.17, .60)])
@@ -378,6 +378,23 @@ def simple_mat(B, name, col, rough, var=0.25, scale=6.0, metal=0.0, shade=True, 
     return m
 
 
+def grass_mat(B):
+    """Blades: the Shade attribute is the blade colour; backlit blades glow through a translucent lobe."""
+    m, nt, b = node_mat("VineGrass")
+    b.inputs["Roughness"].default_value = 0.6; b.inputs["Specular IOR Level"].default_value = 0.08
+    sh = shade_attr(nt)
+    nt.links.new(sh, b.inputs["Base Color"])
+    tr = nt.nodes.new("ShaderNodeBsdfTranslucent")
+    br = nt.nodes.new("ShaderNodeMix"); br.data_type, br.blend_type = "RGBA", "MULTIPLY"; br.inputs[0].default_value = 1.0
+    br.inputs[7].default_value = (3.0, 3.4, 1.4, 1); nt.links.new(sh, br.inputs[6])
+    nt.links.new(br.outputs[2], tr.inputs["Color"])
+    mx = nt.nodes.new("ShaderNodeMixShader"); mx.inputs[0].default_value = 0.45
+    nt.links.new(b.outputs[0], mx.inputs[1]); nt.links.new(tr.outputs[0], mx.inputs[2])
+    nt.links.new(mx.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
+    B.hazify(m, HAZE_L)
+    return m
+
+
 def grape_mat(B):
     m = simple_mat(B, "VineGrape", (1, 1, 1), 0.45, 0.08, 8.0, spec=0.35)
     b = m.node_tree.nodes["Principled BSDF"]
@@ -423,9 +440,12 @@ def ground_mat(B):
     at = N_("ShaderNodeAttribute"); at.attribute_name = "VG"
     sp = N_("ShaderNodeSeparateColor"); nt.links.new(at.outputs["Color"], sp.inputs[0])
     R, G, Bf, pitch = sp.outputs["Red"], sp.outputs["Green"], sp.outputs["Blue"], at.outputs["Alpha"]
-    d = math_("MINIMUM", R, math_("SUBTRACT", pitch, R))                       # distance to the nearest row line
+    d0 = math_("MINIMUM", R, math_("SUBTRACT", pitch, R))                      # distance to the nearest row line
     c = math_("ABSOLUTE", math_("SUBTRACT", R, math_("MULTIPLY", pitch, 0.5)))  # distance from the alley centre
-    under = math_("SUBTRACT", 1.0, sstep(d, 0.28, 0.45))                       # bare strip under the vines
+    tc0 = N_("ShaderNodeTexCoord"); en = N_("ShaderNodeTexNoise"); en.inputs["Scale"].default_value = 5.0; en.inputs["Detail"].default_value = 4
+    nt.links.new(tc0.outputs["Object"], en.inputs["Vector"])
+    d = math_("ADD", d0, math_("MULTIPLY", math_("SUBTRACT", en.outputs["Fac"], 0.5), 0.25))   # irregular edge
+    under = math_("SUBTRACT", 1.0, sstep(d, 0.30, 0.345))                      # bare tilled strip under the vines, crisp edge
     track = math_("MULTIPLY", math_("SUBTRACT", 1.0, sstep(math_("ABSOLUTE", math_("SUBTRACT", c, 0.72)), 0.06, 0.20)), 0.8)   # wheel tracks 1.44 m apart
     tc = N_("ShaderNodeTexCoord")
     def noise(scale, detail=4):
@@ -520,8 +540,10 @@ def apply(B, room, el, az):
         rose=leaf_mat(B, "VineRoseLeaf", (0.025, 0.07, 0.012), (0.05, 0.12, 0.01), veins=True),
         flower=simple_mat(B, "VineRoseFlower", (1, 1, 1), 0.5, 0.05, 5.0, spec=0.4),
         ground=ground_mat(B),
+        grass=grass_mat(B),
+        clod=simple_mat(B, "VineClod", (0.20, 0.13, 0.075), 0.95, 0.25, 40.0, spec=0.1),
     )
-    G, H, Lf, Gr, Tr, Po, Wi, Ro, Fl = (Acc() for _ in range(9))
+    G, H, Lf, Gr, Tr, Po, Wi, Ro, Fl, Gs, Cl = (Acc() for _ in range(11))
 
     # ---- ground strips (one quad per alley and sample, vertices duplicated for the across coordinate)
     gv, gc, gf, ge = [], [], [], []
@@ -698,7 +720,7 @@ def apply(B, room, el, az):
                         nplant += len(sp)
                         n_ = len(sp)
                         rp = dist(np.stack([pu, pv], 1))
-                        NLp = (np.where(rp < 28, 560, 330) * (2.4 if FINAL else 1.0)).astype(int)
+                        NLp = (np.where(rp < 28, 560, 330) * (1.5 if FINAL else 1.0)).astype(int)
                         pi_ = np.repeat(np.arange(n_), NLp); NLt = len(pi_)
                         side = rng.choice([-1.0, 1.0, 0.0], size=NLt, p=[0.4, 0.4, 0.2])    # 0 = top
                         lat_ = np.where(side == 0, rng.uniform(-0.22, 0.22, NLt), side * np.where(rng.random(NLt) < 0.4, rng.uniform(0.0, 0.17, NLt), rng.uniform(0.17, 0.30, NLt)))   # 40% inside the canopy
@@ -713,6 +735,55 @@ def apply(B, room, el, az):
                         sh = (0.65 + 0.6 * rng.random(len(C)))[:, None].repeat(3, 1) * (0.8 + 0.3 * (hgt[:, None] / 1.9))
                         Vl, Flf, cl_ = leaves(C, outp, rng.uniform(0.10, 0.16, len(C)), rng, sh)
                         Lf.add(Vl, Flf, cl_)
+                        # ---- alley: mown cover crop (real blades, clover and dandelion leaves) and bare tilled clods under the row
+                        pitch_ = p["pitch"]
+                        gr_n = 100 if FINAL else 36
+                        if rp.min() < (55 if FINAL else 40):
+                            sel_ = rp < (55 if FINAL else 40)
+                            ii = np.where(sel_)[0]
+                            NT = int(0.9 * (pitch_ - 0.8) * gr_n)
+                            ti = np.repeat(ii, NT); nt_ = len(ti)
+                            lat = rng.uniform(0.38, pitch_ - 0.38, nt_); al = rng.uniform(-0.45, 0.45, nt_)
+                            keep = ~((np.abs(np.abs(lat - pitch_ / 2) - 0.72) < 0.13) & (rng.random(nt_) < 0.6))   # flattened wheel tracks
+                            ti, lat, al = ti[keep], lat[keep], al[keep]; nt_ = len(ti)
+                            gu = pu[ti] + tx[ti] * al - ty[ti] * lat; gv_ = pv[ti] + ty[ti] * al + tx[ti] * lat
+                            g0 = to_room(B, gu, gv_, B.terrain_h(gu, gv_))
+                            NBL = 6
+                            bo = np.repeat(g0, NBL, 0) + rng.normal(0, 0.025, (nt_ * NBL, 3)) * np.array([1, 1, 0])
+                            hb = rng.uniform(0.04, 0.12, nt_ * NBL); hb *= np.where(rng.random(nt_ * NBL) < 0.1, 1.8, 1.0)   # a few taller stems
+                            phi = rng.uniform(0, 2 * np.pi, nt_ * NBL)
+                            dh = np.stack([np.cos(phi), np.sin(phi), 0 * phi], 1); wv = np.stack([-np.sin(phi), np.cos(phi), 0 * phi], 1) * 0.0035
+                            up_ = np.array([0, 0, 1.0])
+                            bend = hb[:, None] * 0.45 * dh
+                            Pb = [bo - wv, bo + wv, bo + up_ * hb[:, None] * 0.55 + bend * 0.35 - wv * 0.8, bo + up_ * hb[:, None] * 0.55 + bend * 0.35 + wv * 0.8, bo + up_ * hb[:, None] + bend]
+                            Vg = np.stack(Pb, 1).reshape(-1, 3)
+                            dryb = rng.random(nt_) < 0.18
+                            cg = np.where(dryb[:, None], np.array([0.21, 0.17, 0.05]), np.array([0.045, 0.10, 0.012])) * rng.uniform(0.7, 1.3, (nt_, 1))
+                            cg = np.repeat(cg, NBL, 0)
+                            colg = np.stack([cg * 0.45, cg * 0.45, cg * 0.95, cg * 0.95, cg * 1.3], 1).reshape(-1, 3)
+                            idg = np.arange(nt_ * NBL)[:, None] * 5
+                            Fg = np.concatenate([idg + np.array([0, 1, 3]), idg + np.array([0, 3, 2]), idg + np.array([2, 3, 4])])
+                            Gs.add(Vg, [Fg], colg)
+                            # clover leaflets and dandelion rosettes, lying on the lawn
+                            nw = nt_ // 6
+                            wi = rng.integers(0, nt_, nw)
+                            wc = to_room(B, gu[wi] + rng.normal(0, 0.1, nw), gv_[wi] + rng.normal(0, 0.1, nw), np.zeros(nw))
+                            wc[:, 2] = B.terrain_h(-(wc[:, 0] + B.RX / 2 + B.WALL_T), wc[:, 1]) + 0.012
+                            nlf = 5
+                            Cw = np.repeat(wc, nlf, 0); Nw = np.tile([0, 0, 1.0], (nw * nlf, 1)) + 0.45 * rng.standard_normal((nw * nlf, 3))
+                            dand = np.repeat(rng.random(nw) < 0.4, nlf)
+                            szw = np.where(dand, rng.uniform(0.05, 0.09, nw * nlf), rng.uniform(0.022, 0.034, nw * nlf))
+                            Vl, Flf, cl_ = leaves(Cw, Nw, szw, rng, (0.55 + 0.5 * rng.random((len(Cw), 1))).repeat(3, 1))
+                            Lf.add(Vl, Flf, cl_)
+                            # clods and stones on the bare strip
+                            nclod = int(0.5 * len(ii) * (18 if not FINAL else 40))
+                            ci = rng.choice(ii, nclod); cl2 = rng.uniform(-0.45, 0.45, nclod); cs = rng.choice([-1.0, 1.0], nclod) * rng.uniform(0.0, 0.36, nclod)
+                            cu = pu[ci] + tx[ci] * cl2 - ty[ci] * cs; cv = pv[ci] + ty[ci] * cl2 + tx[ci] * cs
+                            rad = rng.uniform(0.015, 0.05, nclod)
+                            cc_ = to_room(B, cu, cv, B.terrain_h(cu, cv)) + np.stack([0 * rad, 0 * rad, rad * 0.4], 1)
+                            Vc = (cc_[:, None] + OCT[None] * (rad[:, None, None] * np.array([1.0, rng.uniform(0.7, 1.3), 0.7]))).reshape(-1, 3)
+                            Fc = OCT_F[None] + (np.arange(nclod) * 12)[:, None, None]
+                            Cl.add(Vc, [Fc], (rng.uniform(0.7, 1.3, (nclod, 1)) * np.where(rng.random((nclod, 1)) < 0.12, 1.6, 1.0)).repeat(3, 1).repeat(12, 0))
                         # bunches hang below the leaf wall, 8-10 per vine; green with the first purple blush; berries when close
                         nb = n_ * 9
                         bi = rng.integers(0, n_, nb)
@@ -723,11 +794,11 @@ def apply(B, room, el, az):
                         BL = rng.uniform(0.12, 0.2, nb)
                         purple = rng.random(nb) < 0.12
                         bc = np.where(purple[:, None], np.array([0.06, 0.04, 0.05]), np.array([0.05, 0.10, 0.018])) * rng.uniform(0.8, 1.2, (nb, 1))
-                        nr_ = np.where(dist(np.stack([bu, bv], 1)) < (60 if FINAL else 30))[0]
+                        nr_ = np.where(dist(np.stack([bu, bv], 1)) < (40 if FINAL else 30))[0]
                         fr_ = np.setdiff1d(np.arange(nb), nr_)     # cones only where berries are too small to draw
                         if len(fr_):
                             V, F = prisms(top[fr_] - np.array([0, 0, 1.0]) * BL[fr_, None], np.array([0, 0, 1.0]) + rng.standard_normal((len(fr_), 3)) * 0.1, 0.006, BL[fr_], seg=6, taper=4.0)
-                            Gr.add(V, F, bc[fr_].repeat(12, 0))
+                            Gr.add(V, F, (bc[fr_] * 0.55).repeat(12, 0))
                         if len(nr_):
                             t_ = rng.random((len(nr_), BERRY)); an = rng.uniform(0, 2 * np.pi, t_.shape)
                             rc = (0.03 * (1 - t_) + 0.007)
@@ -767,4 +838,6 @@ def apply(B, room, el, az):
     Po.build(B, "VineRows_Posts", room, mats["wood"], smooth=False)
     Wi.build(B, "VineRows_Wire", room, mats["wire"])
     Ro.build(B, "VineRows_Roses", room, mats["rose"], smooth=False)
+    Gs.build(B, "VineRows_Grass", room, mats["grass"], smooth=False)
+    Cl.build(B, "VineRows_Clods", room, mats["clod"])
     Fl.build(B, "VineRows_RoseFlowers", room, mats["flower"], smooth=False)
