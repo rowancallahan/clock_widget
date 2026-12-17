@@ -21,10 +21,10 @@ Human reference: the camera eye is at 1.62 m (a standing adult). The horizontal 
 | Note sheets (US Letter) | 0.216 | — | 0.279 | 2 sheets, portrait, pinned at the top | Note_0 |
 | Low book shelf (under window) | 1.20 | 0.30 | 0.55 | books 0.20–0.28 tall, 0.02–0.05 thick [layout:default] | LowShelf |
 | Main window, LAYOUT=headon (opening) | 1.30 | 0.30 reveal | 1.40 | sill top 0.85, head 2.25; clock gap 0.20 [layout:headon] |  |
-| Library bookcase under window | 1.30 | 0.30 | 0.69 | 2 shelves, board pitch 0.33, boards/sides 0.03, books 0.15–0.28 tall, 0.02–0.05 thick [layout:headon,headon2] | BkUnder_* |
+| Library bookcase under window | 1.42 | 0.30 | 0.69 | 2 shelves, board pitch 0.33, boards/sides 0.03, books 0.15–0.28 tall, 0.02–0.05 thick [layout:headon,headon2] | BkUnder_* |
 | Library bookcase right of window | 0.75 | 0.30 | 2.01 | 6 shelves, board pitch 0.33, 0.20 right of the window opening, flush to the panelling [layout:headon] | BkTall_* |
-| Main window, LAYOUT=headon2 (opening) | 1.30 | 0.30 reveal | 1.40 | y -1.02..0.28 on the window wall, sill top 0.85, head 2.25; clock gap 0.20 [layout:headon2] |  |
-| South window, LAYOUT=headon2 | 0.85 | 0.30 reveal | 1.50 | left wall x -1.30..-0.45 (between clock and camera), sill 0.85, head 2.35 [layout:headon2] |  |
+| Main window, LAYOUT=headon2 (opening) | 1.42 | 0.30 reveal | 1.50 | y -1.04..0.38 on the window wall, sill top 0.75, head 2.25; clock gap 0.18 [layout:headon2] |  |
+| South window, LAYOUT=headon2 | 0.85 | 0.30 reveal | 1.60 | left wall x -0.42..0.43, only its window-wall jamb peeks in at the left frame edge (camera 1.62,-0.5,1.40 yaw 6 hfov 82), sill 0.75, head 2.35 [layout:headon2] |  |
 | Desk, LAYOUT=headon2 | 1.40 | 0.70 | 0.75 | on the window wall right of the window, y 0.43..1.83, board above [layout:headon2] | Desk_* |
 | Cork board + frame, LAYOUT=headon2 | 1.20 | 0.03 | 0.90 | window wall above the desk, centre 1.60 high, bottom 0.40 above the desk top, faces the camera [layout:headon2] | CorkBoard,BoardFrame_* |
 | Wooden desk chair, LAYOUT=headon2 | 0.44 | 0.42 | 0.95 (seat 0.45) | pulled out 0.2 from the desk, turned 15 deg [layout:headon2] |  |
