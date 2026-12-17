@@ -19,8 +19,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import fetch  # noqa: E402
 
-ROOM_ROT = 55.0            # deg: local -X wall normal -> azimuth 285 (west window: afternoon sun, sunset)
-WALL_AZ = 285.0   # main window facing; --facing overrides (ROOM_ROT = WALL_AZ - 230)
+ROOM_ROT = -15.0           # deg (CCW about Z): local -X wall normal -> azimuth 270 - ROOM_ROT = 285 (west window: afternoon sun, sunset)
+WALL_AZ = 285.0   # main window facing; --facing overrides (ROOM_ROT = 270 - WALL_AZ)
 LAYOUT = os.environ.get("LAYOUT", "")   # "headon": smaller window + library bookcases; "headon2": closer view, 3.4 x 3.8 room, 3.1 ceiling, board + desk + chair on the window wall, south window at the left edge
 HEADON2 = LAYOUT == "headon2"
 HEADON = LAYOUT in ("headon", "headon2")
@@ -38,12 +38,12 @@ else:        # 1.5 wide x 1.5 high, sill top 0.85
     WIN_Y0, WIN_Y1, SILL, WIN_TOP = -0.85, 0.65, 0.85, 2.35
 WIN2_TOP = 2.35            # south window head (unchanged by LAYOUT)
 SHELF_PITCH, SHELF_T, SHELF_D = 0.33, 0.03, 0.30   # library bookcase: board pitch, board thickness, depth
-WIN2_X0, WIN2_X1 = (-1.30, -0.45) if HEADON2 else (0.1, 1.6)   # second window on the left (south) wall, behind/left of the camera
+WIN2_X0, WIN2_X1 = (0.0, 0.85) if HEADON2 else (0.1, 1.6)   # second window on the left (south) wall, behind/left of the camera
 PAN = 0.03                 # panelling build-up from the wall surface (furniture stands off this surface)
 CAM_BASE_INSET = 0.43      # base standing spot: this far from both walls of the SE corner (m)
 CAM_FWD = 1.4              # wanted walk toward the clock from the base spot (about 2 steps); reduced if the framing needs it
 CAM_YAW0, CAM_PITCH0 = 26.0, 6.0   # deg: base look (yaw from -X towards +Y, pitch down)
-CAM_POSE_DEFAULT = (-0.379, -1.583, 1.55, 45.36, 1.82, 88.0)   # room x, y, eye z, yaw, pitch(down), hfov
+CAM_POSE_DEFAULT = (1.62, -0.5, 1.40, 6.0, 0.0, 76.0) if HEADON2 else (-0.379, -1.583, 1.55, 45.36, 1.82, 88.0)   # room x, y, eye z, yaw, pitch(down), hfov
 EYE_Z = 1.62               # standing adult eye height (DIMENSIONS.md)
 HFOV_MIN, HFOV_MAX, PITCH_MAX = 65.0, 80.0, 8.0   # horizontal field of view limits (deg), max look-down (deg)
 CLOCK_Y = -1.52 if HEADON2 else -1.45            # clock centre along the window wall (left of the window)
@@ -703,7 +703,7 @@ def library_case(name, y0, y1, nshelf, mat, rnd, x0):
             yy += w + 0.002
 
 
-NOTE_TODO = ["to do\n- call the vet\n- pay rent\n- buy stamps", "Thu\n- train tickets\n- email Marta\n- water plants", "shopping\n- bread\n- olive oil\n- tomatoes", "gym 6pm\n- laundry\n- fix shelf\n- call mum"]
+NOTE_TODO = ["call\nthe vet", "pay\nrent"]
 
 
 def add_note_text(m, i, col):
@@ -712,8 +712,8 @@ def add_note_text(m, i, col):
     import tempfile
     W_, H_ = 432, 558
     im = Image.new("RGB", (W_, H_), tuple(int(c * 255) for c in col)); d = ImageDraw.Draw(im)
-    f_ = ImageFont.truetype(os.path.join(HERE, "overlay", "Caveat.ttf"), 64)
-    d.multiline_text((34, 50), NOTE_TODO[i], font=f_, fill=(25, 25, 55), spacing=14)
+    f_ = ImageFont.truetype(os.path.join(HERE, "overlay", "Caveat.ttf"), 128)
+    d.multiline_text((38, 120), NOTE_TODO[i], font=f_, fill=(25, 25, 55), spacing=8)
     p_ = os.path.join(tempfile.gettempdir(), f"note_todo_{i}.png"); im.save(p_)
     nt = m.node_tree; t = nt.nodes.new("ShaderNodeTexImage"); t.image = bpy.data.images.load(p_); t.image.pack()
     nt.links.new(t.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
@@ -802,13 +802,18 @@ def build_furniture(room, mats):
     for _ in range(12):   # keep the rnd stream identical to the older 12-note layout (the shelf books depend on it)
         rnd.uniform(-0.03, 0.03); rnd.uniform(-0.03, 0.03)
     # 4 sheets of US Letter paper (0.216 x 0.279 m, portrait), pinned at the top, gently curled; UV "UV" 0..1, V up
-    note_pos = [(-0.43, 0.04, 0.0), (-0.145, -0.03, 1.5), (0.14, 0.05, -1.5), (0.425, -0.02, 1.0)]
-    note_col = [(0.80, 0.77, 0.66), (0.82, 0.72, 0.42), (0.58, 0.68, 0.74), (0.80, 0.60, 0.56)]   # warm white, legal yellow, pale blue, pale rose
-    pin_m = plain("PinHead", (0.75, 0.08, 0.06), 0.3)
+    note_pos = [(-0.22, 0.02, 0.0), (0.20, -0.01, 0.0)]
+    note_col = [(0.80, 0.77, 0.66), (0.82, 0.72, 0.42), (0.58, 0.68, 0.74), (0.80, 0.60, 0.56)]   # warm white, legal yellow
+    PIN_COLS = [(0.75, 0.08, 0.06), (0.10, 0.25, 0.65), (0.90, 0.75, 0.10), (0.12, 0.50, 0.20), (0.92, 0.92, 0.88), (0.85, 0.35, 0.60), (0.95, 0.45, 0.10), (0.08, 0.08, 0.08)]
+    pin_ms = [plain(f"PinHead{n_}", c_, 0.3) for n_, c_ in enumerate(PIN_COLS)]
+    def pin_at(nm_, x_, z_, surf_y, ci_):
+        """Push pin on a surface at y = surf_y (faces -y): 9.5 mm round head sitting on it, short steel shaft into the cork."""
+        cyl(nm_, (x_, surf_y - 0.002, z_), 0.00475, 0.004, pin_ms[ci_], room, rot=(math.radians(90), 0, 0), seg=16)
+        cyl(nm_ + "_shaft", (x_, surf_y + 0.002, z_), 0.0008, 0.004, brass_mat(), room, rot=(math.radians(90), 0, 0), seg=6)
     nface = by - 0.01 - 0.0015
     for i in range(12):
         rr = rnd.uniform(-8, 8)
-        if i >= 4:
+        if i >= 2:
             continue
         dxx, dz, rd = note_pos[i]
         sw_, sh_n = 0.216, 0.279
@@ -833,9 +838,17 @@ def build_furniture(room, mats):
         nm_i = note_mat(i, note_col[i])
         add_note_text(nm_i, i, note_col[i])
         o.data.materials.append(nm_i)   # NoteInk_i: swap Base Color for a text texture (UV "UV", 0..1)
-        px_ = bx + dxx + math.sin(math.radians(rd)) * 0.12
-        cyl(f"Pin_{i}", (px_, nface - 0.004, bz + dz + 0.12), 0.0065, 0.004, pin_m, room, rot=(math.radians(90), 0, 0), seg=12)
-        cyl(f"PinShaft_{i}", (px_, nface - 0.0015, bz + dz + 0.12), 0.0012, 0.004, brass_mat(), room, rot=(math.radians(90), 0, 0), seg=6)
+        for sgn_ in ((-1, 1) if i == 0 else (1,)):   # note 0: both top corners; note 1: top-right corner (its left corner is a free-hanging curl)
+            pin_at(f"Pin_{i}_{sgn_}", bx + dxx + sgn_ * 0.088, bz + dz + 0.125, nface, i)
+    # assortment of push pins stuck in the cork (own RNG), plus empty pin holes; heads 9.5 mm, back face on the cork surface
+    rp = random.Random(11)
+    cork_y = by - 0.01
+    free = [(-0.47, 0.30, 0), (-0.40, -0.31, 4), (-0.10, 0.33, 1), (0.02, -0.28, 2), (0.44, 0.31, 3), (0.47, -0.05, 5), (0.05, 0.12, 6), (-0.47, -0.02, 7)]
+    for k_, (px_, pz_, ci_) in enumerate(free):
+        pin_at(f"Pin_cork{k_}", bx + px_, bz + pz_, cork_y, ci_)
+    hole_m = plain("PinHole", (0.05, 0.035, 0.02), 0.9)
+    for k_, (px_, pz_) in enumerate(((-0.30, 0.34), (0.30, -0.33), (0.39, 0.12))):
+        cyl(f"PinHole_{k_}", (bx + px_, cork_y - 0.0003, bz + pz_), 0.0011, 0.0007, hole_m, room, rot=(math.radians(90), 0, 0), seg=8)
     if HEADON2:   # desk, props, board and notes were laid out on the north wall; swing them onto the window wall, right of the window
         ycd = 1.13
         M = Matrix.Translation(Vector((wall_w + wall_n, ycd - dcx, 0))) @ Matrix.Rotation(math.radians(90), 4, "Z")
@@ -958,7 +971,7 @@ def assert_dimensions(room):
         ("Desk lamp", "DeskLamp*", (0.18,), 0.50), ("Pen", "Pen", (0.008,), 0.14), ("Notebook A5", "Notebook_*", (0.21, 0.148), 0.015),
         ("Paper Letter", "Paper_0", (0.279, 0.216), None), ("Vase", "Vase_*", (0.10,), 0.25),
         ("Cork board + frame", "CorkBoard,BoardFrame_*", (1.20, 0.03), 0.90), ("Note sheet 0", "Note_0", (0.279, 0.216), None),
-        ("Note sheet 1", "Note_1", (0.279, 0.216), None), ("Note sheet 2", "Note_2", (0.279, 0.216), None), ("Note sheet 3", "Note_3", (0.279, 0.216), None),
+        ("Note sheet 1", "Note_1", (0.279, 0.216), None),
         *((("Bookcase under window", "BkUnder_*", (1.30, 0.30), 2 * SHELF_PITCH + SHELF_T),
            *(() if HEADON2 else (("Bookcase tall", "BkTall_*", (0.75, 0.30), 6 * SHELF_PITCH + SHELF_T),))) if HEADON else (("Low shelf", "LowShelf", (1.20, 0.30), 0.55),)),
         ("Rug", "Rug", (RUG_D, RUG_W), 0.01)]
@@ -1726,7 +1739,7 @@ def camera_targets():
         return np.array([(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)])
     clock = bx(-hx + PAN + 0.015, -hx + PAN + 0.015 + 0.28, CLOCK_Y - 0.30, CLOCK_Y + 0.30, 0.0, 2.10)
     dcx = -hx + PAN + 0.02 + 0.70        # desk and board centre along x
-    board = bx(dcx - 0.55, dcx + 0.55, hy - PAN - 0.03, hy - PAN, 1.60 - 0.22, 1.60 + 0.22)   # the 4 note sheets (the frame may crop)
+    board = bx(dcx - 0.55, dcx + 0.55, hy - PAN - 0.03, hy - PAN, 1.60 - 0.22, 1.60 + 0.22)   # the 2 note sheets (the frame may crop)
     win = bx(-hx - 0.1, -hx, WIN_Y0, WIN_Y1, SILL, WIN_TOP)
     w2 = np.array([(x, -hy, z) for x in np.linspace(WIN2_X0 - 0.1, WIN2_X1 + 0.1, 17) for z in np.linspace(SILL - 0.1, WIN2_TOP + 0.1, 9)])
     sill = np.array([(x, y, SILL - 0.03) for x in np.linspace(WIN2_X0 - 0.2, WIN2_X1 + 0.2, 17) for y in (-hy + 0.01, -hy + 0.23)])   # sill board
@@ -1743,7 +1756,7 @@ def _cam_basis(yaw, pit):
 def solve_camera(aspect=ASPECT):
     """Camera function of the room constants: start at the SE-corner standing spot, walk CAM_FWD along the view direction toward the
     clock (shortened in 5 cm steps until it fits), keep the look as close to CAM_YAW0/CAM_PITCH0 as possible, hfov as large as allowed.
-    Requires the clock, the 4 note sheets on the cork board and the main window fully in frame (4 % margin) and the south window out of frame."""
+    Requires the clock, the 2 note sheets on the cork board and the main window fully in frame (4 % margin) and the south window out of frame."""
     hx, hy = RX / 2, RY / 2
     clock, board, win, w2 = camera_targets()
     def proj(P, v):
@@ -2010,7 +2023,7 @@ def main():
     global WALL_AZ, ROOM_ROT
     if a.facing is not None:
         WALL_AZ = a.facing
-    ROOM_ROT = WALL_AZ - 230.0
+    ROOM_ROT = 270.0 - WALL_AZ
     t0 = _time.time()
     A['clock'] = fetch.prepare_clock(a.quality)   # opens/saves blends, so before the scene is built
     bpy.ops.wm.read_factory_settings(use_empty=True)
