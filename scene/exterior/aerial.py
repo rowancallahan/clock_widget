@@ -168,7 +168,7 @@ def exterior_materials(B, room):
     dg = bpy.context.evaluated_depsgraph_get()
     for ins in dg.object_instances:
         ob = ins.object
-        if ob.type not in ("MESH", "CURVE") or ob.original.hide_render or ob.name.startswith("SkyHaze"):
+        if ob.type not in ("MESH", "CURVE") or ob.original.hide_render or ob.name.startswith("SkyHaze") or ob.name.startswith("Alps_"):   # alps.py owns its haze
             continue
         if ob.name not in cache:
             mats = {s.material.original for s in ob.material_slots if s.material} | {m.original for m in getattr(ob.data, "materials", []) if m}
@@ -219,9 +219,13 @@ def apply(B, room, el, az):
         gn = nt.nodes.new("ShaderNodeGroup"); gn.node_tree = g; gn.name = "Aerial"
         nt.links.new(sock.links[0].from_socket, gn.inputs["Surface"]); nt.links.new(gn.outputs[0], sock)
     assert len(mats) > 3, len(mats)
-    d_a, z_a = alps_snow(el)
-    t_a = trans(math.hypot(d_a, z_a), z_a - ZC, ZC)
-    assert t_a >= 0.35, f"Alps peak line of sight T={t_a:.2f}"
+    if "Alps_Range" in bpy.data.objects:   # sky.py placeholder range (no alps module)
+        d_a, z_a = alps_snow(el)
+        t_a = trans(math.hypot(d_a, z_a), z_a - ZC, ZC)
+        assert t_a >= 0.35, f"Alps peak line of sight T={t_a:.2f}"
+    else:
+        assert any(o.name.startswith("Alps_") for o in bpy.data.objects), "no Alps at all"
+        d_a, z_a, t_a = MONVISO[0], MONVISO[1] - Z_ASL0, float("nan")
     print(f"aerial: {len(mats)} exterior materials, {nh} hazify mixes stripped; H={H:.0f} m, V(floor)=12 km, gain={GAIN}; "
           + ", ".join(f"T_{k}={v:.2f}" for k, v in _T.items()) + f"; Alps peak {d_a / 1000:.0f} km, {z_a + Z_ASL0:.0f} m asl: T={t_a:.2f}", flush=True)
     sky0, atm0 = B.build_sky, B.build_atmos
