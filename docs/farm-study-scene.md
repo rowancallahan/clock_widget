@@ -104,3 +104,20 @@ The 2D painted overlay was rejected: it looked painted on. The live parts are re
 - A new event colouring is a new albedo: the dial texture with tinted sectors. The result is `beauty + light × (new_albedo − old_albedo)`, the standard albedo-swap / relight trick. It is exact for the flat, matte dial paint and instant for every keyframe.
 
 **To-do notes:** the same albedo swap on the notes (flat matte paper). A real region re-render stays available as a check.
+
+## Live vs pre-rendered vs re-render (laptop-friendly plan)
+
+| Part | How | Cost on the Mac | Toggle |
+|---|---|---|---|
+| Room, view, daylight | 102 keyframes (every 10 min), cross-faded | 2-image blend, about 1 fps is enough | no |
+| Evening light change | the same cross-fade, plus an optional live warmth/exposure grade | negligible | no |
+| Pendulum swing | 16 pre-rendered frames per lighting keyframe, played as a sine | small region at 30 fps | yes |
+| Hands (h/m/s) | pre-rendered sprites with shadows, per 30-min lighting keyframe | 1 small redraw per second | seconds hand yes |
+| Calendar slices on dial | albedo swap: stored dial light × new colours, computed once per change | ms, once | no |
+| To-do notes | same albedo swap on the notes | ms, once | no |
+| Dust in sunbeams | Metal particles masked by a pre-rendered per-keyframe "sunbeam mask" | GPU, low | yes (off on battery) |
+| Lens dust / shimmer | Metal overlay | GPU, very low | yes |
+| New furniture, camera, note layout | real re-render on a GPU box | offline | n/a |
+
+Data in: the existing iCal link, plus a local JSON (`~/Clock/today.json`: events and to-dos) or a URL the app polls.
+Battery: on battery or when hidden, the pendulum and dust pause and the seconds hand stops. macOS reports both (power source and window occlusion).
