@@ -2081,7 +2081,7 @@ def main():
         for nm_ in [n for n in a.ext.split(",") if n]:
             sys.path.insert(0, os.path.join(HERE, "exterior")); __import__(nm_).apply(sys.modules[__name__], room, el, az)
             print("ext", nm_, flush=True)
-    if "clouds" in parts:
+    if "clouds" in parts and os.environ.get("CLOUDS_3D", "0") == "1":  # mesh clouds off: haze + shader sky only
         build_clouds(a.clouds)
     build_sky(el, az)
     cam = build_camera(room)
