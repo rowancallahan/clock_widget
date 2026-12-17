@@ -24,7 +24,7 @@ import alps_geo as G  # noqa: E402
 ZOOM = float(os.environ.get("ALPS_ZOOM", 2.5))   # telephoto: angular magnification of the range about Monviso's azimuth, base kept on the foreground skyline
 PIVOT_AZ = 272.75
 SCALE = 1.0 / 40.0                      # micro-Alps size; farthest vertex (150 km) 3.75 km away, inside the sun disc / cloud radius (5 km)
-AIR = dict(sigma_per_km=0.026, scale=float(os.environ.get("ALPS_AIR_SCALE", 1.0)), cap=0.96, gain=1.0)
+AIR = dict(sigma_per_km=0.026, scale=float(os.environ.get("ALPS_AIR_SCALE", 1.0)), cap=0.90, gain=1.0, shade=float(os.environ.get("ALPS_SHADE", 2.5)))
 SNOW_LINE_M = 3300.0                    # mid-July snow line on neutral aspect; -300 m on north faces, -250 m in gullies (July: patches and couloirs only)
 
 
@@ -164,7 +164,11 @@ def make_material(B, el):
     wem = N("ShaderNodeEmission"); wem.inputs["Strength"].default_value = 0.0
     wc = mulc(base, mix(0.0, warm, warm))
     L(wc, wem.inputs["Color"]); L(math_("MULTIPLY", lit, 0.12 + 0.35 * k), wem.inputs["Strength"])
-    ad = N("ShaderNodeAddShader"); L(bsdf.outputs[0], ad.inputs[0]); L(wem.outputs[0], ad.inputs[1])
+    # shadow-side radiance of the back-lit range, set by hand (the sky's ambient light is orange at sunset and would tint it warm):
+    # albedo x a fixed blue-violet shade, in the same units as the airlight (camera rays see the sky x 0.18)
+    sh = N("ShaderNodeEmission"); sh.inputs["Strength"].default_value = 0.18 * AIR["gain"] * AIR["shade"]
+    L(mulc(base, mix(0.0, (0.42 + 0.30 * k, 0.48 + 0.34 * k, 0.85 + 0.15 * k, 1), (0.42 + 0.30 * k, 0.48 + 0.34 * k, 0.85 + 0.15 * k, 1))), sh.inputs["Color"])
+    ad = N("ShaderNodeAddShader"); L(sh.outputs[0], ad.inputs[0]); L(wem.outputs[0], ad.inputs[1])
     # aerial perspective on the real slant range
     av = N("ShaderNodeValue"); av.label = av.name = "alps_air_scale"; av.outputs[0].default_value = AIR["scale"]
     tau = math_("MULTIPLY", math_("MULTIPLY", dst.outputs["Fac"], AIR["sigma_per_km"]), av.outputs[0])
@@ -187,7 +191,11 @@ def make_material(B, el):
     hz = tuple(B.haze_color(el)) + (1.0,)   # scene haze colour (pale blue by day, warm at sunset): half of the airlight
     sky_c = mix(0.5, sk.outputs["Color"], hz)
     kk = min(1.0, max(0.0, el / 25.0))
-    cool = mulc(sky_c, mix(0.0, (0.66 + 0.34 * kk, 0.72 + 0.28 * kk, 0.95 + 0.05 * kk, 1), (0.66 + 0.34 * kk, 0.72 + 0.28 * kk, 0.95 + 0.05 * kk, 1)))   # back-lit range: blue-violet, darker than the sky behind
+    bw = N("ShaderNodeRGBToBW"); L(sky_c, bw.inputs[0])
+    tint = (0.60 + 0.40 * kk, 0.64 + 0.36 * kk, 0.95 + 0.05 * kk, 1)                 # blue-violet at sunset, neutral by day
+    vio = mix(0.0, tint, tint)
+    gray = N("ShaderNodeCombineColor"); [L(math_("MULTIPLY", bw.outputs[0], 0.78), gray.inputs[i]) for i in range(3)]
+    cool = mix(0.30 * (1 - kk), mulc(gray.outputs[0], vio), sky_c)       # luminance of the airlight in a cool hue, a little warm glow left
     L(mix(math_("SUBTRACT", 1.0, rng(attr("Base").outputs["Fac"], 0.0, 0.3)), cool, sky_c), em.inputs["Color"])   # base band: plain sky, so it dissolves into the horizon
     ms = N("ShaderNodeMixShader")
     L(f, ms.inputs[0]); L(ad.outputs[0], ms.inputs[1]); L(em.outputs[0], ms.inputs[2])
