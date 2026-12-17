@@ -23,7 +23,17 @@ ROOM_ROT = 55.0            # deg: local -X wall normal -> azimuth 285 (west wind
 WALL_AZ = 285.0   # main window facing; --facing overrides (ROOM_ROT = WALL_AZ - 230)
 RX, RY, H = 3.6, 4.2, 2.7  # room (DIMENSIONS.md): depth (x), width along the window wall (y), ceiling height
 WALL_T = 0.3
-WIN_Y0, WIN_Y1, SILL, WIN_TOP = -0.85, 0.65, 0.85, 2.35   # main window along local y: 1.5 wide x 1.5 high, sill top 0.85
+ASPECT = 2880 / 1864       # 15-inch MacBook Air screen (2880 x 1864): render aspect for drafts and finals
+def _res_h(w):            # render height for width w at ASPECT
+    return int(round(w / ASPECT))
+LAYOUT = os.environ.get("LAYOUT", "")   # "headon": smaller window + library bookcases (view straight at the window wall)
+HEADON = LAYOUT == "headon"
+if HEADON:   # main window along local y: 1.30 wide x 1.40 high, sill top 0.85 (head 2.25)
+    WIN_Y0, WIN_Y1, SILL, WIN_TOP = -0.95, 0.35, 0.85, 2.25
+else:        # 1.5 wide x 1.5 high, sill top 0.85
+    WIN_Y0, WIN_Y1, SILL, WIN_TOP = -0.85, 0.65, 0.85, 2.35
+WIN2_TOP = 2.35            # south window head (unchanged by LAYOUT)
+SHELF_PITCH, SHELF_T, SHELF_D = 0.33, 0.03, 0.30   # library bookcase: board pitch, board thickness, depth
 WIN2_X0, WIN2_X1 = 0.1, 1.6   # second window on the left (south) wall, behind/left of the camera
 PAN = 0.03                 # panelling build-up from the wall surface (furniture stands off this surface)
 CAM_BASE_INSET = 0.43      # base standing spot: this far from both walls of the SE corner (m)
@@ -36,6 +46,7 @@ CLOCK_Y = -1.45            # clock centre along the window wall (left of the win
 DOX, DOY = -(RX / 2 - 1.8), RY / 2 - 2.1   # shift of the desk-top props authored for the old 3.6 x 4.2 room
 RUG_W, RUG_D = 2.0, 3.0    # rug footprint (x, y), DIMENSIONS.md
 A = {}  # args
+room_ref = [None]
 
 
 # ----------------------------------------------------------------------------- helpers
@@ -497,7 +508,7 @@ def build_room(room, mats):
         box(f"Shell_W{i}", (xw, (t0 + t1) / 2, (z0 + z1) / 2), (WALL_T, t1 - t0, z1 - z0), mats["plaster"], room)
     box("Shell_E", (hx + WALL_T / 2, 0, H / 2), (WALL_T, RY, H), mats["plaster"], room)
     box("Shell_N", (0, hy + WALL_T / 2, H / 2), (RX + 2 * WALL_T, WALL_T, H), mats["plaster"], room)
-    win2 = (WIN2_X0, WIN2_X1, SILL, WIN_TOP)
+    win2 = (WIN2_X0, WIN2_X1, SILL, WIN2_TOP)
     for i, (t0, t1, z0, z1) in enumerate(cut(-hx - WALL_T, hx + WALL_T, 0, H, win2)):
         box(f"Shell_S{i}", ((t0 + t1) / 2, -hy - WALL_T / 2, (z0 + z1) / 2), (t1 - t0, WALL_T, z1 - z0), mats["plaster"], room)
     walls = {"W": Wall("x", -hx, +1, hy), "E": Wall("x", hx, -1, hy), "S": Wall("y", -hy, +1, hx), "N": Wall("y", hy, -1, hx)}
@@ -560,14 +571,14 @@ def build_room(room, mats):
     cx2, wl2 = (WIN2_X0 + WIN2_X1) / 2, WIN2_X1 - WIN2_X0
     yw = -hy - 0.04
     box("Win2_Sill", (cx2, -hy + 0.01, SILL - 0.015), (1.6, 0.22, 0.03), wm, room)
-    box("Win2_Top", (cx2, yw, WIN_TOP - f / 2), (wl2, 0.1, f), wm, room)
-    box("Win2_L", (WIN2_X0 + f / 2, yw, zc), (f, 0.1, WIN_TOP - SILL), wm, room)
-    box("Win2_R", (WIN2_X1 - f / 2, yw, zc), (f, 0.1, WIN_TOP - SILL), wm, room)
+    box("Win2_Top", (cx2, yw, WIN2_TOP - f / 2), (wl2, 0.1, f), wm, room)
+    box("Win2_L", (WIN2_X0 + f / 2, yw, zc), (f, 0.1, WIN2_TOP - SILL), wm, room)
+    box("Win2_R", (WIN2_X1 - f / 2, yw, zc), (f, 0.1, WIN2_TOP - SILL), wm, room)
     for i, xx in enumerate((WIN2_X0 + wl2 / 3, WIN2_X0 + 2 * wl2 / 3)):
-        box(f"Win2_MullV{i}", (xx, yw, zc), (0.05, 0.06, WIN_TOP - SILL), wm, room)
+        box(f"Win2_MullV{i}", (xx, yw, zc), (0.05, 0.06, WIN2_TOP - SILL), wm, room)
     box("Win2_MullH", (cx2, yw, zc + 0.1), (wl2, 0.06, 0.05), wm, room)
     if A["quality"] == "final":
-        gl2 = box("Win2_Glass", (cx2, -hy - 0.09, zc), (wl2, 0.01, WIN_TOP - SILL), glass_mat("Win2_Glass", "X"), room)
+        gl2 = box("Win2_Glass", (cx2, -hy - 0.09, zc), (wl2, 0.01, WIN2_TOP - SILL), glass_mat("Win2_Glass", "X"), room)
         gl2.visible_shadow = gl2.visible_diffuse = gl2.visible_transmission = False
 
 
@@ -657,9 +668,36 @@ def desk_props(room, zt):
     box("Notebook_band", (0.045, 0, 0.0075), (0.012, 0.21, 0.015), plain("NotebookBand", (0.02, 0.02, 0.02), 0.5), nb)
 
 
+def library_case(name, y0, y1, nshelf, mat, rnd, x0):
+    """Built-in library bookcase on the window wall, back at x0, spanning y0..y1: sides and boards 0.03, depth 0.30, board pitch 0.33
+    (clear height 0.30), nshelf+1 boards (floor board .. top board), books 0.15-0.28 tall, 0.02-0.05 thick, 0.17-0.24 deep."""
+    W, D, T = y1 - y0, SHELF_D, SHELF_T
+    top = nshelf * SHELF_PITCH + T
+    box(f"{name}_back", (x0 + 0.005, (y0 + y1) / 2, top / 2), (0.01, W, top), mat, room_ref[0])
+    for sy in (y0 + T / 2, y1 - T / 2):
+        box(f"{name}_side", (x0 + D / 2, sy, top / 2), (D, T, top), mat, room_ref[0])
+    cols = [(0.3, 0.05, 0.04), (0.06, 0.15, 0.08), (0.06, 0.08, 0.2), (0.35, 0.22, 0.08), (0.45, 0.38, 0.25), (0.22, 0.1, 0.12), (0.12, 0.12, 0.14)]
+    for k in range(nshelf + 1):
+        zb = k * SHELF_PITCH
+        box(f"{name}_board", (x0 + D / 2, (y0 + y1) / 2, zb + T / 2), (D, W - 2 * T, T), mat, room_ref[0])
+        if k == nshelf:
+            break
+        yy = y0 + T + 0.01
+        yend = y1 - T - 0.01 - (rnd.uniform(0.0, 0.18) if k % 2 else 0.0)   # some shelves end with a gap
+        while True:
+            w, hb, dep = rnd.uniform(0.02, 0.05), rnd.uniform(0.15, 0.28), rnd.uniform(0.17, 0.24)
+            if yy + w > yend:
+                break
+            bk = box(f"{name}_book{k}_{int(yy * 1000)}", (x0 + 0.012 + dep / 2, yy + w / 2, zb + T + hb / 2), (dep, w, hb),
+                     book_mat(rnd.choice(cols), rnd.random() < 0.6), room_ref[0])
+            bev(bk, 0.003, 1)
+            yy += w + 0.002
+
+
 def build_furniture(room, mats):
     rnd = random.Random(7)
     r2 = random.Random(41)
+    room_ref[0] = room
     hx, hy = RX / 2, RY / 2
     q = A["quality"]
     wall_w, wall_n = -hx + PAN, hy - PAN     # panelled wall surfaces (west = window wall, north = desk wall)
@@ -751,21 +789,28 @@ def build_furniture(room, mats):
     enc = append_objs(fetch.fetch_model("book_encyclopedia_set_01", q), lambda n: "book" in n)
     for o in enc + bs_t:
         o.hide_render = o.hide_viewport = True
-    # low shelf under the window: 1.20 x 0.30 x 0.55, books 0.20-0.27 tall and 0.02-0.05 thick standing on it
-    cyw = (WIN_Y0 + WIN_Y1) / 2
-    sx = wall_w + 0.015 + 0.15
-    box("LowShelf", (sx, cyw, 0.275), (0.30, 1.20, 0.55), mats["desk"], room)
-    bcol = [(0.3, 0.05, 0.04), (0.06, 0.15, 0.08), (0.06, 0.08, 0.2), (0.35, 0.22, 0.08), (0.45, 0.38, 0.25)]
-    yy = cyw - 0.6 + 0.03
-    while True:
-        w, hb = rnd.uniform(0.02, 0.05), rnd.uniform(0.20, 0.27)
-        if yy + w > cyw + 0.6 - 0.03:
-            break
-        bc_ = rnd.choice(bcol)
-        bk = box("SmallBook", (sx + 0.02, yy + w / 2, 0.55 + hb / 2), (0.18, w, hb), book_mat(bc_, r2.random() < 0.6), room)
-        bev(bk, 0.003, 1)
-        bk.name = f"SmallBook_{len(_MC)}_{int(yy * 1000)}"
-        yy += w + 0.004
+    if HEADON:
+        # library bookcases flush to the panelling (x0 = panelling face): under the window (0.69 high) and a full-height case right of it
+        xc = wall_w + PAN
+        rb = random.Random(5)
+        library_case("BkUnder", WIN_Y0, WIN_Y1, 2, mats["desk"], rb, xc)
+        library_case("BkTall", WIN_Y1 + 0.20, WIN_Y1 + 0.95, 6, mats["desk"], rb, xc)
+    else:
+        # low shelf under the window: 1.20 x 0.30 x 0.55, books 0.20-0.27 tall and 0.02-0.05 thick standing on it
+        cyw = (WIN_Y0 + WIN_Y1) / 2
+        sx = wall_w + 0.015 + 0.15
+        box("LowShelf", (sx, cyw, 0.275), (0.30, 1.20, 0.55), mats["desk"], room)
+        bcol = [(0.3, 0.05, 0.04), (0.06, 0.15, 0.08), (0.06, 0.08, 0.2), (0.35, 0.22, 0.08), (0.45, 0.38, 0.25)]
+        yy = cyw - 0.6 + 0.03
+        while True:
+            w, hb = rnd.uniform(0.02, 0.05), rnd.uniform(0.20, 0.27)
+            if yy + w > cyw + 0.6 - 0.03:
+                break
+            bc_ = rnd.choice(bcol)
+            bk = box("SmallBook", (sx + 0.02, yy + w / 2, 0.55 + hb / 2), (0.18, w, hb), book_mat(bc_, r2.random() < 0.6), room)
+            bev(bk, 0.003, 1)
+            bk.name = f"SmallBook_{len(_MC)}_{int(yy * 1000)}"
+            yy += w + 0.004
     # --- grandfather clock against the west wall, left of the window, facing +X, back 0.015 from the panelled wall.
     # Asset 0.626 x 0.426 x 2.19 -> uniform in the dial plane (H 2.10, no dial distortion), depth squeezed to 0.28.
     clk = A['clock']
@@ -837,7 +882,9 @@ def assert_dimensions(room):
         ("Paper Letter", "Paper_0", (0.279, 0.216), None), ("Vase", "Vase_*", (0.10,), 0.25),
         ("Cork board + frame", "CorkBoard,BoardFrame_*", (1.20, 0.03), 0.90), ("Note sheet 0", "Note_0", (0.279, 0.216), None),
         ("Note sheet 1", "Note_1", (0.279, 0.216), None), ("Note sheet 2", "Note_2", (0.279, 0.216), None), ("Note sheet 3", "Note_3", (0.279, 0.216), None),
-        ("Low shelf", "LowShelf", (1.20, 0.30), 0.55), ("Rug", "Rug", (RUG_D, RUG_W), 0.01)]
+        *((("Bookcase under window", "BkUnder_*", (1.30, 0.30), 2 * SHELF_PITCH + SHELF_T),
+           ("Bookcase tall", "BkTall_*", (0.75, 0.30), 6 * SHELF_PITCH + SHELF_T)) if HEADON else (("Low shelf", "LowShelf", (1.20, 0.30), 0.55),)),
+        ("Rug", "Rug", (RUG_D, RUG_W), 0.01)]
     for label, pats, foot, hh_ in SPEC:
         lo, hi = group(pats); d = hi - lo
         if hh_ is None:
@@ -847,8 +894,8 @@ def assert_dimensions(room):
             assert close(d.z, hh_), f"{label}: height {d.z:.3f} != {hh_}"
         print(f"DIM {label:20s} {[round(v, 3) for v in got]} h {d.z:.3f}")
         assert all(close(a, b) for a, b in zip(got, want)), f"{label}: footprint {got} != {want}"
-    GROUPS = {"Clock": "Clock_*", "Desk": "Desk_*", "Lamp": "DeskLamp*", "Board": "CorkBoard,BoardFrame_*", "Shelf": "LowShelf",
-              "SmallBooks": "SmallBook_*", "DeskBooks": "DeskBook_*", "Plant": "DeskPlant_*", "Vase": "Vase_*", "PenCup": "PenCup,Pen",
+    GROUPS = {"Clock": "Clock_*", "Desk": "Desk_*", "Lamp": "DeskLamp*", "Board": "CorkBoard,BoardFrame_*", **({"CaseUnder": "BkUnder_*", "CaseTall": "BkTall_*"} if HEADON else {"Shelf": "LowShelf", "SmallBooks": "SmallBook_*"}),
+              "DeskBooks": "DeskBook_*", "Plant": "DeskPlant_*", "Vase": "Vase_*", "PenCup": "PenCup,Pen",
               "Ink": "Inkwell", "Notebook": "Notebook_*", "Papers": "Paper_*", "Pencils": "Pencil_*", "PenBlack": "PenBlack_*"}
     box_ = {k: group(v) for k, v in GROUPS.items()}
     for k_, (l_, h_) in box_.items():
@@ -1293,10 +1340,10 @@ def build_sky(el, az):
     pl.cycles.is_portal = True
     po = new_obj("WindowPortal", pl, bpy.data.objects.get("Room"), (-RX / 2 - 0.12, (WIN_Y0 + WIN_Y1) / 2, (SILL + WIN_TOP) / 2), (0, -math.pi / 2, 0))
     p2 = bpy.data.lights.new("WindowPortal2", "AREA")
-    p2.shape, p2.size, p2.size_y = "RECTANGLE", WIN2_X1 - WIN2_X0, WIN_TOP - SILL
+    p2.shape, p2.size, p2.size_y = "RECTANGLE", WIN2_X1 - WIN2_X0, WIN2_TOP - SILL
     p2.energy = 0.0
     p2.cycles.is_portal = True
-    new_obj("WindowPortal2", p2, bpy.data.objects.get("Room"), ((WIN2_X0 + WIN2_X1) / 2, -RY / 2 - 0.12, (SILL + WIN_TOP) / 2), (math.pi / 2, 0, 0))
+    new_obj("WindowPortal2", p2, bpy.data.objects.get("Room"), ((WIN2_X0 + WIN2_X1) / 2, -RY / 2 - 0.12, (SILL + WIN2_TOP) / 2), (math.pi / 2, 0, 0))
     if el > -1:   # visible solar disc for camera rays only (the Sun lamp itself is not drawn); hides behind the hills
         bpy.ops.mesh.primitive_uv_sphere_add(radius=5000 * math.radians(0.53) / 2 * 1.6, location=tuple(sun_vec(el, az) * 5000), segments=16, ring_count=8)
         dsc = bpy.context.active_object; dsc.name = "SunDisc"
@@ -1432,7 +1479,7 @@ def camera_targets():
     dcx = -hx + PAN + 0.02 + 0.70        # desk and board centre along x
     board = bx(dcx - 0.55, dcx + 0.55, hy - PAN - 0.03, hy - PAN, 1.60 - 0.22, 1.60 + 0.22)   # the 4 note sheets (the frame may crop)
     win = bx(-hx - 0.1, -hx, WIN_Y0, WIN_Y1, SILL, WIN_TOP)
-    w2 = np.array([(x, -hy, z) for x in np.linspace(WIN2_X0 - 0.1, WIN2_X1 + 0.1, 17) for z in np.linspace(SILL - 0.1, WIN_TOP + 0.1, 9)])
+    w2 = np.array([(x, -hy, z) for x in np.linspace(WIN2_X0 - 0.1, WIN2_X1 + 0.1, 17) for z in np.linspace(SILL - 0.1, WIN2_TOP + 0.1, 9)])
     sill = np.array([(x, y, SILL - 0.03) for x in np.linspace(WIN2_X0 - 0.2, WIN2_X1 + 0.2, 17) for y in (-hy + 0.01, -hy + 0.23)])   # sill board
     return clock, board, win, np.vstack([w2, sill])
 
@@ -1444,7 +1491,7 @@ def _cam_basis(yaw, pit):
     return f, r, np.cross(r, f)
 
 
-def solve_camera(aspect=1.6):
+def solve_camera(aspect=ASPECT):
     """Camera function of the room constants: start at the SE-corner standing spot, walk CAM_FWD along the view direction toward the
     clock (shortened in 5 cm steps until it fits), keep the look as close to CAM_YAW0/CAM_PITCH0 as possible, hfov as large as allowed.
     Requires the clock, the 4 note sheets on the cork board and the main window fully in frame (4 % margin) and the south window out of frame."""
@@ -1764,7 +1811,7 @@ def main():
     cy.use_denoising = True
     cy.max_bounces = 4 if q == "draft" else 12
     cy.use_adaptive_sampling = True
-    sc.render.resolution_x, sc.render.resolution_y = (int(os.environ.get("RES_W", 960)), int(os.environ.get("RES_H", 600))) if q == "draft" else (3840, 2400)
+    sc.render.resolution_x, sc.render.resolution_y = (int(os.environ.get("RES_W", 960)), int(os.environ.get("RES_H") or _res_h(int(os.environ.get("RES_W", 960))))) if q == "draft" else (2880, _res_h(2880))
     sc.render.resolution_percentage = 100
     sc.view_settings.view_transform = "AgX"
     sc.view_settings.exposure = a.ev if a.ev is not None else (1.0 if el > 20 else (0.8 if el > 3 else 1.8))
