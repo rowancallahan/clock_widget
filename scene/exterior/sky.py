@@ -268,7 +268,7 @@ def _world(B, el, az):
     cm = N.math("MAXIMUM", lp.outputs["Is Camera Ray"], lp.outputs["Is Transmission Ray"])
     tone = N.vmath("SCALE", cam_rgb); tone.inputs["Scale"].default_value = float(os.environ.get("HDRI_GAIN", 0.14)) if hdri else 0.03 + 0.07 * k
     tone = N.vmath("ADD", tone.outputs[0], sun_vis.outputs[0])   # the sun is not toned down: it must stay far above the sky
-    lightsky = _room_sky(B, N, nt, dn, sv)
+    lightsky = N.vmath("SCALE", _room_sky(B, N, nt, dn, sv)); lightsky.inputs["Scale"].default_value = FILL * (1 - low) + low * FILL_LOW; lightsky = lightsky.outputs[0]
     fin = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MIX")
     nt.links.new(cm, fin.inputs[0]); nt.links.new(lightsky, fin.inputs[6]); nt.links.new(tone.outputs[0], fin.inputs[7])
     bg = N.node("ShaderNodeBackground")
@@ -314,6 +314,29 @@ def _strip_hazify(mats):
 LAYERS_FINAL = ((6000.0, 0.06), (4200.0, 0.08), (3000.0, 0.10), (2200.0, 0.14), (1500.0, 0.18), (1000.0, 0.20), (600.0, 0.24))   # ~exp(-z/1.5 km)
 
 
+HAZE_GAIN = float(os.environ.get("HAZE_GAIN", 1.0))
+
+
+def _horizon_colour(B, N, nt, el, az):
+    """Sky colour at the horizon in the viewing direction, toned like the camera-ray sky (same grade as _world)."""
+    low = 1.0 - _ss((el + 2) / 22.0); k = _ss(el / 25.0)
+    sv = tuple(B.sun_vec(max(el, -3), az))
+    inc = N.node("ShaderNodeNewGeometry").outputs["Incoming"]
+    d = N.vmath("MULTIPLY", inc, (-1.0, -1.0, 0.0)).outputs[0]                    # view direction, flattened onto the horizon
+    d = N.vmath("NORMALIZE", N.vmath("ADD", d, (0.0, 0.0, 0.03)).outputs[0]).outputs[0]
+    sk = N.node("ShaderNodeTexSky", sky_type="MULTIPLE_SCATTERING", sun_disc=False, sun_direction=sv)
+    sk.air_density, sk.aerosol_density, sk.ozone_density = 1.0, 1.0 + 0.6 * low, 1.0
+    nt.links.new(d, sk.inputs["Vector"])
+    ang = N.math("ARCCOSINE", N.math("MINIMUM", N.vmath("DOT_PRODUCT", d, sv).outputs["Value"], 1.0))
+    wsun = N.math("MULTIPLY", N.math("EXPONENT", N.math("MULTIPLY", N.math("DIVIDE", ang, math.radians(26.0)), -1.0)), low)
+    wm = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY"); wm.inputs[7].default_value = (2.7, 0.95, 0.28, 1.0)
+    nt.links.new(wsun, wm.inputs[0]); nt.links.new(sk.outputs[0], wm.inputs[6])
+    hs = N.node("ShaderNodeHueSaturation"); hs.inputs["Saturation"].default_value = 1.15 + 0.85 * low; hs.inputs["Value"].default_value = 0.62 + 0.3 * k
+    nt.links.new(wm.outputs[2], hs.inputs["Color"])
+    tone = N.vmath("SCALE", hs.outputs[0]); tone.inputs["Scale"].default_value = 0.03 + 0.07 * k
+    return tone.outputs[0]
+
+
 def _volume_layers(B, room, el, az):
     """Nested homogeneous boxes beyond the window wall (room-local -X is out). Camera/transmission-visible only."""
     k = _ss(el / 25.0); low = 1.0 - _ss((el + 2) / 22.0)
@@ -329,19 +352,23 @@ def _volume_layers(B, room, el, az):
             if n_.type != "OUTPUT_MATERIAL":
                 nt.nodes.remove(n_)
         N = _N(nt)
+        # pure extinction (albedo 0) + emission = in-scatter. Emission is deterministic: no world-light sampling in the volume (which
+        # showed up as vertical sectors via the window portals) and no noise. Colour = the sky at the horizon in the view direction,
+        # so distant things fade to the sky colour behind them (aerial perspective).
         sc_ = N.node("ShaderNodeVolumeScatter")
-        # albedo carries the same 0.18 toning as the camera-ray sky; anisotropy gives the glow towards the sun
-        alb = _lerp((0.95, 0.80, 0.70), (0.80, 0.86, 0.98), 1 - low)
-        sc_.inputs["Color"].default_value = (*((0.09 + 0.14 * (1 - low)) * c for c in alb), 1)
-        sc_.inputs["Anisotropy"].default_value = 0.25
+        sc_.inputs["Color"].default_value = (0, 0, 0, 1)
         sc_.inputs["Density"].default_value = sig * frac
+        em = N.node("ShaderNodeEmission")
+        nt.links.new(_horizon_colour(B, N, nt, el, az), em.inputs["Color"])
+        em.inputs["Strength"].default_value = sig * frac * HAZE_GAIN
         ab = N.node("ShaderNodeVolumeAbsorption")                 # blue-eating: reddens the path to the sun, cools nothing else
         ab.inputs["Color"].default_value = (1.0, 0.93 - 0.08 * low, 0.80 - 0.18 * low, 1)
         ab.inputs["Density"].default_value = sig * frac * (0.10 + 0.25 * low)
-        ad = N.node("ShaderNodeAddShader")
-        nt.links.new(sc_.outputs[0], ad.inputs[0]); nt.links.new(ab.outputs[0], ad.inputs[1])
-        nt.links.new(ad.outputs[0], nt.nodes["Material Output"].inputs["Volume"])
-        o = B.cube_obj(f"SkyHaze{i}", room, (x0 - L / 2, 0.0, (top + zb) / 2), (L, 2 * L, top - zb), m)
+        a1, a2 = N.node("ShaderNodeAddShader"), N.node("ShaderNodeAddShader")
+        nt.links.new(sc_.outputs[0], a1.inputs[0]); nt.links.new(ab.outputs[0], a1.inputs[1])
+        nt.links.new(a1.outputs[0], a2.inputs[0]); nt.links.new(em.outputs[0], a2.inputs[1])
+        nt.links.new(a2.outputs[0], nt.nodes["Material Output"].inputs["Volume"])
+        o = B.cube_obj(f"SkyHaze{i}", room, (x0 - L * (1 + 0.013 * i) / 2, 0.0, (top + zb) / 2), (L * (1 + 0.013 * i), 2 * L * (1 + 0.017 * i), top - zb), m)   # unequal footprints: coincident faces of overlapping volumes made sectors
         o.visible_diffuse = o.visible_glossy = o.visible_shadow = False
         names.append(o.name)
     cy = bpy.context.scene.cycles
@@ -406,13 +433,13 @@ def _golden_sun(B, room, el, az):
         (ce if o in ext_set else (ch if o.name.startswith("SkyHaze") else ci)).objects.link(o)
     low = 1.0 - _ss((el + 2) / 22.0)
     ld = bpy.data.lights.new("SunExt", "SUN"); ld.angle = math.radians(0.53)
-    ld.energy = (6.0 + 14.0 * low) * float(os.environ.get("SUN_EXT", 2.6)) if el > 0 else 0.0
+    ld.energy = (6.0 + 14.0 * low) * float(os.environ.get("SUN_EXT", 3.4)) if el > 0 else 0.0
     ld.color = _lerp((1.0, 0.44, 0.11), (1.0, 0.95, 0.88), 1 - low)   # ~2500 K
     so = bpy.data.objects.new("SunExt", ld); bpy.context.scene.collection.objects.link(so)
     so.rotation_euler = old.rotation_euler
     so.light_linking.receiver_collection = ce
     # blue-violet shade: a soft sky-blue fill that lights only the exterior
-    fl = bpy.data.lights.new("SkyFillExt", "SUN"); fl.angle = math.radians(70); fl.energy = 1.6 * (0.5 + 0.5 * low) if el > 0 else 0.0
+    fl = bpy.data.lights.new("SkyFillExt", "SUN"); fl.angle = math.radians(70); fl.energy = 0.9 * (0.5 + 0.5 * low) if el > 0 else 0.0
     fl.color = (0.42, 0.55, 1.0)
     fo = bpy.data.objects.new("SkyFillExt", fl); bpy.context.scene.collection.objects.link(fo)
     fo.rotation_euler = (math.radians(15), 0, 0)
@@ -423,13 +450,30 @@ def _golden_sun(B, room, el, az):
     go.rotation_euler = old.rotation_euler
     go.light_linking.receiver_collection = ch
     go.light_linking.blocker_collection = bpy.data.collections.new("NoBlockers")
+    if "nosunfog" in DEBUG:
+        fg.energy = 0.0
     old.light_linking.receiver_collection = ci
     SKY["ext_sun"] = so.name
+    if "noportal" in DEBUG:
+        for pn in ("WindowPortal", "WindowPortal2"):
+            bpy.data.objects[pn].hide_render = True
+    if "noglass" in DEBUG:
+        for o in bpy.data.objects:
+            if o.type == "MESH" and any(m and m.name.startswith("Glass") for m in o.data.materials):
+                o.hide_render = True
     return len(ext)
+
+
+FILL_LOW = float(os.environ.get("SKY_FILL", 0.3))   # world fill at sunset: lower fill = deeper shadows outside (the room gets 45% of its old sky light)
+FILL = 1.0
+DEBUG = os.environ.get("SKY_DEBUG", "")   # bisect switches: nofog, nosunfog, noalps, nofill
 
 
 def apply(B, room, el, az):
     _backdrops(B, room, el)
+    if "noalps" in DEBUG:
+        for o in [o for o in bpy.data.objects if o.name.startswith("Alps_")]:
+            o.hide_render = True
     orig_sky, orig_cl, orig_hz = B.build_sky, B.build_clouds, B.hazify
     B.hazify = lambda mat, L, gain=1.0, cap=0.9: None          # later ext modules: no per-material fog, the volume handles it
     B.build_clouds = lambda preset: []                          # clouds live in the sky-dome world shader
@@ -442,6 +486,9 @@ def apply(B, room, el, az):
         _world(B, el_, az_)
         n = _strip_hazify(bpy.data.materials)
         names = _volume_layers(B, room, el_, az_)
+        if "nofog" in DEBUG:
+            for n_ in names:
+                bpy.data.objects[n_].hide_render = True
         nl = _golden_sun(B, room, el_, az_)
         print(f"sky: {nl} exterior objects lit by SunExt; world rebuilt, {n} hazify mixes removed, haze {names}", flush=True)
     B.build_sky = build_sky
