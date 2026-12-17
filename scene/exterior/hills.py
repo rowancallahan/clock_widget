@@ -2,7 +2,7 @@
 
 Observer = La Morra ridge knoll (DEM centre 44.64155 N 7.93264 E, 500 m). One polar mesh (0.5 m .. 20 km, bearing -90..+110 deg
 from the window normal, finest in the view) carries ground and the Langhe ridgelines to 20 km; no Alps (scene-ext-alps owns the skyline above ~20 km).
-  * relief: heights below 1000 m are stretched x1.3 about 200 m (Langhe only; the Alps keep their real height)
+  * relief: heights below 1000 m are stretched x1.15 about 200 m (Langhe only; the Alps keep their real height)
   * colour from slope/aspect: vineyards on south slopes, woods on north/steep slopes, fields (hay/maize) in the valleys;
     alpine pasture/rock above 1700/2300 m, snow only above ~3000 m (July)
   * earth curvature with refraction k=0.13, aerial perspective via B.hazify
@@ -25,13 +25,13 @@ QUALITY = os.environ.get("EXT_QUALITY", "preview")      # "final": 2.5x denser m
 assert QUALITY in ("preview", "final"), QUALITY
 FIN = QUALITY == "final"
 GROUND_TEX = {"grass": "aerial_grass_rock", "wood": "forest_floor"}   # Poly Haven, CC0
-EXAG, BASE = 1.3, 200.0
+EXAG, BASE = 1.15, 200.0
 RMAX = 20000.0                          # mesh ends here: the Alps skyline (>20 km) belongs to the alps module
-DROP = 38.0                             # m the near ground is lowered over 12..82 m from the house (ridge-crest cascina)                 # Langhe relief stretch about BASE m a.s.l.
+DROP, DROP_SLOPE = 40.0, 0.45                             # m the near ground is lowered at slope 0.45 from 8 m (a bench at 40 m) from the house (ridge-crest cascina)                 # Langhe relief stretch about BASE m a.s.l.
 
 
 def _ex2(h):
-    """Stretch Langhe relief x1.3 about 200 m; the Alps (>1600 m) keep their real height."""
+    """Stretch Langhe relief x1.15 about 200 m; the Alps (>1600 m) keep their real height."""
     h = np.asarray(h, float)
     w = np.clip((h - 900.0) / 700.0, 0, 1)
     w = w * w * (3 - 2 * w)
@@ -39,26 +39,44 @@ def _ex2(h):
     return (BASE + (h - BASE) * EXAG) * (1 - w) + hi * w
 
 
-S2_DATE, S2_BOX = "20240729", (395000, 4923000, 436000, 4964000)       # Sentinel-2 L2A true colour (ESA/Copernicus, free and open), tiles 32TLQ + 32TMQ, 10 m
-S2_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cache", "s2", f"tci_{S2_DATE}_E{S2_BOX[0]}_N{S2_BOX[1]}_10m.png")
+S2_DATE, S2_FILL, S2_BOX = "20240729", "20240709", (395000, 4923000, 436000, 4964000)       # Sentinel-2 L2A true colour (ESA/Copernicus, free and open), tiles 32TLQ + 32TMQ, 10 m
+S2_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cache", "s2", f"tci_{S2_DATE}_{S2_FILL}_scl_E{S2_BOX[0]}_N{S2_BOX[1]}_10m.png")
 
 
 def _s2_fetch():
-    """Mosaic of the two tiles over S2_BOX from the public sentinel-cogs bucket (needs rasterio); cached as a PNG."""
+    """Cloud-free mosaic over S2_BOX from the public sentinel-cogs bucket (needs rasterio): TCI of S2_DATE, with clouds, cloud shadows
+    and snow (SCL classes 3, 8, 9, 10, 11) and over-bright pixels filled from S2_FILL; pixels bad in both keep a 0 alpha. Cached as RGBA PNG."""
     import rasterio
     from rasterio.windows import from_bounds
     from PIL import Image
     n = (S2_BOX[2] - S2_BOX[0]) // 10
-    out = np.zeros((n, n, 3), np.uint8)
-    for tile in ("LQ", "MQ"):
-        u = f"https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/32/T/{tile}/2024/7/S2A_32T{tile}_{S2_DATE}_0_L2A/TCI.tif"
-        with rasterio.open(u) as r:
-            x0, x1 = max(S2_BOX[0], r.bounds.left), min(S2_BOX[2], r.bounds.right)
-            a = r.read(window=from_bounds(x0, S2_BOX[1], x1, S2_BOX[3], r.transform), out_shape=(3, n, int(round((x1 - x0) / 10))))
-            c0 = int(round((x0 - S2_BOX[0]) / 10))
-            out[:, c0:c0 + a.shape[2]] = np.moveaxis(a, 0, 2)
+
+    def grab(date, band, bands):
+        out = np.zeros((n, n, bands), np.uint8)
+        for tile in ("LQ", "MQ"):
+            u = f"https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/32/T/{tile}/2024/7/S2A_32T{tile}_{date}_0_L2A/{band}.tif"
+            with rasterio.open(u) as r:
+                x0, x1 = max(S2_BOX[0], r.bounds.left), min(S2_BOX[2], r.bounds.right)
+                a = r.read(window=from_bounds(x0, S2_BOX[1], x1, S2_BOX[3], r.transform), out_shape=(bands, n, int(round((x1 - x0) / 10))))
+                c0 = int(round((x0 - S2_BOX[0]) / 10))
+                out[:, c0:c0 + a.shape[2]] = np.moveaxis(a, 0, 2)
+        return out
+
+    def good(date):
+        tci, scl = grab(date, "TCI", 3), grab(date, "SCL", 1)[..., 0]
+        bad = np.isin(scl, (0, 1, 3, 8, 9, 10, 11)) | (tci.min(-1) > 0.72 * 255)
+        # grow the mask by 3 px: cloud edges and shadow fringes
+        from numpy.lib.stride_tricks import sliding_window_view
+        bp = np.pad(bad, 3, mode="edge")
+        bad = sliding_window_view(bp, (7, 7)).any(axis=(-1, -2))
+        return tci, ~bad
+    t1, g1 = good(S2_DATE)
+    t2, g2 = good(S2_FILL)
+    tci = np.where(g1[..., None], t1, t2)
+    ok = g1 | g2
     os.makedirs(os.path.dirname(S2_FILE), exist_ok=True)
-    Image.fromarray(out).save(S2_FILE)
+    Image.fromarray(np.concatenate([tci, (ok * 255).astype(np.uint8)[..., None]], -1), "RGBA").save(S2_FILE)
+    print(f"s2: {g1.mean():.3f} clear on {S2_DATE}, {(~g1 & g2).mean():.3f} filled from {S2_FILL}, {(~ok).mean():.4f} unusable")
 
 
 def _s2_sample(center, E, N):
@@ -68,18 +86,19 @@ def _s2_sample(center, E, N):
         if not os.path.exists(S2_FILE):
             _s2_fetch()
         from PIL import Image
-        _CACHE["s2"] = np.asarray(Image.open(S2_FILE).convert("RGB"), np.float32) / 255.0
+        _CACHE["s2"] = np.asarray(Image.open(S2_FILE).convert("RGBA"), np.float32) / 255.0
         _CACHE["tr"] = Transformer.from_crs(4326, 32632, always_xy=True)
     img = _CACHE["s2"]
     lat = center[0] + N / dem.M_LAT
     lon = center[1] + E / (dem.M_LAT * np.cos(np.radians(lat)))
     ux, uy = _CACHE["tr"].transform(lon, lat)
     px, py = (ux - S2_BOX[0]) / 10.0 - 0.5, (S2_BOX[3] - uy) / 10.0 - 0.5
-    ok = (px >= 0) & (py >= 0) & (px < img.shape[1] - 1.001) & (py < img.shape[0] - 1.001)
-    i0, j0 = np.floor(np.where(ok, py, 0)).astype(int), np.floor(np.where(ok, px, 0)).astype(int)
-    ty, tx = np.where(ok, py - i0, 0)[..., None], np.where(ok, px - j0, 0)[..., None]
+    ok0 = (px >= 0) & (py >= 0) & (px < img.shape[1] - 1.001) & (py < img.shape[0] - 1.001)
+    i0, j0 = np.floor(np.where(ok0, py, 0)).astype(int), np.floor(np.where(ok0, px, 0)).astype(int)
+    ty, tx = np.where(ok0, py - i0, 0)[..., None], np.where(ok0, px - j0, 0)[..., None]
     c = img[i0, j0] * (1 - ty) * (1 - tx) + img[i0, j0 + 1] * (1 - ty) * tx + img[i0 + 1, j0] * ty * (1 - tx) + img[i0 + 1, j0 + 1] * ty * tx
-    return c, ok
+    ok = ok0 & (c[..., 3] > 0.5)
+    return c[..., :3], ok
 
 
 def _s2_class(c):
@@ -134,22 +153,20 @@ def apply(B, room, el, az):
         return dem.sample(levels, E, N)
 
     def height_enu(E, N, d, micro=True):
+        """DEM only beyond ~500 m (lightly smoothed, no fractal detail: the real relief is smooth and rolling); near the house a
+        little hand-made detail below the 13.6 m DEM pixel. Micro-displacement (clods, tussocks) within 250 m."""
         h = raw_h(E, N)
         d = np.asarray(d, float) + 0 * h
-        # fractal detail below the DEM pixel (13.6 m near, 54-109 m far), amplitude grows gently with distance
-        amp = np.clip(0.8 + d / 1500.0, 0.8, 14.0) * np.clip(1.0 - np.maximum(h - 1500, 0) / 1500, 0.2, 1)
-        det = (_vnoise(E, N, 140.0, 1) - 0.5) * 2 * amp + (_vnoise(E, N, 47.0, 2) - 0.5) * amp + (_vnoise(E, N, 15.0, 3) - 0.5) * amp * 0.5
-        far = np.clip((d - 1500.0) / 3000.0, 0, 1)                       # far terrain must not look smoothed: pixel-scale ridges and gullies
-        det = det + far * ((_vnoise(E, N, 60.0, 4) - 0.5) * 4.0 + (_vnoise(E, N, 24.0, 5) - 0.5) * 1.6) * np.clip(1.0 - np.maximum(h - 1800, 0) / 800, 0.3, 1)
-        near = np.clip(1.0 - d / 250.0, 0, 1) * (3.0 if FIN else 1.0)    # micro-displacement in the geometry: clods, tussocks, furrows
+        if d.max() > 400.0:
+            ws = np.clip((d - 400.0) / 1500.0, 0, 1)
+            sm = np.clip(d * 0.03, 40.0, 500.0)                       # smoothing radius grows with distance: DEM speckle becomes soft rolling ridges
+            ring = ((1, 0), (-1, 0), (0, 1), (0, -1), (0.7, 0.7), (-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7))
+            hs = (h + sum(raw_h(E + sx * sm, N + sy * sm) for sx, sy in ring) + sum(raw_h(E + 2 * sx * sm, N + 2 * sy * sm) for sx, sy in ring) * 0.5) / 13.0
+            h = h * (1 - ws) + hs * ws
+        near_d = np.clip((500.0 - d) / 300.0, 0, 1)
+        det = ((_vnoise(E, N, 47.0, 2) - 0.5) * 1.6 + (_vnoise(E, N, 15.0, 3) - 0.5) * 0.8) * near_d
+        near = np.clip(1.0 - d / 250.0, 0, 1) * (3.0 if FIN else 1.0)
         det = det + micro * near * ((_vnoise(E, N, 4.0, 6) - 0.5) * 0.5 + (_vnoise(E, N, 1.1, 7) - 0.5) * 0.14 + (_vnoise(E, N, 0.3, 8) - 0.5) * 0.04)
-        # fractal erosion: ridged gullies on slopes (sub-DEM-pixel relief), and real tree canopy on the woods the imagery shows
-        sl_ = np.hypot(raw_h(E + 30, N) - raw_h(E - 30, N), raw_h(E, N + 30) - raw_h(E, N - 30)) / 60.0
-        gul = (_ridged(E, N, 38.0, 20) - 0.5) * 2.4 + (_ridged(E, N, 13.0, 21) - 0.5) * 0.8
-        det = det + gul * np.clip((sl_ - 0.06) / 0.15, 0, 1) * np.clip((d - 60.0) / 300.0, 0, 1) * np.clip(1.0 - np.maximum(h - 1800, 0) / 800, 0.3, 1)
-        if d.max() > 120.0:
-            wd = _s2_class(_s2_sample(center, E, N)[0])[0]
-            det = det + wd * (3.0 + 5.0 * _vnoise(E, N, 7.0, 22) + 2.0 * _vnoise(E, N, 2.5, 23)) * np.clip((d - 120.0) / 200.0, 0, 1)
         return _ex2(h + det) - ex_house + B.HOUSE_Z - d ** 2 * cur
 
     def terrain_height(x, y, micro=True):
@@ -160,8 +177,8 @@ def apply(B, room, el, az):
         # blend to the built-in level at the house so walls, meadow edge and window sills stay where build.py put them
         w = np.clip((d - 6.0) / 40.0, 0, 1)
         w = w * w * (3 - 2 * w)
-        dd = np.clip((d - 12.0) / 70.0, 0, 1)                         # the ground falls away below the sill: look down and out
-        z = z - DROP * dd * dd * (3 - 2 * dd)
+        dd = np.clip((d - 8.0) / 22.0, 0, 1)                           # the ground falls away below the sill: look down and out
+        z = z - np.minimum(DROP, DROP_SLOPE * np.maximum(d - 8.0, 0) * (dd * dd * (3 - 2 * dd)) ** 0.5)
         return B.HOUSE_Z * (1 - w) + z * w
 
     def slope_aspect(x, y):
@@ -248,6 +265,7 @@ def apply(B, room, el, az):
     lin = 0.55 * lin / (1.0 + 4.0 * lin)                                 # TCI is contrast-stretched: compress highlights to real albedo
     Y = (0.3 * lin[..., 0] + 0.59 * lin[..., 1] + 0.11 * lin[..., 2])[..., None]
     lin = lin * (1 - 0.7 * fld_img[..., None]) + 0.7 * fld_img[..., None] * Y * np.array([1.25, 1.0, 0.55])   # stubble/hay: warm straw, not the pink of the stretched TCI
+    lin = np.minimum(lin, 0.16) * (1 - 0.4 * wd_img[..., None])           # clamp highlights; woods clearly darker than vineyards
     col = col * (1 - wS[..., None]) + lin * wS[..., None]
     wood = np.where(okS, wood * 0.3 * (1 - st(D, 80.0, 400.0)) + wd_img * st(D, 80.0, 400.0) + wood * 0.2 * (1 - wd_img), wood)
     vine_ok = vine_ok * (1 - wd_img) * (1 - fld_img * 0.7) * np.where(okS, 1.0, 1.0)
@@ -393,5 +411,5 @@ def apply(B, room, el, az):
         dn = N_("ShaderNodeDisplacement"); dn.inputs["Scale"].default_value, dn.inputs["Midlevel"].default_value = 3.0, 0.5
         nt.links.new(ch.outputs[0], dn.inputs["Height"]); nt.links.new(dn.outputs["Displacement"], nt.nodes["Material Output"].inputs["Displacement"])
     o.data.materials.append(m)
-    B.hazify(m, float(os.environ.get("HILLS_HAZE_L", 60000.0)), gain=float(os.environ.get("HILLS_HAZE_GAIN", 0.5)), cap=0.88)
+    B.hazify(m, float(os.environ.get("HILLS_HAZE_L", 50000.0)), gain=float(os.environ.get("HILLS_HAZE_GAIN", 1.0)), cap=0.88)
     return o
