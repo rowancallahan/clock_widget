@@ -18,5 +18,7 @@ json.dump(M, open(f"{o}/meta.json", "w"), indent=1)
 os.makedirs(f"{o}/sprites", exist_ok=True)
 for f in os.listdir(o):
     if f != "sprites" and f != "index.html": shutil.move(f"{o}/{f}", f"{o}/sprites/{f}")
-shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "player.html"), f"{o}/index.html")
+HERE = os.path.dirname(os.path.abspath(__file__))
+shutil.copy(f"{HERE}/player.html", f"{o}/index.html")
+for f in ("store.js", "edit.html"): shutil.copy(f"{HERE}/{f}", f"{o}/{f}")
 print("packed", list(M["layers"]))

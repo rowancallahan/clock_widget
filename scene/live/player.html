@@ -10,18 +10,10 @@ label{cursor:pointer;user-select:none}
 select{background:#2a2018;color:inherit;border:1px solid #5a4a38;border-radius:4px}
 #stat{margin-left:auto;opacity:.75;font-variant-numeric:tabular-nums}
 #err{display:none;position:fixed;left:0;right:0;top:0;padding:10px 14px;background:#a01818;color:#fff;font:13px monospace;white-space:pre-wrap;z-index:9}
-#edit{position:fixed;right:8px;bottom:8px;width:28px;height:28px;border:0;border-radius:14px;background:#2a2018;color:#e8dcc8;opacity:.08;cursor:pointer;z-index:5}
-#edit:hover,#edit:focus{opacity:.9}
-#panel{position:fixed;right:8px;bottom:44px;width:330px;max-height:80vh;overflow:auto;box-sizing:border-box;padding:12px;background:#2a2018;border:1px solid #5a4a38;border-radius:8px;z-index:5}
-#panel[hidden]{display:none}
-#panel h3{margin:10px 0 4px;font-size:13px;opacity:.8}#panel h3:first-child{margin-top:0}
-#panel ul{list-style:none;margin:0 0 6px;padding:0}#panel li{display:flex;gap:6px;margin:3px 0}
-#panel input[type=text],#panel input[type=url]{flex:1;min-width:0;background:#1b140e;color:inherit;border:1px solid #5a4a38;border-radius:4px;padding:3px 5px}
-#panel li.done .t{text-decoration:line-through;opacity:.6}
-#panel button{background:#3a2c20;color:inherit;border:1px solid #5a4a38;border-radius:4px;cursor:pointer}
-#panel .row{display:flex;gap:6px;margin:4px 0}#panel small{opacity:.7}
+body:not(.debug) #bar,body:not(.debug) #stat{display:none}
 </style></head><body>
 <div id="err"></div>
+<script>if (new URLSearchParams(location.search).has("debug")) document.addEventListener("DOMContentLoaded", () => document.body.classList.add("debug"))</script>
 <div id="wrap"><canvas id="c" width="1280" height="800"></canvas></div>
 <div id="bar">
  <label>Mode <select id="mode"><option>desk</option><option>basic</option></select></label>
@@ -35,19 +27,9 @@ select{background:#2a2018;color:inherit;border:1px solid #5a4a38;border-radius:4
  <label>Quality <select id="tier"><option selected>auto</option><option>low</option><option>medium</option><option>high</option></select></label>
  <span id="stat"></span>
 </div>
-<button id="edit" title="Notes and calendar">&#9998;</button>
-<div id="panel" hidden>
- <h3>To-do <span id="cnt"></span></h3><ul id="list"></ul>
- <div class="row"><input type="text" id="newtodo" maxlength="22" placeholder="new to-do"><button id="add">Add</button></div>
- <div class="row"><button id="export">Export today.json</button><label><button id="impb" type="button">Import</button><input type="file" id="imp" accept=".json" hidden></label></div>
- <h3>Calendar (today's events on the dial)</h3>
- <div class="row"><input type="file" id="icsf" accept=".ics"></div>
- <div class="row"><input type="url" id="icsu" placeholder="https://... .ics"><button id="icsb">Load</button><button id="icsx">Clear</button></div>
- <small id="calstat"></small>
-</div>
+<script src="store.js"></script>
 <script>
 "use strict";
-const assert = (c, m) => { if (!c) throw new Error("assert: " + m); };
 { const show = m => { const e = document.getElementById("err"); e.style.display = "block"; e.textContent += m + "\n"; };   // no recovery: failures stay on screen
   addEventListener("error", e => show(e.message)); addEventListener("unhandledrejection", e => show(String(e.reason && e.reason.stack || e.reason))); }
 const $ = id => document.getElementById(id), C = $("c"), X = C.getContext("2d");
@@ -163,18 +145,6 @@ function put(layer, f) { const b = M.layers[layer].box; X.drawImage(f.strip, f.s
 
 // ---- Daily relight: today's dial sectors + to-do notes, recoloured on small crops (docs/today-json.md). Active only when
 // meta.json has "relight" (sprites packed with crops from scene/relight/crops.py). Any problem throws and shows in #err.
-const HEXRE = /^#[0-9a-f]{6}$/i, HMRE = /^([01]\d|2[0-3]):[0-5]\d$/, hmv = s => +s.slice(0, 2) + +s.slice(3) / 60;
-function checkToday(d) {
-  assert(Object.keys(d).sort().join() === "date,events,todos", "today.json keys");
-  assert(/^\d{4}-\d\d-\d\d$/.test(d.date), "date"); assert(Array.isArray(d.events) && d.events.length <= 12, "events");
-  for (const e of d.events) {
-    assert(Object.keys(e).sort().join() === "color,end,start,title", "event keys " + JSON.stringify(e));
-    assert(HMRE.test(e.start) && HMRE.test(e.end) && hmv(e.start) < hmv(e.end) && HEXRE.test(e.color), "event " + JSON.stringify(e));
-  }
-  assert(Array.isArray(d.todos) && d.todos.length <= 10 && d.todos.every(t => typeof t === "string" && t.length > 0 && t.length <= 28), "todos");
-  const n = new Date(), ld = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
-  assert(d.date === ld || location.search.includes("anyday"), `today.json is for ${d.date}, local date is ${ld}`);
-}
 const lin = c => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 const hexRGB = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 function sectorsOf(d, hour) {   // 12-hour placement: AM events before noon, PM events from noon; clipped to the shown half
@@ -185,7 +155,7 @@ function sectorsOf(d, hour) {   // 12-hour placement: AM events before noon, PM 
 }
 async function rgba(url) { const i = await load(url), c = new OffscreenCanvas(i.width, i.height), g = c.getContext("2d", {willReadFrequently: true});
   g.drawImage(i, 0, 0); return g.getImageData(0, 0, i.width, i.height).data; }
-let RL, RLD = {}, TODAY, RLkey, RLhalf, CAVEAT, SHEET = 3;   // SHEET: to-dos per Letter sheet (2-3 reads well; the test rig uses 5)
+let RL, RLD = {}, TODAY, RLkey, RLhalf, CAVEAT;
 async function relightLoad() {
   RL = await (await fetch("sprites/" + M.relight)).json(); const dir = "sprites/" + M.relight.replace(/meta\.json$/, "");
   assert(RL.W === W && RL.H === H, "relight crops are for another frame size");
@@ -266,79 +236,14 @@ function relightApply() {   // rebuild the patched base layer: display(new) - di
   }
   base = oc; drawnOnce = false;
 }
-// ---- App state in localStorage: to-dos [{t, done}], the calendar source (.ics text or URL). Today's events are re-derived from it.
-const Q = new URLSearchParams(location.search);
-const ls = (k, d) => JSON.parse(localStorage.getItem("clock." + k) ?? JSON.stringify(d)), lsSet = (k, v) => localStorage.setItem("clock." + k, JSON.stringify(v));
-const dayStr = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const hm2 = d => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-let todos = ls("todos", []), icsText = ls("ics", ""), icsUrl = ls("icsurl", ""), icsEvents = [], calMsg = "no calendar";
-const PALETTE = ["#d94f38", "#2a8fa8", "#6a9e3f", "#d9a421", "#8a5aa8", "#c46a8a"];
-function icsDate(v, par) {   // -> {d: Date, allDay}; floating and TZID times are taken as local, "Z" as UTC
-  const m = /^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)(Z?))?$/.exec(v); assert(m, "ics date " + v);
-  if (!m[4]) return {d: new Date(+m[1], m[2] - 1, +m[3]), allDay: true};
-  return {d: m[7] ? new Date(Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6])) : new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]), allDay: false};
-}
-function parseIcs(text, day) {   // today's timed VEVENTs as [{start,end,title,color}]; RRULE: DAILY and WEEKLY(+BYDAY) only, others counted as skipped
-  assert(/BEGIN:VCALENDAR/.test(text), "not an .ics file");
-  const t0 = new Date(day.getFullYear(), day.getMonth(), day.getDate()), t1 = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1), out = []; let ev = null, skipped = 0;
-  for (const ln of text.replace(/\r?\n[ \t]/g, "").split(/\r?\n/)) {
-    if (ln === "BEGIN:VEVENT") ev = {}; else if (ln === "END:VEVENT") {
-      assert(ev.DTSTART, "VEVENT without DTSTART"); const a = icsDate(ev.DTSTART.v), b = ev.DTEND ? icsDate(ev.DTEND.v) : a; let s = a.d, e = b.d;
-      if (a.allDay) { ev = null; continue; }
-      if (ev.RRULE) {
-        const r = Object.fromEntries(ev.RRULE.v.split(";").map(x => x.split("=")));
-        const wd = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"][t0.getDay()], ok = !r.INTERVAL || r.INTERVAL === "1";
-        const hit = ok && s < t1 && (!r.UNTIL || icsDate(r.UNTIL).d >= t0) && !r.COUNT && !ev.EXDATE?.v.includes(dayStr(t0).replace(/-/g, "")) &&
-          (r.FREQ === "DAILY" || (r.FREQ === "WEEKLY" && (r.BYDAY ? r.BYDAY.split(",").includes(wd) : s.getDay() === t0.getDay())));
-        if (!hit) { skipped += !ok || r.COUNT || !["DAILY", "WEEKLY"].includes(r.FREQ); ev = null; continue; }
-        const dur = e - s; s = new Date(t0.getFullYear(), t0.getMonth(), t0.getDate(), s.getHours(), s.getMinutes()); e = new Date(+s + dur);
-      }
-      const cs = new Date(Math.max(s, t0)), ce = new Date(Math.min(e, t1));
-      if (cs < ce) out.push({start: hm2(cs), end: +ce === +t1 ? "23:59" : hm2(ce), title: (ev.SUMMARY?.v ?? "").slice(0, 60), color: PALETTE[out.length % PALETTE.length]});
-      ev = null;
-    } else if (ev) { const i = ln.indexOf(":"), [n, ...par] = ln.slice(0, i).split(";"); ev[n.toUpperCase()] = {v: ln.slice(i + 1), par}; }
-  }
-  const ok = out.filter(e => hmv(e.start) < hmv(e.end)).sort((x, y) => hmv(x.start) - hmv(y.start)).slice(0, 12);
-  return {events: ok, msg: `${ok.length} event(s) today` + (skipped ? `, ${skipped} unsupported recurring skipped` : "")};
-}
-function buildToday() {
-  const day = new Date(); ({events: icsEvents, msg: calMsg} = icsText ? parseIcs(icsText, day) : {events: [], msg: "no calendar"});
-  TODAY = {date: dayStr(day), events: icsEvents, todos: todos.map(x => x.t)}; checkToday(TODAY);
-  assert(todos.every(x => typeof x.t === "string" && typeof x.done === "boolean"), "todos shape");
-}
-function refresh() {   // state -> panel + dial/notes; one place so every change takes the same path
-  buildToday(); lsSet("todos", todos); lsSet("ics", icsText); lsSet("icsurl", icsUrl);
+// ---- State comes from store.js (edited on edit.html; the "storage" event brings changes in from the other page)
+function refresh() {
+  ({today: TODAY} = buildToday());
   if (RL) { relightApply(); document.body.dataset.half = RLhalf ? "pm" : "am"; }
-  panelDraw(); document.body.dataset.rev = +(document.body.dataset.rev || 0) + 1;   // tests wait on this
+  document.body.dataset.rev = +(document.body.dataset.rev || 0) + 1;   // tests wait on this
 }
 let refreshT = 0; const refreshSoon = () => { clearTimeout(refreshT); refreshT = setTimeout(refresh, 150); };
-async function loadUrl() { if (!icsUrl) return; const r = await fetch(icsUrl); assert(r.ok, "calendar URL: HTTP " + r.status); icsText = await r.text(); }
-function exportToday() { return {date: dayStr(new Date()), events: icsEvents, todos: todos.filter(x => !x.done).map(x => x.t)}; }
-function importToday(d) { checkToday(d); assert(d.todos.length <= SHEET * 2, "too many to-dos for the sheets"); todos = d.todos.map(t => ({t, done: false}));
-  icsText = ""; icsUrl = ""; icsEvents = d.events;
-  icsText = "BEGIN:VCALENDAR\n" + d.events.map(e => { const f = x => d.date.replace(/-/g, "") + "T" + x.replace(":", "") + "00";
-    return `BEGIN:VEVENT\nDTSTART:${f(e.start)}\nDTEND:${f(e.end)}\nSUMMARY:${e.title}\nEND:VEVENT\n`; }).join("") + "END:VCALENDAR"; refresh(); }
-function panelDraw() {
-  const ul = $("list"); ul.replaceChildren(); $("cnt").textContent = `${todos.length}/${SHEET * 2}`; $("calstat").textContent = calMsg; $("icsu").value = icsUrl;
-  todos.forEach((x, i) => { const li = document.createElement("li"); li.className = x.done ? "done" : "";
-    li.innerHTML = `<input type="checkbox" class="d"><input type="text" class="t" maxlength="22"><button class="x" title="remove">&times;</button>`;
-    const [d, t, rm] = li.children; d.checked = x.done; t.value = x.t;
-    d.onchange = () => { x.done = d.checked; refresh(); };
-    t.onchange = () => { assert(t.value.trim(), "empty to-do"); x.t = t.value.trim(); refreshSoon(); };
-    rm.onclick = () => { todos.splice(i, 1); refresh(); }; ul.append(li); });
-  $("add").disabled = $("newtodo").disabled = todos.length >= SHEET * 2;
-}
-function panelInit() {
-  $("edit").onclick = () => { $("panel").hidden = !$("panel").hidden; };
-  $("add").onclick = () => { const t = $("newtodo").value.trim(); assert(t && todos.length < SHEET * 2, "add"); todos.push({t, done: false}); $("newtodo").value = ""; refresh(); };
-  $("newtodo").onkeydown = e => { if (e.key === "Enter") $("add").onclick(); };
-  $("export").onclick = () => { const a = document.createElement("a"); a.download = "today.json"; a.href = URL.createObjectURL(new Blob([JSON.stringify(exportToday(), null, 1)], {type: "application/json"})); a.click(); };
-  $("impb").onclick = () => $("imp").click();
-  $("imp").onchange = async () => importToday(JSON.parse(await $("imp").files[0].text()));
-  $("icsf").onchange = async () => { icsText = await $("icsf").files[0].text(); icsUrl = ""; refresh(); };
-  $("icsb").onclick = async () => { icsUrl = $("icsu").value.trim(); await loadUrl(); refresh(); };
-  $("icsx").onclick = () => { icsText = ""; icsUrl = ""; refresh(); };
-}
+addEventListener("storage", e => { if (e.key && e.key.startsWith("clock.")) { loadState(); refreshSoon(); } });
 async function relightTick() {   // AM -> PM flips the dial; a new date re-derives today's events (and refetches a calendar URL)
   const h = new Date().getHours() >= 12;
   if (h !== RLhalf || TODAY.date !== dayStr(new Date())) { await loadUrl(); refresh(); }
@@ -398,8 +303,7 @@ function loop(now) {
   W = M.W; H = M.H; C.width = W; C.height = H; if (M.beam) BEAM = M.beam;
   assert(W > 0 && H > 0 && BEAM.length >= 3, "meta");
   base = baseImg = await load("sprites/base.jpg"); assert(base.width === W, "base size");
-  if (Q.has("perSheet")) { SHEET = +Q.get("perSheet"); assert(SHEET >= 1 && SHEET <= 5, "perSheet"); }
-  panelInit(); await loadUrl();
+  await loadUrl();
   if (M.relight) { await relightLoad(); setInterval(() => relightTick(), 30000); }
   refresh();
   for (const k of Object.keys(M.layers)) {

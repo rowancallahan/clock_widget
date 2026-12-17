@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clock: notes and calendar</title>
+<style>
+body{margin:0;background:#1b140e;color:#e8dcc8;font:14px/1.4 -apple-system,Helvetica,sans-serif}
+main{max-width:420px;margin:0 auto;padding:16px}
+h1{font-size:16px;margin:0 0 12px}h2{margin:18px 0 6px;font-size:13px;opacity:.8}
+ul{list-style:none;margin:0 0 6px;padding:0}li{display:flex;gap:6px;margin:4px 0}
+input[type=text],input[type=url]{flex:1;min-width:0;background:#2a2018;color:inherit;border:1px solid #5a4a38;border-radius:4px;padding:4px 6px}
+li.done .t{text-decoration:line-through;opacity:.6}
+button{background:#3a2c20;color:inherit;border:1px solid #5a4a38;border-radius:4px;cursor:pointer;padding:3px 8px}
+.row{display:flex;gap:6px;margin:6px 0}small{opacity:.7}
+#err{display:none;position:fixed;left:0;right:0;top:0;padding:10px 14px;background:#a01818;color:#fff;font:13px monospace;white-space:pre-wrap}
+</style></head><body>
+<div id="err"></div>
+<main>
+ <h1>Notes and calendar</h1>
+ <h2>To-do <span id="cnt"></span> <small>(shown on the cork board sheets)</small></h2><ul id="list"></ul>
+ <div class="row"><input type="text" id="newtodo" maxlength="22" placeholder="new to-do"><button id="add">Add</button></div>
+ <div class="row"><button id="export">Export today.json</button><button id="impb" type="button">Import today.json</button><input type="file" id="imp" accept=".json" hidden></div>
+ <h2>Calendar (today's events on the dial)</h2>
+ <div class="row"><input type="file" id="icsf" accept=".ics"></div>
+ <div class="row"><input type="url" id="icsu" placeholder="https://... .ics"><button id="icsb">Load</button><button id="icsx">Clear</button></div>
+ <small id="calstat"></small>
+</main>
+<script src="store.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+{ const show = m => { const e = $("err"); e.style.display = "block"; e.textContent += m + "\n"; };   // no recovery: failures stay on screen
+  addEventListener("error", e => show(e.message)); addEventListener("unhandledrejection", e => show(String(e.reason && e.reason.stack || e.reason))); }
+function draw() {   // every change: save (the wallpaper page picks it up through the storage event), then redraw from state
+  saveState(); const ul = $("list"); ul.replaceChildren(); $("cnt").textContent = `${todos.length}/${CAP()}`; $("calstat").textContent = buildToday().msg; $("icsu").value = icsUrl;
+  todos.forEach((x, i) => { const li = document.createElement("li"); li.className = x.done ? "done" : "";
+    li.innerHTML = `<input type="checkbox" class="d"><input type="text" class="t" maxlength="22"><button class="x" title="remove">&times;</button>`;
+    const [d, t, rm] = li.children; d.checked = x.done; t.value = x.t;
+    d.onchange = () => { x.done = d.checked; draw(); };
+    t.onchange = () => { assert(t.value.trim(), "empty to-do"); x.t = t.value.trim(); draw(); };
+    rm.onclick = () => { todos.splice(i, 1); draw(); }; ul.append(li); });
+  $("add").disabled = $("newtodo").disabled = todos.length >= CAP(); document.body.dataset.rev = +(document.body.dataset.rev || 0) + 1;
+}
+$("add").onclick = () => { const t = $("newtodo").value.trim(); assert(t && todos.length < CAP(), "add"); todos.push({t, done: false}); $("newtodo").value = ""; draw(); };
+$("newtodo").onkeydown = e => { if (e.key === "Enter") $("add").onclick(); };
+$("export").onclick = () => { const a = document.createElement("a"); a.download = "today.json"; a.href = URL.createObjectURL(new Blob([JSON.stringify(exportToday(), null, 1)], {type: "application/json"})); a.click(); };
+$("impb").onclick = () => $("imp").click();
+$("imp").onchange = async () => { importToday(JSON.parse(await $("imp").files[0].text())); draw(); };
+$("icsf").onchange = async () => { icsText = await $("icsf").files[0].text(); icsUrl = ""; draw(); };
+$("icsb").onclick = async () => { icsUrl = $("icsu").value.trim(); await loadUrl(); draw(); };
+$("icsx").onclick = () => { icsText = ""; icsUrl = ""; draw(); };
+addEventListener("storage", e => { if (e.key && e.key.startsWith("clock.")) { loadState(); draw(); } });
+draw();
+</script></body></html>
