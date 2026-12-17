@@ -28,7 +28,8 @@ FIN = QUALITY == "final"
 GROUND_TEX = {"grass": "aerial_grass_rock", "wood": "forest_floor"}   # Poly Haven, CC0
 EXAG, BASE = 1.15, 200.0
 RMAX = 20000.0                          # mesh ends here: the Alps skyline (>20 km) belongs to the alps module
-DROP, DROP_SLOPE = 40.0, 0.45                             # m the near ground is lowered at slope 0.45 from 8 m (a bench at 40 m) from the house (ridge-crest cascina)                 # Langhe relief stretch about BASE m a.s.l.
+NEAR_SLOPE = float(os.environ.get("HILLS_NEAR_SLOPE", 0.09))   # >0: designed near profile (rise/run) instead of the DROP bench below
+DROP, DROP_SLOPE = float(os.environ.get("HILLS_DROP", 14.0)), float(os.environ.get("HILLS_DROP_SLOPE", 0.14))                             # m the near ground is lowered at slope 0.45 from 8 m (a bench at 40 m) from the house (ridge-crest cascina)                 # Langhe relief stretch about BASE m a.s.l.
 
 
 def _ex2(h):
@@ -175,11 +176,16 @@ def apply(B, room, el, az):
         x, y = np.asarray(x, float), np.asarray(y, float)
         E, N, d = enu(x, y)
         z = height_enu(E, N, d, micro)
+        if NEAR_SLOPE > 0:   # belvedere: a gentle designed fall (rows stay visible from the window), the DEM relief returns between 200 and 500 m
+            zm = height_enu(E, N, d, False)
+            n_ = np.clip((d - 200.0) / 300.0, 0, 1); n_ = 1 - n_ * n_ * (3 - 2 * n_)
+            z = (B.HOUSE_Z - NEAR_SLOPE * np.maximum(d - 18.0, 0)) * n_ + zm * (1 - n_) + (z - zm)
         # blend to the built-in level at the house so walls, meadow edge and window sills stay where build.py put them
         w = np.clip((d - 6.0) / 40.0, 0, 1)
         w = w * w * (3 - 2 * w)
-        dd = np.clip((d - 8.0) / 22.0, 0, 1)                           # the ground falls away below the sill: look down and out
-        z = z - np.minimum(DROP, DROP_SLOPE * np.maximum(d - 8.0, 0) * (dd * dd * (3 - 2 * dd)) ** 0.5)
+        if NEAR_SLOPE <= 0:
+            dd = np.clip((d - 8.0) / 22.0, 0, 1)                       # the ground falls away below the sill: look down and out
+            z = z - np.minimum(DROP, DROP_SLOPE * np.maximum(d - 8.0, 0) * (dd * dd * (3 - 2 * dd)) ** 0.5)
         return B.HOUSE_Z * (1 - w) + z * w
 
     def slope_aspect(x, y):
@@ -212,6 +218,8 @@ def apply(B, room, el, az):
         v[:, 2] += terrain_height(v[:, 0], v[:, 1], micro=False) - B.terrain_h(x0 - v[:, 0], v[:, 1])
         vr.data.vertices.foreach_set("co", v.ravel())
         vr.data.update()
+
+    B.terrain_h = lambda u, v, dip=True: terrain_height(x0 - np.asarray(u, float), np.asarray(v, float))   # every module after hills (meadow, trees, vineyard) now sees this ground, plan coordinates (u out, v lateral)
 
     # ---- polar mesh: rows = radius from the window wall (u), cols = bearing from the window normal
     r = [0.5]

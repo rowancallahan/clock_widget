@@ -16,6 +16,7 @@ Adds (all objects are named `VineRows_*`, materials `Vine*`, so finish_materials
 """
 import math
 import os
+import sys
 import bpy
 import numpy as np
 
@@ -23,7 +24,7 @@ QUALITY = os.environ.get("EXT_QUALITY", "preview")   # "final": 8K ambientCG map
 assert QUALITY in ("preview", "final")
 FINAL = QUALITY == "final"
 HAZE_L = 4000.0
-MEADOW_U = 14.0                 # no vines nearer than this (house meadow)
+MEADOW_U = 24.0                 # no vines nearer than this (house meadow)
 CAM = np.array([-3.15, 0.45])   # camera in plan (u, v); LOD distances
 WEDGE = 27.0                    # deg: only the part of the terrain the window can see is built
 NEAR_R, HEDGE_R, POST_R, WIRE_R, FAR_R = (90.0 if FINAL else 60.0), 700.0, 450.0, (150.0 if FINAL else 90.0), 650.0
@@ -31,18 +32,19 @@ PSEG, WSEG = (10, 6) if FINAL else (6, 4)
 WIRES = (0.75, 1.15, 1.50, 1.95)
 PROF = np.array([(-.17, .60), (-.24, .78), (-.27, 1.2), (-.26, 1.6), (-.21, 1.9), (.21, 1.9), (.26, 1.6), (.27, 1.2), (.24, .78), (.17, .60)])
 # (centre u, v, half length along rows, half width, fallback heading deg)
-PARCELS = [(46, -6, 85, 30, -14), (150, 20, 80, 42, -40), (215, -75, 120, 55, 12), (330, 60, 130, 70, -30),
+FALL_LINE = (0, 2, 3)   # parcel indices whose rows run down the fall line
+PARCELS = [(62, -4, 90, 34, -6), (150, 20, 80, 42, -40), (215, -75, 120, 55, 12), (330, 60, 130, 70, -30),
            (470, -150, 170, 90, 25), (520, 50, 170, 100, -5), (700, 160, 220, 120, 35), (760, -90, 230, 120, 70),
            (960, 40, 300, 160, -20)]
 
 
-def contour_ref(B, c, head, half, step=1.0):
+def contour_ref(B, c, head, half, step=1.0, fall=False):
     """Polyline through c following the terrain contour (heading `head` where the slope is < 1.7 deg)."""
     b0 = np.array([math.cos(math.radians(head)), math.sin(math.radians(head))])
     def grad(p):
         e = 25.0
-        return np.array([(B.terrain_h(p[0] + e, p[1], dip=False) - B.terrain_h(p[0] - e, p[1], dip=False)) / (2 * e),
-                         (B.terrain_h(p[0], p[1] + e, dip=False) - B.terrain_h(p[0], p[1] - e, dip=False)) / (2 * e)])
+        return np.array([(_H(p[0] + e, p[1], dip=False) - _H(p[0] - e, p[1], dip=False)) / (2 * e),
+                         (_H(p[0], p[1] + e, dip=False) - _H(p[0], p[1] - e, dip=False)) / (2 * e)])
     halves = []
     for sgn in (1, -1):
         p, tp, pts = np.array(c, float), b0 * sgn, []
@@ -51,7 +53,7 @@ def contour_ref(B, c, head, half, step=1.0):
             tc = np.array([-g[1], g[0]]) / (gn + 1e-9)
             tc = tc if tc @ tp > 0 else -tc
             bb = b0 if b0 @ tp > 0 else -b0
-            w = min(1.0, gn / 0.03)
+            w = 0.0 if fall else min(1.0, gn / 0.03)   # fall: straight rows up/down the slope (rittochino), so they read as separate converging rows from the window
             t = w * tc + (1 - w) * bb; t /= np.linalg.norm(t)
             tp = 0.85 * tp + 0.15 * t; tp /= np.linalg.norm(tp)
             p = p + tp * step; pts.append(p.copy())
@@ -85,7 +87,7 @@ def layout(B, rng):
     out, polys = [], []
     for pi, (cu, cv, a, b, head) in enumerate(PARCELS):
         pitch = rng.uniform(2.3, 2.5)
-        ref = contour_ref(B, (cu, cv), head, a * 1.05)
+        ref = contour_ref(B, (cu, cv), head, a * 1.05, fall=pi in FALL_LINE)
         T = np.gradient(ref, axis=0); T /= np.linalg.norm(T, axis=1, keepdims=True)
         N = np.stack([-T[:, 1], T[:, 0]], 1)
         seg = np.linalg.norm(np.diff(ref, axis=0), axis=1)
@@ -517,18 +519,53 @@ def ground_mat(B):
 
 
 # ---------------------------------------------------------------------------------------------- build
+_STATE = {}
+
+
+def _H(u, v, dip=True):
+    """Ground height at plan (u out from the window wall, v lateral): hills.terrain_height when `--ext hills` ran first, else the built-in."""
+    h = _STATE.get("hills")
+    if h is None:
+        return _STATE["B"].terrain_h(u, v, dip=dip)
+    return h.terrain_height(_STATE["x0"] - np.asarray(u, float), np.asarray(v, float))
+
+
 def apply(B, room, el, az):
     rng = np.random.default_rng(15)
-    old = bpy.data.objects["VineRows"]
-    bpy.data.objects.remove(old, do_unlink=True)
-    bpy.data.materials.remove(bpy.data.materials["Vine"])
-    ter = bpy.data.objects["Terrain"]
-    col = ter.data.color_attributes["Col"]
-    arr = np.zeros(len(col.data) * 4); col.data.foreach_set("color", arr)   # alpha 0: Terrain's own stripes off
+    _STATE.update(B=B, x0=-B.RX / 2 - B.WALL_T, hills=sys.modules.get("hills") if hasattr(sys.modules.get("hills"), "terrain_height") else None)
+    B.VINE_U0 = MEADOW_U   # build.in_vine() / the meadow's vine-edge fade follow the real first row
+    print("vineyard ground:", "hills.terrain_height" if _STATE["hills"] else "built-in terrain_h", flush=True)
+    if "VineRows" in bpy.data.objects:   # built-in rows (already gone when hills ran first)
+        bpy.data.objects.remove(bpy.data.objects["VineRows"], do_unlink=True)
+        bpy.data.materials.remove(bpy.data.materials["Vine"])
+    if "Terrain" in bpy.data.objects:    # built-in Terrain only: hills replaces it
+        col = bpy.data.objects["Terrain"].data.color_attributes["Col"]
+        col.data.foreach_set("color", np.zeros(len(col.data) * 4))   # alpha 0: Terrain's own stripes off
 
+    if os.environ.get("VINE_PROFILE"):   # ground profile along the window axis and what the camera (eye above the sill) can see of it
+        uu = np.array([10, 15, 20, 25, 30, 40, 50, 70, 100, 150, 200, 300, 500, 800, 1200.0])
+        zz = _H(uu, 0.45 + 0 * uu); eye = float(os.environ.get("EYE_Z", 1.35)); eye0 = eye + B.HOUSE_Z * 0 - 0.0 
+        ang = np.degrees(np.arctan2(zz - eye, uu + 3.15)); vis = ang >= np.maximum.accumulate(np.concatenate([[-90], ang[:-1]])) - 1e-9
+        eye0 = float(os.environ.get("EYE_Z", 1.35)) + 0.0; ths = np.radians(np.arange(-26, 27, 4.0)); us = np.array([24, 35, 50, 70, 100, 140, 200, 300, 450, 700, 1000.0])
+        print("VIEWSHED rows u, cols bearing", np.degrees(ths).astype(int).tolist())
+        for th_ in ths[:0]: pass
+        U_ = np.linspace(10, 1200, 800)
+        for u in us:
+            row = []
+            for th_ in ths:
+                rr_ = u + 3.15
+                uu_ = rr_ * np.cos(th_) - 3.15; vv_ = 0.45 + rr_ * np.sin(th_)
+                ray_u = np.linspace(10, u, 60)
+                rz = _H(ray_u * np.cos(th_), 0.45 + (ray_u + 3.15) * np.sin(th_))
+                ang_all = np.arctan2(rz - eye0, ray_u + 3.15)
+                z0 = float(_H(uu_, vv_)); e = 1.0
+                gz = (_H(uu_ + e, vv_) - _H(uu_ - e, vv_)) / (2 * e)
+                row.append((round(z0, 0), int(np.degrees(np.arctan(abs(gz)))), "V" if (np.arctan2(z0 - eye0, rr_) >= ang_all.max() - 1e-6) else "."))
+            print("u", int(u), row, flush=True)
+        print("PROFILE u z angle visible:", [(int(u), round(float(z), 1), round(float(a_), 1), bool(v_)) for u, z, a_, v_ in zip(uu, zz, ang, vis)], flush=True)
     parcels = layout(B, rng)
     for p in parcels:   # polylines with z
-        PP = p["PP"]; p["Z"] = B.terrain_h(PP[..., 0], PP[..., 1])
+        PP = p["PP"]; p["Z"] = _H(PP[..., 0], PP[..., 1])
         p["R"] = dist(PP)
     mats = dict(
         leaf=leaf_mat(B, "VineLeaf", (0.04, 0.095, 0.012), (0.16, 0.34, 0.03), veins=True),
@@ -634,7 +671,7 @@ def apply(B, room, el, az):
                         sp = np.concatenate([[0], np.cumsum(rng.uniform(5.2, 5.8, int(cl[-1] / 5.2) + 1))]); sp = sp[sp < cl[-1]]
                         sp = np.unique(np.concatenate([sp, [cl[-1]]]))
                         pu = np.interp(sp, cl, pts[:, 0]); pv = np.interp(sp, cl, pts[:, 1])
-                        pz = B.terrain_h(pu, pv)
+                        pz = _H(pu, pv)
                         keep = dist(np.stack([pu, pv], 1)) < POST_R
                         mid = np.ones(len(sp), bool); mid[0] = not start_real; mid[-1] = not end_real   # real ends get end posts below
                         sel = keep & mid
@@ -653,8 +690,8 @@ def apply(B, room, el, az):
                             ax = ax * math.sin(math.radians(12)) + np.array([0, 0, math.cos(math.radians(12))])
                             V, F = prisms(b0, ax, 0.065, 2.35, seg=7)
                             Po.add(V, F, 1.0)
-                            gnd = to_room(B, top[0] + tdir[0] * 2.6, top[1] + tdir[1] * 2.6, B.terrain_h(top[0] + tdir[0] * 2.6, top[1] + tdir[1] * 2.6))
-                            stm = to_room(B, top[0] + tdir[0] * 1.7, top[1] + tdir[1] * 1.7, B.terrain_h(top[0] + tdir[0] * 1.7, top[1] + tdir[1] * 1.7))
+                            gnd = to_room(B, top[0] + tdir[0] * 2.6, top[1] + tdir[1] * 2.6, _H(top[0] + tdir[0] * 2.6, top[1] + tdir[1] * 2.6))
+                            stm = to_room(B, top[0] + tdir[0] * 1.7, top[1] + tdir[1] * 1.7, _H(top[0] + tdir[0] * 1.7, top[1] + tdir[1] * 1.7))
                             hi = b0 + ax * 1.75                              # strut meets the post
                             V, F = prisms(stm - np.array([0, 0, 0.05]), hi - stm, 0.04, np.linalg.norm(hi - stm), seg=5)
                             Po.add(V, F, 1.0)
@@ -665,7 +702,7 @@ def apply(B, room, el, az):
                             Po.add(*prisms(gnd - dw * 0.25, dw, 0.03, 0.55, seg=5), 1.0)
                             # rose bush beside the end post
                             c = np.array([top[0] + tdir[0] * 0.6, top[1] + tdir[1] * 0.6, 0.0]) + np.array([-tdir[1], tdir[0], 0.0]) * 0.45
-                            c[2] = B.terrain_h(c[0], c[1])
+                            c[2] = _H(c[0], c[1])
                             if dist(c[None, :2])[0] < 350:
                                 nc = 10                                   # arching canes, compound leaves along them, flowers at the tips
                                 ang_ = rng.uniform(0, 2 * np.pi, nc)
@@ -703,7 +740,7 @@ def apply(B, room, el, az):
                         sp = np.arange(0.3, cl[-1], 1.0)
                         tu = np.interp(sp, cl, pts[:, 0]); tv = np.interp(sp, cl, pts[:, 1])
                         kp = dist(np.stack([tu, tv], 1)) < 200
-                        V, F = prisms(to_room(B, tu[kp], tv[kp], B.terrain_h(tu[kp], tv[kp]) - 0.05), np.array([0, 0, 1.0]), 0.03, 0.8, seg=5, taper=0.8)
+                        V, F = prisms(to_room(B, tu[kp], tv[kp], _H(tu[kp], tv[kp]) - 0.05), np.array([0, 0, 1.0]), 0.03, 0.8, seg=5, taper=0.8)
                         Tr.add(V, F, 1.0)
                     # near LOD: leaves, bunches
                     if near:
@@ -716,7 +753,7 @@ def apply(B, room, el, az):
                         if len(sp) == 0:
                             continue
                         tx = np.interp(sp, cl, tl[:, 0]); ty = np.interp(sp, cl, tl[:, 1])
-                        pz = B.terrain_h(pu, pv)
+                        pz = _H(pu, pv)
                         nplant += len(sp)
                         n_ = len(sp)
                         rp = dist(np.stack([pu, pv], 1))
@@ -747,7 +784,7 @@ def apply(B, room, el, az):
                             keep = ~((np.abs(np.abs(lat - pitch_ / 2) - 0.72) < 0.13) & (rng.random(nt_) < 0.6))   # flattened wheel tracks
                             ti, lat, al = ti[keep], lat[keep], al[keep]; nt_ = len(ti)
                             gu = pu[ti] + tx[ti] * al - ty[ti] * lat; gv_ = pv[ti] + ty[ti] * al + tx[ti] * lat
-                            g0 = to_room(B, gu, gv_, B.terrain_h(gu, gv_))
+                            g0 = to_room(B, gu, gv_, _H(gu, gv_))
                             NBL = 6
                             bo = np.repeat(g0, NBL, 0) + rng.normal(0, 0.025, (nt_ * NBL, 3)) * np.array([1, 1, 0])
                             hb = rng.uniform(0.04, 0.12, nt_ * NBL); hb *= np.where(rng.random(nt_ * NBL) < 0.1, 1.8, 1.0)   # a few taller stems
@@ -768,7 +805,7 @@ def apply(B, room, el, az):
                             nw = nt_ // 6
                             wi = rng.integers(0, nt_, nw)
                             wc = to_room(B, gu[wi] + rng.normal(0, 0.1, nw), gv_[wi] + rng.normal(0, 0.1, nw), np.zeros(nw))
-                            wc[:, 2] = B.terrain_h(-(wc[:, 0] + B.RX / 2 + B.WALL_T), wc[:, 1]) + 0.012
+                            wc[:, 2] = _H(-(wc[:, 0] + B.RX / 2 + B.WALL_T), wc[:, 1]) + 0.012
                             nlf = 5
                             Cw = np.repeat(wc, nlf, 0); Nw = np.tile([0, 0, 1.0], (nw * nlf, 1)) + 0.45 * rng.standard_normal((nw * nlf, 3))
                             dand = np.repeat(rng.random(nw) < 0.4, nlf)
@@ -780,7 +817,7 @@ def apply(B, room, el, az):
                             ci = rng.choice(ii, nclod); cl2 = rng.uniform(-0.45, 0.45, nclod); cs = rng.choice([-1.0, 1.0], nclod) * rng.uniform(0.0, 0.36, nclod)
                             cu = pu[ci] + tx[ci] * cl2 - ty[ci] * cs; cv = pv[ci] + ty[ci] * cl2 + tx[ci] * cs
                             rad = rng.uniform(0.015, 0.05, nclod)
-                            cc_ = to_room(B, cu, cv, B.terrain_h(cu, cv)) + np.stack([0 * rad, 0 * rad, rad * 0.4], 1)
+                            cc_ = to_room(B, cu, cv, _H(cu, cv)) + np.stack([0 * rad, 0 * rad, rad * 0.4], 1)
                             Vc = (cc_[:, None] + OCT[None] * (rad[:, None, None] * np.array([1.0, rng.uniform(0.7, 1.3), 0.7]))).reshape(-1, 3)
                             Fc = OCT_F[None] + (np.arange(nclod) * 12)[:, None, None]
                             Cl.add(Vc, [Fc], (rng.uniform(0.7, 1.3, (nclod, 1)) * np.where(rng.random((nclod, 1)) < 0.12, 1.6, 1.0)).repeat(3, 1).repeat(12, 0))

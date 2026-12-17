@@ -648,7 +648,7 @@ def apply(B, room, el, az):
         d = tr2 * patch * (1 - B_yard(u, v)) * np.clip((td - 0.55) / 0.5, 0.0, 1.0)
         hump = (np.abs(np.abs(sg_) - 0.0) < 0.3) & (td < 0.4)   # tufts on the central hump
         d = np.where(hump, 0.6, d)
-        vine = B.in_vine(u, v) * np.clip((u - 40) / 20.0, 0, 1)
+        vine = B.in_vine(u, v) * np.clip((u - B.VINE_U0) / 8.0, 0, 1)   # B.VINE_U0: first vine row (vineyard.py sets it)
         return d * (1 - 0.9 * vine) * np.clip((76 - u) / 30.0, 0, 1) * np.clip((58 - np.abs(v)) / 25.0, 0, 1)
     B_yard = yard
     foot = np.array([(4.0, -4.0), (12.0, -8.0), (22.0, -9.5), (34.0, -15.0)])
@@ -698,7 +698,7 @@ def apply(B, room, el, az):
     clover = cm.obj("Clover", foliage(B, "CloverLeaf", tex["leaf"], trans=0.4, rim=0.3, thr=0.5, mul=(0.55, 1.05, 0.45)))
     def lawn_density(u, v):
         td, _ = track_dist(u, v)
-        fade = np.clip((46 - u) / 14.0, 0, 1) * np.clip((40 - np.abs(v)) / 12.0, 0, 1) * (1 - 0.9 * B.in_vine(u, v) * np.clip((u - 40) / 20.0, 0, 1))
+        fade = np.clip((B.VINE_U0 + 6 - u) / 14.0, 0, 1) * np.clip((40 - np.abs(v)) / 12.0, 0, 1) * (1 - 0.9 * B.in_vine(u, v) * np.clip((u - B.VINE_U0) / 8.0, 0, 1))
         return (0.75 + 0.25 * gpatch(u, v)) * (1 - B_yard(u, v)) * np.clip((td - 1.15) / 0.3, 0, 1) * fade
     UL = 14.0 if FIN else 9.0
     lp = sample(int(UL * 46 * (130 if FIN else 55) / 0.8), 0.3, UL, -26, 20, lawn_density)
