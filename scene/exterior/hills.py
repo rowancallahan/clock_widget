@@ -299,6 +299,41 @@ def apply(B, room, el, az):
     # ---- land cover from slope / aspect / elevation (linear sRGB-ish albedos)
     st = lambda x, a_, b_: np.clip((x - a_) / (b_ - a_), 0, 1)          # soft step: no jagged parcel edges on the mesh
     st = lambda x, a_, b_: np.clip((x - a_) / (b_ - a_), 0, 1)
+    # ---- river (the Tanaro): a polyline snapped to the lowest DEM floor across the valley (cross-section minimum), Cherasco -> Alba
+    def _en(la, lo):
+        return np.array([(lo - center[1]) * dem.M_LAT * math.cos(math.radians(la)), (la - center[0]) * dem.M_LAT])
+    rA, rB = _en(44.6486, 7.8586), _en(44.708, 8.04)
+    rd = (rB - rA) / np.linalg.norm(rB - rA)
+    rn = np.array([-rd[1], rd[0]])
+    roff = np.arange(-3000.0, 3001.0, 60.0)
+    rpts = []
+    for t_ in np.arange(0.0, np.linalg.norm(rB - rA), 400.0):
+        Pq = rA + rd * t_ + rn[None] * roff[:, None]
+        hq = np.convolve(raw_h(Pq[:, 0], Pq[:, 1]), np.ones(5) / 5, "same")
+        hq[:3] = hq[-3:] = 1e9
+        rpts.append(Pq[hq.argmin()])
+    rpts = np.array(rpts)
+    rpts = np.array([rpts[max(0, i - 3):i + 4].mean(0) for i in range(len(rpts))])
+    assert len(rpts) > 20
+
+    def river_dist(E, N):
+        best = np.full(np.shape(E), 1e9)
+        for a_, b_ in zip(rpts[:-1], rpts[1:]):
+            ab = b_ - a_
+            t = np.clip(((E - a_[0]) * ab[0] + (N - a_[1]) * ab[1]) / (ab @ ab), 0, 1)
+            best = np.minimum(best, np.hypot(E - (a_[0] + t * ab[0]), N - (a_[1] + t * ab[1])))
+        return best
+
+    def river_overlay(col, E, N, D):
+        """Water line plus a riparian tree band; widths grow with distance so it stays a visible line. -> (col, wood boost)."""
+        dr = river_dist(E, N)
+        rw = 30.0 + 0.0015 * D
+        water = 1 - st(dr, 0.5 * rw, 0.5 * rw + 6.0 + 0.0008 * D)
+        ripa = (1 - st(dr, 0.5 * rw + 15.0, 0.5 * rw + 60.0 + 0.002 * D)) * st(_vnoise(E, N, 55.0, 71), 0.28, 0.45)
+        col = col * (1 - ripa[..., None] * 0.9) + np.array([0.020, 0.038, 0.013]) * (ripa[..., None] * 0.9)
+        col = col * (1 - water[..., None]) + np.array([0.030, 0.042, 0.046]) * water[..., None]
+        return col, 0.9 * ripa
+
     def cover_map(E, N, D, hh, sl, south, blur=True):
         """Art-directed land cover (linear albedo [...,3]) plus wood / vineyard / field weights, from slope, aspect and elevation, guided by Sentinel-2."""
         n1, n2, n3 = _vnoise(E, N, 450.0, 11), _vnoise(E, N, 110.0, 12), _vnoise(E, N, 22.0, 13)
@@ -369,6 +404,8 @@ def apply(B, room, el, az):
         hz_p = st(_vnoise(E, N, 230.0, 51), 0.605, 0.645)                   # hazelnut orchards (noccioleti): about 12% of the parcels, cooler and higher ground
         hazel = hz_p * st(hh, 150.0, 220.0) * (1 - np.clip(wood * 1.5, 0, 1)) * (1 - 0.7 * vine_ok) * st(D, 150.0, 400.0)
         col = col * (1 - 0.75 * hazel[..., None]) + np.array([0.026, 0.050, 0.014]) * 0.75 * hazel[..., None]
+        col, rwood = river_overlay(col, E, N, D)
+        wood = np.maximum(wood, rwood)
         return col, wood, vine_ok, field_w, okS, wd_img, fld_img, cloud, snow, hazel
 
     col, wood, vine_ok, field_w, okS, wd_img, fld_img, cloud, snow, hazel_v = cover_map(E, N, D, hh, sl, south)
@@ -468,8 +505,8 @@ def apply(B, room, el, az):
             ps = 160.0 + 220.0 * _vnoise(Eg, Ng, 5000.0, 63)
             cx, cy = np.floor(Ew / ps).astype(np.int64), np.floor(Nw / (ps / 1.3)).astype(np.int64)
             h1, h2, h3 = hsh(cx, cy, 1), hsh(cx, cy, 2), hsh(cx, cy, 3)
-            pal_ = np.array([[0.050, 0.088, 0.020], [0.045, 0.082, 0.016], [0.150, 0.112, 0.052], [0.075, 0.095, 0.030]])
-            pc = pal_[np.digitize(h1, [0.38, 0.58, 0.80])] * (0.85 + 0.3 * h2[..., None])
+            pal_ = np.array([[0.036, 0.095, 0.014], [0.034, 0.086, 0.011], [0.200, 0.150, 0.060], [0.085, 0.105, 0.030]])   # high parcel contrast so the mosaic reads through the haze
+            pc = pal_[np.digitize(h1, [0.38, 0.58, 0.80])] * (0.7 + 0.6 * h2[..., None])
             fx, fy = Ew / ps - cx, Nw / (ps / 1.3) - cy
             edge = np.minimum(np.minimum(fx, 1 - fx) * ps, np.minimum(fy, 1 - fy) * ps / 1.3)
             dash = (edge < 10.0) & (h3 < 0.45) & (hsh(np.floor(Ew / 40.0).astype(np.int64), np.floor(Nw / 40.0).astype(np.int64), 4) < 0.8)
@@ -482,6 +519,7 @@ def apply(B, room, el, az):
             town = np.array([0.20, 0.145, 0.115])
             pc = pc * (1 - tw[..., None]) + town * tw[..., None]
             col_f = col_f * (1 - flatw[..., None]) + pc * flatw[..., None]
+            col_f, _rw = river_overlay(col_f, Eg, Ng, Dg)
             mf[r0:r0 + 128, :, :3] = col_f; mf[r0:r0 + 128, :, 3] = 1
         im_ = bpy.data.images.new("tmp", FW, FH, alpha=True, float_buffer=True)
         im_.colorspace_settings.name = "Non-Color"; im_.pixels.foreach_set(mf.ravel()); im_.filepath_raw = f_far; im_.file_format = "OPEN_EXR"; im_.save(); bpy.data.images.remove(im_)
@@ -589,7 +627,7 @@ def apply(B, room, el, az):
     t_f = N_("ShaderNodeTexImage"); t_f.image = bpy.data.images.load(f_far, check_existing=True); t_f.image.colorspace_settings.name = "Non-Color"
     t_f.image.alpha_mode = "CHANNEL_PACKED"; t_f.interpolation, t_f.extension = "Linear", "EXTEND"
     nt.links.new(fuvc.outputs["Vector"], t_f.inputs["Vector"])
-    farw = N_("ShaderNodeMapRange"); farw.inputs["From Min"].default_value, farw.inputs["From Max"].default_value = 9000.0, 16000.0
+    farw = N_("ShaderNodeMapRange"); farw.inputs["From Min"].default_value, farw.inputs["From Max"].default_value = 5000.0, 8000.0
     farw.inputs["To Min"].default_value, farw.inputs["To Max"].default_value = 0.0, 1.0
     nt.links.new(cam.outputs["View Distance"], farw.inputs["Value"])
     farmix = N_("ShaderNodeMix"); farmix.data_type = "RGBA"
