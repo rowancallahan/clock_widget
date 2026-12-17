@@ -603,14 +603,14 @@ def deep_window(room, mats, nm, w, I, O, back_t, name_prefix, glass_axis):
             off = (thick / 2 + 0.002 + leaf * (thick + 0.003)) * sg   # leaf 2 stacks on leaf 1 (folded)
             tc = tj + off
             dmid = PAN - (total - 0.15 - 0.04 - 0.175)
-            zlo, zhi = Rm[2] + 0.005, Rm[3] - 0.01
+            zlo, zhi = Rm[2] + 0.012, Rm[3] - 0.01   # 12 mm clear of the stone sill (its top slopes +3 mm toward the frame)
             cx, cy = _wall_pt(w, tc, 0, dmid)[:2]
             size = (0.35, thick, zhi - zlo) if w.axis == "x" else (thick, 0.35, zhi - zlo)
             rz = (-sg if w.axis == "x" else sg) * ang * (1 if w.sgn > 0 else 1)
             ob = box(f"{name_prefix.replace('Win', 'Scuro')}_{side}{leaf}", (cx, cy, (zlo + zhi) / 2), size, mats["rail"], room, rotz=rz)
             ob["leaf"] = 1
     # timber lintel on the plaster face above the head
-    w.box(f"Lintel_{name_prefix}", I[0] - 0.20, I[1] + 0.20, I[3] + r, I[3] + r + LINTEL_H, 0.0, PAN - 0.005, bpy.data.materials["Beam"], room)   # flush: 5 mm behind the plaster face, plaster laps its edges
+    w.box(f"Lintel_{name_prefix}", I[0] - 0.20, I[1] + 0.20, I[3] + r, I[3] + r + LINTEL_H, 0.0, PAN - 0.005, farm.lintel_mat("Y" if w.axis == "x" else "X"), room)   # flush: 5 mm behind the plaster face, plaster laps its edges
     return R
 
 
@@ -621,7 +621,7 @@ def build_room(room, mats):
         pl_ = new_obj(nm_, mesh_from(nm_, [(-hx, -hy, zz), (hx, -hy, zz), (hx, hy, zz), (-hx, hy, zz)], [(0, 1, 2, 3) if nm_ == "Floor" else (0, 3, 2, 1)]), room)   # ceiling normal points down into the room
         pl_.data.materials.append((farm.mortar_mat() if HEADON2 else mats["floor"]) if nm_ == "Floor" else mats["ceiling"])
     if HEADON2:   # farmhouse: travi e assi ceiling, cotto tiles (the Floor plane at z=0 is the mortar bed)
-        farm.ceiling(sys.modules[__name__], room); farm.floor(sys.modules[__name__], room); farm.trowel(mats["plaster"], mats["plasterup"])
+        farm.ceiling(sys.modules[__name__], room); farm.floor(sys.modules[__name__], room); farm.hex_plaster(mats["plaster"], mats["plasterup"]); farm.trowel(mats["plaster"], mats["plasterup"])
         if WAINSCOT == "a": mats["plasterup"] = farm.dado_band(sys.modules[__name__], mats["plasterup"])
     for i, x in enumerate(()) if HEADON2 else enumerate in enumerate((-RX / 3, 0.0, RX / 3)):
         box(f"Beam_x{i}", (x, 0, H - 0.06), (0.16, RY, 0.12), mats["rail"], room)
@@ -2237,6 +2237,7 @@ def main():
         for nm_ in [n for n in a.ext.split(",") if n]:
             sys.path.insert(0, os.path.join(HERE, "exterior")); __import__(nm_).apply(sys.modules[__name__], room, el, az)
             print("ext", nm_, flush=True)
+        if HEADON2 and "meadow" in a.ext.split(","): farm.luserna_sill()   # post-pass: outer sill in worn Luserna grey
     if "clouds" in parts and os.environ.get("CLOUDS_3D", "0") == "1":  # mesh clouds off: haze + shader sky only
         build_clouds(a.clouds)
     build_sky(el, az)
@@ -2271,11 +2272,11 @@ def main():
     if a.grime:
         sys.path.insert(0, os.path.join(HERE, "lookdev")); import grime; grime.apply(sc, a.grime)
     repair_images()
-    if HEADON2 and "room" in parts:   # interpenetration check (scene/check_clip.py): fail fast on anything deeper than 1 mm
-        import check_clip; bad = check_clip.run(); assert not bad, f"{len(bad)} interpenetrations > 1 mm (see list above)"
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.splitext(os.path.abspath(a.out))[0] + ".blend")
     print(f"build {_time.time() - t0:.0f}s")
+    if HEADON2 and "room" in parts:   # interpenetration check (scene/check_clip.py), after the save so a failing build leaves the .blend to inspect
+        import check_clip; bad = check_clip.run(); assert not bad, f"{len(bad)} interpenetrations > 1 mm (see list above)"
     if not a.no_render:
         sc.render.filepath = os.path.abspath(a.out)
         sc.render.image_settings.file_format = "PNG"
