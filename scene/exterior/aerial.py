@@ -9,7 +9,8 @@ valleys stay in it. Room floor = Z_ASL0 (La Morra knoll, hills.py observer).
   * breakup: tau x (1 +- BREAK) from a low-frequency world-space noise (~2.5 km features), so the valley band is not one flat stripe.
 In-scatter: L = L_surface * T + L_horizon(azimuth) * (1 - T). L_horizon is the world's camera-ray colour just above the horizon,
 baked from a 720 x 4 equirectangular render of the final world (whatever sky module built it), then desaturated away from the
-sun's azimuth (saturation 0.35 at 90 deg and beyond, 1 towards the sun): warm only towards the sun, greyer elsewhere.
+sun's azimuth (saturation 0.35 at 90 deg and beyond, 0.6 towards the sun): warm only towards the sun, greyer elsewhere; its
+brightness follows the same breakup noise (+-15 %), so the opaque valley band is not one flat sheet.
 No exposure change: the earlier +1 stop exterior gain is gone (room/exterior balance is the scene's own).
 
 Why a shader node group and not a compositor mix on Z:
@@ -38,7 +39,8 @@ H = float(os.environ.get("AERIAL_H", 400.0))         # haze scale height, m
 SIG_F = 3.912 / 12000.0                              # extinction at the valley floor (V = 12 km), 1/m
 NEAR0, NEAR1 = 300.0, 1000.0                         # haze ramps in between these distances (m)
 BREAK, BREAK_SCALE = 0.2, 1 / 2500.0                 # +-20 % density breakup, noise features ~2.5 km
-SAT_AWAY = 0.35                                      # in-scatter saturation away from the sun
+SAT_AWAY, SAT_SUN = 0.35, 0.6                        # in-scatter saturation away from / towards the sun
+GLOW_BREAK = 0.15                                    # +-15 % in-scatter brightness from the same noise (visible where T ~ 0)
 HZ_W = 720                                           # horizon bake: 0.5 deg per texel
 
 
@@ -96,6 +98,7 @@ def t_group():
     g = bpy.data.node_groups.new("AerialT", "ShaderNodeTree")
     g.interface.new_socket("T", in_out="OUTPUT", socket_type="NodeSocketFloat")
     g.interface.new_socket("Direct", in_out="OUTPUT", socket_type="NodeSocketFloat")
+    g.interface.new_socket("Break", in_out="OUTPUT", socket_type="NodeSocketFloat")
     M = lambda *a, **k: _math(g, *a, **k)
     go = g.nodes.new("NodeGroupOutput")
     d = g.nodes.new("ShaderNodeCameraData").outputs["View Distance"]
@@ -111,6 +114,7 @@ def t_group():
     nz = g.nodes.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = BREAK_SCALE; nz.inputs["Detail"].default_value = 1.0
     g.links.new(gm.outputs["Position"], nz.inputs["Vector"])
     brk = _map(g, nz.outputs["Fac"], 0.35, 0.65, 1 - BREAK, 1 + BREAK)
+    g.links.new(brk, go.inputs["Break"])
     tau = M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", d, f), sig_c), _map(g, d, NEAR0, NEAR1, 0.0, 1.0, smooth=True)), brk)
     g.links.new(M("EXPONENT", M("MULTIPLY", tau, -1.0)), go.inputs["T"])
     lp = g.nodes.new("ShaderNodeLightPath").outputs
@@ -137,9 +141,10 @@ def a_group(horizon, sun_dir):
     sh = Vector((sun_dir[0], sun_dir[1], 0)).normalized()
     cosaz = M("DIVIDE", M("ADD", M("MULTIPLY", vx, sh.x), M("MULTIPLY", vy, sh.y)),
               M("MAXIMUM", M("SQRT", M("ADD", M("MULTIPLY", vx, vx), M("MULTIPLY", vy, vy))), 1e-6))
-    hs = N("ShaderNodeHueSaturation"); L(_map(g, cosaz, 0.0, 1.0, SAT_AWAY, 1.0, smooth=True), hs.inputs["Saturation"])
+    hs = N("ShaderNodeHueSaturation"); L(_map(g, cosaz, 0.0, 1.0, SAT_AWAY, SAT_SUN, smooth=True), hs.inputs["Saturation"])
     L(im.outputs["Color"], hs.inputs["Color"])
-    em = N("ShaderNodeEmission"); em.inputs["Strength"].default_value = 1.0; L(hs.outputs["Color"], em.inputs["Color"])
+    em = N("ShaderNodeEmission"); L(hs.outputs["Color"], em.inputs["Color"])
+    L(M("ADD", M("MULTIPLY", M("SUBTRACT", tg.outputs["Break"], 1.0), GLOW_BREAK / BREAK), 1.0), em.inputs["Strength"])
     # haze: fac = 1 - (1 - T) * Direct; Mix(fac, inscatter, surface)
     fac = M("SUBTRACT", 1.0, M("MULTIPLY", M("SUBTRACT", 1.0, tg.outputs["T"]), tg.outputs["Direct"]))
     hz = N("ShaderNodeMixShader"); L(fac, hz.inputs[0]); L(em.outputs[0], hz.inputs[1]); L(gi.outputs["Surface"], hz.inputs[2])
