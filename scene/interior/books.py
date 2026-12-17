@@ -25,8 +25,8 @@ PAL = {
     "oxblood": ((98, 22, 24), "leather"), "bottle": ((32, 66, 46), "leather"), "tan": ((156, 100, 54), "leather"),
     "brown": ((78, 46, 28), "leather"), "burgundy": ((112, 52, 38), "leather"), "black": ((34, 28, 26), "leather"),
     "navy": ((30, 42, 80), "cloth"), "olive": ((88, 86, 44), "cloth"), "slate": ((52, 64, 82), "cloth"), "rust": ((132, 62, 40), "cloth"),
-    "vellum": ((218, 204, 168), "vellum"),
-    "pb_ochre": ((190, 144, 66), "paper"), "pb_cream": ((222, 214, 190), "paper"), "pb_teal": ((58, 108, 108), "paper"), "pb_red": ((168, 52, 42), "paper"), "pb_green": ((72, 98, 62), "paper"), "pb_blue": ((58, 78, 128), "paper")}
+    "vellum": ((206, 186, 138), "vellum"),
+    "pb_ochre": ((190, 144, 66), "paper"), "pb_cream": ((206, 192, 156), "paper"), "pb_teal": ((58, 108, 108), "paper"), "pb_red": ((168, 52, 42), "paper"), "pb_green": ((72, 98, 62), "paper"), "pb_blue": ((58, 78, 128), "paper")}
 # (author, title, imprint, preferred kind or None, volumes). Public-domain Italian classics, farming, ledgers, dictionary. Plain-text imprints.
 CAT = [
     ("MANZONI", "I PROMESSI SPOSI", "MILANO · 1840", "leather", 3), ("DANTE", "LA DIVINA COMMEDIA", "FIRENZE · LE MONNIER", "leather", 3),
@@ -120,20 +120,29 @@ def surface_mat(name, col, kind, mask=None, gilt=(212, 170, 80), metallic_gilt=T
     edge = M(nt, "MULTIPLY", mr(nt, dot.outputs["Value"], 0.985, 0.80, 0.0, 1.0), mr(nt, noise(nt, P, 220, 5), 0.30, 0.55, 0.25, 1.0), clamp=True)
     edge = M(nt, "MULTIPLY", edge, wear * 3.4, clamp=True)          # abrasion: leather torn down to the fibre / board
     mott = noise(nt, P, 18, 6); fine = noise(nt, P, 500, 3)
+    lum0 = 0.3 * col[0] + 0.5 * col[1] + 0.2 * col[2]; ag = 0.22 if kind in ("leather", "cloth") else 0.0
+    col = tuple(int(c * (1 - ag) + lum0 * ag) for c in col)                      # decades of sun: dyes less saturated
     base = tuple(lin(col)); wornc = tuple(min(1.0, c * 1.5 + 0.05) for c in base)
     if mask:
         im = nt.nodes.new("ShaderNodeTexImage"); im.image = mask; im.interpolation = "Linear"; im.extension = "EXTEND"; nt.links.new(tc.outputs["UV"], im.inputs[0])
         sep = nt.nodes.new("ShaderNodeSeparateColor"); nt.links.new(im.outputs["Color"], sep.inputs[0])
         dull = mr(nt, noise(nt, P, 38, 4), 0.38, 0.66, 0.0, 1.0)     # tarnished / worn-flat gilt
         g_ = M(nt, "MULTIPLY", sep.outputs["Red"], M(nt, "MULTIPLY", M(nt, "SUBTRACT", 1.0, edge), mr(nt, noise(nt, P, 90, 3), 0.3, 0.5, 0.65, 1.0)), clamp=True)
-        dull = M(nt, "MULTIPLY", dull, 0.25 + 0.75 * read)       # unread books keep bright gilt
+        dull = M(nt, "MULTIPLY", dull, 0.3 + 0.9 * read)       # unread books keep brighter gilt; aged books dull
         lab = sep.outputs["Green"]
     else: g_ = 0.0; lab = 0.0; dull = 0.0
     c = mixc(nt, mr(nt, mott, 0.3, 0.7, 0.0, 0.8), base, tuple(x * 0.42 for x in base))
     if label: c = mixc(nt, lab, c, lin(label))
     lum = 0.3 * base[0] + 0.5 * base[1] + 0.2 * base[2]
     scuff = mr(nt, noise(nt, P, 11, 5), 0.52, 0.78, 0.0, 0.55 * wear); c = mixc(nt, scuff, c, tuple(0.55 * x + 0.45 * lum + 0.03 for x in base))
-    if fade: c = mixc(nt, M(nt, "MULTIPLY", mr(nt, noise(nt, P, 6, 2), 0.3, 0.7, 0.6, 1.0), fade), c, tuple(0.45 * x + 0.55 * lum + 0.05 for x in base))   # sun-faded
+    if spine:
+        uvy = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(tc.outputs["UV"], uvy.inputs[0]); vv = uvy.outputs["Y"]
+        ends = mr(nt, M(nt, "MINIMUM", vv, M(nt, "SUBTRACT", 1.0, vv)), 0.07, 0.0, 0.0, 1.0)            # head and tail: scuffed, rubbed through
+        edge = M(nt, "MAXIMUM", edge, M(nt, "MULTIPLY", ends, M(nt, "MULTIPLY", mr(nt, noise(nt, P, 160, 4), 0.3, 0.6, 0.35, 1.0), 0.45 + 0.55 * read)), clamp=True)
+        fgrad = mr(nt, vv, 0.2, 1.0, 0.45, 1.0)
+    else: fgrad = 1.0
+    if fade: c = mixc(nt, M(nt, "MULTIPLY", M(nt, "MULTIPLY", mr(nt, noise(nt, P, 6, 2), 0.25, 0.65, 0.7, 1.0), fade), fgrad), c, tuple(0.35 * x + 0.65 * lum + 0.07 for x in base))   # sun-faded, most at the head
+    if kind in ("vellum", "cloth") and base[0] > 0.3: c = mixc(nt, M(nt, "MULTIPLY", mr(nt, noise(nt, P, 650, 3), 0.42, 0.62, 0.0, 0.55), 0.5 + 0.5 * read), c, (0.18, 0.12, 0.06))   # dirt in the grain of pale cloth / vellum
     c = mixc(nt, edge, c, wornc)
     crk = 0.0
     if kind in ("leather", "paper") and crack > 0:                                # craquelure along the hinge (spine UV u near 0/1) or patchy on boards
@@ -147,7 +156,7 @@ def surface_mat(name, col, kind, mask=None, gilt=(212, 170, 80), metallic_gilt=T
         crk = M(nt, "MULTIPLY", M(nt, "MULTIPLY", lines, zone), mr(nt, noise(nt, P, 21, 3), 0.35, 0.55, 0.3, 1.0) if spine else 1.0)
         crk = M(nt, "MULTIPLY", crk, crack, clamp=True)
         c = mixc(nt, M(nt, "MULTIPLY", crk, 0.75), c, tuple(x * 0.35 for x in base) if kind == "leather" else (0.80, 0.77, 0.68))   # leather cracks go dark, paper creases go white
-    gilt_c = mixc(nt, M(nt, "MULTIPLY", dull, 0.75), lin(gilt), tuple(x * 0.35 + 0.015 for x in lin(gilt)))
+    gilt_c = mixc(nt, M(nt, "MULTIPLY", dull, 0.95), lin(gilt), tuple(x * 0.35 + 0.015 for x in lin(gilt)))
     c = mixc(nt, g_, c, gilt_c)
     zsep = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(gn.outputs["Normal"], zsep.inputs[0])      # dust settles on upward-facing surfaces (world normal)
     dustm = M(nt, "MULTIPLY", M(nt, "MULTIPLY", mr(nt, zsep.outputs["Z"], 0.55, 0.95, 0.0, 1.0), mr(nt, noise(nt, P, 60, 3), 0.35, 0.65, 0.3, 1.0)), dust, clamp=True)
@@ -175,7 +184,7 @@ def surface_mat(name, col, kind, mask=None, gilt=(212, 170, 80), metallic_gilt=T
     if kind not in ("cloth", "paper"): r_ = M(nt, "SUBTRACT", r_, M(nt, "MULTIPLY", rub, 0.26))
     r_ = M(nt, "ADD", r_, M(nt, "MULTIPLY", dustm, 0.45))
     if crk: r_ = M(nt, "ADD", r_, M(nt, "MULTIPLY", crk, 0.4))
-    gr = M(nt, "ADD", 0.24, M(nt, "MULTIPLY", dull, 0.42)) if mask else 0.3
+    gr = M(nt, "ADD", 0.30, M(nt, "MULTIPLY", dull, 0.5)) if mask else 0.3
     r_ = M(nt, "ADD", M(nt, "MULTIPLY", r_, M(nt, "SUBTRACT", 1.0, g_)), M(nt, "MULTIPLY", g_, gr), clamp=True)
     r_ = M(nt, "MAXIMUM", r_, 0.16); nt.links.new(r_, b.inputs["Roughness"])
     nt.links.new(M(nt, "MULTIPLY", g_, (M(nt, "SUBTRACT", 1.0, M(nt, "MULTIPLY", dull, 0.55)) if metallic_gilt else 0.0)), b.inputs["Metallic"])
@@ -439,12 +448,12 @@ def make_book(name, w, h, dep, spec, entry, vol, rnd, shared, seed, sag=0.0, rib
     th = np.linspace(-math.pi / 2, math.pi / 2, NTH + 1); L = float(np.hypot(np.diff(rx * np.cos(th)), np.diff(ry * np.sin(th))).sum())
     lum = 0.3 * spec["col"][0] + 0.5 * spec["col"][1] + 0.2 * spec["col"][2]
     gold = kind in ("leather", "vellum") or (kind == "cloth" and rnd.random() < 0.5)
-    gilt = (212, 170, 80) if gold else ((20, 18, 16) if lum > 110 else (214, 204, 170)); metal = gold
+    gv = rnd.uniform(0.62, 0.92); gilt = tuple(int(c * gv) for c in (212, 170, 80)) if gold else ((20, 18, 16) if lum > 110 else (214, 204, 170)); metal = gold
     if kind == "vellum": gilt, metal = (26, 20, 16), False
     if paper: gilt, metal = ((24, 22, 20) if lum > 110 else (238, 230, 208)), False
     if blind: gilt, metal = tuple(int(c * 0.72) for c in spec["col"]), False
     sm = spine_mask(L, h, bz, entry, vol, style); SANS[0] = False
-    cr = rnd.uniform(0.3, 1.0) * read if kind != "paper" else 0.2 + 0.8 * read; fade = rnd.uniform(0.2, 0.55) * (0.4 + 0.6 * read); dust = 0.08 + 0.45 * (1 - read) ** 1.5; wear = 0.12 + 0.88 * read
+    cr = rnd.uniform(0.3, 1.0) * read if kind != "paper" else 0.2 + 0.8 * read; fade = rnd.uniform(0.45, 0.85) * (0.5 + 0.5 * read); dust = 0.08 + 0.45 * (1 - read) ** 1.5; wear = 0.12 + 0.88 * read
     lab = (rnd.choice([(96, 24, 26), (30, 60, 44), (20, 20, 22)]) if style == "label" and kind != "vellum" else ((226, 214, 184) if style == "label" else None)) if not paper else ((234, 226, 204) if lum < 140 else (40, 40, 44))
     spine = surface_mat("Book_spine", spec["col"], kind, load_img(sm), gilt, metal, label=lab, wear=wear, seed=seed, spine=True, crack=cr, read=read, fade=fade, dust=dust)
     bmk = board_mask(dep - rx, h, rnd.choice(("double", "single"))) if (kind == "leather" and rnd.random() < 0.55 and not blind) else None
@@ -597,7 +606,8 @@ def apply(B, room, el=None, az=None):
                 if yy + ww > stand_end: break
                 o, co, L, bz, xc = make_book(f"BkUnder_book{k}_{i}", ww, hh, dep, sp, ent, ROM[v] if n_set > 1 else None, rnd, shared, n_books, ribbon_on=n_books in rib)
                 xs = x0 + 0.012 + dep + rnd.uniform(0.0, 0.05)
-                place(o, co, (xs - dep, yy + ww / 2, zs)); o.parent = room; yy += ww + GAP; i += 1; n_books += 1; last = (yy, hh)
+                ck = rnd.random() < 0.3                                           # a few spines slightly cocked
+                place(o, co, (xs - dep, yy + ww / 2, zs), rnd.uniform(-0.03, 0.03) if ck else 0.0, rnd.uniform(-0.02, 0.02) if ck else 0.0); o.parent = room; yy += ww + GAP; i += 1; n_books += 1; last = (yy, hh)
             else:
                 if rnd.random() < 0.07: yy += rnd.uniform(0.03, 0.07)      # a gap on the shelf
                 continue
