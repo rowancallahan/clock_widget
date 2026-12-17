@@ -19,11 +19,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import fetch  # noqa: E402
 
-ROOM_ROT = 20.0            # deg: local -X wall normal -> azimuth 250
-WALL_AZ = 250.0
+ROOM_ROT = 55.0            # deg: local -X wall normal -> azimuth 285 (west window: afternoon sun, sunset)
+WALL_AZ = 285.0   # main window facing; --facing overrides (ROOM_ROT = WALL_AZ - 230)
 RX, RY, H = 4.5, 5.0, 3.0  # room: depth (x), width along window wall (y), height
 WALL_T = 0.3
 WIN_Y0, WIN_Y1, SILL, WIN_TOP = 0.15, 2.25, 0.85, 2.5   # window along local y (2.55 wide, 1.8 high)
+WIN2_X0, WIN2_X1 = -0.9, 1.3   # second window on the left (south) wall, local x range: nearer the camera than the clock, out of frame
 PAN = 0.06                 # panelling build-up from the wall surface
 CAM_POS = (0.6, 0.45, 1.5)
 CAM_YAW = 8.0              # deg clockwise from above, from straight-at-the-window-wall
@@ -262,11 +263,13 @@ def build_room(room, mats):
     for i, (t0, t1, z0, z1) in enumerate(cut(-hy, hy, 0, H, win)):
         box(f"Shell_W{i}", (xw, (t0 + t1) / 2, (z0 + z1) / 2), (WALL_T, t1 - t0, z1 - z0), mats["plaster"], room)
     box("Shell_E", (hx + WALL_T / 2, 0, H / 2), (WALL_T, RY, H), mats["plaster"], room)
-    box("Shell_S", (0, -hy - WALL_T / 2, H / 2), (RX + 2 * WALL_T, WALL_T, H), mats["plaster"], room)
     box("Shell_N", (0, hy + WALL_T / 2, H / 2), (RX + 2 * WALL_T, WALL_T, H), mats["plaster"], room)
+    win2 = (WIN2_X0, WIN2_X1, SILL, WIN_TOP)
+    for i, (t0, t1, z0, z1) in enumerate(cut(-hx - WALL_T, hx + WALL_T, 0, H, win2)):
+        box(f"Shell_S{i}", ((t0 + t1) / 2, -hy - WALL_T / 2, (z0 + z1) / 2), (t1 - t0, WALL_T, z1 - z0), mats["plaster"], room)
     walls = {"W": Wall("x", -hx, +1, hy), "E": Wall("x", hx, -1, hy), "S": Wall("y", -hy, +1, hx), "N": Wall("y", hy, -1, hx)}
     for k, w in walls.items():
-        op = win if k == "W" else None
+        op = win if k == "W" else (win2 if k == "S" else None)
         L = 2 * w.half
         # backing slab, floor to 2.65
         for i, (t0, t1, z0, z1) in enumerate(cut(-w.half, w.half, 0, 2.65, op)):
@@ -303,6 +306,19 @@ def build_room(room, mats):
         b.inputs["IOR"].default_value = 1.0   # thin pane: no refraction blur
         gl = box("Win_Glass", (-hx - 0.09, cy, zc), (0.01, wl, WIN_TOP - SILL), g, room)
         gl.visible_shadow = gl.visible_diffuse = gl.visible_transmission = False   # sun and sky light pass straight in
+    # second window, south (left) wall (same frame and glass; own portal light is made in build_sky)
+    cx2, wl2 = (WIN2_X0 + WIN2_X1) / 2, WIN2_X1 - WIN2_X0
+    yw = -hy - 0.04
+    box("Win2_Sill", (cx2, -hy + 0.05, SILL - 0.02), (wl2 + 0.2, 0.30, 0.04), wm, room)
+    box("Win2_Top", (cx2, yw, WIN_TOP - f / 2), (wl2, 0.1, f), wm, room)
+    box("Win2_L", (WIN2_X0 + f / 2, yw, zc), (f, 0.1, WIN_TOP - SILL), wm, room)
+    box("Win2_R", (WIN2_X1 - f / 2, yw, zc), (f, 0.1, WIN_TOP - SILL), wm, room)
+    for i, xx in enumerate((WIN2_X0 + wl2 / 3, WIN2_X0 + 2 * wl2 / 3)):
+        box(f"Win2_MullV{i}", (xx, yw, zc), (0.05, 0.06, WIN_TOP - SILL), wm, room)
+    box("Win2_MullH", (cx2, yw, zc + 0.1), (wl2, 0.06, 0.05), wm, room)
+    if A["quality"] == "final":
+        gl2 = box("Win2_Glass", (cx2, -hy - 0.09, zc), (wl2, 0.01, WIN_TOP - SILL), g, room)
+        gl2.visible_shadow = gl2.visible_diffuse = gl2.visible_transmission = False
 
 
 def fill_bookcase(e, shelf_blend, books, rnd, tops, flat_prob=0.12):
@@ -446,7 +462,7 @@ def build_furniture(room, mats):
     for o in co:
         o.parent = place_fit_clock
     # soft room light: big diffuse warm-white ceiling panel (daylight normally drowns it; keeps the walls/clock readable)
-    ld = bpy.data.lights.new("CeilingLight", "AREA"); ld.shape = "SQUARE"; ld.energy, ld.size = 40.0, 3.0
+    ld = bpy.data.lights.new("CeilingLight", "AREA"); ld.shape = "SQUARE"; ld.energy, ld.size = 15.0, 3.0
     ld.color = (1.0, 0.78, 0.55)   # ~3500 K
     ld.spread = math.radians(180)
     new_obj("CeilingLight", ld, room, (0.0, 0.0, H - 0.14))   # points down (default -Z)
@@ -479,17 +495,25 @@ def build_furniture(room, mats):
 HOUSE_Z = -2.5   # ground level at the house relative to the floor
 
 
-def terrain_h(u, v):
+def terrain_h(u, v, dip=True):
     """Height (m, relative to room floor) at distance u outward from the window wall, lateral
     v (room-local y). A hill whose crest (u~105, v~25) carries the cedar; vineyards slope down to
     the left (-v) from it; distant Langhe hills behind."""
     u = np.asarray(u, float)
     v = np.asarray(v, float)
+    # bearing of the point as seen from the camera, degrees clockwise from the window normal; the sun sets at ~+28 deg
+    # (azimuth ~298), so the hills dip there: it sets behind the far hills at 1-3 deg elevation
+    th = np.degrees(np.arctan2(v - 0.45, u + 3.15))
+    dip_far = 1.0 - 0.93 * np.exp(-(((th - (299.0 - WALL_AZ)) / 10.0) ** 2))
+    wn = np.clip((u - 15.0) / 40.0, 0, 1); wn = wn * wn * (3 - 2 * wn)   # keep the vineyard slope itself intact
+    dip_near = 1.0 - 0.9 * wn * np.exp(-(((th - (299.5 - WALL_AZ)) / 2.5) ** 2))   # narrow notch right of the cedar crest
+    if not dip:
+        dip_far = dip_near = 1.0
     h = HOUSE_Z + 0.0 * u + 7.0 * np.tanh((v - 30) / 90.0) + 1.2          # tilt: lower to the left
-    h = h + 11.0 * np.exp(-(((u - 105) / 85.0) ** 2 + ((v - 20) / 120.0) ** 2))   # the hill
+    h = h + dip_near * 11.0 * np.exp(-(((u - 105) / 85.0) ** 2 + ((v - 20) / 120.0) ** 2))   # the hill
     for (cu, cv, ht, wu, wv) in [(650, -250, 90, 250, 260), (800, 150, 140, 280, 300), (1050, -450, 170, 300, 380),
                                  (500, 520, 80, 220, 250), (1150, 350, 190, 330, 420), (380, -520, 40, 150, 200)]:
-        h = h + ht * np.exp(-(((u - cu) / wu) ** 2 + ((v - cv) / wv) ** 2))
+        h = h + dip_far * ht * np.exp(-(((u - cu) / wu) ** 2 + ((v - cv) / wv) ** 2))
     h = h + 0.8 * np.sin(u / 23.0 + v / 31.0) * np.exp(-u / 300.0)
     return h
 
@@ -682,7 +706,7 @@ def cedar(room, u, v, height=20.0):
     """Cedar of Lebanon on the crest: trunk + stacked flattened ellipsoid tiers (draft). Final hook:
     tiers are subdivided + noise-displaced; swap in a sculpted/asset cedar later (same position/height)."""
     import bmesh
-    z0 = float(terrain_h(u, v)) - 0.3
+    z0 = float(terrain_h(u, v, dip=False)) - 0.3
     x = -RX / 2 - WALL_T - u
     e = new_obj("Cedar", None, room, (x, v, z0))
     mt, ml = plain("CedarTrunk", (0.18, 0.12, 0.08), 0.9), plain("CedarFoliage", (0.02, 0.08, 0.06), 0.9)
@@ -805,6 +829,21 @@ def build_sky(el, az):
     pl.energy = 0.0
     pl.cycles.is_portal = True
     po = new_obj("WindowPortal", pl, bpy.data.objects.get("Room"), (-RX / 2 - 0.12, (WIN_Y0 + WIN_Y1) / 2, (SILL + WIN_TOP) / 2), (0, -math.pi / 2, 0))
+    p2 = bpy.data.lights.new("WindowPortal2", "AREA")
+    p2.shape, p2.size, p2.size_y = "RECTANGLE", WIN2_X1 - WIN2_X0, WIN_TOP - SILL
+    p2.energy = 0.0
+    p2.cycles.is_portal = True
+    new_obj("WindowPortal2", p2, bpy.data.objects.get("Room"), ((WIN2_X0 + WIN2_X1) / 2, -RY / 2 - 0.12, (SILL + WIN_TOP) / 2), (math.pi / 2, 0, 0))
+    if el > -1:   # visible solar disc for camera rays only (the Sun lamp itself is not drawn); hides behind the hills
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=5000 * math.radians(0.53) / 2 * 1.6, location=tuple(sun_vec(el, az) * 5000), segments=16, ring_count=8)
+        dsc = bpy.context.active_object; dsc.name = "SunDisc"
+        dm = bpy.data.materials.new("SunDisc"); dm.use_nodes = True
+        e = dm.node_tree.nodes["Principled BSDF"]
+        for k_, v_ in (("Base Color", (0, 0, 0, 1)), ("Emission Color", (1.0, 0.8, 0.55, 1)), ("Emission Strength", 40.0)):
+            e.inputs[k_].default_value = v_
+        dsc.data.materials.append(dm)
+        dsc.visible_diffuse = dsc.visible_glossy = dsc.visible_shadow = False
+        assert dsc.visible_camera
     so = new_obj("Sun", ld)
     sv = sun_vec(el, az)
     so.rotation_euler = sv.to_track_quat("Z", "Y").to_euler()
@@ -885,6 +924,7 @@ def plan_view(room, el, az, cam):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--time", default="15:00")
+    ap.add_argument("--facing", type=float, default=None, help="main window azimuth in deg (default 285); side window is on the right wall, facing +90")
     ap.add_argument("--quality", default="draft", choices=["draft", "final"])
     ap.add_argument("--clouds", type=int, default=0)
     ap.add_argument("--out", default=os.path.join(HERE, "out", "x.png"))
@@ -895,6 +935,10 @@ def main():
     ap.add_argument("--parts", default="room,furniture,exterior,clouds")
     a = ap.parse_args()
     A.update(vars(a))
+    global WALL_AZ, ROOM_ROT
+    if a.facing is not None:
+        WALL_AZ = a.facing
+    ROOM_ROT = WALL_AZ - 230.0
     t0 = _time.time()
     A['clock'] = fetch.prepare_clock(a.quality)   # opens/saves blends, so before the scene is built
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -919,6 +963,10 @@ def main():
         build_furniture(room, mats)
     if "exterior" in parts:
         build_terrain(room)
+        gx0, gx1, gy = -RX / 2 - 0.1, 400.0, 400.0   # ground north/east of the house (seen only by light through the north window)
+        gv = [(gx0, -gy, HOUSE_Z - 0.2), (gx1, -gy, HOUSE_Z - 0.2), (gx1, gy, HOUSE_Z - 0.2), (gx0, gy, HOUSE_Z - 0.2)]
+        gp = new_obj("GroundNE", mesh_from("GroundNE", gv, [(0, 1, 2, 3)]), room)
+        gp.data.materials.append(plain("GroundNE", (0.12, 0.16, 0.04), 0.95))
         cedar(room, u=105.0, v=25.0, height=20.0)
     if "clouds" in parts:
         build_clouds(a.clouds)
