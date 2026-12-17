@@ -28,15 +28,21 @@ void main(){
     gl_FragColor = vec4(col(uv) * (1. - dapple * s * leaf), 1.);
     return;
   }
-  vec2 d = vec2(2., 0.) / size;                                 // widen the weight so blade edges move over the ground
-  float wt = max(m.r, max(max(texture2D(mask, uv - d).r, texture2D(mask, uv + d).r), 0.7 * texture2D(mask, uv + d.yx * 1.5).r));
+  // low-pass the inputs of the displacement field (3x3 taps, 3 px apart): neighbouring blades and the ground
+  // between them get nearly the same weight, depth and gust, so they move together instead of sparkling
+  float ws = 0., bs = 0., bn = 0.;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec3 k = texture2D(mask, uv + vec2(float(i), float(j)) * 3. / size).rgb;
+    ws += k.r; if (k.r > 0.02) { bs += k.b; bn += 1.; }
+  }
+  float wt = min(1., ws / 9. * 1.4);
   if (wt < 0.004) { gl_FragColor = vec4(col(uv), 1.); return; }
-  float dist = exp2(m.b * 11.) - 1.;                            // metres along the view ray
+  float dist = exp2((bn > 0. ? bs / bn : m.b) * 11.) - 1.;      // metres along the view ray (mean over the swaying taps)
   vec2 gp = vec2((px.x - size.x * .5) / focal, 1.) * dist;     // ground plane (camera frame): lateral, forward
   vec2 q = gp - wind * speed * (t - 0.6 * wt);                  // gust field advected downwind (m); tips lag the base
-  float gust = n(q / 7.) * 0.65 + n(q / 2.5 + 17.) * 0.35;
-  float flutter = 0.12 * sin(t * 6.3 + px.x * 0.35 + 6.28 * n(px / 6.));
-  float bend = clamp((gust - 0.32) * 3.2 * calm() + flutter, -1., 1.);
+  float gust = n(q / 7.) * 0.7 + n(q / 2.5 + 17.) * 0.3;
+  float flutter = 0.05 * sin(t * 4.1 + 6.28 * n(px / 40.));   // small, spatially smooth
+  float bend = clamp((gust - 0.32) * 3.4 * calm() + flutter, -1., 1.);
   vec2 dir = vec2(bend * sign(wind.x + 1e-4), 0.25 * abs(bend));   // sideways, tips dip a little
   dir /= max(1., length(dir));
   float tip = smoothstep(0.55, 0.95, wt) * (1. - smoothstep(12., 25., dist));   // tall grass in the near meadow (11-33 m here)

@@ -58,11 +58,11 @@ The sway/class/depth mask does not depend on the sun: **one per camera/layout**,
 
 **Wind** (shader, grass/vine/tree pixels):
 - Each pixel goes back on the ground plane from its depth and the hfov (lateral, forward in metres, camera frame).
-- A 2-octave noise field (7 m and 2.5 m cells) is advected downwind at 2 m/s (`speed`, asserted 1–3 m/s). Gusts travel across the field and get smaller and faster on screen with perspective.
-- Tips lag the base by 0.6 s × weight. A whole-field lull envelope (~20–40 s) drops motion to 20 %, and a small smooth-noise flutter keeps calm grass from freezing.
+- A 2-octave noise field (7 m and 2.5 m cells, weights 0.7/0.3) is advected downwind at 2 m/s (`speed`, asserted 1–3 m/s). Gusts travel across the field and get smaller and faster on screen with perspective.
+- Tips lag the base by 0.6 s × weight. A whole-field lull envelope (~20–40 s) drops motion to 20 %. A small flutter (±0.05, phase varying over ~40 px) keeps calm grass from freezing.
+- **Low-pass (after the user's "shimmering is a bit much" note):** weight and depth come from a 3×3 tap average 3 px apart (depth averaged over swaying taps only), so neighbouring blades and the ground between them share one displacement. The old per-pixel flutter (±0.12, phase changing every few pixels) is gone. Measured on the coordinate plate at the same mean displacement (~1.04 px): spatial roughness (|Δdx| between horizontal neighbours) 0.58 → 0.36 px, frame-to-frame change 0.14 → 0.05 px per frame. The re-recorded MP4s are about half their previous size, which is consistent with that.
 - Bend goes downwind with a slight dip of the tips. Grass > vines > trees comes from `k` in the mask.
 - **Bounds:** `maxPx2880` = 2 px everywhere; `tipPx2880` = 3.5 px for tall blades nearer than 12–25 m (the tall grass here is at 11–33 m). Asserted `maxPx <= tipPx <= 4`. The direction is normalised, so the bound holds by construction; measured max 3.16 px. **Held at 3.5 px until the user comments.**
-- Weight is dilated 2 px so blade edges also pull over the ground behind them.
 - Occluder guard: a displaced sample is rejected if it is static and nearer than the pixel (mullion, fence post, pot). The frame area is unchanged in captures (max diff 1/255). Sky passes through.
 
 **Leaf dapple** (shader, sill pixels; replaces the CSS version, so there is no `mask-image`/`mix-blend-mode` repaint risk in WKWebView):
