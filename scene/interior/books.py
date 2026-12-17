@@ -145,7 +145,7 @@ def surface_mat(name, col, kind, mask=None, gilt=(212, 170, 80), metallic_gilt=T
         uvy = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(tc.outputs["UV"], uvy.inputs[0]); vv = uvy.outputs["Y"]
         ends = mr(nt, M(nt, "MINIMUM", vv, M(nt, "SUBTRACT", 1.0, vv)), 0.09, 0.0, 0.0, 1.0)            # head and tail: scuffed, rubbed through
         edge = M(nt, "MAXIMUM", edge, M(nt, "MULTIPLY", ends, M(nt, "MULTIPLY", mr(nt, noise(nt, P, 160, 4), 0.3, 0.6, 0.35, 1.0), fray)), clamp=True)
-        vvn = M(nt, "ADD", vv, M(nt, "MULTIPLY", M(nt, "SUBTRACT", noise(nt, P, 35, 3), 0.5), 0.12)); fgrad = mr(nt, vvn, fv - 0.06, fv + 0.06, 0.35, 1.0) if fv else mr(nt, vv, 0.2, 1.0, 0.45, 1.0); ux = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(tc.outputs["UV"], ux.inputs[0]); fgrad = M(nt, "MULTIPLY", fgrad, mr(nt, M(nt, "ADD", ux.outputs["X"], M(nt, "MULTIPLY", M(nt, "SUBTRACT", noise(nt, P, 50, 3), 0.5), 0.08)), fb - 0.05, fb + 0.05, 0.35, 1.0) if fb else 1.0)   # sharp boundary where a neighbour shaded the spine
+        vvn = M(nt, "ADD", vv, M(nt, "MULTIPLY", M(nt, "SUBTRACT", noise(nt, P, 35, 3), 0.5), 0.12)); fgrad = mr(nt, vvn, fv - 0.04, fv + 0.04, 0.0, 1.0) if fv else mr(nt, vv, 0.2, 1.0, 0.45, 1.0); ux = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(tc.outputs["UV"], ux.inputs[0]); fgrad = M(nt, "MULTIPLY", fgrad, mr(nt, M(nt, "ADD", ux.outputs["X"], M(nt, "MULTIPLY", M(nt, "SUBTRACT", noise(nt, P, 50, 3), 0.5), 0.08)), fb - 0.05, fb + 0.05, 0.35, 1.0) if fb else 1.0)   # sharp boundary where a neighbour shaded the spine
     else: fgrad = 1.0
     if fade: c = mixc(nt, M(nt, "MULTIPLY", M(nt, "MULTIPLY", mr(nt, noise(nt, P, 6, 2), 0.25, 0.65, 0.7, 1.0), fade), fgrad), c, ((lum * 1.0 + 0.10, lum * 0.93 + 0.08, lum * 0.80 + 0.06) if tone == 0 else (lum * 0.92 + 0.07, lum * 0.88 + 0.06, lum * 1.0 + 0.09)))   # sun-faded toward tan (or grey-violet), most at the head
     if kind in ("vellum", "cloth") and base[0] > 0.3: c = mixc(nt, M(nt, "MULTIPLY", mr(nt, noise(nt, P, 650, 3), 0.42, 0.62, 0.0, 0.55), 0.5 + 0.5 * read), c, (0.18, 0.12, 0.06))   # dirt in the grain of pale cloth / vellum
@@ -262,7 +262,7 @@ def put(arr, zy0, zy1, lines, size, W, wght=600):
     t = np.array(tw.rotate(-90, expand=True)); y0 = int(zy0); arr[y0:y0 + t.shape[0], :t.shape[1], 0] = np.maximum(arr[y0:y0 + t.shape[0], :t.shape[1], 0], t[:arr.shape[0] - y0, :arr.shape[1]])
 
 
-def spine_mask(L, h, bands, entry, vol, style):
+def spine_mask(L, h, bands, entry, vol, style, motif="diamond"):
     """RGB mask (R gilt/print, G label), width = spine arc length L, height h; row 0 = head. Panels: author, title, volume, ornaments, imprint."""
     W, H = max(8, int(L * DENS)), int(h * DENS); im = Image.new("RGB", (W, H), (0, 0, 0)); d = ImageDraw.Draw(im)
     px = lambda z: (h - z) * DENS; lw = max(2, int(0.0008 * DENS)); SANS[0] = style == "paper"
@@ -292,7 +292,15 @@ def spine_mask(L, h, bands, entry, vol, style):
             ls = imprint.split(" · ") if " · " in imprint and ph < W * 1.6 else [imprint]; s = fit_lines(None, ls, ph * 0.92, W * 0.8, W * 0.12); put(arr, zy0, zy1, ls, s, W, 450)
         elif style not in ("plain", "direct", "paper"):
             im2 = Image.fromarray(arr); d2 = ImageDraw.Draw(im2); s = min(W * 0.28, (z1 - z0) * DENS * 0.4); cx, cy = W / 2, (zy0 + zy1) / 2
-            d2.polygon([(cx, cy - s), (cx + s, cy), (cx, cy + s), (cx - s, cy)], outline=(255, 0, 0), width=lw); d2.ellipse([cx - s * .12, cy - s * .12, cx + s * .12, cy + s * .12], fill=(255, 0, 0)); arr = np.array(im2)
+            if motif == "diamond":
+                d2.polygon([(cx, cy - s), (cx + s, cy), (cx, cy + s), (cx - s, cy)], outline=(255, 0, 0), width=lw); d2.ellipse([cx - s * .12, cy - s * .12, cx + s * .12, cy + s * .12], fill=(255, 0, 0))
+            elif motif == "rules":      # plain double fillets across the panel
+                for off in (-0.35, -0.2, 0.2, 0.35): d2.line([(W * 0.08, cy + off * s * 1.4), (W * 0.92, cy + off * s * 1.4)], fill=(255, 0, 0), width=lw)
+            elif motif == "floral":     # rosette: six petals round a centre, and a leaf pair
+                for a_ in range(6):
+                    px_, py_ = cx + s * 0.5 * math.cos(a_ * math.pi / 3), cy + s * 0.5 * math.sin(a_ * math.pi / 3); d2.ellipse([px_ - s * .24, py_ - s * .24, px_ + s * .24, py_ + s * .24], outline=(255, 0, 0), width=lw)
+                d2.ellipse([cx - s * .14, cy - s * .14, cx + s * .14, cy + s * .14], fill=(255, 0, 0))
+            arr = np.array(im2)
     # gilt rules were drawn on im before panels; merge
     base = np.array(im); arr[..., 0] = np.maximum(arr[..., 0], base[..., 0]); return Image.fromarray(arr)
 
@@ -465,10 +473,11 @@ def make_book(name, w, h, dep, spec, entry, vol, rnd, shared, seed, sag=0.0, rib
     if kind == "vellum": gilt, metal = (26, 20, 16), False
     if paper: gilt, metal = ((24, 22, 20) if lum > 110 else (238, 230, 208)), False
     if blind: gilt, metal = tuple(int(c * 0.72) for c in spec["col"]), False
-    sm = spine_mask(L, h, bz, entry, vol, style); SANS[0] = False
-    cr = (min(1.0, rnd.uniform(0.3, 1.0) * read * 1.5) if read > 0.45 else 0.0) if kind != "paper" else 0.2 + 0.8 * read; fade = min(1.0, rnd.uniform(0.5, 0.9) * (0.5 + 0.5 * read) * sun * (1.7 if bleach else 1.0)) * (1.45 if paper else 1.0) * (0.06 if vivid else 1.0); dust = 0.08 + 0.45 * (1 - read) ** 1.5; wear = 0.12 + 0.88 * read
+    motif = rnd.choices(("diamond", "rules", "floral", "none"), (0.2, 0.25, 0.25, 0.3))[0]      # lozenge on at most ~25 % of the books
+    sm = spine_mask(L, h, bz, entry, vol, style, motif); SANS[0] = False
+    cr = (min(1.0, rnd.uniform(0.3, 1.0) * read * 1.5) if read > 0.45 else 0.0) if kind != "paper" else 0.2 + 0.8 * read; fade = (0.92 if bleach else min(0.4, rnd.uniform(0.5, 0.9) * (0.5 + 0.5 * read) * sun * 0.32)) * (1.45 if paper else 1.0) * (0.06 if vivid else 1.0); dust = 0.08 + 0.45 * (1 - read) ** 1.5; wear = 0.12 + 0.88 * read
     lab = (rnd.choice([(96, 24, 26), (30, 60, 44), (20, 20, 22)]) if style == "label" and kind != "vellum" else ((226, 214, 184) if style == "label" else None)) if not paper else ((234, 226, 204) if lum < 140 else (40, 40, 44))
-    spine = surface_mat("Book_spine", spec["col"], kind, load_img(sm), gilt, metal, label=lab, wear=wear, seed=seed, spine=True, crack=cr, read=read, fade=fade, dust=dust, fray=1.5 if rnd.random() < 0.4 else 0.45, fb=rnd.choice((0.0, 0.0, rnd.uniform(0.25, 0.75))), tone=rnd.choice((0, 0, 1)), vivid=vivid, fv=rnd.uniform(0.35, 0.6) if top else 0.0, creases=tuple(rnd.uniform(0.15, 0.85) for _ in range(3)) if paper else ())
+    spine = surface_mat("Book_spine", spec["col"], kind, load_img(sm), gilt, metal, label=lab, wear=wear, seed=seed, spine=True, crack=cr, read=read, fade=fade, dust=dust, fray=1.5 if rnd.random() < 0.4 else 0.45, fb=rnd.choice((0.0, 0.0, rnd.uniform(0.25, 0.75))), tone=rnd.choice((0, 0, 1)), vivid=vivid, fv=rnd.uniform(0.65, 0.8), creases=tuple(rnd.uniform(0.15, 0.85) for _ in range(3)) if paper else ())
     bmk = board_mask(dep - rx, h, rnd.choice(("double", "single"))) if (kind == "leather" and rnd.random() < 0.55 and not blind) else None
     cover = surface_mat("Book_cover", spec["col"], kind, load_img(bmk) if bmk else None, gilt, metal, wear=wear, seed=seed + 7, crack=cr * 0.5, read=read, fade=fade * 0.5, dust=dust)
     t_ = rnd.uniform(0.9, 1.08); tint = tuple(min(1.0, c * t_) for c in rnd.choice(shared["tints"]))
@@ -624,8 +633,9 @@ def shelf_boards(room, rnd):
         dims = o.dimensions; assert dims.x > 0.2, (o.name, dims[:])
         for i, m0 in enumerate(list(o.data.materials)):
             m = m0.copy(); m.name = f"{m0.name}_waxed"; nt = m.node_tree; b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
-            for sk in ("Roughness", "Specular IOR Level"):
+            for sk in ("Roughness", "Specular IOR Level", "Coat Weight"):
                 for l in list(b.inputs[sk].links): nt.links.remove(l)
+            b.inputs["Coat Weight"].default_value = min(b.inputs["Coat Weight"].default_value, 0.25)
             tc = nt.nodes.new("ShaderNodeTexCoord"); mp = nt.nodes.new("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (dims.x, dims.y, dims.z); nt.links.new(tc.outputs["Generated"], mp.inputs[0])   # metres across the board
             sx = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(mp.outputs[0], sx.inputs[0]); gx = sx.outputs["X"]; P = mp.outputs[0]
             front = M(nt, "SUBTRACT", dims.x, gx)                                                    # distance from the board's front edge (max x)
@@ -637,7 +647,7 @@ def shelf_boards(room, rnd):
             edge = mr(nt, front, 0.004, 0.0, 0.0, 1.0)                                              # worn lip
             l = b.inputs["Base Color"].links; old = l[0].from_socket if l else tuple(b.inputs["Base Color"].default_value)[:3]
             c = mixc(nt, M(nt, "MULTIPLY", dust, 0.8), old, (0.30, 0.27, 0.22)); c = mixc(nt, M(nt, "MULTIPLY", ring, 0.35), c, (0.10, 0.06, 0.03)); c = mixc(nt, M(nt, "MULTIPLY", edge, 0.5), c, (0.42, 0.28, 0.16))
-            nt.links.new(c, b.inputs["Base Color"]); nt.links.new(M(nt, "ADD", 0.48, M(nt, "ADD", M(nt, "MULTIPLY", dust, 0.3), M(nt, "MULTIPLY", edge, 0.15)), clamp=True), b.inputs["Roughness"]); b.inputs["Specular IOR Level"].default_value = 0.35
+            nt.links.new(c, b.inputs["Base Color"]); nt.links.new(M(nt, "ADD", 0.48, M(nt, "ADD", M(nt, "MULTIPLY", dust, 0.3), M(nt, "MULTIPLY", edge, 0.15)), clamp=True), b.inputs["Roughness"]); b.inputs["Specular IOR Level"].default_value = 0.25
             o.data.materials[i] = m
 
 

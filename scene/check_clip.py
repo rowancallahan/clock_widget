@@ -25,7 +25,7 @@ ALLOW = [   # (pattern a, pattern b): intended contacts / embeds, matched both w
     ("Meadow*", "Meadow*"), ("MeadowSill*", "Shell_*"),               # potted plant parts interleave; the outer sill is bedded in the wall
     ("Clock*", "Clock*"), ("Desk*", "Desk*"), ("Chair*", "Chair*"), ("Bk*", "Bk*"), ("Book*", "Bk*"), ("Book*", "Book*"), ("Shelf*", "*"),
     ("Pencil_*", "Pencil_*"), ("DipPen", "Inkwell"),
-    ("*Bubbles", "*Water"), ("*Water", "Glass*"), ("*Caustic", "*"), ("InkwellInk", "Inkwell"), ("BookPencil*", "OpenBook"), ("BookPencil*", "BookPencil*"),   # glassware: bubbles in water, water in the glass, hidden caustic lens; open book pencil rests in the gutter                 # pencil parts are one object family; the dip pen stands in the inkwell
+    ("DipPen*", "Inkwell"), ("*Bubbles", "*Water"), ("*Water", "Glass*"), ("*Caustic", "*"), ("InkwellInk", "Inkwell"), ("BookPencil*", "OpenBook"), ("BookPencil*", "BookPencil*"),   # glassware: bubbles in water, water in the glass, hidden caustic lens; open book pencil rests in the gutter                 # pencil parts are one object family; the dip pen stands in the inkwell
     ("Cork*", "Cork*"), ("Note*", "*"), ("Pin*", "*"), ("Det_*", "*"), ("Lamp*", "*"), ("DeskLamp*", "*"), ("Rug*", "*"),
 ]
 
