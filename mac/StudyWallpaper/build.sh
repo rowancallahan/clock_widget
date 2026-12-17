@@ -1,21 +1,18 @@
 #!/bin/bash
-# Builds StudyWallpaper.app into ~/Applications (macOS 13+, Xcode Command Line Tools or Xcode).
-# usage: bash build.sh [WEB_DIR]    WEB_DIR = folder holding index.html + sprites/  (default: stage ../../scene/live/player.html + $SPRITES)
-#   SPRITES=path/to/sprites  (folder with base.jpg, *.png strips, meta.json; default ../../scene/out/gpu/web/sprites)
+# Builds build/StudyWallpaper.app. WEB_DIR (default: repo web/) is copied in as Resources/web and must hold index.html.
+# For the sprite player: python3 scene/live/pack.py <spritedir> <outdir>; WEB_DIR=<outdir> ./build.sh
 set -euo pipefail
 cd "$(dirname "$0")"
-APP="$HOME/Applications/StudyWallpaper.app"
-WEB="${1:-}"
-if [ -z "$WEB" ]; then
-  SPR="${SPRITES:-../../scene/out/gpu/web/sprites}"; [ -f "$SPR/meta.json" ] || { echo "no sprites at $SPR (set SPRITES= or pass WEB_DIR)"; exit 1; }
-  WEB="$(mktemp -d)"; cp ../../scene/live/player.html "$WEB/index.html"; cp -R "$SPR" "$WEB/sprites"
+if [ -n "${SPRITES:-}" ]; then   # SPRITES=<dir with base.jpg, strips, meta.json>: stage scene/live/player.html + sprites as the web folder
+  WEB_DIR="$(mktemp -d)"; cp ../../scene/live/player.html "$WEB_DIR/index.html"; cp -R "$SPRITES" "$WEB_DIR/sprites"
 fi
-[ -f "$WEB/index.html" ] || { echo "$WEB/index.html missing"; exit 1; }
+WEB_DIR="${WEB_DIR:-$(cd ../../web && pwd)}"
+test -f "$WEB_DIR/index.html" || { echo "no index.html in $WEB_DIR" >&2; exit 1; }
+APP="$PWD/build/StudyWallpaper.app"
 swift build -c release
-BIN="$(swift build -c release --show-bin-path)/StudyWallpaper"
-pkill -x StudyWallpaper || true
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/"; cp -R "$WEB" "$APP/Contents/Resources/web"
+cp "$(swift build -c release --show-bin-path)/StudyWallpaper" "$APP/Contents/MacOS/"
+cp -R "$WEB_DIR" "$APP/Contents/Resources/web"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -31,4 +28,4 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 PLIST
 plutil -lint "$APP/Contents/Info.plist"
 codesign --force --deep -s - "$APP"
-open "$APP"; echo "Built and started $APP"
+echo "built $APP"

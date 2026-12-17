@@ -1,39 +1,48 @@
-# StudyWallpaper (WKWebView first, Metal later)
+# StudyWallpaper (macOS)
 
-Menu-bar app (no Dock icon) that shows the live study player as the desktop wallpaper, one borderless window per screen
-at desktop level (below icons, click-through, all Spaces). Code: `StudyWallpaper/Sources/StudyWallpaper/` (`main.swift`, `Power.swift`).
-Not compiled in the authoring container (no macOS SDK); first build on a Mac may need small fixes.
-(The older `main.swift` / `build.sh` in this folder are the separate "Clock" app.)
+Shows the live study player (`web/`, built from `scene/live/player.html`) as the desktop wallpaper, one window per screen
+(desktop window level, all Spaces, clicks pass through). Menu-bar only (`LSUIElement`). The older single-file `Clock.app`
+(`main.swift`, `build.sh` in this folder) is unrelated.
 
-## Build and run (macOS 13+, Xcode Command Line Tools: `xcode-select --install`)
-```bash
-cd mac/StudyWallpaper
-# 1. web folder = a directory with index.html and sprites/ (base.jpg, hour.png, ..., meta.json)
-bash build.sh path/to/web                       # e.g. the scene-webapp folder
-#    or no argument: stages scene/live/player.html + $SPRITES (default scene/out/gpu/web/sprites)
+Untested on a Mac so far: it was written in a Linux container with no Swift toolchain. Expect to fix a compile error or two.
+
+## Build, install, run
+Needs macOS 13+ and Xcode or the Command Line Tools (`xcode-select --install`).
+
 ```
-This runs `swift build -c release`, assembles `~/Applications/StudyWallpaper.app` (Info.plist, `LSUIElement`), signs ad hoc, and starts it.
-Look for the clock icon in the menu bar. Re-run `build.sh` after changing the web folder (it is copied into the bundle).
+cd mac/StudyWallpaper
+./build.sh            # -> build/StudyWallpaper.app (web/ copied into Resources/web, ad-hoc signed)
+open build/StudyWallpaper.app          # run once from here
+./install.sh          # copy to ~/Applications + LaunchAgent: runs now and at every login
+```
+- Another web folder (it must contain `index.html`): `WEB_DIR=/path/to/folder ./build.sh`.
+  For the sprite player: `python3 scene/live/pack.py <spritedir> <outdir>`, then `WEB_DIR=<outdir> ./build.sh`.
+- Menu bar 🕰: **Edit notes…** (normal window, same `WKWebsiteDataStore`, so same localStorage; wallpapers reload when it closes),
+  **Mode** desk/basic, **FPS cap** 30/60/120, **Pause on battery** (forces basic mode on battery), **Start at login**
+  (`SMAppService.mainApp.register()`), **Quit**. Choices persist in UserDefaults.
+- `SPRITES=<dir> ./build.sh` stages `scene/live/player.html` + that sprite folder as the web folder. `Power.swift` holds the event-driven power state
+  (IOKit plug/unplug callback, lock, fast-user-switch, display and system sleep); all of it pauses rendering. "Edit notes…" opens `index.html#notes`.
+- `install-launchagent.sh` (needs the app in `~/Applications`, i.e. after `install.sh`) re-installs only the LaunchAgent; `install-launchagent.sh uninstall` removes it.
+- Login item: use either the menu item or `install.sh`, not both. Remove the agent:
+  `launchctl bootout gui/$(id -u)/local.study.wallpaper; rm ~/Library/LaunchAgents/local.study.wallpaper.plist`.
+- Calendar: if `~/Clock/ical.txt` exists it is passed to the page as `window.STUDY_ICAL` and `localStorage.ical`
+  (what `web/src/ical.js` reads). Never commit it (`ical.txt` is gitignored).
 
-## Menu
-- **Edit notes…**: opens `index.html#notes` in a normal window. It uses the default `WKWebsiteDataStore`, so notes in localStorage are shared with the wallpaper. *Assumes the web player opens its notes panel on `#notes`; adjust `editNotes()` to match scene-webapp.*
-- **Mode: desk / basic**; **FPS cap 30/60/120** (cap applies in desk); **Pause on battery**; **Start at login**; **Quit**.
-- Settings persist in `UserDefaults`.
-
-## Page contract (what the app injects/uses)
-- DOM ids `mode`, `cap` (the current player's controls); the control bar is hidden and `#wrap`/`canvas` are aspect-filled (`object-fit: cover`), so a 2880x1864 Air display is filled without distortion.
-- `window.__setPaused(bool)` exists in every page: `requestAnimationFrame` is wrapped, so no page work happens while paused.
-- `window.ICAL_URL` is set from `~/Clock/ical.txt` (one `https://` line) if the file exists. The app does not fetch it; the page does. Never commit a real URL.
-
-## Power behaviour
-Rendering is paused when: screen locked (`com.apple.screenIsLocked`), fast-user-switched away, displays asleep, system asleep, or every wallpaper window is fully occluded (`NSWindow.occlusionState`), e.g. a full-screen app covers the desktop. On battery the mode is forced to basic; with "Pause on battery" on, rendering stops entirely on battery.
-
-## Start at login
-Menu → Start at login uses `SMAppService.mainApp.register()` (macOS may ask you to allow it in System Settings → General → Login Items). If registration throws, the app logs it and writes `~/Library/LaunchAgents/local.study.wallpaper.plist`. Alternatively: `bash StudyWallpaper/install-launchagent.sh` (and `... uninstall`).
+## Behaviour
+- Aspect-fill: the page's canvas is forced to `object-fit: cover` on the full screen, so 2880x1864 art on other aspect ratios crops instead of letterboxing.
+- The player's own controls bar is hidden in the wallpaper; mode and cap are set by driving the page's `#mode` and `#cap` selects.
+  The wallpaper pages need those ids (the player has them); without them the settings are ignored.
+- Pause = `requestAnimationFrame` is gated by an injected hook (`window.__setPaused`), so the page stops drawing at zero cost.
+  Triggers: screen locked (`com.apple.screenIsLocked`), display sleep (`NSWorkspace.screensDidSleep`), window fully covered (`occlusionState`).
+- On battery (checked every 30 s via IOKit) with "Pause on battery" on, the player switches to basic mode.
+- `allowFileAccessFromFileURLs` is set through KVC (private WebKit key) because the player `fetch()`es `sprites/meta.json` from `file://`.
 
 ## Measuring power
-- Activity Monitor → Energy tab: *Energy Impact* and *Avg Energy Impact* for StudyWallpaper **and** "StudyWallpaper Graphics and Media" / WebContent (the WKWebView renders in a helper process). Compare desk vs basic, and locked/covered (should fall near 0).
-- Terminal: `sudo powermetrics --samplers cpu_power,gpu_power -i 5000 -n 12` while idle on the desktop, once per mode/cap; compare CPU/GPU/combined power (mW). Run on battery for realistic numbers; take a baseline with the app quit.
+1. Activity Monitor > Energy tab: "Energy Impact" and "12 hr Power" for StudyWallpaper and its "WebContent" helper processes. Compare desk vs basic, 30 vs 60 fps, covered vs uncovered.
+2. `sudo powermetrics --samplers cpu_power,gpu_power -i 5000` while idle on battery with the wallpaper visible; read CPU and GPU power (mW). Repeat with the app quit as the baseline.
+3. Expect near zero when paused (lock the screen or cover the desktop with a full-screen window).
 
-## Later: Metal
-Replace the WKWebView with a `CAMetalLayer` view that ports `scene/live/player_gl.html` (textures for base and strips, instanced mote quads with state computed from seed and time, one beam pass, scissored redraws in basic mode, `CVDisplayLink`/`CADisplayLink` capped by the FPS menu). The pause policy in `Power.swift` carries over unchanged.
+## Later: Metal renderer
+The WebView draws the sprite player on a 2D canvas and WebContent costs a process plus compositing. A native `CAMetalLayer`/`MTKView` in the same
+windows could draw the same sprite atlas (base + rotated hand/pendulum quads + dust) with a fixed 30 fps `CADisplayLink`, and render only the
+changed rects in basic mode. The window, power and menu code here would stay as is. Only `build()` and the pause hook change.
