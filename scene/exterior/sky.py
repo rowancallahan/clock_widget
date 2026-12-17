@@ -151,7 +151,7 @@ def _world(B, el, az):
     nt.links.new(dn, sk.inputs["Vector"])
     # fair-weather deepening of the zenith, kept pale near the horizon (as before: multiply by a blue, weight by height)
     deep = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
-    deep.inputs[7].default_value = (0.32, 0.60, 1.0, 1.0)
+    deep.inputs[7].default_value = (0.26, 0.52, 1.0, 1.0)
     nt.links.new(N.ramp(z, 0.03, 0.55, 0.0, 0.9), deep.inputs[0]); nt.links.new(sk.outputs[0], deep.inputs[6])
     # warm band hugging the horizon, strongest towards the sun's side (cosine of the azimuth difference)
     dsun = N.vmath("DOT_PRODUCT", N.vmath("MULTIPLY", dn, (1, 1, 0)).outputs[0], (sv[0] / max(1e-6, math.hypot(sv[0], sv[1])), sv[1] / max(1e-6, math.hypot(sv[0], sv[1])), 0)).outputs["Value"]
@@ -268,7 +268,7 @@ def _world(B, el, az):
     cm = N.math("MAXIMUM", lp.outputs["Is Camera Ray"], lp.outputs["Is Transmission Ray"])
     tone = N.vmath("SCALE", cam_rgb); tone.inputs["Scale"].default_value = float(os.environ.get("HDRI_GAIN", 0.14)) if hdri else 0.03 + 0.07 * k
     tone = N.vmath("ADD", tone.outputs[0], sun_vis.outputs[0])   # the sun is not toned down: it must stay far above the sky
-    lightsky = N.vmath("SCALE", _room_sky(B, N, nt, dn, sv)); lightsky.inputs["Scale"].default_value = FILL * (1 - low) + low * FILL_LOW; lightsky = lightsky.outputs[0]
+    lightsky = N.vmath("SCALE", _room_sky(B, N, nt, dn, sv)); lightsky.inputs["Scale"].default_value = FILL * (1 - low) + low * FILL_LOW if False else (1 - low) + low * FILL_LOW; lightsky = lightsky.outputs[0]
     fin = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MIX")
     nt.links.new(cm, fin.inputs[0]); nt.links.new(lightsky, fin.inputs[6]); nt.links.new(tone.outputs[0], fin.inputs[7])
     bg = N.node("ShaderNodeBackground")
@@ -420,6 +420,23 @@ def _exterior(B, room):
     return out
 
 
+def _darken_ground(factor):
+    """Lit grass wants ~0.12-0.18 linear: scale the Terrain base colour (less green bounce into the shadows)."""
+    for m in bpy.data.materials:
+        if not m.name.startswith("Terrain") or not m.use_nodes:
+            continue
+        b = m.node_tree.nodes.get("Principled BSDF")
+        assert b is not None, m.name
+        inp = b.inputs["Base Color"]
+        mx = m.node_tree.nodes.new("ShaderNodeMix"); mx.data_type, mx.blend_type = "RGBA", "MULTIPLY"
+        mx.inputs[0].default_value = 1.0; mx.inputs[7].default_value = (factor, factor, factor, 1)
+        if inp.links:
+            src = inp.links[0].from_socket; m.node_tree.links.new(src, mx.inputs[6])
+        else:
+            mx.inputs[6].default_value = inp.default_value
+        m.node_tree.links.new(mx.outputs[2], inp)
+
+
 def _golden_sun(B, room, el, az):
     """Keep the approved interior lamp, but light the outside with a second, much stronger warm sun (transmittance at the
     low elevation: airmass ~9 -> T = 0.16/0.06/0.012 in R/G/B), linked so each sun only lights its own side."""
@@ -433,14 +450,14 @@ def _golden_sun(B, room, el, az):
         (ce if o in ext_set else (ch if o.name.startswith("SkyHaze") else ci)).objects.link(o)
     low = 1.0 - _ss((el + 2) / 22.0)
     ld = bpy.data.lights.new("SunExt", "SUN"); ld.angle = math.radians(0.53)
-    ld.energy = (6.0 + 14.0 * low) * float(os.environ.get("SUN_EXT", 3.4)) if el > 0 else 0.0
+    ld.energy = (5.4 * (1 - low) + 20.0 * low * float(os.environ.get("SUN_EXT", 4.8))) if el > 0 else 0.0   # day: like the room sun
     ld.color = _lerp((1.0, 0.44, 0.11), (1.0, 0.95, 0.88), 1 - low)   # ~2500 K
     so = bpy.data.objects.new("SunExt", ld); bpy.context.scene.collection.objects.link(so)
     so.rotation_euler = old.rotation_euler
     so.light_linking.receiver_collection = ce
     # blue-violet shade: a soft sky-blue fill that lights only the exterior
-    fl = bpy.data.lights.new("SkyFillExt", "SUN"); fl.angle = math.radians(70); fl.energy = 0.9 * (0.5 + 0.5 * low) if el > 0 else 0.0
-    fl.color = (0.42, 0.55, 1.0)
+    fl = bpy.data.lights.new("SkyFillExt", "SUN"); fl.angle = math.radians(70); fl.energy = 2.2 * (0.5 + 0.5 * low) if el > 0 else 0.0
+    fl.color = (0.30, 0.45, 1.0)
     fo = bpy.data.objects.new("SkyFillExt", fl); bpy.context.scene.collection.objects.link(fo)
     fo.rotation_euler = (math.radians(15), 0, 0)
     fo.light_linking.receiver_collection = ce
@@ -454,6 +471,7 @@ def _golden_sun(B, room, el, az):
         fg.energy = 0.0
     old.light_linking.receiver_collection = ci
     SKY["ext_sun"] = so.name
+    _darken_ground(1.0 - (1.0 - GROUND_GAIN) * low)
     if "noportal" in DEBUG:
         for pn in ("WindowPortal", "WindowPortal2"):
             bpy.data.objects[pn].hide_render = True
@@ -464,8 +482,9 @@ def _golden_sun(B, room, el, az):
     return len(ext)
 
 
-FILL_LOW = float(os.environ.get("SKY_FILL", 0.3))   # world fill at sunset: lower fill = deeper shadows outside (the room gets 45% of its old sky light)
+FILL_LOW = float(os.environ.get("SKY_FILL", 0.0))   # world fill at sunset: lower fill = deeper shadows outside (the room gets 45% of its old sky light)
 FILL = 1.0
+GROUND_GAIN = float(os.environ.get("GROUND_GAIN", 0.5))
 DEBUG = os.environ.get("SKY_DEBUG", "")   # bisect switches: nofog, nosunfog, noalps, nofill
 
 
