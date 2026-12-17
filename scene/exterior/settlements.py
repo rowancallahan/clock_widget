@@ -91,7 +91,7 @@ def gable(m, t, w, d, z1, rh, rc, wc, ov=0.5, a0=0.0, b0=0.0):
     rr = np.random.default_rng(int(abs(a0 * 7 + b0 * 13 + z1 * 31)) % 9973)
     for i in range(n):
         k = 1.0 + 0.3 * (rr.random() - 0.5) * 2 + (0.06 if i % 2 else -0.06)
-        c = tuple(np.array(rc) * k * ((0.8, 0.9, 0.75) if rr.random() < 0.1 else (0.55, 0.5, 0.5) if rr.random() < 0.08 else (1, 1, 1)))   # some rows grey-green with lichen
+        c = tuple(np.array(rc) * k * ((0.8, 0.9, 0.75) if rr.random() < 0.12 else (0.55, 0.5, 0.5) if rr.random() < 0.1 else (1.35, 0.95, 0.8) if rr.random() < 0.1 else (1, 1, 1)))   # lichen rows, dark old tiles, bright new replacement tiles
         bp = 0.05 * (i % 2)
         for fr, ya, sgn in ((0, y0, 1), (1, y1, -1)):
             p = [(xs[i], ya, z1 + bp), (xs[i + 1], ya, z1 + bp), (xs[i + 1], b0, z1 + rh + sag(xs[i + 1]) + bp), (xs[i], b0, z1 + rh + sag(xs[i]) + bp)]
@@ -190,6 +190,11 @@ def house(m, t, w, d, fl, wc, rc, rnd, hi, lit, fh=3.1, a0=0.0, b0=0.0, door=Tru
             ca = a0 + rnd.uniform(-w / 3, w / 3)
             block(m, t, 0.7, 0.7, h + d * 0.1, h + d * 0.19 + 1.3, (0.3, 0.12, 0.07), top=True, a0=ca, b0=b0 + d * 0.12, mat=4)
             block(m, t, 1.0, 1.0, h + d * 0.19 + 1.3, h + d * 0.19 + 1.5, (0.25, 0.22, 0.2), top=True, a0=ca, b0=b0 + d * 0.12)
+        if rnd.random() < 0.1:   # faded painted sign (ghost lettering) on the ground-floor front
+            sa = a0 + rnd.uniform(-w / 4, w / 4); sc2 = tuple(np.clip(np.array(wc) * 1.35 + 0.05, 0, 1))
+            Q(m, t, [(sa - 1.4, b0 - d / 2 - 0.04, 3.0), (sa + 1.4, b0 - d / 2 - 0.04, 3.0), (sa + 1.4, b0 - d / 2 - 0.04, 3.9), (sa - 1.4, b0 - d / 2 - 0.04, 3.9)], tuple(np.array(wc) * 0.7))
+            for k in range(3):
+                Q(m, t, [(sa - 1.1, b0 - d / 2 - 0.05, 3.15 + k * 0.22), (sa + 1.1 - 0.3 * k, b0 - d / 2 - 0.05, 3.15 + k * 0.22), (sa + 1.1 - 0.3 * k, b0 - d / 2 - 0.05, 3.28 + k * 0.22), (sa - 1.1, b0 - d / 2 - 0.05, 3.28 + k * 0.22)], sc2)
         if rnd.random() < 0.2:   # TV aerial
             aa = a0 + rnd.uniform(-w / 3, w / 3)
             block(m, t, 0.05, 0.05, h + d * 0.19 - 0.3, h + d * 0.19 + 2.6, iron, top=True, a0=aa, b0=b0)
@@ -514,7 +519,7 @@ def village(room, rnd):
     """Hilltop village: church + campanile on the crest, castle at the right end, houses stepping down the slope in 7 rows."""
     B = C["B"]
     m = M(); lit = C["lit"]
-    pal = [(0.40, 0.28, 0.12), (0.52, 0.45, 0.32), (0.55, 0.53, 0.47), (0.33, 0.29, 0.23), (0.45, 0.32, 0.22), (0.34, 0.17, 0.11), (0.5, 0.4, 0.2), (0.52, 0.45, 0.32), (0.55, 0.53, 0.47)]   # ochre, beige, grey-white, raw stone, faded rust, brick, yellow wash
+    pal = [(0.40, 0.28, 0.12), (0.52, 0.45, 0.32), (0.55, 0.53, 0.47), (0.33, 0.29, 0.23), (0.45, 0.32, 0.22), (0.34, 0.17, 0.11), (0.5, 0.4, 0.2), (0.52, 0.45, 0.32), (0.55, 0.53, 0.47), (0.5, 0.36, 0.31), (0.56, 0.5, 0.38), (0.5, 0.36, 0.31)]   # ochre, beige, grey-white, raw stone, faded rust, brick, yellow wash
     CH, TW, CA = -34.0, -12.0, 175.0
     # (row offset t from the crest line, half length of the row, minimum storeys, maximum storeys): lowest rows are shorter and lower
     rows = [(30.0, 200, 3, 4), (14.0, 220, 3, 4), (-4.0, 235, 3, 4), (-20.0, 215, 3, 4), (-36.0, 180, 2, 4), (-52.0, 140, 2, 3), (-68.0, 90, 2, 3)]
@@ -541,7 +546,7 @@ def village(room, rnd):
             t = T(v, uc, hh, th + (math.pi / 2 if rnd.random() < 0.1 else 0.0) + rnd.uniform(-0.07, 0.07))
             lau = (not laundry_done) and tr == -20.0 and abs(sc - 40) < 25 and fl >= 2
             laundry_done = laundry_done or lau
-            house(m, t, w, d, fl, wc, jit(rnd.choice([(0.24, 0.125, 0.085), (0.28, 0.15, 0.10), (0.21, 0.12, 0.09), (0.32, 0.17, 0.115)]), rnd, 0.2), rnd, True, lit, laundry=lau)
+            house(m, t, w, d, fl, wc, jit(rnd.choice([(0.24, 0.125, 0.085), (0.28, 0.15, 0.10), (0.21, 0.12, 0.09), (0.32, 0.17, 0.115), (0.2, 0.17, 0.15), (0.17, 0.16, 0.14)]), rnd, 0.2), rnd, True, lit, laundry=lau)
             s_ += w + rnd.uniform(0.0, 1.2)
     def at(sc, tr=-4.0):
         v = VC + sc; uc = float(UC(v)) + tr
@@ -589,16 +594,22 @@ def mats_(B):
             i.image.colorspace_settings.name = "Non-Color" if nc else "sRGB"
             n_.links.new(mpn.outputs[0], i.inputs[0]); return i
         d = img(mp["Diffuse"], False)
+        cam = N_("ShaderNodeCameraData"); fade = N_("ShaderNodeMapRange")   # footprint: once a texel is under a pixel (~ 250..900 m) average to the mean
+        fade.inputs["From Min"].default_value, fade.inputs["From Max"].default_value = 250.0, 900.0
+        fade.inputs["To Min"].default_value, fade.inputs["To Max"].default_value = 1.0, 0.0
+        n_.links.new(cam.outputs["View Distance"], fade.inputs["Value"])
+        dm = N_("ShaderNodeMix"); dm.data_type = "RGBA"; dm.inputs[6].default_value = (0.5, 0.5, 0.5, 1.0)
+        n_.links.new(fade.outputs["Result"], dm.inputs[0]); n_.links.new(d.outputs["Color"], dm.inputs[7]); d = dm
         old = b_.inputs["Base Color"].links[0].from_socket
         mx = N_("ShaderNodeMix"); mx.data_type, mx.blend_type = "RGBA", "MULTIPLY"; mx.inputs[0].default_value = 1.0
-        n_.links.new(old, mx.inputs[6]); n_.links.new(d.outputs["Color"], mx.inputs[7])
+        n_.links.new(old, mx.inputs[6]); n_.links.new(d.outputs[2], mx.inputs[7])
         gm = N_("ShaderNodeVectorMath"); gm.operation = "SCALE"; gm.inputs["Scale"].default_value = gain
         hs = N_("ShaderNodeHueSaturation"); hs.inputs["Saturation"].default_value = sat   # aerial perspective: -40 % chroma
         n_.links.new(mx.outputs[2], gm.inputs[0]); n_.links.new(gm.outputs[0], hs.inputs["Color"])
         hz = N_("ShaderNodeMix"); hz.data_type = "RGBA"; hz.inputs[0].default_value = haze; hz.inputs[7].default_value = (0.42, 0.40, 0.42, 1.0)   # extra aerial haze: lift towards a pale sky tone
         n_.links.new(hs.outputs[0], hz.inputs[6]); n_.links.new(hz.outputs[2], b_.inputs["Base Color"])
         r = img(mp["Rough"], True); n_.links.new(r.outputs["Color"], b_.inputs["Roughness"])
-        nm = N_("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value = 1.0
+        nm = N_("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value = 1.0; nm_fade = N_("ShaderNodeMath"); nm_fade.operation = "MULTIPLY"; n_.links.new(fade.outputs["Result"], nm_fade.inputs[0]); nm_fade.inputs[1].default_value = 1.0; n_.links.new(nm_fade.outputs[0], nm.inputs["Strength"])
         n_.links.new(img(mp["nor_gl"], True).outputs["Color"], nm.inputs["Color"]); n_.links.new(nm.outputs[0], b_.inputs["Normal"])
         return mt
     mound = main.copy(); mound.name = "Settle_Mound"
