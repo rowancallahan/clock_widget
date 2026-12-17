@@ -6,6 +6,13 @@ Grass, seed heads and flowers are Geometry-Nodes instances (Instance on Points) 
   u < 9 m   real blade-ribbon clumps | 9-26 m  alpha-card clumps | > 26 m  larger "patch" cards.
 Grass shader = diffuse + Translucent BSDF (light through the blade) + a sun-aligned rim emission on the blade tips -> backlit glow at 20:30.
 Textures are generated procedurally (PIL) into scene/cache/meadow (gitignored).
+
+EXT_QUALITY=final (default "preview") changes:
+  - Poly Haven CC0 scans (4k diffuse / roughness / normal / displacement; see scene/exterior/README.md) drive gravel, track, ground, sill and wall
+    stones, with TRUE displacement (material displacement "BOTH") on fine meshes: gravel 12 cm grid, ground 30 cm, track 80 cross points;
+    sill / stones / posts / rails are subdivided and noise-displaced so no edge is straight.
+  - 2.5x instance density (flowers 2x); real blade-ribbon clumps out to 22 m (28 blades, 8 segments) instead of 9 m.
+  - A thin dusty-air volume over the meadow (god rays through the backlit grass).
 """
 import math, os
 import numpy as np
@@ -14,6 +21,9 @@ from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEX = os.path.join(HERE, "..", "cache", "meadow")
+QUALITY = os.environ.get("EXT_QUALITY", "preview")   # "preview": procedural, <= 3 min on CPU | "final": see the docstring
+assert QUALITY in ("preview", "final"), QUALITY
+FIN = QUALITY == "final"
 
 
 # ----------------------------------------------------------------------------- procedural textures (RGBA)
@@ -168,7 +178,7 @@ def _blade_clump(rng, nb, hr, mat, name):
         r0, h = rng.uniform(0, 0.04), rng.uniform(*hr)
         base = np.array([r0 * math.cos(ph), r0 * math.sin(ph), 0.0])
         d = np.array([math.cos(bend), math.sin(bend), 0.0]); side = np.array([-d[1], d[0], 0.0])
-        ts = np.linspace(0, 1, 6)
+        ts = np.linspace(0, 1, 9 if FIN else 6)
         pts = [base + d * h * rng.uniform(0.25, 0.5) * t ** 2 + np.array([0, 0, h * (t - 0.12 * t ** 2)]) for t in ts]
         m.ribbon(pts, 0.0045 * (1 - ts) ** 0.7 + 0.0004, side)
     return m.obj(name, mat)
@@ -315,6 +325,40 @@ def ground_mat(B, name, kind, sun):
     return m
 
 
+def ph_surface(B, m, tex_id, scale, replace=False, disp=0.04):
+    """Final only: Poly Haven scan on material m (object-space box mapping): real normal + roughness + true displacement.
+    replace=False keeps the procedural palette and modulates it with the scan's luminance detail."""
+    maps = B.fetch.fetch_texture(tex_id, "final")
+    nt = m.node_tree; N, L = nt.nodes.new, nt.links.new
+    b = nt.nodes["Principled BSDF"]
+    tc = N("ShaderNodeTexCoord"); mp = N("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (scale,) * 3; L(tc.outputs["Object"], mp.inputs[0])
+    def img(path, nc):
+        n = N("ShaderNodeTexImage"); n.image = bpy.data.images.load(path, check_existing=True)
+        if nc: n.image.colorspace_settings.name = "Non-Color"
+        n.projection, n.projection_blend = "BOX", 0.2; L(mp.outputs[0], n.inputs[0]); return n
+    d = img(maps["Diffuse"], False)
+    if replace:
+        L(d.outputs["Color"], b.inputs["Base Color"])
+    else:
+        old = b.inputs["Base Color"].links[0].from_socket
+        bw = N("ShaderNodeRGBToBW"); L(d.outputs["Color"], bw.inputs[0])
+        mr = N("ShaderNodeMapRange"); mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = 0.05, 0.5; mr.inputs["To Min"].default_value, mr.inputs["To Max"].default_value = 0.45, 1.7; L(bw.outputs[0], mr.inputs[0])
+        gc = N("ShaderNodeCombineColor"); [L(mr.outputs[0], gc.inputs[c]) for c in ("Red", "Green", "Blue")]
+        mx = N("ShaderNodeMix"); mx.data_type, mx.blend_type = "RGBA", "MULTIPLY"; mx.inputs[0].default_value = 1.0; L(old, mx.inputs[6]); L(gc.outputs[0], mx.inputs[7]); L(mx.outputs[2], b.inputs["Base Color"])
+    r = img(maps["Rough"], True); L(r.outputs["Color"], b.inputs["Roughness"])
+    nm = N("ShaderNodeNormalMap"); L(img(maps["nor_gl"], True).outputs["Color"], nm.inputs["Color"]); L(nm.outputs["Normal"], b.inputs["Normal"])
+    dn = N("ShaderNodeDisplacement"); dn.inputs["Scale"].default_value = disp; dn.inputs["Midlevel"].default_value = 0.5
+    L(img(maps["Displacement"], True).outputs["Color"], dn.inputs["Height"]); L(dn.outputs[0], nt.nodes["Material Output"].inputs["Displacement"])
+    m.displacement_method = "BOTH"
+
+
+def deform(o, sub=4, amp=0.01, scale=6.0, simple=True):
+    """Final only: subdivide and noise-displace the geometry itself (no perfectly straight edges)."""
+    sm = o.modifiers.new("Sub", "SUBSURF"); sm.subdivision_type = "SIMPLE" if simple else "CATMULL_CLARK"; sm.levels = sm.render_levels = sub
+    tx = bpy.data.textures.new("MeadowDeform", "CLOUDS"); tx.noise_scale = 1.0 / scale
+    dm = o.modifiers.new("Def", "DISPLACE"); dm.texture = tx; dm.strength = amp; dm.mid_level = 0.5
+
+
 # ----------------------------------------------------------------------------- instancing (Geometry Nodes: Instance on Points)
 def instancer(B, room, name, protos, idx, pos, rot, scl):
     n = len(pos)
@@ -385,7 +429,8 @@ def apply(B, room, el, az):
     mats["track"] = ground_mat(B, "MeadowTrack", "track", sun)
 
     # ---- meadow overlay (0.6 m grid, hole along the track, alpha-faded to the Terrain beyond ~60 m)
-    us, vs = np.arange(0.3, 64.0, 0.6), np.arange(-55, 55.01, 0.6)
+    GR = 0.3 if FIN else 0.6
+    us, vs = np.arange(0.3, 64.0, GR), np.arange(-55, 55.01, GR)
     U, V = np.meshgrid(us, vs, indexing="ij")
     td, _ = track_dist(U, V); td = td.reshape(U.shape)
     fade = np.clip((62 - U) / 22.0, 0, 1) * np.clip((52 - np.abs(V)) / 20.0, 0, 1)
@@ -400,12 +445,12 @@ def apply(B, room, el, az):
             a = me.color_attributes.new(an, "FLOAT_COLOR", "POINT"); a.data.foreach_set("color", np.stack([arr] * 3 + [np.ones_like(arr)], -1).reshape(-1, 4).ravel())
         o = B.new_obj(name, me, room); o.data.materials.append(mat); return o
     grid_obj("MeadowGround", U, V, 0.03, mats["ground"], {"Mask": mask.ravel()})
-    ug, vg = np.meshgrid(np.arange(0.2, 16, 0.3), np.arange(-24, 20.01, 0.3), indexing="ij")
+    ug, vg = np.meshgrid(np.arange(0.2, 16, 0.12 if FIN else 0.3), np.arange(-24, 20.01, 0.12 if FIN else 0.3), indexing="ij")
     grid_obj("MeadowGravel", ug, vg, 0.045, mats["gravel"], {"Mask": (yard(ug, vg) * 1.2 - 0.1).clip(0, 1).ravel()})
 
     # ---- track ribbon: fine cross profile with two tyre ruts (+-0.8 m, 0.13 m wide, 7 cm deep), grass hump between
-    xs = np.linspace(-1.6, 1.6, 40)
-    ci_ = np.arange(0, len(path), 2)
+    xs = np.linspace(-1.6, 1.6, 80 if FIN else 40)
+    ci_ = np.arange(0, len(path), 1 if FIN else 2)
     TU = path[ci_, 0:1] + nrm[ci_, 0:1] * xs[None, :]; TV = path[ci_, 1:2] + nrm[ci_, 1:2] * xs[None, :]
     rutp = np.exp(-(((np.abs(xs) - 0.8) / 0.13) ** 2))
     prof = -0.085 * rutp + 0.02 * np.exp(-((np.abs(xs) - 1.0) / 0.12) ** 2) + 0.03 * np.exp(-((xs / 0.35) ** 2)) - 0.012
@@ -423,9 +468,17 @@ def apply(B, room, el, az):
     sill = B.box("MeadowSill", (X0 - 0.12 + 0.15, (B.WIN_Y0 + B.WIN_Y1) / 2, B.SILL + 0.012), (0.58, B.WIN_Y1 - B.WIN_Y0 + 0.30, 0.05), stone, room)
     B.bev(sill, 0.012, 3)
     drip = B.box("MeadowSillDrip", (X0 - 0.30, (B.WIN_Y0 + B.WIN_Y1) / 2, B.SILL - 0.01), (0.04, B.WIN_Y1 - B.WIN_Y0 + 0.30, 0.09), stone, room); B.bev(drip, 0.01, 2)
+    if FIN:
+        ph_surface(B, mats["gravel"], "gravel_ground_01", 0.6, disp=0.05)
+        ph_surface(B, mats["track"], "dry_ground_rocks", 0.5, disp=0.06)
+        ph_surface(B, mats["ground"], "dry_ground_rocks", 0.3, disp=0.04)
+        ph_surface(B, stone, "rock_wall_08", 1.5, replace=True, disp=0.03)
+        deform(sill, 5, 0.012, 8.0); deform(drip, 5, 0.01, 8.0)
     wall_m = principled("WallBelow", (0.62, 0.5, 0.33), 0.95, noise=0.4, noise_scale=5.0, bump=0.5)
     B.box("MeadowWallBelow", (X0 + B.WALL_T / 2, 0, -4.0), (B.WALL_T, 7.0, 8.0), wall_m, room)
-    B.box("MeadowPlinth", (X0 - 0.04, 0, th(0.0, 0.0) + 0.3), (0.1, 7.0, 0.8), stone_mat("PlinthStone", (0.36, 0.27, 0.16), 10.0), room)
+    plinth = B.box("MeadowPlinth", (X0 - 0.04, 0, th(0.0, 0.0) + 0.3), (0.1, 7.0, 0.8), stone_mat("PlinthStone", (0.36, 0.27, 0.16), 10.0), room)
+    if FIN:
+        ph_surface(B, plinth.data.materials[0], "rock_wall_08", 0.5, replace=True); deform(plinth, 6, 0.02, 3.0)
 
     pot_m = principled("Terracotta", (0.62, 0.27, 0.12), 0.8, noise=0.45, noise_scale=7.0, bump=0.35)
     pm = bpy.data.materials.new("Soil"); pm.use_nodes = True; pm.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.05, 0.035, 0.025, 1)
@@ -481,7 +534,7 @@ def apply(B, room, el, az):
             pts = [lean * bend * h * t * t + np.array([0, 0, h * t]) for t in np.linspace(0, 1, 4)]
             m.ribbon(pts, [w / 2] * 4, side)
         return m.obj(name, mat)
-    near = [_blade_clump(rng, 16, (0.25, 0.6), mat_blade, "NearA"), _blade_clump(rng, 14, (0.18, 0.45), mat_blade, "NearB")]
+    near = [_blade_clump(rng, 28 if FIN else 16, (0.25, 0.6), mat_blade, "NearA"), _blade_clump(rng, 24 if FIN else 14, (0.18, 0.45), mat_blade, "NearB")]
     sg = M()   # near seed heads: stems ending in a spiky spike (ribbons)
     for _ in range(7):
         ph, d = rng.uniform(0, 6.28), rng.uniform(0, 6.28); h = rng.uniform(0.5, 0.85); dv = np.array([math.cos(d), math.sin(d), 0])
@@ -518,9 +571,10 @@ def apply(B, room, el, az):
         idx = np.where(rng.random(len(idx)) < seedfrac, len(protos) - 1, idx)
         instancer(B, room, name, protos, idx.astype(np.int32), pos, rot, scl)
         return len(idx)
-    n_near = grass_set("MeadowNear", near, sample(9000, 0.3, 9.0, -26, 20, meadow_density), 0.8, 1.35, 0.0, 0.22)
-    n_mid = grass_set("MeadowMid", mid, sample(26000, 9.0, 26.0, -34, 34, meadow_density), 0.8, 1.4, 0.0, 0.18)
-    n_far = grass_set("MeadowFar", far, sample(52000, 26.0, 62.0, -52, 52, meadow_density), 0.9, 1.5, 0.5, 0.15)
+    K, UN, UM = (2.5, 22.0, 40.0) if FIN else (1.0, 9.0, 26.0)   # density factor; near / mid LOD boundaries (m)
+    n_near = grass_set("MeadowNear", near, sample(int(9000 * K * UN / 9), 0.3, UN, -26, 20, meadow_density), 0.8, 1.35, 0.0, 0.22)
+    n_mid = grass_set("MeadowMid", mid, sample(int(26000 * K * (UM - UN) / 17), UN, UM, -34, 34, meadow_density), 0.8, 1.4, 0.0, 0.18)
+    n_far = grass_set("MeadowFar", far, sample(int(52000 * K * (62 - UM) / 36), UM, 62.0, -52, 52, meadow_density), 0.9, 1.5, 0.5, 0.15)
     print(f"meadow: grass clumps near {n_near} mid {n_mid} far {n_far}")
 
     # ---- flowers (instanced geometry; scaled up with distance so they still read as colour speckle)
@@ -599,6 +653,7 @@ def apply(B, room, el, az):
         o_.data.polygons.foreach_set("material_index", [0] * ns + [1] * (len(m.f) - ns))
         qal.append(o_)
     for nm_, pl, cnt, lo, hi, umax, clump in (("MeadowChicory", chic, 1400, 0.8, 1.3, 55, 6), ("MeadowPoppy", poppy, 1800, 0.8, 1.3, 40, 5), ("MeadowLace", qal, 1000, 0.8, 1.4, 55, 6)):
+        cnt *= 2 if FIN else 1
         cen = sample(cnt // clump * 6, 0.5, umax, -45, 40, lambda u, v: meadow_density(u, v) * np.clip(1.2 - u / umax, 0.15, 1))[: cnt // clump]
         pts = np.concatenate([c + rng.normal(0, 1.6, (clump, 2)) for c in cen])
         pts = pts[(pts[:, 0] > 0.5) & (pts[:, 0] < umax)]
@@ -633,6 +688,9 @@ def apply(B, room, el, az):
                 pos.append((X0 - wall_u + rng.normal(0, 0.02), vc, zg - 0.08 + course * 0.19 + ht / 2)); rot.append((0, 0, rng.normal(0, 0.06))); scl.append((dp, ln * 1.03, ht * 1.1))
             v += ln * 0.97
     nst = len(pos)
+    if FIN:
+        for o_ in sp:
+            deform(o_, 2, 0.05, 2.5, simple=False)
     instancer(B, room, "MeadowWall", sp, rng.integers(0, 4, nst).astype(np.int32), np.array(pos), np.array(rot), np.array(scl))
     wood = principled("WeatheredWood", (0.4, 0.29, 0.18), 0.9, noise=0.5, noise_scale=3.0, bump=0.3)
     post = M(); rail = M()
@@ -641,6 +699,8 @@ def apply(B, room, el, az):
         m.add(v, [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)], [(0, 0)] * 8)
     bx(post, -0.055, 0.055, -0.05, 0.05, -0.25, 1.0); bx(rail, 0, 1, -0.02, 0.02, -0.045, 0.045)
     po, ro = post.obj("FencePost", wood), rail.obj("FenceRail", wood)
+    if FIN:
+        deform(po, 4, 0.012, 3.0); deform(ro, 4, 0.01, 3.0)
     posts_v = np.arange(3.8, 26, 2.3)
     fp, fr, fs = [], [], []
     for v in posts_v:
@@ -683,4 +743,7 @@ def apply(B, room, el, az):
     bo = B.new_obj("MeadowBarrow", me, room, P(9.2, -5.2, -0.02), (0, 0, math.radians(200))); bo.data.materials.append(rust)
     for p_ in bo.data.polygons:
         p_.use_smooth = True
+    if FIN:   # thin dusty air over the meadow: god rays through the backlit grass (starts outside the wall, never in the room)
+        bpy.context.scene.cycles.volume_max_steps = 256
+        B.cube_obj("MeadowDust", room, (X0 - 36.0, 0, float(th(30.0, 0.0)) + 2.0), (72.0, 120.0, 6.0), B.vol_mat("MeadowDust", 0.004, 0.7, (1.0, 0.9, 0.75)))
     print(f"meadow: {nst} wall stones, {len(posts_v)} fence posts, track {seglen.sum():.0f} m")
