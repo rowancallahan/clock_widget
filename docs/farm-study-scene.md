@@ -71,3 +71,53 @@ A lightweight real-time version of the same scene (glTF exported from Blender, s
   - On a cloud GPU (NVIDIA, Cycles with OptiX), each frame takes minutes; the whole set is a few hours.
   - On this session's 4 CPUs, each frame takes an hour or more.
   - The render script downloads the CC0 assets by ID itself, so the machine needs no hand-copied files.
+
+## Live notes and clock events without re-rendering
+
+The camera never moves, so every note and the clock dial sit at the same pixels in all ~100 keyframes.
+Per keyframe we render, besides the beauty image:
+
+- **Blank beauty**: notes and dial rendered with plain white paper / plain dial (no text).
+- **Light map**: for note and dial pixels only, `beauty_white / albedo_white` = how much light lands there
+  (sun patch, shadow, lamp). Stored as a small greyscale PNG.
+- Once, for the whole scene: **`overlay.json`** with each note's 4 screen-space corners (`Note_0..11`)
+  and the dial centre + ellipse, plus an occlusion mask for anything in front of them.
+
+At runtime the app draws the to-do text (handwriting font) into each note's quad and the event arcs
+onto the dial ellipse with a perspective warp, multiplies by that keyframe's light map, and composites
+under the occlusion mask. Cross-fading keyframes cross-fades the light maps too, so text darkens
+with the evening light. Editing a to-do or getting a new event costs one 2D composite, never a render.
+
+## Live layers, decided (Dec 2026)
+
+The 2D painted overlay was rejected: it looked painted on. The live parts are rendered by Blender in the scene's real light.
+
+**Clock hands: pre-rendered.** They are 3D, chunky, stand off the dial and cast shadows, so they are rendered, never drawn.
+- Each hand is rendered alone in a small dial-sized crop, with the dial as a Cycles *shadow catcher*. That gives a hand layer with colour, coverage and its own shadow.
+- Positions: minute hand 60, hour hand 144 (every 5 min), second hand 60.
+- Lighting: the dial's light changes slowly, so these crops are rendered at one lighting keyframe every 30 min (34 keyframes) and cross-faded between them.
+- That is about 264 crops × 34 keyframes ≈ 9,000 small renders, a few hours on one GPU.
+- Stacking at runtime: dial → hour (+shadow) → minute (+shadow) → second. Hands do not shadow each other; that is acceptable.
+
+**Day's events: big highlighted pie sectors on the dial, updated daily, no re-render.**
+- With each dial crop we also store the diffuse light passes (direct + indirect) and the dial's albedo.
+- A new event colouring is a new albedo: the dial texture with tinted sectors. The result is `beauty + light × (new_albedo − old_albedo)`, the standard albedo-swap / relight trick. It is exact for the flat, matte dial paint and instant for every keyframe.
+
+**To-do notes:** the same albedo swap on the notes (flat matte paper). A real region re-render stays available as a check.
+
+## Live vs pre-rendered vs re-render (laptop-friendly plan)
+
+| Part | How | Cost on the Mac | Toggle |
+|---|---|---|---|
+| Room, view, daylight | 102 keyframes (every 10 min), cross-faded | 2-image blend, about 1 fps is enough | no |
+| Evening light change | the same cross-fade, plus an optional live warmth/exposure grade | negligible | no |
+| Pendulum swing | 16 pre-rendered frames per lighting keyframe, played as a sine | small region at 30 fps | yes |
+| Hands (h/m/s) | pre-rendered sprites with shadows, per 30-min lighting keyframe | 1 small redraw per second | seconds hand yes |
+| Calendar slices on dial | albedo swap: stored dial light × new colours, computed once per change | ms, once | no |
+| To-do notes | same albedo swap on the notes | ms, once | no |
+| Dust in sunbeams | Metal particles masked by a pre-rendered per-keyframe "sunbeam mask" | GPU, low | yes (off on battery) |
+| Lens dust / shimmer | Metal overlay | GPU, very low | yes |
+| New furniture, camera, note layout | real re-render on a GPU box | offline | n/a |
+
+Data in: the existing iCal link, plus a local JSON (`~/Clock/today.json`: events and to-dos) or a URL the app polls.
+Battery: on battery or when hidden, the pendulum and dust pause and the seconds hand stops. macOS reports both (power source and window occlusion).
