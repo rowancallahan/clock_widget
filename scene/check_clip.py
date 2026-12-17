@@ -28,6 +28,7 @@ ALLOW = [   # (pattern a, pattern b): intended contacts / embeds, matched both w
     ("Cork*", "Cork*"), ("Note*", "*"), ("Pin*", "*"), ("Det_*", "*"),   # decals/fixings on their host; the santino is tucked behind the board frame
     ("Lamp*", "*"), ("DeskLamp*", "*"), ("Rug*", "*"),   # feet and legs press into the rug pile
     ("*Bubbles", "*Water"), ("*Water", "Glass*"), ("*Caustic", "*"), ("InkwellInk", "Inkwell"), ("BookPencil*", "OpenBook"), ("BookPencil*", "BookPencil*"),   # glassware: bubbles in water, water in the glass, hidden caustic lens; open-book pencil rests in the gutter
+    ("DipPen*", "Inkwell"),
 ]
 
 
