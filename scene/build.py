@@ -603,7 +603,7 @@ def deep_window(room, mats, nm, w, I, O, back_t, name_prefix, glass_axis):
             off = (thick / 2 + 0.002 + leaf * (thick + 0.003)) * sg   # leaf 2 stacks on leaf 1 (folded)
             tc = tj + off
             dmid = PAN - (total - 0.15 - 0.04 - 0.175)
-            zlo, zhi = Rm[2] + 0.005, Rm[3] - 0.01
+            zlo, zhi = Rm[2] + 0.012, Rm[3] - 0.01   # 12 mm clear of the stone sill (its top slopes +3 mm toward the frame)
             cx, cy = _wall_pt(w, tc, 0, dmid)[:2]
             size = (0.35, thick, zhi - zlo) if w.axis == "x" else (thick, 0.35, zhi - zlo)
             rz = (-sg if w.axis == "x" else sg) * ang * (1 if w.sgn > 0 else 1)
@@ -2271,11 +2271,11 @@ def main():
     if a.grime:
         sys.path.insert(0, os.path.join(HERE, "lookdev")); import grime; grime.apply(sc, a.grime)
     repair_images()
-    if HEADON2 and "room" in parts:   # interpenetration check (scene/check_clip.py): fail fast on anything deeper than 1 mm
-        import check_clip; bad = check_clip.run(); assert not bad, f"{len(bad)} interpenetrations > 1 mm (see list above)"
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.splitext(os.path.abspath(a.out))[0] + ".blend")
     print(f"build {_time.time() - t0:.0f}s")
+    if HEADON2 and "room" in parts:   # interpenetration check (scene/check_clip.py), after the save so a failing build leaves the .blend to inspect
+        import check_clip; bad = check_clip.run(); assert not bad, f"{len(bad)} interpenetrations > 1 mm (see list above)"
     if not a.no_render:
         sc.render.filepath = os.path.abspath(a.out)
         sc.render.image_settings.file_format = "PNG"

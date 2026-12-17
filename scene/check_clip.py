@@ -24,7 +24,9 @@ ALLOW = [   # (pattern a, pattern b): intended contacts / embeds, matched both w
     ("Lintel_*", "Shell_*"), ("Lintel_*", "PlasterUp_*"),           # lintel is built into the masonry; plaster laps its edges by design (LINTEL_LAP)
     ("Meadow*", "Meadow*"), ("MeadowSill*", "Shell_*"),               # potted plant parts interleave; the outer sill is bedded in the wall
     ("Clock*", "Clock*"), ("Desk*", "Desk*"), ("Chair*", "Chair*"), ("Bk*", "Bk*"), ("Book*", "Bk*"), ("Book*", "Book*"), ("Shelf*", "*"),
-    ("Cork*", "Cork*"), ("Note*", "*"), ("Pin*", "*"), ("Det_*", "*"), ("Lamp*", "*"), ("DeskLamp*", "*"), ("Rug*", "*"),
+    ("Cork*", "Cork*"), ("Note*", "*"), ("Pin*", "*"), ("Pencil_*", "Pencil_*"),
+    ("Det_*", "Det_*"), ("Det_*", "PlasterUp_*"), ("Det_*", "Shell_*"), ("Det_*", "Pan*"), ("Det_*", "Rail_*"), ("Det_*", "Stile_*"), ("Det_*", "Desk*"), ("Det_*", "Cork*"), ("Det_*", "Bk*"), ("Det_*", "Book*"), ("Det_*", "BoardFrame*"),   # decals/fixings on their host; the santino is tucked behind the board frame
+    ("Lamp*", "*"), ("DeskLamp*", "*"), ("Rug*", "*"),   # feet and legs press into the rug pile
 ]
 
 

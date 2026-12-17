@@ -163,18 +163,28 @@ def wiring(xw):
     por, cloth, bak = M("Porcelain", (0.86, 0.84, 0.78), 0.12, coat=0.6), M("ClothFlex", (0.16, 0.10, 0.06), 0.9, sheen=0.4), M("Bakelite", (0.03, 0.018, 0.012), 0.3, coat=0.4)
     screw = M("ScrewSteel", (0.35, 0.33, 0.30), 0.45, 1.0, patina=(0.12, 0.09, 0.07))
     y0 = -1.86
-    knobs_h = [y0 + 0.06 + 0.31 * k for k in range(8) if y0 + 0.06 + 0.31 * k < yc - 0.08]
-    knobs_v = [zr - 0.12 - 0.30 * k for k in range(5) if zr - 0.12 - 0.30 * k > zs + 0.08]
-    # centreline: horizontal run with ~2 mm sag between knobs, rounded corner, vertical drop
+    # the flush timber lintel (build.py Lintel_Win) spans the drop line: drop past its end at yc1, jog back to yc above the cork board
+    ln = bpy.data.objects.get("Lintel_Win")
+    yc1 = (max((ROOM.matrix_world.inverted() @ (ln.matrix_world @ Vector(c))).y for c in ln.bound_box) + 0.045) if ln else yc
+    zj = 2.12   # jog height: under the lintel (2.27), over the board (2.02)
+    knobs_h = [y0 + 0.06 + 0.31 * k for k in range(8) if y0 + 0.06 + 0.31 * k < yc1 - 0.08]
+    knobs_v = [(yc1, z) for z in (zr - 0.20, zj + 0.12) if z < zr - 0.1] + [(yc, z) for z in [zj - 0.12 - 0.30 * k for k in range(4)] if z > zs + 0.08]
+    # centreline: horizontal run with ~2 mm sag between knobs, rounded corners, drop past the lintel end, jog, drop to the switch
     cl, R = [], 0.04
-    ys = sorted(knobs_h + [y0, yc - R])
+    ys = sorted(knobs_h + [y0, yc1 - R])
     for a, b in zip(ys, ys[1:]):
         for s in [i / 20 for i in range(20)]:
             cl.append(Vector((xw + so, a + (b - a) * s, zr - 0.002 * math.sin(math.pi * s) * (b - a) / 0.31)))
-    for k in range(9):
-        t = math.pi / 2 * k / 8
-        cl.append(Vector((xw + so, yc - R + R * math.sin(t), zr - R + R * math.cos(t))))
-    z = zr - R
+    arc = lambda cy, cz, a0, a1: [Vector((xw + so, cy + R * math.sin(a0 + (a1 - a0) * k / 8), cz + R * math.cos(a0 + (a1 - a0) * k / 8))) for k in range(9)]
+    cl += arc(yc1 - R, zr - R, 0.0, math.pi / 2)                                   # run -> down
+    if yc1 > yc + 2 * R:
+        cl += [Vector((xw + so, yc1, z)) for z in [zr - R - 0.01 * i for i in range(1, int((zr - zj - 2 * R) / 0.01))]]
+        cl += arc(yc1 - R, zj + R, math.pi / 2, math.pi)                           # down -> along -y
+        cl += [Vector((xw + so, y, zj)) for y in [yc1 - R - 0.01 * i for i in range(1, int((yc1 - yc - 2 * R) / 0.01))]]
+        cl += [Vector((xw + so, yc + R - R * math.sin(math.pi / 2 * k / 8), zj - R + R * math.cos(math.pi / 2 * k / 8))) for k in range(9)]   # along -y -> down
+        z = zj - R
+    else:
+        z = zr - R
     while z > zs:
         z -= 0.01; cl.append(Vector((xw + so, yc, z)))
     # resample at 2.5 mm, then two strands twisted around it (pitch 18 mm)
@@ -194,7 +204,7 @@ def wiring(xw):
     # porcelain knobs: groove at the wire's standoff; knob axis sits beside the wire (wire is tied into the groove)
     prof = [(0.0, 0.0), (0.011, 0.0), (0.011, 0.004), (0.0095, 0.012), (0.0075, 0.016), (0.0075, 0.023), (0.0095, 0.026), (0.0095, 0.032), (0.006, 0.036), (0.0, 0.037)]
     rot = (0, math.pi / 2, 0)
-    places = [(y, zr - 0.0115) for y in knobs_h] + [(yc - 0.0115, z) for z in knobs_v]
+    places = [(y, zr - 0.0115) for y in knobs_h] + [(y - 0.0115, z) for y, z in knobs_v]
     for i, (y, z) in enumerate(places):
         lathe(f"Det_Knob{i}", prof, por, loc=(xw, y, z), rot=rot, seg=16)
         lathe(f"Det_KnobScrew{i}", [(0.0, 0.0), (0.0032, 0.0), (0.003, 0.0012), (0.0, 0.0016)], screw, loc=(xw + 0.0368, y, z), rot=rot, seg=10)
