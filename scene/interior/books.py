@@ -731,8 +731,18 @@ def apply(B, room, el=None, az=None):
     src = objs["Pencil_2"]; assert src.type == "EMPTY", "furniture2 pencils missing"
     pe = src.copy(); pe.name = "BookPencil"; bpy.context.scene.collection.objects.link(pe)      # a linked duplicate of furniture2's red stub (the originals keep their desk positions and the dimension groups)
     for c in src.children:
-        c2 = c.copy(); c2.name = c.name.replace("Pencil_2", "BookPencil"); c2.parent = pe; bpy.context.scene.collection.objects.link(c2)
+        c2 = c.copy(); c2.name = c.name.replace("Pencil_2", "BookPencil"); c2.parent = pe; c2.matrix_parent_inverse = c.matrix_parent_inverse.copy(); bpy.context.scene.collection.objects.link(c2)   # keep the child's local transform (a fresh parent resets it to identity, which offset the tip)
     pe.parent = ob; pe.matrix_parent_inverse = Matrix.Identity(4); pe.location = (u0, 0.0, zc); pe.rotation_euler = (0, 0, math.pi / 2 + math.radians(rnd.uniform(-4, 4)))   # rests in the gutter on both pages (circle of 3.7 mm radius tangent to the two page profiles)
+    bpy.context.view_layer.update()
+    def axis_of(o):
+        P = np.array([tuple(o.matrix_world @ v.co) for v in o.data.vertices]); c_ = P.mean(0); d_ = np.linalg.svd(P - c_)[2][0]; return c_, d_ / np.linalg.norm(d_)
+    for nm in ["BookPencil"] + [f"Pencil_{i}" for i in range(3)]:
+        cb_, db_ = axis_of(objs[nm + "_body"])
+        cl_, dl_ = axis_of(objs[f"{nm}_lead"]); dir_ = db_ if np.dot(db_, cl_ - cb_) > 0 else -db_
+        off = np.linalg.norm(np.cross(cl_ - cb_, dir_)); ang = math.degrees(math.acos(min(1.0, abs(float(np.dot(dl_, db_))))))                        # the graphite cone is axisymmetric: it defines the tip axis
+        T = np.array([tuple(objs[f"{nm}_tip"].matrix_world @ v.co) for v in objs[f"{nm}_tip"].data.vertices]); t_ = (T - cb_) @ dir_; ring = np.linalg.norm(np.cross(T[t_ < t_.min() + 0.0005].mean(0) - cb_, dir_))
+        print(f"pencil axis {nm}: lead offset {off * 1000:.3f} mm, angle {ang:.3f} deg; (knife-cut cone base ring is {ring * 1000:.2f} mm off-centre by design: one side cut deeper)")
+        assert off <= 0.0002 and ang <= 0.5, (nm, off, ang)
     bpy.context.view_layer.update(); obq = [Ri @ (ob.matrix_world @ Vector(c)) for c in ob.bound_box]; ob_lo = [min(p[i] for p in obq) for i in range(3)]; ob_hi = [max(p[i] for p in obq) for i in range(3)]
     for o in objs:
         if o.type != "MESH" or o.name.startswith(("OpenBook", "Desk_", "BookPencil")) or o.parent is ob or o.name.startswith(("Floor", "Ceiling", "Win", "Wall", "Panel", "Rail", "Room", "Rug", "Plaster", "Stone", "Bk", "Clock", "Chair")): continue
