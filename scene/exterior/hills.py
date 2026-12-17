@@ -21,6 +21,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import dem  # noqa: E402
 
 R_EARTH, K_REF = 6371000.0, 0.13
+QUALITY = os.environ.get("EXT_QUALITY", "preview")      # "final": 2.5x denser mesh, 4k textures, 3x micro-relief, true (Cycles) displacement
+assert QUALITY in ("preview", "final"), QUALITY
+FIN = QUALITY == "final"
+GROUND_TEX = {"grass": "aerial_grass_rock", "wood": "forest_floor"}   # Poly Haven, CC0
 EXAG, BASE = 1.3, 200.0                 # Langhe relief stretch about BASE m a.s.l.
 
 
@@ -67,17 +71,22 @@ def apply(B, room, el, az):
     def raw_h(E, N):
         return dem.sample(levels, E, N)
 
-    def height_enu(E, N, d):
+    def height_enu(E, N, d, micro=True):
         h = raw_h(E, N)
         # fractal detail below the DEM pixel (13.6 m near, 54-109 m far), amplitude grows gently with distance
         amp = np.clip(0.8 + d / 1500.0, 0.8, 14.0) * np.clip(1.0 - np.maximum(h - 1500, 0) / 1500, 0.2, 1)
         det = (_vnoise(E, N, 140.0, 1) - 0.5) * 2 * amp + (_vnoise(E, N, 47.0, 2) - 0.5) * amp + (_vnoise(E, N, 15.0, 3) - 0.5) * amp * 0.5
+        far = np.clip((d - 1500.0) / 3000.0, 0, 1)                       # far terrain must not look smoothed: pixel-scale ridges and gullies
+        det = det + far * ((_vnoise(E, N, 60.0, 4) - 0.5) * 9.0 + (_vnoise(E, N, 24.0, 5) - 0.5) * 4.0) * np.clip(1.0 - np.maximum(h - 1800, 0) / 800, 0.3, 1)
+        near = np.clip(1.0 - d / 250.0, 0, 1) * (3.0 if FIN else 1.0)    # micro-displacement in the geometry: clods, tussocks, furrows
+        det = det + micro * near * ((_vnoise(E, N, 4.0, 6) - 0.5) * 0.5 + (_vnoise(E, N, 1.1, 7) - 0.5) * 0.14 + (_vnoise(E, N, 0.3, 8) - 0.5) * 0.04)
         return _ex2(h + det) - ex_house + B.HOUSE_Z - d ** 2 * cur
 
-    def terrain_height(x, y):
+    def terrain_height(x, y, micro=True):
+        """micro=False drops the sub-4 m clod/tussock octaves (smooth ground for long thin objects such as vine rows)."""
         x, y = np.asarray(x, float), np.asarray(y, float)
         E, N, d = enu(x, y)
-        z = height_enu(E, N, d)
+        z = height_enu(E, N, d, micro)
         # blend to the built-in level at the house so walls, meadow edge and window sills stay where build.py put them
         w = np.clip((d - 6.0) / 40.0, 0, 1)
         w = w * w * (3 - 2 * w)
@@ -102,22 +111,22 @@ def apply(B, room, el, az):
     for o in bpy.data.objects:                                          # built-ins re-seated onto the new ground
         if o.parent == room and (o.name == "Cedar" or o.name.startswith("Tree_")) and o.type == "EMPTY":
             x, y = o.location.x, o.location.y
-            o.location.z += float(terrain_height(x, y)) - float(B.terrain_h(x0 - x, y))
+            o.location.z += float(terrain_height(x, y, micro=False)) - float(B.terrain_h(x0 - x, y))
     vr = bpy.data.objects.get("VineRows")
     if vr is not None:
         v = np.empty(len(vr.data.vertices) * 3, np.float32)
         vr.data.vertices.foreach_get("co", v)
         v = v.reshape(-1, 3)
-        v[:, 2] += terrain_height(v[:, 0], v[:, 1]) - B.terrain_h(x0 - v[:, 0], v[:, 1])
+        v[:, 2] += terrain_height(v[:, 0], v[:, 1], micro=False) - B.terrain_h(x0 - v[:, 0], v[:, 1])
         vr.data.vertices.foreach_set("co", v.ravel())
         vr.data.update()
 
     # ---- polar mesh: rows = radius from the window wall (u), cols = bearing from the window normal
     r = [0.5]
     while r[-1] < 95000:
-        r.append(r[-1] + (min(r[-1] * 0.0100, 40.0) if r[-1] < 1000 else min(r[-1] * 0.0058, 200.0)))
+        r.append(r[-1] + (min(r[-1] * 0.0100, 40.0) if r[-1] < 1000 else min(r[-1] * 0.0058, 200.0)) / (2.0 if FIN else 1.0))
     r = np.array(r)
-    th = np.radians(np.concatenate([np.arange(-90, -50, 0.5), np.arange(-50, 40, 0.1), np.arange(40, 110.01, 0.5)]))
+    th = np.radians(np.concatenate([np.arange(-90, -50, 0.5), np.arange(-50, 40, 0.04 if FIN else 0.1), np.arange(40, 110.01, 0.5)]))
     RR, TH = np.meshgrid(r, th, indexing="ij")
     U, V = RR * np.cos(TH), RR * np.sin(TH)                              # outward from the wall, lateral
     X = x0 - U
@@ -174,6 +183,8 @@ def apply(B, room, el, az):
     me.update(calc_edges=True)
     attr = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
     attr.data.foreach_set("color", np.concatenate([col.reshape(-1, 3), np.ones((ny * nx, 1))], -1).astype(np.float32).ravel())
+    ca = me.color_attributes.new("Cover", "FLOAT_COLOR", "POINT")        # R = wood weight, G = bare rock/alpine, B = snow
+    ca.data.foreach_set("color", np.concatenate([np.stack([wood, np.maximum(rock, alp[..., 0]), snow], -1).reshape(-1, 3), np.ones((ny * nx, 1))], -1).astype(np.float32).ravel())
     o = B.new_obj("Hills", me, room)
     m = bpy.data.materials.new("Hills")
     m.use_nodes = True
@@ -200,9 +211,44 @@ def apply(B, room, el, az):
     nt.links.new(lum.outputs["Result"], gain.inputs[0])
     mx = N_("ShaderNodeMix"); mx.data_type = "RGBA"; mx.blend_type = "MULTIPLY"
     nt.links.new(mr.outputs["Result"], mx.inputs["Factor"]); nt.links.new(at.outputs["Color"], mx.inputs["A"]); nt.links.new(gain.outputs["Value"], mx.inputs["B"])
-    nt.links.new(mx.outputs["Result"], bs.inputs["Base Color"])
-    bm = N_("ShaderNodeBump"); bm.inputs["Strength"].default_value, bm.inputs["Distance"].default_value = 0.6, 0.15
-    nt.links.new(n1.outputs["Fac"], bm.inputs["Height"]); nt.links.new(bm.outputs["Normal"], bs.inputs["Normal"])
+    # real ground photo scans (Poly Haven, CC0), box-projected on object coords; luminance normalised so the vertex albedo keeps the colour
+    ca_n = N_("ShaderNodeAttribute"); ca_n.attribute_name = "Cover"
+
+    def scan(key, size):
+        mp = B.fetch.fetch_texture(GROUND_TEX[key], "final" if FIN else "draft")
+        out = {}
+        for k_, cs in (("Diffuse", "sRGB"), ("nor_gl", "Non-Color")):
+            mpn = N_("ShaderNodeMapping"); mpn.inputs["Scale"].default_value = (1 / size,) * 3
+            nt.links.new(tc.outputs["Object"], mpn.inputs["Vector"])
+            im = N_("ShaderNodeTexImage"); im.image = bpy.data.images.load(mp[k_], check_existing=True); im.image.colorspace_settings.name = cs
+            im.projection, im.projection_blend = "BOX", 0.25
+            nt.links.new(mpn.outputs["Vector"], im.inputs["Vector"])
+            out[k_] = im
+        return out
+    g_ = scan("grass", 3.0)
+    w_ = scan("wood", 3.0)
+    tmix = N_("ShaderNodeMix"); tmix.data_type = "RGBA"
+    sep = N_("ShaderNodeSeparateColor")
+    nt.links.new(ca_n.outputs["Color"], sep.inputs["Color"]); nt.links.new(sep.outputs["Red"], tmix.inputs["Factor"])
+    nt.links.new(g_["Diffuse"].outputs["Color"], tmix.inputs["A"]); nt.links.new(w_["Diffuse"].outputs["Color"], tmix.inputs["B"])
+    tcol = N_("ShaderNodeMix"); tcol.data_type = "RGBA"; tcol.blend_type = "MULTIPLY"
+    tcol.inputs["Factor"].default_value = 1.0
+    nt.links.new(mx.outputs["Result"], tcol.inputs["A"]); gs = N_("ShaderNodeVectorMath"); gs.operation = "SCALE"; gs.inputs["Scale"].default_value = 2.6   # scans average ~0.3: restore the vertex albedo
+    nt.links.new(tmix.outputs["Result"], gs.inputs[0]); nt.links.new(gs.outputs["Vector"], tcol.inputs["B"])
+    tfade = N_("ShaderNodeMapRange"); tfade.inputs["From Min"].default_value, tfade.inputs["From Max"].default_value = 30.0, 350.0
+    tfade.inputs["To Min"].default_value, tfade.inputs["To Max"].default_value = 1.0, 0.0
+    nt.links.new(cam.outputs["View Distance"], tfade.inputs["Value"])
+    tcol2 = N_("ShaderNodeMix"); tcol2.data_type = "RGBA"                  # texture only near the camera, plain vertex colour beyond
+    nt.links.new(tfade.outputs["Result"], tcol2.inputs["Factor"]); nt.links.new(mx.outputs["Result"], tcol2.inputs["A"]); nt.links.new(tcol.outputs["Result"], tcol2.inputs["B"])
+    nt.links.new(tcol2.outputs["Result"], bs.inputs["Base Color"])
+    nmix = N_("ShaderNodeMix"); nmix.data_type = "RGBA"
+    nt.links.new(sep.outputs["Red"], nmix.inputs["Factor"]); nt.links.new(g_["nor_gl"].outputs["Color"], nmix.inputs["A"]); nt.links.new(w_["nor_gl"].outputs["Color"], nmix.inputs["B"])
+    nm = N_("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value = 0.8
+    nt.links.new(nmix.outputs["Result"], nm.inputs["Color"]); nt.links.new(nm.outputs["Normal"], bs.inputs["Normal"])
+    if FIN:                                                              # true displacement on the dense mesh, from the scan-independent noise
+        m.displacement_method = "BOTH"
+        dn = N_("ShaderNodeDisplacement"); dn.inputs["Scale"].default_value, dn.inputs["Midlevel"].default_value = 0.35, 0.5
+        nt.links.new(n1.outputs["Fac"], dn.inputs["Height"]); nt.links.new(dn.outputs["Displacement"], nt.nodes["Material Output"].inputs["Displacement"])
     o.data.materials.append(m)
     B.hazify(m, float(os.environ.get("HILLS_HAZE_L", 50000.0)), cap=0.88)
     return o
