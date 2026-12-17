@@ -25,7 +25,7 @@ ZOOM = float(os.environ.get("ALPS_ZOOM", 2.5))   # telephoto: angular magnificat
 PIVOT_AZ = 272.75
 SCALE = 1.0 / 40.0                      # micro-Alps size; farthest vertex (150 km) 3.75 km away, inside the sun disc / cloud radius (5 km)
 AIR = dict(sigma_per_km=0.026, scale=float(os.environ.get("ALPS_AIR_SCALE", 1.0)), cap=0.96, gain=1.0)
-SNOW_LINE_M = 3050.0                    # mid-July snow line on neutral aspect; -300 m on north faces, -250 m in gullies
+SNOW_LINE_M = 3300.0                    # mid-July snow line on neutral aspect; -300 m on north faces, -250 m in gullies (July: patches and couloirs only)
 
 
 def window_span(B, obs, margin=4.0):
@@ -144,7 +144,7 @@ def make_material(B, el):
     base = mix(alb.outputs["Alpha"], proc, alb.outputs["Color"])        # S2 where valid
     # strata modulate rock colour; scree lightens; S2 gets only a little extra snow, procedural gets all of it
     base = mix(math_("MULTIPLY", rockm, math_("MULTIPLY", rng(hm, 1800.0, 2200.0), 0.6)), base, mulc(base, mix(strata, (0.92, 0.92, 0.92, 1), (1.06, 1.06, 1.06, 1))))
-    sn_amt = math_("MULTIPLY", snow, mixf(alb.outputs["Alpha"], 1.0, 0.35))
+    sn_amt = math_("MULTIPLY", snow, mixf(alb.outputs["Alpha"], 0.7, 0.12))
     base = mix(sn_amt, base, (0.80, 0.83, 0.88, 1))
     rough = mixf(rng(hm, 2000.0, 3000.0), 0.97, 0.82)
     rough = mixf(sn_amt, mixf(math_("MULTIPLY", n_fine, 1.0), rough, math_("SUBTRACT", rough, 0.12)), 0.42)
@@ -157,12 +157,13 @@ def make_material(B, el):
     ng = N("ShaderNodeNewGeometry")
     nd = N("ShaderNodeVectorMath"); nd.operation = "DOT_PRODUCT"; nd.inputs[1].default_value = (sd.x, sd.y, sd.z)
     L(ng.outputs["Normal"], nd.inputs[0])
-    lit = rng(nd.outputs["Value"], -0.15, 0.7)
     k = min(1.0, max(0.0, el / 25.0))
+    # low sun (behind the range): only a thin rim on ridge-lines facing it; high sun: side light
+    lit = rng(nd.outputs["Value"], -0.15 + 0.6 * (1 - k), 0.7 + 0.15 * (1 - k))
     warm = (1.0, 0.45 + 0.4 * k, 0.22 + 0.5 * k, 1)                   # pink-orange at sunset, near white by day
     wem = N("ShaderNodeEmission"); wem.inputs["Strength"].default_value = 0.0
     wc = mulc(base, mix(0.0, warm, warm))
-    L(wc, wem.inputs["Color"]); L(math_("MULTIPLY", lit, 0.5 + 0.3 * (1 - k)), wem.inputs["Strength"])
+    L(wc, wem.inputs["Color"]); L(math_("MULTIPLY", lit, 0.12 + 0.35 * k), wem.inputs["Strength"])
     ad = N("ShaderNodeAddShader"); L(bsdf.outputs[0], ad.inputs[0]); L(wem.outputs[0], ad.inputs[1])
     # aerial perspective on the real slant range
     av = N("ShaderNodeValue"); av.label = av.name = "alps_air_scale"; av.outputs[0].default_value = AIR["scale"]
@@ -184,7 +185,10 @@ def make_material(B, el):
     L(vs.outputs[0], vz.inputs[0]); L(vz.outputs[0], sk.inputs["Vector"])
     em = N("ShaderNodeEmission"); em.inputs["Strength"].default_value = 0.18 * AIR["gain"]   # camera rays see the sky x 0.18 (build_sky)
     hz = tuple(B.haze_color(el)) + (1.0,)   # scene haze colour (pale blue by day, warm at sunset): half of the airlight
-    L(mix(0.5, sk.outputs["Color"], hz), em.inputs["Color"])
+    sky_c = mix(0.5, sk.outputs["Color"], hz)
+    kk = min(1.0, max(0.0, el / 25.0))
+    cool = mulc(sky_c, mix(0.0, (0.66 + 0.34 * kk, 0.72 + 0.28 * kk, 0.95 + 0.05 * kk, 1), (0.66 + 0.34 * kk, 0.72 + 0.28 * kk, 0.95 + 0.05 * kk, 1)))   # back-lit range: blue-violet, darker than the sky behind
+    L(mix(math_("SUBTRACT", 1.0, rng(attr("Base").outputs["Fac"], 0.0, 0.3)), cool, sky_c), em.inputs["Color"])   # base band: plain sky, so it dissolves into the horizon
     ms = N("ShaderNodeMixShader")
     L(f, ms.inputs[0]); L(ad.outputs[0], ms.inputs[1]); L(em.outputs[0], ms.inputs[2])
     L(ms.outputs[0], out.inputs["Surface"])
