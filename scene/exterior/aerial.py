@@ -50,6 +50,7 @@ RIDGE_BANDS = os.environ.get("AERIAL_RIDGE_BANDS", "0") == "1"   # matte-paintin
 RIDGES = (2600.0, 4100.0, 5900.0, 8200.0)            # hills.py height_enu ladder crests (m); band k = (crest k-1, crest k], first from 2000 m
 STEP, BAND_W = 0.12, 60.0                            # band k is hazed as if at crest_k * (1 + STEP * k); soft band edges +-BAND_W m
 HZ_W = 720                                           # horizon bake: 0.5 deg per texel
+HZ_EL, HZ_AZ = (2.0, 5.0), 20.0                      # airlight = sky at 2-5 deg elevation, averaged over the view azimuth +-20 deg
 
 
 def visibility(el):
@@ -225,13 +226,14 @@ def explicit_group(B, el, az):
 
 
 def bake_horizon(world, im, samples=32):
-    """Camera-ray colour of `world` from 0 to 0.6 deg elevation, all azimuths (u = azimuth / 360 + 0.5), into image `im`."""
+    """Camera-ray colour of `world` at HZ_EL elevation, all azimuths (u = azimuth / 360 + 0.5), averaged over +-HZ_AZ (circular),
+    into image `im`. Not the 0 deg horizon: that band is the warm, sun-side full-atmosphere path, too bright and too warm."""
     sc = bpy.data.scenes.new("AerialHorizon"); sc.world = world
     sc.render.engine = "CYCLES"; sc.cycles.device = "CPU"; sc.cycles.samples = samples; sc.cycles.use_denoising = False
     sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = HZ_W, 4, 100
     sc.view_settings.view_transform = "Standard"; sc.view_settings.exposure = 0.0
     cd = bpy.data.cameras.new("AerialHorizon"); cd.type = "PANO"; cd.panorama_type = "EQUIRECTANGULAR"
-    cd.latitude_min, cd.latitude_max, cd.longitude_min, cd.longitude_max = 0.0, math.radians(0.6), -math.pi, math.pi
+    cd.latitude_min, cd.latitude_max, cd.longitude_min, cd.longitude_max = math.radians(HZ_EL[0]), math.radians(HZ_EL[1]), -math.pi, math.pi
     co = bpy.data.objects.new("AerialHorizon", cd); sc.collection.objects.link(co); sc.camera = co
     co.rotation_euler = (math.pi / 2, 0, 0)        # centre column looks north (+Y), columns run clockwise (east to the right)
     sc.render.filepath = os.path.join(bpy.app.tempdir, "aerial_horizon.exr"); sc.render.image_settings.file_format = "OPEN_EXR"
@@ -239,8 +241,17 @@ def bake_horizon(world, im, samples=32):
         bpy.ops.render.render(write_still=True, scene=sc.name)
     r = bpy.data.images.load(sc.render.filepath)
     assert tuple(r.size) == (HZ_W, 4), tuple(r.size)
-    px = np.array(r.pixels[:], np.float32).reshape(4, HZ_W, 4).mean(0)
+    px = np.array(r.pixels[:], np.float32).reshape(4, HZ_W, 4)
+    lum_ = np.maximum(np.abs(px[..., :3]).max(-1, keepdims=True), 1e-9)
+    cap = 3.0 * np.median(lum_)                                              # the sun disc (inside 2-5 deg at sunset) is not airlight
+    px[..., :3] *= np.minimum(1.0, cap / lum_)
+    px = px.mean(0)
     assert np.isfinite(px).all() and px[:, :3].max() > 0, "horizon bake is black"
+    n = int(HZ_AZ / (360.0 / HZ_W)); raw_ = px.copy()
+    px = sum(np.roll(raw_, k, 0) for k in range(-n, n + 1)) / (2 * n + 1)          # +-HZ_AZ moving average, wraps around
+    hue = lambda c: np.degrees(np.arctan2(np.sqrt(3) * (c[..., 1] - c[..., 2]), 2 * c[..., 0] - c[..., 1] - c[..., 2]))
+    dh = (hue(px[:, :3]) - hue(np.stack([raw_[(np.arange(HZ_W) + k) % HZ_W, :3] for k in range(-n, n + 1)]).mean(0)) + 180) % 360 - 180
+    assert np.abs(dh).max() < 15.0, f"airlight hue off the +-{HZ_AZ} deg sky sample by {np.abs(dh).max():.1f} deg"
     im.pixels.foreach_set(np.tile(px, (2, 1)).flatten()); im.pack()
     bpy.data.images.remove(r); bpy.data.objects.remove(co); bpy.data.cameras.remove(cd); bpy.data.scenes.remove(sc)
     return px[:, :3]
@@ -400,7 +411,8 @@ def selftest():
     wt.links.new(wt.nodes.new("ShaderNodeTexCoord").outputs["Object"], wt.nodes["Background"].inputs["Color"])
     hz = bake_horizon(w, bpy.data.images.new("H", HZ_W, 2, alpha=True, float_buffer=True), samples=1)
     az = np.radians((np.arange(HZ_W) + 0.5) / HZ_W * 360 - 180)
-    assert np.abs(hz[:, 0] - np.sin(az)).max() < 0.02 and np.abs(hz[:, 1] - np.cos(az)).max() < 0.02, "horizon bake orientation"
+    err = (np.degrees(np.arctan2(hz[:, 0], hz[:, 1]) - az) + 180) % 360 - 180   # azimuth of the (averaged) baked direction
+    assert np.abs(err).max() < 1.0, f"horizon bake orientation off by {np.abs(err).max():.2f} deg"
     print("T " + ", ".join(f"{k}={v:.2f}" for k, v in _T.items()))
     print("aerial selftest ok")
 
