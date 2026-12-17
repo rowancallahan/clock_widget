@@ -2,15 +2,16 @@
 
     <out>_loops.png, 16-bit RGB, linear ("Raw" view):
       R = sway weight 0..1: stiffness(material) * (height above terrain / href)^1.5
-      G = class / 8 (CLASSES below; 0 = static or interior; 7/8 = sky)
+      G = class / 8 (CLASSES below; 0 = static or interior; 5 = window sill board, dapple receiver; 7/8 = sky)
       B = log2(1 + camera distance m) / 11 (1 = sky)
 
 Every material's surface shaders are swapped for one emission node group; Mix and Transparent
 nodes stay, so alpha-cut leaf cards keep their silhouettes. Destructive: run after the beauty render.
 Height above ground comes from terrain_h baked into a float image, so instanced grass, vines and
 trees all work without per-object data.
+<out>_loops.json: camera hfov (deg) and size, so web/loops.js can put depth back on the ground plane.
 """
-import math, re
+import json, math, re
 
 import bpy
 import numpy as np
@@ -24,6 +25,7 @@ CLASSES = [
     (r"^Vine(Leaf|Grape|RoseLeaf|RoseFlower|Hedge)", 0.6, 3, 1.8),
     (r"(_leaves|_twig|_branches|^CedarFoliage)", 0.35, 4, 12.0),
     (r"^Cirrus|^Cloud", 0.0, 6, 1.0),
+    (r"^(LoopSill|SillStone)", 0.0, 5, 1.0),   # dapple receivers: inner sill board, outer stone sill (meadow)
 ]
 SKY = (0.0, 7 / 8, 1.0)
 UMAX, VH, NH = 768.0, 512.0, 1024   # terrain height grid: u 0..UMAX, v -VH..VH, NH^2 texels (0.75-1 m)
@@ -121,6 +123,8 @@ def swap(mat, g):
 def render(B, out_png):
     sc = bpy.context.scene
     g = mask_group(B)
+    sill = bpy.data.objects["Win_Sill"]   # shares the frame material: give it its own class
+    sill.data.materials[0] = sill.data.materials[0].copy(); sill.data.materials[0].name = "LoopSill"
     mats = [m for m in bpy.data.materials if m.users and m.node_tree]
     n = sum(swap(m, g) for m in mats)
     swaying = [m.name for m in mats if classify(m.name)[0] > 0]
@@ -141,4 +145,8 @@ def render(B, out_png):
     sc.render.image_settings.color_mode = "RGB"
     sc.render.filepath = out_png
     bpy.ops.render.render(write_still=True)
-    print(f"aov-loops -> {out_png}")
+    cd = sc.camera.data
+    hfov = math.degrees(2 * math.atan(cd.sensor_width / 2 / cd.lens))
+    assert cd.sensor_fit in ("AUTO", "HORIZONTAL") and sc.render.resolution_x >= sc.render.resolution_y
+    json.dump({"hfov": hfov, "w": sc.render.resolution_x, "h": sc.render.resolution_y}, open(out_png[:-4] + ".json", "w"))
+    print(f"aov-loops -> {out_png} (hfov {hfov:.1f})")
