@@ -1,3 +1,6 @@
 ical.txt
 *.ics
 .DS_Store
+scene/cache/
+scene/out/*.blend
+scene/out/*.blend1
