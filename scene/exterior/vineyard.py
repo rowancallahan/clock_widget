@@ -193,6 +193,12 @@ def prisms(base, axis, r, length, seg=6, taper=1.0):
     return V, [q, cap]
 
 
+def pc(V, seg):
+    """Post vertex shade: bottom ring 0 (soil-splashed, dark), top ring 1."""
+    n = len(V) // (2 * seg)
+    return np.tile(np.concatenate([np.zeros(seg), np.ones(seg)]), n)[:, None].repeat(3, 1)
+
+
 def tube(P, r, up=np.array([0, 0, 1.0]), seg=4):
     """Thin tube along polyline P (m, 3)."""
     T = np.gradient(P, axis=0); T /= np.linalg.norm(T, axis=1, keepdims=True)
@@ -414,8 +420,14 @@ def wood_mat(B):
     nz = N_("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 1.0; nz.inputs["Detail"].default_value = 6
     nt.links.new(mp.outputs[0], nz.inputs["Vector"])
     cr = N_("ShaderNodeValToRGB")
-    cr.color_ramp.elements[0].color = (0.09, 0.075, 0.06, 1); cr.color_ramp.elements[1].color = (0.30, 0.27, 0.23, 1)   # chestnut, weathered grey-brown
-    nt.links.new(nz.outputs["Fac"], cr.inputs[0]); nt.links.new(cr.outputs[0], b.inputs["Base Color"])
+    cr.color_ramp.elements[0].color = (0.05, 0.042, 0.035, 1); cr.color_ramp.elements[1].color = (0.19, 0.17, 0.145, 1)   # old chestnut, weathered grey-brown
+    nt.links.new(nz.outputs["Fac"], cr.inputs[0])
+    sp_ = N_("ShaderNodeSeparateColor"); nt.links.new(shade_attr(nt), sp_.inputs[0])
+    ft = N_("ShaderNodeMath"); ft.operation = "MULTIPLY"; ft.use_clamp = True; ft.inputs[1].default_value = 5.0; nt.links.new(sp_.outputs["Red"], ft.inputs[0])   # foot: dark over the lowest ~0.4 m
+    fm = N_("ShaderNodeMix"); fm.data_type = "RGBA"; fm.inputs[7].default_value = (1, 1, 1, 1); fm.inputs[6].default_value = (0.10, 0.075, 0.05, 1)   # soil splash
+    nt.links.new(ft.outputs[0], fm.inputs[0])
+    wm_ = N_("ShaderNodeMix"); wm_.data_type, wm_.blend_type = "RGBA", "MULTIPLY"; wm_.inputs[0].default_value = 1.0
+    nt.links.new(cr.outputs[0], wm_.inputs[6]); nt.links.new(fm.outputs[2], wm_.inputs[7]); nt.links.new(wm_.outputs[2], b.inputs["Base Color"])
     bp = N_("ShaderNodeBump"); bp.inputs["Strength"].default_value = 0.6; bp.inputs["Distance"].default_value = 0.01
     nt.links.new(nz.outputs["Fac"], bp.inputs["Height"]); nt.links.new(bp.outputs["Normal"], b.inputs["Normal"])
     B.hazify(m, HAZE_L)
@@ -572,7 +584,7 @@ def apply(B, room, el, az):
         hedge=leaf_mat(B, "VineHedge", (0.022, 0.055, 0.007), (0.04, 0.09, 0.01), rough=0.55, bump_scale=50.0),
         grape=grape_mat(B),
         wood=wood_mat(B),
-        wire=simple_mat(B, "VineWire", (0.5, 0.5, 0.5), 0.55, 0.1, 3.0, metal=0.7, shade=False),
+        wire=simple_mat(B, "VineWire", (0.14, 0.125, 0.115), 0.7, 0.2, 3.0, metal=0.25, shade=False),
         trunk=simple_mat(B, "VineTrunk", (0.10, 0.075, 0.055), 0.85, 0.3, 30.0, shade=False),
         rose=leaf_mat(B, "VineRoseLeaf", (0.025, 0.07, 0.012), (0.05, 0.12, 0.01), veins=True),
         flower=simple_mat(B, "VineRoseFlower", (1, 1, 1), 0.5, 0.05, 5.0, spec=0.4),
@@ -677,7 +689,7 @@ def apply(B, room, el, az):
                         sel = keep & mid
                         base = to_room(B, pu[sel], pv[sel], pz[sel] - 0.15)
                         V, F = prisms(base, np.array([0, 0, 1.0]) + rng.normal(0, 0.035, (len(base), 3)), rng.uniform(0.04, 0.05, len(base)), rng.uniform(2.05, 2.2, len(base)), seg=PSEG)   # leaning, uneven posts
-                        Po.add(V, F, 1.0)
+                        Po.add(V, F, pc(V, PSEG))
                         for flag, ie, sgn in ((start_real, 0, -1), (end_real, len(sp) - 1, 1)):
                             if not flag or dist(np.array([[pu[ie], pv[ie]]]))[0] > POST_R:
                                 continue
@@ -689,17 +701,17 @@ def apply(B, room, el, az):
                             ax = np.array([-out3[0], out3[1], 0.0])   # room x = -u
                             ax = ax * math.sin(math.radians(12)) + np.array([0, 0, math.cos(math.radians(12))])
                             V, F = prisms(b0, ax, 0.065, 2.35, seg=7)
-                            Po.add(V, F, 1.0)
+                            Po.add(V, F, pc(V, 7))
                             gnd = to_room(B, top[0] + tdir[0] * 2.6, top[1] + tdir[1] * 2.6, _H(top[0] + tdir[0] * 2.6, top[1] + tdir[1] * 2.6))
                             stm = to_room(B, top[0] + tdir[0] * 1.7, top[1] + tdir[1] * 1.7, _H(top[0] + tdir[0] * 1.7, top[1] + tdir[1] * 1.7))
                             hi = b0 + ax * 1.75                              # strut meets the post
                             V, F = prisms(stm - np.array([0, 0, 0.05]), hi - stm, 0.04, np.linalg.norm(hi - stm), seg=5)
-                            Po.add(V, F, 1.0)
+                            Po.add(V, F, pc(V, 5))
                             wtop = b0 + ax * 2.2                            # anchor wire: post head -> ground anchor
                             Vw, Fw = tube(np.linspace(wtop, gnd, 8), 0.004)
                             Wi.add(Vw, Fw, 1.0)
                             dw = (wtop - gnd) / np.linalg.norm(wtop - gnd)   # ground anchor stake in line with the wire
-                            Po.add(*prisms(gnd - dw * 0.25, dw, 0.03, 0.55, seg=5), 1.0)
+                            Va_, Fa_ = prisms(gnd - dw * 0.25, dw, 0.03, 0.55, seg=5); Po.add(Va_, Fa_, pc(Va_, 5))
                             # rose bush beside the end post
                             c = np.array([top[0] + tdir[0] * 0.6, top[1] + tdir[1] * 0.6, 0.0]) + np.array([-tdir[1], tdir[0], 0.0]) * 0.45
                             c[2] = _H(c[0], c[1])
@@ -813,15 +825,21 @@ def apply(B, room, el, az):
                             Vl, Flf, cl_ = leaves(Cw, Nw, szw, rng, (0.55 + 0.5 * rng.random((len(Cw), 1))).repeat(3, 1))
                             Lf.add(Vl, Flf, cl_)
                             # clods and stones on the bare strip
-                            nclod = int(0.5 * len(ii) * (18 if not FINAL else 40))
-                            ci = rng.choice(ii, nclod); cl2 = rng.uniform(-0.45, 0.45, nclod); cs = rng.choice([-1.0, 1.0], nclod) * rng.uniform(0.0, 0.36, nclod)
+                            ncl = max(1, int(0.5 * len(ii) * (1.1 if not FINAL else 2.4)))          # clusters of 4: about half the old count
+                            ci0 = rng.choice(ii, ncl); cl0 = rng.uniform(-0.45, 0.45, ncl); cs0 = rng.choice([-1.0, 1.0], ncl) * rng.uniform(0.0, 0.3, ncl)
+                            nclod = ncl * 4
+                            ci = np.repeat(ci0, 4); cl2 = np.repeat(cl0, 4) + rng.normal(0, 0.07, nclod); cs = np.repeat(cs0, 4) + rng.normal(0, 0.05, nclod)
                             cu = pu[ci] + tx[ci] * cl2 - ty[ci] * cs; cv = pv[ci] + ty[ci] * cl2 + tx[ci] * cs
-                            rad = rng.uniform(0.015, 0.05, nclod)
-                            cc_ = to_room(B, cu, cv, _H(cu, cv)) + np.stack([0 * rad, 0 * rad, rad * 0.4], 1)
-                            Vc = (cc_[:, None] + OCT[None] * (rad[:, None, None] * np.array([1.0, rng.uniform(0.7, 1.3), 0.7]))).reshape(-1, 3)
+                            rad = np.clip(0.008 + rng.exponential(0.011, nclod), 0.008, 0.05)       # mostly small, a few larger
+                            cc_ = to_room(B, cu, cv, _H(cu, cv)) + np.stack([0 * rad, 0 * rad, rad * 0.05], 1)   # half-embedded
+                            yaw = rng.uniform(0, 2 * np.pi, nclod)[:, None]
+                            P_ = OCT[None] * (1 + 0.3 * rng.standard_normal((nclod, 12, 1))) * (rad[:, None, None] * np.stack([1.0 + 0 * rad, rng.uniform(0.6, 1.2, nclod), 0.38 + 0 * rad], 1)[:, None, :])   # flat, angular
+                            Px, Py = P_[..., 0] * np.cos(yaw) - P_[..., 1] * np.sin(yaw), P_[..., 0] * np.sin(yaw) + P_[..., 1] * np.cos(yaw)
+                            P_ = np.stack([Px, Py, np.maximum(P_[..., 2], -0.1 * rad[:, None])], -1)
+                            Vc = (cc_[:, None] + P_).reshape(-1, 3)
                             Fc = OCT_F[None] + (np.arange(nclod) * 12)[:, None, None]
-                            Cl.add(Vc, [Fc], (rng.uniform(0.7, 1.3, (nclod, 1)) * np.where(rng.random((nclod, 1)) < 0.12, 1.6, 1.0)).repeat(3, 1).repeat(12, 0))
-                        # bunches hang below the leaf wall, 8-10 per vine; green with the first purple blush; berries when close
+                            Cl.add(Vc, [Fc], (rng.uniform(0.7, 1.2, (nclod, 1)) * np.where(rng.random((nclod, 1)) < 0.15, 1.5, 1.0)).repeat(3, 1).repeat(12, 0))
+                        # bunches hang below the leaf wall, 8-10 per vine, green and tight (pre-veraison); berries when close
                         nb = n_ * 9
                         bi = rng.integers(0, n_, nb)
                         bl = rng.choice([-1.0, 1.0], nb) * rng.uniform(0.2, 0.3, nb)
@@ -829,7 +847,7 @@ def apply(B, room, el, az):
                         bv = pv[bi] + tx[bi] * bl + ty[bi] * rng.uniform(-0.4, 0.4, nb)
                         top = to_room(B, bu, bv, pz[bi] + rng.uniform(0.78, 0.95, nb))
                         BL = rng.uniform(0.12, 0.2, nb)
-                        purple = rng.random(nb) < 0.12
+                        purple = np.zeros(nb, bool)   # 15 July: pre-veraison, all green
                         bc = np.where(purple[:, None], np.array([0.06, 0.04, 0.05]), np.array([0.05, 0.10, 0.018])) * rng.uniform(0.8, 1.2, (nb, 1))
                         nr_ = np.where(dist(np.stack([bu, bv], 1)) < (40 if FINAL else 30))[0]
                         fr_ = np.setdiff1d(np.arange(nb), nr_)     # cones only where berries are too small to draw

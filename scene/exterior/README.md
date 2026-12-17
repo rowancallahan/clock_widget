@@ -30,4 +30,4 @@ Assets: DEM from AWS Terrain Tiles (public dataset, mixed open sources incl. SRT
 - Update: procedural sky clouds are off by default (`SKY_CLOUDS=1` re-enables; the cloud agents own clouds). Sun disc is a real 0.53 deg disc (radiance 60) that clips white with an orange aureole. `SunExt` ~2500 K, `SkyFillExt` (blue, exterior-only) fills shade, haze has its own unshadowed sun copy (`SunFog`). A faint vertical band near x=210 in the 20:30 close-up is not yet explained.
 
 ## Merged stack (scene-layout)
-Order matters: `--ext sky,vineyard,hills,settlements,meadow` (sky first; vineyard before hills). Needs pyproj + rasterio for the hills Sentinel drape.
+Order matters: `--ext sky,hills,vineyard,settlements,meadow` (sky first; vineyard AFTER hills: it reads hills.terrain_height and sets B.VINE_U0 for the meadow; hills also points B.terrain_h at its ground; `HILLS_NEAR_SLOPE`, default 0.09, is the belvedere near profile). Needs pyproj + rasterio for the hills Sentinel drape.
