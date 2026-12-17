@@ -118,6 +118,54 @@ def _ridged(E, N, s, seed):
     return 1.0 - np.abs(2.0 * _vnoise(E, N, s, seed) - 1.0)
 
 
+ORTHO_WMS = "https://geomap.reteunitaria.piemonte.it/mapproxy/service"
+ORTHO_LAYER = "rp_ortofoto_2010"          # Regione Piemonte colour orthophoto 2010 (CSI Piemonte). Licence not stated in GetCapabilities (AccessConstraints none, Fees None); open data, CC-BY 4.0 UNVERIFIED
+ORTHO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cache", "hills", "ortho")
+ORTHO_PX = 1.2                            # m per pixel of the fetched tiles
+
+
+def _ortho_mosaic(center, box_latlon):
+    """Fetch (politely, <= 2 req/s, cached) the WMS tiles that cover box_latlon = (lat0, lat1, lon0, lon1); -> (rgb uint8 [h, w, 3], lat1, lon0, dlat, dlon)."""
+    import time, io, requests
+    from PIL import Image
+    lat0, lat1, lon0, lon1 = box_latlon
+    latc = 0.5 * (lat0 + lat1)
+    dlat, dlon = ORTHO_PX / dem.M_LAT, ORTHO_PX / (dem.M_LAT * math.cos(math.radians(latc)))
+    TW, TH_ = 1200, 800
+    nx_, ny_ = int(math.ceil((lon1 - lon0) / (dlon * TW))), int(math.ceil((lat1 - lat0) / (dlat * TH_)))
+    mos = np.zeros((ny_ * TH_, nx_ * TW, 3), np.uint8)
+    os.makedirs(ORTHO_DIR, exist_ok=True)
+    from requests.adapters import HTTPAdapter
+    from urllib3.util.retry import Retry
+    sess = requests.Session()
+    sess.mount('https://', HTTPAdapter(max_retries=Retry(total=8, connect=8, read=8, backoff_factor=3, status_forcelist=(429, 500, 502, 503, 504))))   # polite retries on resets
+    for ty in range(ny_):
+        for tx in range(nx_):
+            t_lat1, t_lon0 = lat1 - ty * dlat * TH_, lon0 + tx * dlon * TW
+            t_lat0, t_lon1 = t_lat1 - dlat * TH_, t_lon0 + dlon * TW
+            fn = os.path.join(ORTHO_DIR, f"{ORTHO_LAYER}_{t_lat0:.5f}_{t_lon0:.5f}_{ORTHO_PX}.jpg")
+            if not os.path.exists(fn):
+                time.sleep(0.6)
+                r = sess.get(ORTHO_WMS, params=dict(service="WMS", version="1.3.0", request="GetMap", layers=ORTHO_LAYER, styles="", crs="EPSG:4326",
+                                                         bbox=f"{t_lat0:.6f},{t_lon0:.6f},{t_lat1:.6f},{t_lon1:.6f}", width=TW, height=TH_, format="image/jpeg"),
+                                 headers={"User-Agent": "clock-widget-scene/1.0 (render study)"}, timeout=120)
+                assert r.status_code == 200 and r.headers["content-type"].startswith("image/"), (r.status_code, r.text[:200])
+                open(fn, "wb").write(r.content)
+            mos[ty * TH_:(ty + 1) * TH_, tx * TW:(tx + 1) * TW] = np.asarray(Image.open(fn).convert("RGB"))
+    return mos, lat1, lon0, dlat, dlon
+
+
+def _box_blur(a, rad):
+    """Separable box blur by cumulative sums (edge-clamped)."""
+    out = a.astype(np.float32)
+    for ax in (0, 1):
+        c = np.cumsum(np.pad(out, [(rad + 1, rad) if i == ax else (0, 0) for i in range(out.ndim)], mode="edge"), axis=ax)
+        n = out.shape[ax]
+        hi = np.take(c, np.arange(2 * rad + 1, 2 * rad + 1 + n), axis=ax)
+        lo = np.take(c, np.arange(0, n), axis=ax)
+        out = (hi - lo) / (2 * rad + 1)
+    return out
+
 _CACHE = {}
 
 
@@ -337,6 +385,47 @@ def apply(B, room, el, az):
         print("hills: cover map written", f_col)
     assert os.path.exists(f_col) and os.path.exists(f_cov)
 
+    # ---- ORTHO map (0.25-6 km of the view cone): Regione Piemonte 2010 orthophoto, colour-graded to the scene (baked shadows and haze removed,
+    # albedo matched to the palette); a guide, mixed with the art-directed colour in the shader
+    OU0, OU1, OV0, OV1, OPX = 200.0, 6200.0, -3300.0, 4900.0, 1.25
+    ow, oh = int((OV1 - OV0) / OPX), int((OU1 - OU0) / OPX)
+    f_ortho = os.path.join(mdir, f"ortho_graded_{key}.png")
+    if not os.path.exists(f_ortho):
+        corners = [(u_, v_) for u_ in (OU0, OU1) for v_ in (OV0, OV1)]
+        Ec, Nc, _ = enu(*zip(*[(x0 - u_, v_) for u_, v_ in corners]))
+        Ec, Nc = np.array(Ec), np.array(Nc)
+        pad = 60.0
+        la = [center[0] + (Nc.min() - pad) / dem.M_LAT, center[0] + (Nc.max() + pad) / dem.M_LAT]
+        lo = [center[1] + (Ec.min() - pad) / (dem.M_LAT * math.cos(math.radians(center[0]))), center[1] + (Ec.max() + pad) / (dem.M_LAT * math.cos(math.radians(center[0])))]
+        mos, mlat1, mlon0, dlat_, dlon_ = _ortho_mosaic(center, (la[0], la[1], lo[0], lo[1]))
+        from PIL import Image
+        out = np.zeros((oh, ow, 4), np.uint8)
+        usx, vsx = OU0 + (np.arange(oh) + 0.5) * OPX, OV0 + (np.arange(ow) + 0.5) * OPX
+        for r0 in range(0, oh, 256):
+            Ug, Vg = np.meshgrid(usx[r0:r0 + 256], vsx, indexing="ij")
+            Eg, Ng, _ = enu(x0 - Ug, Vg)
+            lat = center[0] + Ng / dem.M_LAT
+            lon = center[1] + Eg / (dem.M_LAT * np.cos(np.radians(lat)))
+            py, px = (mlat1 - lat) / dlat_ - 0.5, (lon - mlon0) / dlon_ - 0.5
+            okp = (py >= 0) & (px >= 0) & (py < mos.shape[0] - 1.001) & (px < mos.shape[1] - 1.001)
+            i0, j0 = np.floor(np.where(okp, py, 0)).astype(int), np.floor(np.where(okp, px, 0)).astype(int)
+            ty_, tx_ = np.where(okp, py - i0, 0)[..., None], np.where(okp, px - j0, 0)[..., None]
+            c = (mos[i0, j0] * (1 - ty_) * (1 - tx_) + mos[i0, j0 + 1] * (1 - ty_) * tx_ + mos[i0 + 1, j0] * ty_ * (1 - tx_) + mos[i0 + 1, j0 + 1] * ty_ * tx_) / 255.0
+            out[r0:r0 + 256, :, :3] = np.clip(c * 255, 0, 255).astype(np.uint8)
+            out[r0:r0 + 256, :, 3] = (okp * 255).astype(np.uint8)
+        # grade: linear, remove low-frequency baked shading (shadows, vignetting, haze), match the palette albedo, compress highlights
+        lin = (out[..., :3] / 255.0) ** 2.2
+        Y = 0.3 * lin[..., 0] + 0.59 * lin[..., 1] + 0.11 * lin[..., 2]
+        low = _box_blur(Y, 48)                                           # about 60 m
+        gain = np.clip(0.075 / np.maximum(low, 0.01), 0.5, 1.8) ** 0.6
+        lin = lin * gain[..., None]
+        lin = 0.62 * lin / (1.0 + 3.5 * lin)
+        lin = np.minimum(lin, 0.14)
+        out[..., :3] = np.clip((lin ** (1 / 2.2)) * 255, 0, 255).astype(np.uint8)
+        Image.fromarray(out, "RGBA").save(f_ortho)
+        print("hills: ortho map written", f_ortho, out.shape)
+    assert os.path.exists(f_ortho)
+
     # ---- mesh (foreach_set, no python lists)
     me = bpy.data.meshes.new("Hills")
     idx = np.arange(ny * nx).reshape(ny, nx)
@@ -391,6 +480,25 @@ def apply(B, room, el, az):
     mfar = N_("ShaderNodeMapRange"); mfar.inputs["From Min"].default_value, mfar.inputs["From Max"].default_value = 9000.0, 12000.0
     mfar.inputs["To Min"].default_value, mfar.inputs["To Max"].default_value = 1.0, 0.0
     nt.links.new(cam.outputs["View Distance"], mfar.inputs["Value"])
+    ouvx = N_("ShaderNodeMath"); ouvx.operation = "MULTIPLY_ADD"; ouvx.inputs[1].default_value, ouvx.inputs[2].default_value = 1.0 / (OV1 - OV0), -OV0 / (OV1 - OV0)
+    nt.links.new(osep.outputs["Y"], ouvx.inputs[0])
+    ouvy = N_("ShaderNodeMath"); ouvy.operation = "MULTIPLY_ADD"; ouvy.inputs[1].default_value, ouvy.inputs[2].default_value = -1.0 / (OU1 - OU0), -(wall + OU0) / (OU1 - OU0)
+    nt.links.new(osep.outputs["X"], ouvy.inputs[0])
+    ouvc = N_("ShaderNodeCombineXYZ"); nt.links.new(ouvx.outputs[0], ouvc.inputs["X"]); nt.links.new(ouvy.outputs[0], ouvc.inputs["Y"])
+    t_o = N_("ShaderNodeTexImage"); t_o.image = bpy.data.images.load(f_ortho, check_existing=True); t_o.image.colorspace_settings.name = "sRGB"
+    t_o.image.alpha_mode = "CHANNEL_PACKED"; t_o.interpolation, t_o.extension = "Linear", "CLIP"
+    nt.links.new(ouvc.outputs["Vector"], t_o.inputs["Vector"])
+    oin = N_("ShaderNodeMapRange"); oin.inputs["From Min"].default_value, oin.inputs["From Max"].default_value = 250.0, 450.0
+    oin.inputs["To Min"].default_value, oin.inputs["To Max"].default_value = 0.0, 1.0
+    nt.links.new(cam.outputs["View Distance"], oin.inputs["Value"])
+    oout = N_("ShaderNodeMapRange"); oout.inputs["From Min"].default_value, oout.inputs["From Max"].default_value = 5200.0, 6000.0
+    oout.inputs["To Min"].default_value, oout.inputs["To Max"].default_value = 1.0, 0.0
+    nt.links.new(cam.outputs["View Distance"], oout.inputs["Value"])
+    ofac = N_("ShaderNodeMath"); ofac.operation = "MULTIPLY"; ofac.inputs[1].default_value = 0.0
+    oa = N_("ShaderNodeMath"); oa.operation = "MULTIPLY"; nt.links.new(t_o.outputs["Alpha"], oa.inputs[0]); nt.links.new(oin.outputs["Result"], oa.inputs[1])
+    ob = N_("ShaderNodeMath"); ob.operation = "MULTIPLY"; nt.links.new(oa.outputs[0], ob.inputs[0]); nt.links.new(oout.outputs["Result"], ob.inputs[1])
+    oc = N_("ShaderNodeMath"); oc.operation = "MULTIPLY"; oc.inputs[1].default_value = 0.7
+    nt.links.new(ob.outputs[0], oc.inputs[0])
     colmix, covmix = N_("ShaderNodeMix"), N_("ShaderNodeMix")
     for mx_, im_, an_ in ((colmix, img_col, "Col"), (covmix, img_cov, "Cover")):
         mx_.data_type = "RGBA"
@@ -410,7 +518,9 @@ def apply(B, room, el, az):
     gain = N_("ShaderNodeMath"); gain.operation = "MULTIPLY_ADD"; gain.inputs[1].default_value, gain.inputs[2].default_value = 1.1, 0.45
     nt.links.new(lum.outputs["Result"], gain.inputs[0])
     mx = N_("ShaderNodeMix"); mx.data_type = "RGBA"; mx.blend_type = "MULTIPLY"
-    nt.links.new(mr.outputs["Result"], mx.inputs["Factor"]); nt.links.new(colmix.outputs["Result"], mx.inputs["A"]); nt.links.new(gain.outputs["Value"], mx.inputs["B"])
+    nt.links.new(mr.outputs["Result"], mx.inputs["Factor"]); omix = N_("ShaderNodeMix"); omix.data_type = "RGBA"
+    nt.links.new(oc.outputs[0], omix.inputs["Factor"]); nt.links.new(colmix.outputs["Result"], omix.inputs["A"]); nt.links.new(t_o.outputs["Color"], omix.inputs["B"])
+    nt.links.new(omix.outputs["Result"], mx.inputs["A"]); nt.links.new(gain.outputs["Value"], mx.inputs["B"])
     # real ground photo scans (Poly Haven, CC0), box-projected on object coords; luminance normalised so the vertex albedo keeps the colour
     ca_n = N_("ShaderNodeAttribute"); ca_n.attribute_name = "Cover"
 
@@ -472,7 +582,7 @@ def apply(B, room, el, az):
     bm = N_("ShaderNodeMath"); bm.operation = "MULTIPLY"; bm.inputs[1].default_value = 0.16
     nt.links.new(snB.outputs[0], bm.inputs[0])
     bm2 = N_("ShaderNodeMath"); bm2.operation = "MULTIPLY"; nt.links.new(bm.outputs[0], bm2.inputs[0]); nt.links.new(bam.outputs[0], bm2.inputs[1])
-    vm = N_("ShaderNodeMath"); vm.operation = "MULTIPLY"; vm.inputs[1].default_value = 0.55
+    vm = N_("ShaderNodeMath"); vm.operation = "MULTIPLY"; vm.inputs[1].default_value = 0.3
     nt.links.new(alley.outputs[0], vm.inputs[0])
     vm2 = N_("ShaderNodeMath"); vm2.operation = "MULTIPLY"; nt.links.new(vm.outputs[0], vm2.inputs[0]); nt.links.new(vamt.outputs[0], vm2.inputs[1])
     vgain = N_("ShaderNodeMath"); vgain.operation = "SUBTRACT"; vgain.inputs[0].default_value = 1.0

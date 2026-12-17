@@ -55,3 +55,6 @@ Aerial perspective and exterior exposure for everything outside the window wall 
 - Replaces every `B.hazify` mix (stripped) and the `--atmos` AtmosHaze volume. Clouds (volumes) get neither haze nor gain.
 - Self-test: `python scene/exterior/aerial.py` renders the transmittance group on planes at 1.6 / 5 / 10 km and asserts it matches within 0.01.
 - Known conflict (not aerial): `vineyard` cannot run after `hills` (it needs the built-in `VineRows` that hills deletes, and seats vines on the built-in terrain).
+
+### hills.py: orthophoto (update)
+- 0.25-6 km of the view cone is textured from the Regione Piemonte colour orthophoto 2010 (CSI Piemonte), WMS `https://geomap.reteunitaria.piemonte.it/mapproxy/service`, layer `rp_ortofoto_2010`, fetched at 1.2 m/px in 1200x800 tiles (<= 2 req/s, retried, cached in `scene/cache/hills/ortho`, not committed). Colour-graded (low-frequency shading removed, highlights compressed, albedo matched to the palette), mixed 70% over the art-directed cover colour. Licence: GetCapabilities says AccessConstraints none / Fees None; the open-data licence (believed CC-BY 4.0, attribution "Regione Piemonte") is UNVERIFIED here, so confirm before publishing the renders.
