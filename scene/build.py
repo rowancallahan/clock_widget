@@ -300,8 +300,9 @@ def build_room(room, mats):
         g = plain("Glass", (1, 1, 1), 0.0)
         b = g.node_tree.nodes["Principled BSDF"]
         b.inputs["Transmission Weight"].default_value = 1.0
-        b.inputs["IOR"].default_value = 1.45
-        box("Win_Glass", (-hx - 0.09, cy, zc), (0.01, wl, WIN_TOP - SILL), g, room)
+        b.inputs["IOR"].default_value = 1.0   # thin pane: no refraction blur
+        gl = box("Win_Glass", (-hx - 0.09, cy, zc), (0.01, wl, WIN_TOP - SILL), g, room)
+        gl.visible_shadow = gl.visible_diffuse = gl.visible_transmission = False   # sun and sky light pass straight in
 
 
 def fill_bookcase(e, shelf_blend, books, rnd, tops, flat_prob=0.12):
@@ -501,9 +502,9 @@ def build_terrain(room):
     idx = np.arange((N + 1) * W).reshape(N + 1, W)
     quad = np.stack([idx[:-1, :-1], idx[:-1, 1:], idx[1:, 1:], idx[1:, :-1]], -1).reshape(-1, 4)
     me = mesh_from("Terrain", verts.tolist(), quad.tolist(), smooth=True)
-    vine = ((U > 20) & (U < 330) & (V > -330) & (V < 150)).astype(float)
-    haze = np.clip((U - 300) / 900.0, 0, 1)
-    soil, grass, blue = np.array([0.34, 0.22, 0.12]), np.array([0.30, 0.38, 0.10]), np.array([0.38, 0.47, 0.58])
+    vine = ((U > 4) & (U < 520) & (V > -420) & (V < 380)).astype(float)
+    haze = 0.7 * np.clip((U - 600) / 1000.0, 0, 1)
+    soil, grass, blue = np.array([0.42, 0.26, 0.12]), np.array([0.30, 0.38, 0.10]), np.array([0.38, 0.47, 0.58])
     patch = 0.5 + 0.5 * np.sin(U / 37.0 + 2 * np.sin(V / 53.0)) * np.sin(V / 41.0 - U / 90.0)
     gr = grass * (0.8 + 0.4 * patch[..., None]) + np.array([0.12, 0.08, 0.0]) * (patch[..., None] > 0.7)
     col = vine[..., None] * soil + (1 - vine[..., None]) * gr
@@ -524,7 +525,7 @@ def build_terrain(room):
         mp = nt.nodes.new("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (0.5, 0.5, 0.5)
         d = img_node(nt, maps["Diffuse"])
         nt.links.new(tc.outputs["Object"], mp.inputs[0]); nt.links.new(mp.outputs[0], d.inputs[0])
-        mx = nt.nodes.new("ShaderNodeMix"); mx.data_type, mx.blend_type = "RGBA", "MULTIPLY"; mx.inputs[0].default_value = 1
+        mx = nt.nodes.new("ShaderNodeMix"); mx.data_type, mx.blend_type = "RGBA", "MULTIPLY"; mx.inputs[0].default_value = 0.5
         nt.links.new(a.outputs["Color"], mx.inputs[6]); nt.links.new(d.outputs["Color"], mx.inputs[7])
         nt.links.new(mx.outputs[2], b.inputs["Base Color"])
     else:
@@ -543,20 +544,20 @@ def build_terrain(room):
     rv, rf = [], []
     for k in ks:
         pts = np.array([k * n + t * d for t in ts_])
-        ok = (pts[:, 0] > 22) & (pts[:, 0] < 320) & (pts[:, 1] > -320) & (pts[:, 1] < 150)
+        ok = (pts[:, 0] > 5) & (pts[:, 0] < 510) & (pts[:, 1] > -410) & (pts[:, 1] < 370)
         if ok.sum() < 3:
             continue
         pts = pts[ok]
         z = terrain_h(pts[:, 0], pts[:, 1])
-        w = 0.35 * n
+        w = 0.55 * n
         base = len(rv)
         for (pu, pv), zz in zip(pts, z):
-            rv += [(x0 - (pu + w[0]), pv + w[1], zz + 0.02), (x0 - pu, pv, zz + 0.8), (x0 - (pu - w[0]), pv - w[1], zz + 0.02)]
+            rv += [(x0 - (pu + w[0]), pv + w[1], zz + 0.02), (x0 - pu, pv, zz + 1.5), (x0 - (pu - w[0]), pv - w[1], zz + 0.02)]
         for i in range(len(pts) - 1):
             a0, a1 = base + 3 * i, base + 3 * (i + 1)
             rf += [(a0, a1, a1 + 1, a0 + 1), (a0 + 1, a1 + 1, a1 + 2, a0 + 2)]
     vo = new_obj("VineRows", mesh_from("VineRows", rv, rf), room)
-    vo.data.materials.append(plain("Vine", (0.10, 0.24, 0.04), 0.9))
+    vo.data.materials.append(plain("Vine", (0.07, 0.20, 0.03), 0.8))
     return o
 
 
