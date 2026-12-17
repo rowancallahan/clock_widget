@@ -329,7 +329,7 @@ def dado_band(B, base):
 WAINSCOT_PARTS = ("PanSlab_", "Rail_", "Stile_", "PanRaised_", "PanMould_")
 
 
-def chip_paint(B, name, c0, c1, under=(0.62, 0.57, 0.45), wood_tint=(2.0, 3.4, 3.8), cut=(0.70, 0.80), scale=14.0, low_h=0.25, chair=None, chalk=0.0):
+def chip_paint(B, name, c0, c1, under=(0.62, 0.57, 0.45), wood_tint=(2.0, 3.4, 3.8), cut=(0.70, 0.80), scale=14.0, low_h=0.25, chair=None, chalk=0.0, arris_w=0.30):
     """Chipped two-coat paint over wood: top coat c0..c1 (blotchy), chipped to an older `under` coat and to the wood at arrises and low knocks."""
     m = bpy.data.materials.new(name); m.use_nodes = True
     t = T(m); p = t.room_pos()
@@ -342,7 +342,7 @@ def chip_paint(B, name, c0, c1, under=(0.62, 0.57, 0.45), wood_tint=(2.0, 3.4, 3
     low = t.rng(z, 0.0, low_h, 0.22, 0.0)
     rail = t.m_("MULTIPLY", t.rng(t.m_("ABSOLUTE", t.m_("SUBTRACT", z, chair)), 0.06, 0.0), 0.16) if chair else 0.0   # knocks along the chair-height rail
     n1, n2 = t.noise(p, scale, 6.0, 0.7), t.noise(p, scale * 3.2, 4.0, 0.6)
-    wear = t.m_("ADD", t.m_("ADD", t.m_("MULTIPLY", arris, 0.30), low), rail)        # where paint really goes: arrises, near the floor, the rail
+    wear = t.m_("ADD", t.m_("ADD", t.m_("MULTIPLY", arris, arris_w), low), rail)        # where paint really goes: arrises, near the floor, the rail
     chipv = t.m_("ADD", t.m_("ADD", t.m_("MULTIPLY", n1, 0.55), t.m_("MULTIPLY", n2, 0.25)), wear)
     chip_under = t.rng(chipv, cut[0], cut[0] + 0.01)               # top coat gone -> older coat
     chip_wood = t.rng(chipv, cut[1], cut[1] + 0.01)                # both coats gone -> wood
@@ -362,11 +362,13 @@ def chip_paint(B, name, c0, c1, under=(0.62, 0.57, 0.45), wood_tint=(2.0, 3.4, 3
 
 def paint_wainscot(B):
     """WAINSCOT=b: panelling in faded grey-green distemper, chipped to an older cream coat and to the dark wood at arrises and low knocks."""
-    m = chip_paint(B, "PaintGreen", (0.30, 0.34, 0.29), (0.38, 0.41, 0.34), under=(0.66, 0.62, 0.50), cut=(0.74, 0.86), chair=B.DADO, chalk=0.35)   # faded 1960s-70s salvia distemper
-    n = 0
+    kw = dict(under=(0.66, 0.62, 0.50), cut=(0.74, 0.86), chair=B.DADO, chalk=0.35)   # faded 1960s-70s salvia distemper
+    m = chip_paint(B, "PaintGreen", (0.30, 0.34, 0.29), (0.38, 0.41, 0.34), **kw)
+    ms = chip_paint(B, "PaintGreenSlab", (0.30, 0.34, 0.29), (0.38, 0.41, 0.34), arris_w=0.0, **kw)   # backing slabs are 8-vertex boxes: their pointiness is
+    n = 0                                                                                               # high over whole faces, which chipped them all over ("camo")
     for o in bpy.data.objects:
         if o.type == "MESH" and o.name.startswith(WAINSCOT_PARTS):
-            o.data.materials.clear(); o.data.materials.append(m); n += 1
+            o.data.materials.clear(); o.data.materials.append(ms if o.name.startswith("PanSlab_") else m); n += 1
     assert n > 50, n
     print(f"farm wainscot b: {n} parts painted")
 
