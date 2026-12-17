@@ -33,3 +33,15 @@ ambientCG was unreachable (proxy 403), so everything is Poly Haven. Re-fetch: `p
 - Banker's lamp (none)
 
 Not checked: the other Poly Haven assets were not exhaustively reviewed beyond a keyword search of names and tags.
+
+## Hero furniture (`--int furniture`, scene/interior/furniture.py + wood.py; LAYOUT=headon2 only)
+Replaces the box-built desk, chair, bookcase carcass, cork-board frame, desk lamp and clock case. The clock's dial plate, moon arch, dial glass, hands, pendulum, weights and glass are kept exactly (`Clock_Dial` is the original mesh cut down to the dial). Books, rug, glass, inkwell untouched.
+Poly Haven was searched first (522 models): nothing fits a 19th/early-20th c. walnut/chestnut Piedmont study at these sizes (rejected: `painted_wooden_chair_01/02` painted white and ~700-1200 tris; `WoodenChair_01` 2.27 m tall, wrong proportions; `wooden_bookshelf_worn`, `vintage_cabinet_01`, `drawer_cabinet`, `WoodenTable_*` are free-standing or industrial, not a 1.42 m built-in under a window or a writing desk; `desk_lamp_arm_01` is a clamp-on architect's lamp; `vintage_grandfather_clock_01` is the original, kept only for the dial). ambientCG was unreachable (proxy 403); BlenderKit and Sketchfab need accounts, not tried. So the pieces are modelled in code.
+
+| piece | how | licence |
+|---|---|---|
+| wood (all pieces) | `black_walnut_veneer_01` (Poly Haven, diffuse/roughness/normal, tinted to walnut/chestnut, grain along U per part, ring-pattern end grain, varnish coat that wears off at arrises and in worn patches) | CC0 |
+| dial plate, moon arch, dial glass (`Clock_Dial`) | cut out of the existing `assets/clock.blend`, from Poly Haven `vintage_grandfather_clock_01` | CC0 |
+| desk, chair, bookcase, board frame, lamp, clock case | own code (no third-party geometry) | project |
+
+Construction: desk = 3-plank top with thumbnail edge and 0.3-0.5 mm dents, 4 turned legs on square pommels, tenoned aprons with draw-bore pegs, drawer with turned knobs and brass escutcheon, H stretcher. Chair = 3-plank dished and worn seat, turned front legs, raked square rear posts, tenoned rails with pegs, turned stretchers and spindles, arched crest. Bookcase = frame-and-panel sides, shiplap back, face frame, cove-moulded top rail, shelf-pin holes at 32 mm and brass pins, middle shelf sagging 3 mm (books on it are lowered to follow). Frame = mitred swept ogee moulding. Lamp = turned brass student lamp, green translucent shade, emissive bulb (on when the sun is low, as before). Clock case = foot/cap/crown mouldings swept round the plan, frame-and-panel base, door round the waist glass, arched dial frame, turned columns, finials. Every edge is bevelled; parts carry 0.03-0.1 deg / 0.2-0.3 mm of out-of-square (except the clock case, which is plumb).
