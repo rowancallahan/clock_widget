@@ -329,6 +329,7 @@ def _strip_hazify(mats):
 
 
 
+HAZE = os.environ.get("SKY_HAZE", "0") == "1"
 HAZE_GAIN = float(os.environ.get("HAZE_GAIN", 1.0))
 
 
@@ -520,7 +521,7 @@ def apply(B, room, el, az):
         bpy.data.objects.remove(d, do_unlink=True)             # the disc is drawn in the world shader instead
         _world(B, el_, az_)
         n = _strip_hazify(bpy.data.materials)
-        names = _volume_layers(B, room, el_, az_)
+        names = _volume_layers(B, room, el_, az_) if HAZE else []   # haze now belongs to aerial.py; SKY_HAZE=1 brings the volume back
         if "nofog" in DEBUG:
             for n_ in names:
                 bpy.data.objects[n_].hide_render = True
