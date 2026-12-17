@@ -102,6 +102,7 @@ The 2D painted overlay was rejected: it looked painted on. The live parts are re
 **Day's events: big highlighted pie sectors on the dial, updated daily, no re-render.**
 - With each dial crop we also store the diffuse light passes (direct + indirect) and the dial's albedo.
 - A new event colouring is a new albedo: the dial texture with tinted sectors. The result is `beauty + light × (new_albedo − old_albedo)`, the standard albedo-swap / relight trick. It is exact for the flat, matte dial paint and instant for every keyframe.
+  In the draft clock asset the dial is metallic (paint in GlossCol, DiffCol about 0), so the swap is applied to both the diffuse and glossy albedo. Tested against a true re-render: dial RMSE 3.4/255 (noise floor 1.6). See `scene/relight/README.md`; data format in `docs/today-json.md`.
 
 **To-do notes:** the same albedo swap on the notes (flat matte paper). A real region re-render stays available as a check.
 

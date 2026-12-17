@@ -9,7 +9,9 @@ canvas{display:block;width:100%;height:auto}
 label{cursor:pointer;user-select:none}
 select{background:#2a2018;color:inherit;border:1px solid #5a4a38;border-radius:4px}
 #stat{margin-left:auto;opacity:.75;font-variant-numeric:tabular-nums}
+#err{display:none;position:fixed;left:0;right:0;top:0;padding:10px 14px;background:#a01818;color:#fff;font:13px monospace;white-space:pre-wrap;z-index:9}
 </style></head><body>
+<div id="err"></div>
 <div id="wrap"><canvas id="c" width="1280" height="800"></canvas></div>
 <div id="bar">
  <label>Mode <select id="mode"><option>desk</option><option>basic</option></select></label>
@@ -26,10 +28,12 @@ select{background:#2a2018;color:inherit;border:1px solid #5a4a38;border-radius:4
 <script>
 "use strict";
 const assert = (c, m) => { if (!c) throw new Error("assert: " + m); };
+{ const show = m => { const e = document.getElementById("err"); e.style.display = "block"; e.textContent += m + "\n"; };   // no recovery: failures stay on screen
+  addEventListener("error", e => show(e.message)); addEventListener("unhandledrejection", e => show(String(e.reason && e.reason.stack || e.reason))); }
 const $ = id => document.getElementById(id), C = $("c"), X = C.getContext("2d");
 let W = 1280, H = 800;   // replaced by the sprite set size (e.g. 2880x1864)
 const load = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("missing " + src)); i.src = src; });
-let M, base, L = {};
+let M, base, baseImg, L = {};
 
 // ---- Light volume: the sun column entering through the window, as a feathered mask (0..1) at 1/8 res.
 let BEAM = [[0.35, 0.25], [0.67, 0.29], [0.82, 1.0], [0.24, 1.0]];   // meta.beam overrides (screen fractions)
@@ -136,6 +140,116 @@ function pick(layer, deg) {
 }
 function put(layer, f) { const b = M.layers[layer].box; X.drawImage(f.strip, f.sx, 0, f.w, f.h, b[0], b[1], b[2] - b[0], b[3] - b[1]); }
 
+
+// ---- Daily relight: today's dial sectors + to-do notes, recoloured on small crops (docs/today-json.md). Active only when
+// meta.json has "relight" (sprites packed with crops from scene/relight/crops.py). Any problem throws and shows in #err.
+const HEXRE = /^#[0-9a-f]{6}$/i, HMRE = /^([01]\d|2[0-3]):[0-5]\d$/, hmv = s => +s.slice(0, 2) + +s.slice(3) / 60;
+function checkToday(d) {
+  assert(Object.keys(d).sort().join() === "date,events,todos", "today.json keys");
+  assert(/^\d{4}-\d\d-\d\d$/.test(d.date), "date"); assert(Array.isArray(d.events) && d.events.length <= 12, "events");
+  for (const e of d.events) {
+    assert(Object.keys(e).sort().join() === "color,end,start,title", "event keys " + JSON.stringify(e));
+    assert(HMRE.test(e.start) && HMRE.test(e.end) && hmv(e.start) < hmv(e.end) && HEXRE.test(e.color), "event " + JSON.stringify(e));
+  }
+  assert(Array.isArray(d.todos) && d.todos.length <= 10 && d.todos.every(t => typeof t === "string" && t.length > 0 && t.length <= 28), "todos");
+  const n = new Date(), ld = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+  assert(d.date === ld || location.search.includes("anyday"), `today.json is for ${d.date}, local date is ${ld}`);
+}
+const lin = c => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+const hexRGB = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+function sectorsOf(d, hour) {   // 12-hour placement: AM events before noon, PM events from noon; clipped to the shown half
+  const h0 = hour >= 12 ? 12 : 0, out = [];
+  for (const e of d.events) { const s = Math.max(hmv(e.start), h0), t = Math.min(hmv(e.end), h0 + 12);
+    if (s < t) out.push([(s - h0) * 30, (t - h0) * 30, hexRGB(e.color).map(lin)]); }
+  return out;
+}
+async function rgba(url) { const i = await load(url), c = new OffscreenCanvas(i.width, i.height), g = c.getContext("2d", {willReadFrequently: true});
+  g.drawImage(i, 0, 0); return g.getImageData(0, 0, i.width, i.height).data; }
+let RL, RLD = {}, TODAY, RLkey, RLhalf, CAVEAT;
+async function relightLoad() {
+  RL = await (await fetch("sprites/" + M.relight)).json(); const dir = "sprites/" + M.relight.replace(/meta\.json$/, "");
+  assert(RL.W === W && RL.H === H, "relight crops are for another frame size");
+  for (const [name, r] of Object.entries(RL.regions)) {
+    const w = r.box[2] - r.box[0], h = r.box[3] - r.box[1], n = w * h, g = name === "dial", D = RLD[name] = {w, h, keys: {}};
+    const mk = await rgba(`${dir}${name}_mask.png`); D.mask = Float32Array.from({length: n}, (_, i) => mk[i * 4] / 255);
+    if (!g) { const u = await rgba(`${dir}${name}_uv.png`); D.u = new Float32Array(n); D.v = new Float32Array(n);
+      for (let i = 0; i < n; i++) { D.u[i] = ((u[i * 4] << 4) | (u[i * 4 + 2] >> 4)) / 4095; D.v[i] = ((u[i * 4 + 1] << 4) | (u[i * 4 + 2] & 15)) / 4095; } }
+    for (const [key, sc] of Object.entries(RL.keys)) {
+      const K = D.keys[key] = {}, hdr = async (tag, s) => { const a = await rgba(`${dir}${key.replace(":", "")}/${name}_${tag}.png`), o = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) o[i * 3 + c] = (a[i * 4 + c] / 255) ** 2.2 * s; return o; },
+        alb = async tag => { const a = await rgba(`${dir}${key.replace(":", "")}/${name}_${tag}.png`), o = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) o[i * 3 + c] = lin(a[i * 4 + c]); return o; };
+      K.ld = await hdr("light", sc[name].light); K.rest = await hdr("rest", sc[name].rest); K.dc = await alb("albedo");
+      if (g) { K.lg = await hdr("glight", sc[name].glight); K.gc = await alb("galbedo"); }
+    }
+  }
+  CAVEAT = new FontFace("Caveat", "url(sprites/Caveat.ttf)"); await CAVEAT.load(); document.fonts.add(CAVEAT);
+}
+function inkMask(lines) {   // same layout as relight.note_ink (2x supersampled, then box-filtered down)
+  const [tw, th] = RL.tex, w = tw * 2, h = th * 2, c = new OffscreenCanvas(w, h), g = c.getContext("2d", {willReadFrequently: true});
+  g.fillStyle = "#000"; g.fillRect(0, 0, w, h); g.fillStyle = "#fff"; g.font = `${Math.floor(h / 13)}px Caveat`; g.textBaseline = "alphabetic";
+  const asc = g.measureText("M").fontBoundingBoxAscent; let y = Math.floor(h * 0.09);
+  for (const ln of lines) { assert(g.measureText("- " + ln).width < w * 0.88, "to-do too long for the note: " + ln); g.fillText("- " + ln, Math.floor(w * 0.08), y + asc); y += Math.floor(h / 9); }
+  assert(y < h, "too many lines"); const a = g.getImageData(0, 0, w, h).data, o = new Float32Array(tw * th);
+  for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) { let s = 0; for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) s += a[((2 * j + dy) * w + 2 * i + dx) * 4]; o[j * tw + i] = s / 1020; }
+  return o;
+}
+function blurInk(ink, foot) {   // Gaussian prefilter, sigma = 0.4 x texels per screen pixel (same as relight.blur_ink)
+  const [tw, th] = RL.tex; let src = ink;
+  for (const [ax, f] of [[0, foot[0]], [1, foot[1]]]) {
+    const sg = Math.max(0.4 * f, 1e-3), r = Math.floor(3 * sg) + 1, ker = Array.from({length: 2 * r + 1}, (_, i) => Math.exp(-0.5 * ((i - r) / sg) ** 2)), ks = ker.reduce((a, b) => a + b);
+    const out = new Float32Array(tw * th);
+    for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) { let s = 0;
+      for (let i = -r; i <= r; i++) { const xx = ax ? x : x + i, yy = ax ? y + i : y; if (xx >= 0 && xx < tw && yy >= 0 && yy < th) s += ker[i + r] * src[yy * tw + xx]; }
+      out[y * tw + x] = s / ks; }
+    src = out;
+  }
+  return src;
+}
+function bilin(img, tw, th, u, v) {
+  const x = u * tw - .5, y = (1 - v) * th - .5, x0 = Math.min(Math.max(Math.floor(x), 0), tw - 2), y0 = Math.min(Math.max(Math.floor(y), 0), th - 2),
+    fx = Math.min(Math.max(x - x0, 0), 1), fy = Math.min(Math.max(y - y0, 0), 1), i = y0 * tw + x0;
+  return img[i] * (1 - fx) * (1 - fy) + img[i + 1] * fx * (1 - fy) + img[i + tw] * (1 - fx) * fy + img[i + tw + 1] * fx * fy;
+}
+const tone = (c, x) => { const T = RL.tone; return T.lut[c][Math.min(T.n - 1, Math.round(Math.sqrt(Math.max(x, 0) / T.max) * (T.n - 1)))]; };
+function relightApply() {   // rebuild the patched base layer: display(new) - display(old) added to the base pixels, inside each mask
+  const key = Object.keys(RL.keys).reduce((a, b) => { const t = (new Date().getHours() * 60 + new Date().getMinutes()), m = k => +k.slice(0, 2) * 60 + +k.slice(3);
+    return Math.abs(m(b) - t) < Math.abs(m(a) - t) ? b : a; });
+  RLkey = key; RLhalf = new Date().getHours() >= 12; const secs = sectorsOf(TODAY, RLhalf ? 12 : 0);
+  const oc = new OffscreenCanvas(W, H), og = oc.getContext("2d", {willReadFrequently: true}); og.drawImage(baseImg, 0, 0);
+  const notes = Object.keys(RL.regions).filter(n => n !== "dial"), split = notes.map((_, i) => TODAY.todos.slice(i * 5, i * 5 + 5));
+  for (const [name, r] of Object.entries(RL.regions)) {
+    const D = RLD[name], K = D.keys[key], [x0, y0] = r.box, img = og.getImageData(x0, y0, D.w, D.h), px = img.data, g = name === "dial";
+    const ink = g ? null : blurInk(inkMask(split[notes.indexOf(name)]), r.foot), inkc = RL.ink.map(lin), H3 = RL.dial.h_pix2plane;
+    for (let i = 0; i < D.w * D.h; i++) {
+      const m = D.mask[i]; if (m <= 0) continue;
+      let f = [1, 1, 1], k = 0;
+      if (g) {   // 3x3 supersampled glaze factor from the dial-plane coordinates of the pixel
+        const x = i % D.w + x0, y = (i / D.w | 0) + y0; f = [0, 0, 0];
+        for (let sx = 0; sx < 3; sx++) for (let sy = 0; sy < 3; sy++) {
+          const X = x + (sx + .5) / 3, Y = y + (sy + .5) / 3, q = H3[6] * X + H3[7] * Y + H3[8], a = (H3[0] * X + H3[1] * Y + H3[2]) / q, b = (H3[3] * X + H3[4] * Y + H3[5]) / q;
+          const rr = Math.hypot(a, b), ang = ((Math.atan2(a, b) * 180 / Math.PI) % 360 + 360) % 360; let c = [1, 1, 1];
+          if (rr >= RL.dial.rIn && rr <= RL.dial.rOut) for (const [a0, a1, col] of secs) if (ang >= a0 && ang < a1) c = col.map(v => (1 - RL.dial.glaze) + RL.dial.glaze * v);
+          f = f.map((v, j) => v + c[j] / 9);
+        }
+      } else k = bilin(ink, RL.tex[0], RL.tex[1], D.u[i], D.v[i]);
+      for (let c = 0; c < 3; c++) {
+        const j = i * 3 + c, oldD = K.dc[j], newD = g ? oldD * f[c] : oldD * (1 - k) + inkc[c] * k;
+        let o = K.rest[j] + K.ld[j] * oldD, n = K.rest[j] + K.ld[j] * newD;
+        if (g) { o += K.lg[j] * K.gc[j]; n += K.lg[j] * K.gc[j] * f[c]; }
+        px[i * 4 + c] = Math.min(255, Math.max(0, px[i * 4 + c] + m * (tone(c, n) - tone(c, o))));
+      }
+    }
+    og.putImageData(img, x0, y0);
+  }
+  base = oc; drawnOnce = false;
+}
+async function todayLoad() { const r = await fetch("today.json", {cache: "no-store"}); assert(r.ok, "today.json: HTTP " + r.status); TODAY = await r.json(); checkToday(TODAY); }
+async function relightTick() {   // AM -> PM flips the dial; a new date needs a new today.json
+  const h = new Date().getHours() >= 12;
+  if (h !== RLhalf) { await todayLoad(); relightApply(); }
+}
+
 let drawnOnce = false, lastDial = -1, shaftC, t0 = performance.now(), prev = 0, lastDraw = 0, frames = 0, lastStat = 0, lastSec = -1, cost = 1, tier = "medium";
 function draw(now) {
   const dt = Math.min(100, now - prev); prev = now;
@@ -189,7 +303,8 @@ function loop(now) {
   M = await (await fetch("sprites/meta.json")).json();
   W = M.W; H = M.H; C.width = W; C.height = H; if (M.beam) BEAM = M.beam;
   assert(W > 0 && H > 0 && BEAM.length >= 3, "meta");
-  base = await load("sprites/base.jpg"); assert(base.width === W, "base size");
+  base = baseImg = await load("sprites/base.jpg"); assert(base.width === W, "base size");
+  if (M.relight) { await relightLoad(); await todayLoad(); relightApply(); setInterval(() => relightTick(), 30000); }
   for (const k of Object.keys(M.layers)) {
     const strip = await load(`sprites/${k}.png`), n = M.layers[k].angles.length, w = strip.width / n;
     assert(Number.isInteger(w), "strip width " + k);
