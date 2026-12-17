@@ -576,20 +576,8 @@ def deep_window(room, mats, nm, w, I, O, back_t, name_prefix, glass_axis):
     sp = sh.modifiers.new("es", "EDGE_SPLIT"); sp.split_angle = math.radians(35)
     # frame 0.15 m in from the outer face; rect there
     sf = (total - 0.15) / total
-    R = lerp(I, O, sf); f, dd = 0.045, 0.07
-    df0, df1 = PAN - (total - 0.15) - dd / 2, PAN - (total - 0.15) + dd / 2
-    cm = mats["frame"]; zc = (R[2] + R[3]) / 2
-    w.box(f"{name_prefix}_Top", R[0], R[1], R[3] - f, R[3], df0, df1, cm, room)
-    w.box(f"{name_prefix}_Bot", R[0], R[1], R[2], R[2] + f, df0, df1, cm, room)
-    w.box(f"{name_prefix}_L", R[0], R[0] + f, R[2], R[3], df0, df1, cm, room)
-    w.box(f"{name_prefix}_R", R[1] - f, R[1], R[2], R[3], df0, df1, cm, room)
-    wl = R[1] - R[0]; mw = 0.045
-    for i in (1, 2):
-        tc = R[0] + wl * i / 3
-        w.box(f"{name_prefix}_MullV{i}", tc - mw / 2, tc + mw / 2, R[2], R[3], df0 + 0.01, df1 - 0.01, cm, room)
-    zm = R[2] + (R[3] - R[2]) * 0.58
-    w.box(f"{name_prefix}_MullH", R[0], R[1], zm - mw / 2, zm + mw / 2, df0 + 0.01, df1 - 0.01, cm, room)
-    farm.glass_panes(sys.modules[__name__], room, w, R, f, mw, zm, (df0 + df1) / 2, name_prefix)   # old cylinder glass, both qualities
+    R = lerp(I, O, sf)
+    farm.sash(sys.modules[__name__], room, w, R, PAN - (total - 0.15), name_prefix, farm.frame_paint(sys.modules[__name__]))   # rebated two-leaf casement + cylinder glass
     # stone sill (pietra di Langa): 0.45+ deep, 0.05 thick, top slopes 6 mm toward the room, sits in the jambs
     zt = I[2]; st0, st1 = I[0] - 0.04, I[1] + 0.04
     dF, dB = PAN, PAN - total + 0.15 + 0.0           # front flush with the plaster face; back at the frame
@@ -632,7 +620,7 @@ def build_room(room, mats):
         pl_ = new_obj(nm_, mesh_from(nm_, [(-hx, -hy, zz), (hx, -hy, zz), (hx, hy, zz), (-hx, hy, zz)], [(0, 1, 2, 3) if nm_ == "Floor" else (0, 3, 2, 1)]), room)   # ceiling normal points down into the room
         pl_.data.materials.append((farm.mortar_mat() if HEADON2 else mats["floor"]) if nm_ == "Floor" else mats["ceiling"])
     if HEADON2:   # farmhouse: travi e assi ceiling, cotto tiles (the Floor plane at z=0 is the mortar bed)
-        farm.ceiling(sys.modules[__name__], room); farm.floor(sys.modules[__name__], room)
+        farm.ceiling(sys.modules[__name__], room); farm.floor(sys.modules[__name__], room); farm.trowel(mats["plaster"], mats["plasterup"])
         if WAINSCOT == "a": mats["plasterup"] = farm.dado_band(sys.modules[__name__], mats["plasterup"])
     for i, x in enumerate(()) if HEADON2 else enumerate in enumerate((-RX / 3, 0.0, RX / 3)):
         box(f"Beam_x{i}", (x, 0, H - 0.06), (0.16, RY, 0.12), mats["rail"], room)
@@ -657,6 +645,7 @@ def build_room(room, mats):
         outer2 = (WIN2_X0 + 0.07, WIN2_X1 - 0.07, SILL, WIN2_TOP - 0.10)
         deep_window(room, mats, "Shell_W", walls["W"], win, outer1, (-hy, hy, 0, H), "Win", "Y")
         deep_window(room, mats, "Shell_S", walls["S"], win2, outer2, (-hx - WALL_T, hx + WALL_T, 0, H), "Win2", "X")
+        farm.scuri(sys.modules[__name__], room)
         win = (win[0] - rr, win[1] + rr, win[2], win[3] + rr); win2 = (win2[0] - rr, win2[1] + rr, win2[2], win2[3] + rr)
     for k, w in walls.items():
         op = win if k == "W" else (win2 if k == "S" else None)

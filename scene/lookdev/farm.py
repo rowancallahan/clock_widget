@@ -13,6 +13,7 @@ BEAM_W, BEAM_D = 0.18, 0.22          # main chestnut beams (trave), DIMENSIONS.m
 BEAM_Y = (-1.38, -0.46, 0.46, 1.38)  # 4 beams spanning the 3.4 m depth, ~0.92 m centres
 TILE_L, TILE_W, JOINT = 0.30, 0.15, 0.006
 TILE_DEPTH = 0.02
+DOOR = (1.75, 0.55)   # door in the east wall, behind the camera
 WEAR_PATH = ((1.75, 0.55), (0.9, 0.75), (0.0, 0.95), (-0.55, 0.9), (-0.95, 1.05))   # door (east wall, behind camera) -> chair -> desk
 
 
@@ -154,12 +155,12 @@ def ceiling(B, room):
                 if y0 + 0.03 < yb_ < y1 - 0.03:
                     for s_ in (-0.27, 0.27):
                         c = Vector(((x0 + x1) / 2 + s_ * wx + rnd.uniform(-0.01, 0.01), yb_ + rnd.uniform(-0.035, 0.035), H - PLANK_T - 0.001 - 0.004 * 0.5))
-                        r = bmesh.ops.create_cone(nails, cap_ends=True, segments=6, radius1=0.0075, radius2=0.004, depth=0.003)
+                        r = bmesh.ops.create_cone(nails, cap_ends=True, segments=6, radius1=0.0095, radius2=0.005, depth=0.0035)
                         bmesh.ops.rotate(nails, verts=r["verts"], cent=(0, 0, 0), matrix=Matrix.Rotation(math.pi + rnd.uniform(-0.2, 0.2), 3, "X"))
                         bmesh.ops.translate(nails, verts=r["verts"], vec=c)
             k += 1
     me = bpy.data.meshes.new("CeilNails"); nails.to_mesh(me); nails.free()
-    no = B.new_obj("CeilNails", me, room); no.data.materials.append(B.plain("NailIron", (0.05, 0.045, 0.04), 0.55, metal=0.6))
+    no = B.new_obj("CeilNails", me, room); no.data.materials.append(B.plain("NailIron", (0.10, 0.065, 0.045), 0.6, metal=0.45))
     assert k >= 12 and len(me.polygons) > 100, (k, len(me.polygons))
     print(f"farm ceiling: {len(BEAM_Y)} beams, {k} planks, {len(me.polygons) // 8} nails")
 
@@ -237,6 +238,7 @@ def _tile(bm, x0, x1, y0, y1, rnd, attrs):
             jy = 0.003 * n3(xv * 18, yv * 18 + seed, 2.0) if i in (0, len(xs) - 1) or j in (0, len(ys) - 1) else 0.0
             z = z0 + tx * ((xv - x0) / (x1 - x0) - 0.5) * 0.25 + ty * ((yv - y0) / (y1 - y0) - 0.5) * 0.25
             z += 0.0006 * n3(xv * 25 + seed, yv * 25, 3.0) - drop
+            z -= 0.0012 * wear_at(xv, yv) + 0.0035 * max(0.0, 1.0 - math.hypot(xv - DOOR[0], yv - DOOR[1]) / 0.5) ** 2   # feet hollow the path, most at the threshold
             c = 0.0
             if chip:
                 dc = math.hypot(xv - cc[0], yv - cc[1]) / (cr * (1 + 0.35 * n3(xv * 60, yv * 60, seed)))
@@ -316,32 +318,35 @@ def dado_band(B, base):
 WAINSCOT_PARTS = ("PanSlab_", "Rail_", "Stile_", "PanRaised_", "PanMould_")
 
 
-def paint_wainscot(B):
-    """WAINSCOT=b: panelling in faded grey-green distemper, chipped to an older cream coat and to the dark wood at arrises and low knocks."""
-    m = bpy.data.materials.new("PaintGreen"); m.use_nodes = True
+def chip_paint(B, name, c0, c1, under=(0.62, 0.57, 0.45), wood_tint=(2.0, 3.4, 3.8), cut=(0.70, 0.80), scale=14.0, low_h=0.25):
+    """Chipped two-coat paint over wood: top coat c0..c1 (blotchy), chipped to an older `under` coat and to the wood at arrises and low knocks."""
+    m = bpy.data.materials.new(name); m.use_nodes = True
     t = T(m); p = t.room_pos()
     tc = t.n("ShaderNodeTexCoord"); mp = t.n("ShaderNodeMapping", {"Vector": tc.outputs["Object"], "Scale": (0.6, 0.6, 0.6)})
     wi = B.img_node(t.nt, B.fetch.fetch_texture("dark_wood", B.A["quality"])["Diffuse"]); t.nt.links.new(mp.outputs[0], wi.inputs["Vector"])
-    wcol = t.mix(1.0, wi.outputs["Color"], (2.0, 3.4, 3.8, 1), "MULTIPLY")
+    wcol = t.mix(1.0, wi.outputs["Color"], (*wood_tint, 1), "MULTIPLY")
     geo = t.n("ShaderNodeNewGeometry")
     arris = t.rng(geo.outputs["Pointiness"], 0.52, 0.60)
     z = t.n("ShaderNodeSeparateXYZ", {0: p}).outputs["Z"]
-    low = t.rng(z, 0.0, 0.25, 0.18, 0.0)
-    n1, n2 = t.noise(p, 14.0, 6.0, 0.7), t.noise(p, 45.0, 4.0, 0.6)
+    low = t.rng(z, 0.0, low_h, 0.18, 0.0)
+    n1, n2 = t.noise(p, scale, 6.0, 0.7), t.noise(p, scale * 3.2, 4.0, 0.6)
     chipv = t.m_("ADD", t.m_("ADD", t.m_("MULTIPLY", n1, 0.7), t.m_("MULTIPLY", n2, 0.3)), t.m_("ADD", t.m_("MULTIPLY", arris, 0.22), low))
-    chip_cream = t.rng(chipv, 0.70, 0.71)               # top coat gone -> older cream coat
-    chip_wood = t.rng(chipv, 0.80, 0.81)                # both coats gone -> wood
-    green = t.mix(t.rng(t.noise(p, 1.3, 3.0), 0.3, 0.7), (0.24, 0.28, 0.23, 1), (0.31, 0.35, 0.29, 1))   # faded, sun-bleached unevenly
-    fade = t.rng(z, 0.2, 1.1, 0.95, 1.08)
-    green = t.mix(1.0, green, t.m_("MULTIPLY", fade, 1.0), "MULTIPLY")
-    col = t.mix(chip_cream, green, (0.62, 0.57, 0.45, 1))
+    chip_under = t.rng(chipv, cut[0], cut[0] + 0.01)               # top coat gone -> older coat
+    chip_wood = t.rng(chipv, cut[1], cut[1] + 0.01)                # both coats gone -> wood
+    top = t.mix(t.rng(t.noise(p, 1.3, 3.0), 0.3, 0.7), (*c0, 1), (*c1, 1))
+    col = t.mix(chip_under, top, (*under, 1))
     col = t.mix(chip_wood, col, wcol)
     t.link(col, "Base Color")
-    t.link(t.m_("ADD", 0.62, t.m_("MULTIPLY", chip_wood, 0.15)), "Roughness")
-    # chip edge relief: paint layers stand ~0.2 mm proud of the wood
-    h = t.m_("ADD", t.m_("MULTIPLY", t.m_("SUBTRACT", 1.0, chip_cream), 0.5), t.m_("MULTIPLY", t.m_("SUBTRACT", 1.0, chip_wood), 0.5))
+    t.link(t.m_("ADD", 0.55, t.m_("MULTIPLY", chip_wood, 0.2)), "Roughness")
+    h = t.m_("ADD", t.m_("MULTIPLY", t.m_("SUBTRACT", 1.0, chip_under), 0.5), t.m_("MULTIPLY", t.m_("SUBTRACT", 1.0, chip_wood), 0.5))   # paint layers ~0.2 mm proud of the wood
     bp = t.n("ShaderNodeBump", {"Height": h, "Strength": 0.25, "Distance": 0.0003})
     t.link(bp.outputs[0], "Normal")
+    return m
+
+
+def paint_wainscot(B):
+    """WAINSCOT=b: panelling in faded grey-green distemper, chipped to an older cream coat and to the dark wood at arrises and low knocks."""
+    m = chip_paint(B, "PaintGreen", (0.24, 0.28, 0.23), (0.31, 0.35, 0.29))
     n = 0
     for o in bpy.data.objects:
         if o.type == "MESH" and o.name.startswith(WAINSCOT_PARTS):
@@ -360,6 +365,12 @@ def glass_mats():
         b.inputs["Transmission Weight"].default_value = 1.0; b.inputs["IOR"].default_value = 1.52
         return m
     inner, outer = clear("GlassCyl_In"), clear("GlassCyl_Out")
+    ti = T(inner); pi = ti.room_pos()   # paint slop: the glazier's brush crossed 0-3 mm past the bead in patches
+    reach = ti.m_("ADD", 0.0112, ti.m_("MULTIPLY", ti.rng(ti.noise(pi, 9.0, 3.0), 0.45, 0.75), 0.003))
+    slop = ti.rng(ti.m_("SUBTRACT", reach, ti.attr("edged")), 0.0, 0.0003)
+    paint = ti.n("ShaderNodeBsdfPrincipled", {"Base Color": (0.74, 0.72, 0.65, 1), "Roughness": 0.45})
+    mxi = ti.n("ShaderNodeMixShader", {0: slop, 1: ti.b.outputs[0], 2: paint.outputs[0]})
+    inner.node_tree.links.new(mxi.outputs[0], inner.node_tree.nodes["Material Output"].inputs["Surface"])
     t = T(outer); p = t.room_pos()
     nt = outer.node_tree; out = nt.nodes["Material Output"]
     vo = t.n("ShaderNodeTexVoronoi", {"Vector": p, "Scale": 140.0, "Randomness": 1.0}, voronoi_dimensions="3D")
@@ -380,68 +391,156 @@ def glass_mats():
     return inner, outer
 
 
-def glass_panes(B, room, w, R, f, mw, zm, dmid, prefix):
-    """Old cylinder glass: one 4 mm pane per opening of the 3 x 2 grid, both faces displaced by low-frequency waviness
-    (0.5-1.5 mm amplitude, 5-15 cm wavelength, drawn streak direction, per-pane random) with slight thickness variation; putty fillet outside."""
-    rnd = random.Random(hash(prefix) % 1000)
+def glass_panes(B, room, w, lights, dmid, prefix, seed):
+    """Old cylinder glass: one 4 mm pane per light rect (t0, t1, z0, z1), both faces displaced by low-frequency waviness
+    (0.5-1.5 mm amplitude, 5-15 cm wavelength, drawn streak direction, per-pane random) with slight thickness variation,
+    flattening to 0 in the last 3 cm (the edges sit in the rebate). Point attribute `edged` = distance to the pane edge (paint slop)."""
+    rnd = random.Random(seed)
     gin, gout = glass_mats() if "GlassCyl_In" not in bpy.data.materials else (bpy.data.materials["GlassCyl_In"], bpy.data.materials["GlassCyl_Out"])
-    putty = bpy.data.materials.get("Putty") or B.plain("Putty", (0.52, 0.49, 0.42), 0.85)
-    wl = R[1] - R[0]
-    tcs = [R[0] + wl * i / 3 for i in (1, 2)]
-    ts = [(R[0] + f, tcs[0] - mw / 2), (tcs[0] + mw / 2, tcs[1] - mw / 2), (tcs[1] + mw / 2, R[1] - f)]
-    zs = [(R[2] + f, zm - mw / 2), (zm + mw / 2, R[3] - f)]
-    TH, REB, CELL = 0.004, 0.006, 0.008
-    bm = bmesh.new(); pb = bmesh.new()
-    amps = []
-    for (t0, t1) in ts:
-        for (z0, z1) in zs:
-            A_, lam = rnd.uniform(0.0005, 0.0015), rnd.uniform(0.05, 0.15); amps.append((A_, lam))
-            ang, ph = rnd.uniform(-0.25, 0.25), rnd.uniform(0, 100)
-            def h(t, z, o=0.0):
-                u = (t * math.cos(ang) + z * math.sin(ang)) / lam; v = (-t * math.sin(ang) + z * math.cos(ang)) / lam
-                return A_ * (0.85 * n3(u * 0.35 + ph + o, v * 1.0, 0.0) + 0.15 * n3(u * 0.6, v * 1.6 + ph, o + 1.0))   # waves elongated (drawn cylinder)
-            a0, a1, b0, b1 = t0 - REB, t1 + REB, z0 - REB, z1 + REB
-            nu, nv = max(2, round((a1 - a0) / CELL)), max(2, round((b1 - b0) / CELL))
-            layers = []
-            for side, sg in ((0, -1), (1, 1)):          # side 0 = outer face (toward the outside), 1 = inner face
-                g = [[None] * (nu + 1) for _ in range(nv + 1)]
-                for j in range(nv + 1):
-                    for i in range(nu + 1):
-                        tt, zz = a0 + (a1 - a0) * i / nu, b0 + (b1 - b0) * j / nv
-                        d = dmid + sg * TH / 2 + h(tt, zz) + (0.25 * A_ * n3(tt / lam * 0.3 + 7.7, zz / lam * 0.8, ph) if side == 0 else 0.0)   # outer face: +-0.25 A thickness swing -> ~0.3 deg wobble
-                        g[j][i] = bm.verts.new(B._wall_pt(w, tt, zz, d))
-                layers.append(g)
-                for j in range(nv):
-                    for i in range(nu):
-                        q = (g[j][i], g[j][i + 1], g[j + 1][i + 1], g[j + 1][i])
-                        fc = bm.faces.new(q); fc.material_index = side; fc.smooth = True
-            go, gi = layers
-            edge = [(j, i) for i in range(nu + 1) for j in (0,)] + [(j, nu) for j in range(1, nv + 1)] + [(nv, i) for i in range(nu - 1, -1, -1)] + [(j, 0) for j in range(nv - 1, 0, -1)]
-            for k in range(len(edge)):
-                (j0, i0), (j1, i1) = edge[k], edge[(k + 1) % len(edge)]
-                fc = bm.faces.new((go[j0][i0], go[j1][i1], gi[j1][i1], gi[j0][i0])); fc.material_index = 0
-            # putty: triangular fillet on the outer face against the frame/mullion edge, inside the pane opening
-            dout = dmid - TH / 2
-            for (pa, pb_, along) in (((t0, z0), (t1, z0), "t"), ((t0, z1), (t1, z1), "t"), ((t0, z0), (t0, z1), "z"), ((t1, z0), (t1, z1), "z")):
-                inward = (0, 1) if (along == "t" and pa[1] == z0) else ((0, -1) if along == "t" else ((1, 0) if pa[0] == t0 else (-1, 0)))
-                nseg = max(2, round(((pb_[0] - pa[0]) + (pb_[1] - pa[1])) / 0.03))
-                rows = []
-                for s in range(nseg + 1):
-                    tt = pa[0] + (pb_[0] - pa[0]) * s / nseg; zz = pa[1] + (pb_[1] - pa[1]) * s / nseg
-                    wv = 0.011 + 0.0015 * n3(tt * 40, zz * 40, ph)
-                    hh = h(tt, zz)
-                    rows.append([pb.verts.new(B._wall_pt(w, tt, zz, dout + hh - 0.0002)),
-                                 pb.verts.new(B._wall_pt(w, tt + inward[0] * wv, zz + inward[1] * wv, dout + hh - 0.0002)),
-                                 pb.verts.new(B._wall_pt(w, tt, zz, dout + hh - wv * 0.9))])
-                for a, b_ in zip(rows, rows[1:]):
-                    for k in range(3):
-                        pb.faces.new((a[k], a[(k + 1) % 3], b_[(k + 1) % 3], b_[k]))
-    bmesh.ops.recalc_face_normals(pb, faces=pb.faces); bmesh.ops.recalc_face_normals(bm, faces=bm.faces)   # closed slab per pane -> outward normals
+    TH, CELL = 0.004, 0.008
+    bm = bmesh.new(); amps, ed = [], []
+    for (a0, a1, b0, b1) in lights:
+        A_, lam = rnd.uniform(0.0005, 0.0015), rnd.uniform(0.05, 0.15); amps.append((A_, lam))
+        ang, ph = rnd.uniform(-0.25, 0.25), rnd.uniform(0, 100)
+        def h(t, z, o=0.0):
+            u = (t * math.cos(ang) + z * math.sin(ang)) / lam; v = (-t * math.sin(ang) + z * math.cos(ang)) / lam
+            return A_ * (0.85 * n3(u * 0.35 + ph + o, v * 1.0, 0.0) + 0.15 * n3(u * 0.6, v * 1.6 + ph, o + 1.0))   # waves elongated (drawn cylinder)
+        nu, nv = max(2, round((a1 - a0) / CELL)), max(2, round((b1 - b0) / CELL))
+        layers = []
+        for side, sg in ((0, -1), (1, 1)):          # side 0 = outer face (toward the outside), 1 = inner face
+            g = [[None] * (nu + 1) for _ in range(nv + 1)]
+            for j in range(nv + 1):
+                for i in range(nu + 1):
+                    tt, zz = a0 + (a1 - a0) * i / nu, b0 + (b1 - b0) * j / nv
+                    de = min(tt - a0, a1 - tt, zz - b0, b1 - zz); fl = min(1.0, de / 0.03) ** 2
+                    d = dmid + sg * TH / 2 + fl * (h(tt, zz) + (0.25 * A_ * n3(tt / lam * 0.3 + 7.7, zz / lam * 0.8, ph) if side == 0 else 0.0))   # outer face: +-0.25 A thickness swing -> ~0.3 deg wobble
+                    g[j][i] = bm.verts.new(B._wall_pt(w, tt, zz, d)); ed.append(de)
+            layers.append(g)
+            for j in range(nv):
+                for i in range(nu):
+                    fc = bm.faces.new((g[j][i], g[j][i + 1], g[j + 1][i + 1], g[j + 1][i])); fc.material_index = side; fc.smooth = True
+        go, gi = layers
+        edge = [(0, i) for i in range(nu + 1)] + [(j, nu) for j in range(1, nv + 1)] + [(nv, i) for i in range(nu - 1, -1, -1)] + [(j, 0) for j in range(nv - 1, 0, -1)]
+        for k in range(len(edge)):   # polished-ish cut edge, 4 mm
+            (j0, i0), (j1, i1) = edge[k], edge[(k + 1) % len(edge)]
+            bm.faces.new((go[j0][i0], go[j1][i1], gi[j1][i1], gi[j0][i0])).material_index = 0
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)   # closed slab per pane -> outward normals
     me = bpy.data.meshes.new(f"{prefix}_Glass"); bm.to_mesh(me); bm.free()
+    at = me.attributes.new("edged", "FLOAT", "POINT"); at.data.foreach_set("value", ed)
     o = B.new_obj(f"{prefix}_Glass", me, room); o.data.materials.append(gin); o.data.materials.append(gout)
-    o.visible_shadow = o.visible_diffuse = False     # sun and sky reach the room unfiltered (mullions still cast); camera/glossy/transmission see real refraction
-    mp = bpy.data.meshes.new(f"{prefix}_Putty"); pb.to_mesh(mp); pb.free()
-    po = B.new_obj(f"{prefix}_Putty", mp, room); po.data.materials.append(putty)
-    for p_ in mp.polygons: p_.use_smooth = True
-    assert len(amps) == 6 and all(0.0005 <= a <= 0.0015 and 0.05 <= l <= 0.15 for a, l in amps)
+    o.visible_shadow = o.visible_diffuse = False     # sun and sky reach the room unfiltered (glazing bars still cast); camera/glossy/transmission see real refraction
+    assert all(0.0005 <= a <= 0.0015 and 0.05 <= l <= 0.15 for a, l in amps)
     return o
+
+
+# ----------------------------------------------------------------------------- sash joinery
+FW, FD = 0.06, 0.07          # fixed frame (telaio): face width, depth
+STEP = 0.015                 # sash inner face sits this far back from the frame inner face
+SD = 0.045                   # sash depth (stiles, rails, glazing bars)
+SW, BR, MW = 0.055, 0.075, 0.03   # sash stile/top rail width, bottom rail, glazing bar nose width
+REB, GAP, GBACK, TH = 0.010, 0.002, 0.010, 0.004   # rebate width, glass-to-rebate gap, glass inner face back from the sash inner face, glass
+
+
+def _prism(bm, w, pts, t0, t1, along):
+    """Extrude a 2D profile pts [(u, d)] along t (along='t', u = z) or z (along='z', u = t) from t0 to t1."""
+    ring = lambda s: [bm.verts.new(B_._wall_pt(w, s, u, d) if along == "t" else B_._wall_pt(w, u, s, d)) for u, d in pts]
+    a, b = ring(t0), ring(t1)
+    n = len(pts)
+    for k in range(n): bm.faces.new((a[k], a[(k + 1) % n], b[(k + 1) % n], b[k]))
+    bm.faces.new(a[::-1]); bm.faces.new(b)
+
+
+def sash(B, room, w, R, dc, prefix, frame_mat):
+    """Two-leaf casement in the deep reveal: fixed frame (FW x FD) inside the stone reveal; each leaf steps STEP back from the frame
+    face and has 3 lights; every stile, rail and glazing bar is a rebated profile (wider core outside, narrower nose inside);
+    the 4 mm pane rests on the core shoulder GBACK behind the sash face with a GAP shadow line, held by a 45-degree putty bead.
+    Iron butt hinges on the outer stiles, a small iron handle on the meeting stile. Returns the sash light rects."""
+    global B_
+    B_ = B
+    d_fi = dc + FD / 2; d_si = d_fi - STEP; d_so = d_si - SD
+    g_in = d_si - GBACK; g_out = g_in - TH
+    for nm, (a0, a1, b0, b1) in (("Top", (R[0], R[1], R[3] - FW, R[3])), ("Bot", (R[0], R[1], R[2], R[2] + FW)),
+                                 ("L", (R[0], R[0] + FW, R[2], R[3])), ("R", (R[1] - FW, R[1], R[2], R[3]))):
+        w.box(f"{prefix}_{nm}", a0, a1, b0, b1, dc - FD / 2, d_fi, frame_mat, room)
+    S = (R[0] + FW + 0.003, R[1] - FW - 0.003, R[2] + FW + 0.003, R[3] - FW - 0.003)
+    mid = (S[0] + S[1]) / 2
+    lights = []
+    putty = bpy.data.materials.get("Putty") or B.plain("Putty", (0.72, 0.70, 0.64), 0.5)
+    bead = bmesh.new()
+    for li, (l0, l1) in enumerate(((S[0], mid - 0.0015), (mid + 0.0015, S[1]))):
+        G = (l0 + SW, l1 - SW, S[2] + BR, S[3] - SW)
+        zk = [G[2] + (G[3] - G[2]) * k / 3 for k in (1, 2)]
+        # perimeter: nose ring (G..leaf edge) on the room side, core ring (G inset REB..leaf edge) behind it
+        for part, ins, d0, d1 in (("Nose", 0.0, g_out, d_si), ("Core", REB, d_so, g_out)):
+            g = (G[0] + ins, G[1] - ins, G[2] + ins, G[3] - ins)
+            for nm, (a0, a1, b0, b1) in (("T", (l0, l1, g[3], S[3])), ("B", (l0, l1, S[2], g[2])), ("L", (l0, g[0], g[2], g[3])), ("R", (g[1], l1, g[2], g[3]))):
+                w.box(f"{prefix}_Sash{li}{part}{nm}", a0, a1, b0, b1, d0, d1, frame_mat, room)
+            for k, z_ in enumerate(zk):   # glazing bars
+                hw = MW / 2 + ins
+                w.box(f"{prefix}_Sash{li}{part}Bar{k}", G[0], G[1], z_ - hw, z_ + hw, d0, d1, frame_mat, room)
+        zb = [G[2]] + [v for z_ in zk for v in (z_ - MW / 2, z_ + MW / 2)] + [G[3]]
+        for k in range(3):
+            Ln = (G[0], G[1], zb[2 * k], zb[2 * k + 1])
+            lights.append((Ln[0] + GAP, Ln[1] - GAP, Ln[2] + GAP, Ln[3] - GAP))
+            bw, bh = 0.009, d_si - 0.0015 - g_in    # putty bead: 45-degree fillet in the nose corner, lifted 0.8 mm off the glass (dark seam)
+            for side in range(4):
+                if side < 2:   # bottom / top edge: profile in (z, d), run along t
+                    zE, sg = (Ln[2], 1) if side == 0 else (Ln[3], -1)
+                    _prism(bead, w, [(zE, g_in + 0.0008), (zE + sg * bw, g_in + 0.0008), (zE, g_in + bh)], Ln[0], Ln[1], "t")
+                else:
+                    tE, sg = (Ln[0], 1) if side == 2 else (Ln[1], -1)
+                    _prism(bead, w, [(tE, g_in + 0.0008), (tE + sg * bw, g_in + 0.0008), (tE, g_in + bh)], Ln[2] + bw, Ln[3] - bw, "z")
+        # iron butt hinges on the outer stile (2 per leaf) + handle on the meeting stile of the right leaf
+        te = l0 if li == 0 else l1
+        for zh in (S[2] + 0.14, S[3] - 0.14):
+            B.cyl(f"HW_{prefix}_Hinge{li}{int(zh * 100)}", B._wall_pt(w, te, zh, d_fi + 0.004)[:2] + (zh,), 0.0065, 0.075, _iron(B), room)
+        if li == 1:
+            zc_, tc_ = (S[2] + S[3]) / 2, l0 + 0.022   # forged lever handle: rosette, spindle, drop lever with a ball end
+            B.rod(f"HW_{prefix}_Spindle", B._wall_pt(w, tc_, zc_, d_si - 0.002), B._wall_pt(w, tc_, zc_, d_si + 0.03), 0.006, _iron(B), room)
+            B.rod(f"HW_{prefix}_Rosette", B._wall_pt(w, tc_, zc_, d_si - 0.001), B._wall_pt(w, tc_, zc_, d_si + 0.003), 0.016, _iron(B), room)
+            B.rod(f"HW_{prefix}_Lever", B._wall_pt(w, tc_, zc_ + 0.008, d_si + 0.026), B._wall_pt(w, tc_, zc_ - 0.10, d_si + 0.022), 0.0055, _iron(B), room)
+            ball = bpy.data.meshes.new(f"HW_{prefix}_Ball"); bm_ = bmesh.new(); bmesh.ops.create_uvsphere(bm_, u_segments=12, v_segments=8, radius=0.009); bm_.to_mesh(ball); bm_.free()
+            B.new_obj(f"HW_{prefix}_Ball", ball, room, B._wall_pt(w, tc_, zc_ - 0.10, d_si + 0.022)).data.materials.append(_iron(B))
+    bmesh.ops.recalc_face_normals(bead, faces=bead.faces)
+    me = bpy.data.meshes.new(f"Putty_{prefix}"); bead.to_mesh(me); bead.free()
+    po = B.new_obj(f"Putty_{prefix}", me, room); po.data.materials.append(putty)
+    glass_panes(B, room, w, lights, (g_in + g_out) / 2, prefix, seed=sum(map(ord, prefix)))
+    assert len(lights) == 6 and g_out > d_so and d_si < d_fi, (g_out, d_so)
+    return lights
+
+
+def frame_paint(B):
+    return bpy.data.materials.get("FramePaint") or chip_paint(B, "FramePaint", (0.66, 0.64, 0.57), (0.78, 0.76, 0.69), under=(0.50, 0.54, 0.49),
+                                                              wood_tint=(2.6, 3.2, 3.4), cut=(0.82, 0.92), scale=30.0, low_h=0.01)
+
+
+def _iron(B):
+    return bpy.data.materials.get("Iron") or B.plain("Iron", (0.045, 0.04, 0.037), 0.5, metal=0.7)
+
+
+def trowel(*mats):
+    """Hand-trowelled lime: TL_PlasterTrowel sweeps (one stroke direction per ~17 cm patch, lap ridges) as bump + roughness."""
+    for m in mats:
+        t = T(m)
+        g = TL.instance(t.nt, "TL_PlasterTrowel", t.room_pos(), Scale=6.0, Strength=0.7)
+        TL.hook(t.nt, t.b, g, rough=0.5, bump=0.18)
+
+
+def scuri(B, room):
+    """Folded scuri: chestnut boards (grain vertical) instead of the veneer rail material, and a forged hook holding each folded pair to the reveal."""
+    m = bpy.data.materials.get("ScuroWood") or wood_mat("ScuroWood", (0.15, 0.095, 0.058), "Z", ring=50.0, rough=0.7)[0]
+    lv = [o for o in bpy.data.objects if o.name.startswith("Scuro")]
+    for o in lv: o.data.materials.clear(); o.data.materials.append(m)
+    n = 0
+    for o in lv:
+        if not o.name.endswith("1"): continue   # the outer (room-side) leaf of each folded pair carries the hook
+        win = o.name.split("_")[0].replace("Scuro", "Win")
+        ax = 0 if o.dimensions.x > o.dimensions.y else 1                       # leaf width axis (local)
+        ends = [o.matrix_basis @ Vector([s_ * o.dimensions[ax] / 2 if i == ax else 0.0 for i in range(3)]) for s_ in (-1, 1)]
+        into = (lambda v: v.x) if win == "Win" else (lambda v: v.y)           # W wall: +x is into the room; S wall: +y
+        e = max(ends, key=into); zt = o.location.z + o.dimensions.z / 2 - 0.25
+        p0 = Vector((e.x, e.y, zt)); dirn = Vector((1, 0, 0)) if win == "Win" else Vector((0, 1, 0))
+        B.rod(f"HW_{o.name}_Hook", p0 - dirn * 0.01, p0 + dirn * 0.075, 0.0028, _iron(B), room, seg=8)
+        B.rod(f"HW_{o.name}_Eye", p0 + dirn * 0.075 + Vector((0, 0, -0.008)), p0 + dirn * 0.075 + Vector((0, 0, 0.012)), 0.0045, _iron(B), room, seg=8)
+        n += 1
+    assert len(lv) == 8 and n == 4, (len(lv), n)
