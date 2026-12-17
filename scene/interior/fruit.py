@@ -66,16 +66,19 @@ def skin_mat(D):
     c1 = N("ShaderNodeMix"); c1.data_type = "RGBA"; L(mr.outputs[0], c1.inputs[0])
     c1.inputs[6].default_value = (0.55, 0.48, 0.12, 1); c1.inputs[7].default_value = (0.42, 0.05, 0.035, 1)
     vo = N("ShaderNodeTexVoronoi"); vo.inputs["Scale"].default_value = 260.0; L(tc.outputs["Object"], vo.inputs["Vector"])
-    dots = N("ShaderNodeMapRange"); dots.inputs[1].default_value, dots.inputs[2].default_value, dots.inputs[3].default_value, dots.inputs[4].default_value = 0.12, 0.06, 0.0, 0.7
+    dots = N("ShaderNodeMapRange"); dots.inputs[1].default_value, dots.inputs[2].default_value, dots.inputs[3].default_value, dots.inputs[4].default_value = 0.10, 0.07, 0.0, 1.0   # 0.3-0.5 mm
     L(vo.outputs["Distance"], dots.inputs[0])
-    c2 = N("ShaderNodeMix"); c2.data_type = "RGBA"; L(dots.outputs[0], c2.inputs[0]); L(c1.outputs[2], c2.inputs[6]); c2.inputs[7].default_value = (0.78, 0.66, 0.38, 1)
+    c2 = N("ShaderNodeMix"); c2.data_type = "RGBA"; L(dots.outputs[0], c2.inputs[0]); L(c1.outputs[2], c2.inputs[6]); c2.inputs[7].default_value = (0.60, 0.48, 0.28, 1)   # matte tan lenticels
     # bruise: distance from a point on the skin in object space (on the side facing +x, slightly low)
     vm = N("ShaderNodeVectorMath"); vm.operation = "DISTANCE"; vm.inputs[1].default_value = (APPLE_R * 0.9, -APPLE_R * 0.25, -0.004)
     L(tc.outputs["Object"], vm.inputs[0])
     br = N("ShaderNodeMapRange"); br.inputs[1].default_value, br.inputs[2].default_value = 0.013, 0.006; L(vm.outputs["Value"], br.inputs[0])
     c3 = N("ShaderNodeMix"); c3.data_type = "RGBA"; L(br.outputs[0], c3.inputs[0]); L(c2.outputs[2], c3.inputs[6]); c3.inputs[7].default_value = (0.16, 0.07, 0.03, 1)
     L(c3.outputs[2], b.inputs["Base Color"])
-    rr = N("ShaderNodeMapRange"); rr.inputs[3].default_value, rr.inputs[4].default_value = 0.38, 0.7; L(br.outputs[0], rr.inputs[0]); L(rr.outputs[0], b.inputs["Roughness"])
+    rr = N("ShaderNodeMapRange"); rr.inputs[3].default_value, rr.inputs[4].default_value = 0.38, 0.7; L(br.outputs[0], rr.inputs[0])
+    dr = N("ShaderNodeMapRange"); dr.inputs[3].default_value, dr.inputs[4].default_value = 0.0, 0.95; L(dots.outputs[0], dr.inputs[0])
+    mxr = N("ShaderNodeMath"); mxr.operation = "MAXIMUM"; L(rr.outputs[0], mxr.inputs[0]); L(dr.outputs[0], mxr.inputs[1]); L(mxr.outputs[0], b.inputs["Roughness"])
+    cw = N("ShaderNodeMapRange"); cw.inputs[3].default_value, cw.inputs[4].default_value = 0.35, 0.0; L(dots.outputs[0], cw.inputs[0]); L(cw.outputs[0], b.inputs["Coat Weight"])   # no waxy gloss on a lenticel
     return m
 
 
@@ -108,7 +111,7 @@ def cut_apple(D, g, skin, flesh, rnd):
     me = apple_mesh("Det_AppleCut", 11)
     ztop = max(v.co.z for v in me.vertices)
     ap = D.reg(D.B.new_obj("Det_AppleCut", me, g)); ap.data.materials.append(skin)
-    h = 0.2; a = math.radians(20)
+    h = 0.2; a = math.radians(22.5)   # a 1/8 wedge (45 deg); the gap in the apple is the same cutter
     cv = [(-0.004, 0, -h), (0.2 * math.cos(a), 0.2 * math.sin(a), -h), (0.2 * math.cos(a), -0.2 * math.sin(a), -h),
           (-0.004, 0, h), (0.2 * math.cos(a), 0.2 * math.sin(a), h), (0.2 * math.cos(a), -0.2 * math.sin(a), h)]
     cf = [(0, 2, 1), (3, 4, 5), (0, 1, 4, 3), (1, 2, 5, 4), (2, 0, 3, 5)]
@@ -127,10 +130,10 @@ def cut_apple(D, g, skin, flesh, rnd):
     ap.data = out["apple"]
     stem(D, "Det_AppleCutStem", (0, 0, ztop - 0.012), g, rnd)
     sl = out["slice"]
-    Tr = Matrix.Rotation(math.radians(90), 4, "X") @ Matrix.Rotation(a, 4, "Z")   # the -20 deg cut face down onto z = 0
+    Tr = Matrix.Rotation(math.radians(90), 4, "Y")   # skin (+x) down, core edge up: lying on its skin, both cut faces showing
     zmin = min((Tr @ v.co).z for v in sl.vertices)
     so = D.reg(D.B.new_obj("Det_AppleSlice", sl, g))
-    so.matrix_basis = Matrix.Translation((0.072, -0.052, 0.0)) @ Matrix.Rotation(math.radians(-75), 4, "Z") @ Matrix.Translation((0, 0, -zmin)) @ Tr
+    so.matrix_basis = Matrix.Translation((0.075, -0.06, 0.0)) @ Matrix.Rotation(math.radians(70), 4, "Z") @ Matrix.Translation((0, 0, -zmin)) @ Tr
     zc = 0.031
     pl = lambda ang, rs, dz_: Vector((rs * math.cos(ang), rs * math.sin(ang), zc + dz_))
     seeds(D, ap, [(pl(-a, 0.0062, -0.004), -a)], "Det_AppleSeed")   # one pip per face: two side by side read as eyes
@@ -168,14 +171,18 @@ def _curves(D, name, polys, mat, parent):
 
 
 def grape_mat(D):
-    """White table grape: translucent pale yellow-green flesh (SSS radius 4/3/1.5 mm), faint whitish bloom, per-berry tint."""
-    m = D.M("GrapeWhite", (0.58, 0.66, 0.28), 0.42, coat=0.4, sheen=0.25)
-    b = m.node_tree.nodes["Principled BSDF"]
-    b.inputs["Coat Roughness"].default_value = 0.12; b.inputs["Sheen Tint"].default_value = (0.92, 0.95, 1.0, 1); b.inputs["Sheen Roughness"].default_value = 0.6
-    b.inputs["Subsurface Weight"].default_value = 1.0; b.inputs["Subsurface Radius"].default_value = (0.004, 0.003, 0.0015); b.inputs["Subsurface Scale"].default_value = 1.0
-    nt = m.node_tree; oi = nt.nodes.new("ShaderNodeObjectInfo"); mx = nt.nodes.new("ShaderNodeMix"); mx.data_type = "RGBA"
-    nt.links.new(oi.outputs["Random"], mx.inputs[0]); mx.inputs[6].default_value = (0.56, 0.66, 0.26, 1); mx.inputs[7].default_value = (0.70, 0.66, 0.26, 1)
-    nt.links.new(mx.outputs[2], b.inputs["Base Color"])
+    """White table grape: translucent (SSS 6/4.5/2.5 mm + a little transmission) so the backlit side glows; whitish bloom at grazing
+    angles (sheen + soft coat); per-berry roughness 0.35-0.5 and tint from green-yellow through yellow to a few amber berries."""
+    m = D.M("GrapeWhite", (0.58, 0.66, 0.28), 0.42, coat=0.35, sheen=0.7, trans=0.12)
+    b = m.node_tree.nodes["Principled BSDF"]; nt = m.node_tree; L = nt.links.new
+    b.inputs["Coat Roughness"].default_value = 0.3; b.inputs["Sheen Tint"].default_value = (0.95, 0.97, 1.0, 1); b.inputs["Sheen Roughness"].default_value = 0.35
+    b.inputs["Subsurface Weight"].default_value = 1.0; b.inputs["Subsurface Radius"].default_value = (0.006, 0.0045, 0.0025); b.inputs["Subsurface Scale"].default_value = 1.0
+    oi = nt.nodes.new("ShaderNodeObjectInfo")
+    ramp = nt.nodes.new("ShaderNodeValToRGB"); L(oi.outputs["Random"], ramp.inputs[0]); el = ramp.color_ramp.elements
+    el[0].position, el[0].color = 0.0, (0.54, 0.66, 0.24, 1); el[1].position, el[1].color = 0.62, (0.72, 0.68, 0.24, 1)
+    e = el.new(0.86); e.color = (0.76, 0.62, 0.20, 1); e = el.new(0.97); e.color = (0.74, 0.50, 0.14, 1)   # a few amber
+    L(ramp.outputs["Color"], b.inputs["Base Color"])
+    rr = nt.nodes.new("ShaderNodeMapRange"); rr.inputs[3].default_value, rr.inputs[4].default_value = 0.35, 0.5; L(oi.outputs["Random"], rr.inputs[0]); L(rr.outputs[0], b.inputs["Roughness"])
     return m
 
 
@@ -183,62 +190,72 @@ def grape_bunch(D, g, rnd, apos, ar):
     """Branched bunch lying in the bowl: main rachis (shoulder -> tip) with tapered laterals, every berry on its own pedicel.
     Berries are ovals 15-22 mm long (+-15 %, a few shrivelled). The whole bunch is dropped rigidly onto the bowl/apple, then each
     berry sags along gravity (up to 7 mm, its pedicel bending) until it rests. Collision spheres use the berry half-length."""
-    Z = Vector((0, 0, 1))
-    A, T = Vector((-0.055, 0.035, 0.12)), Vector((0.040, 0.070, 0.10))   # lies across the +y half of the bowl, clear of the apple
-    ax = (T - A).normalized(); u = ax.cross(Z).normalized(); w = u.cross(ax)
-    main = [A + (T - A) * t + w * 0.004 * math.sin(t * 3) for t in [i / 12 for i in range(13)]]
-    segs = [(main[i], main[i + 1]) for i in range(12)]
-    lats, berries = [], []   # berries: [centre, half-length a, half-width b, lateral tip, shrivelled]
-    def ok(c, a, own):
-        return all((c - q[0]).length >= a + q[1] + 0.0004 for q in berries) and \
-               all(_seg_dist(c, s0, s1) >= a + 0.0012 for k, (s0, s1) in enumerate(segs) if k != own)
-    for i in range(13):
-        t = 0.04 + 0.9 * i / 12
-        base = A + (T - A) * t + w * 0.004 * math.sin(t * 3)
-        L = 0.022 * (1 - t) ** 0.9 + 0.004                       # shoulders wide, tip narrow
-        for j in range(4 if t < 0.5 else 3):
-            th = rnd.uniform(0, 6.283)
-            d = (u * math.cos(th) + w * math.sin(th) * 0.8 - Z * 0.25 + ax * 0.45).normalized()   # laterals droop
-            lt = base + d * L
-            segs.append((base, lt)); own = len(segs) - 1; lats.append((base, lt))
-            for k in range(rnd.randint(2, 4)):
-                a = rnd.uniform(0.0075, 0.011) * (1 - 0.12 * t); shr = rnd.random() < 0.07
-                if shr: a *= 0.62
-                for _ in range(8):   # a few pedicel directions until one has room
-                    pd = (d + Vector([rnd.uniform(-0.9, 0.9) for _ in range(3)])).normalized()
-                    c = lt + pd * (0.004 + a)
-                    if ok(c, a, own):
-                        berries.append([c, a, a * (0.80 if not shr else 0.70), lt, shr]); break
-    assert len(berries) >= 30, len(berries)
-    pts = [p for s0, s1 in segs for p in (s0, s1, (s0 + s1) / 2)]
-    def rigid_ok(dz):
+    def attempt(rnd):
+        Z = Vector((0, 0, 1))
+        A, T = Vector((-0.022, 0.068, 0.11)), Vector((-0.036, -0.066, 0.11))   # lies on its side across the camera view, shoulder toward the +y rim
+        ax = (T - A).normalized(); u = ax.cross(Z).normalized(); w = u.cross(ax)
+        main = [A + (T - A) * t + w * 0.004 * math.sin(t * 3) for t in [i / 12 for i in range(13)]]
+        segs = [(main[i], main[i + 1]) for i in range(12)]
+        lats, berries = [], []   # berries: [centre, half-length a, half-width b, lateral tip, shrivelled]
+        def ok(c, a, own):
+            return all((c - q[0]).length >= a + q[1] + 0.0004 for q in berries) and \
+                   all(_seg_dist(c, s0, s1) >= a + 0.0012 for k, (s0, s1) in enumerate(segs) if k != own)
+        for i in range(13):
+            t = 0.04 + 0.9 * i / 12
+            base = A + (T - A) * t + w * 0.004 * math.sin(t * 3)
+            L = 0.022 * (1 - t) ** 0.9 + 0.004                       # shoulders wide, tip narrow
+            for j in range(4 if t < 0.5 else 3):
+                th = rnd.uniform(0, 6.283)
+                d = (u * math.cos(th) + w * math.sin(th) * 0.8 - Z * 0.25 + ax * 0.45).normalized()   # laterals droop
+                lt = base + d * L
+                segs.append((base, lt)); own = len(segs) - 1; lats.append((base, lt))
+                for k in range(rnd.randint(2, 4)):
+                    a = rnd.uniform(0.0075, 0.011) * (1 - 0.12 * t); shr = rnd.random() < 0.07
+                    if shr: a *= 0.62
+                    for _ in range(8):   # a few pedicel directions until one has room
+                        pd = (d + Vector([rnd.uniform(-0.9, 0.9) for _ in range(3)])).normalized()
+                        c = lt + pd * (0.004 + a)
+                        if ok(c, a, own):
+                            berries.append([c, a, a * (0.80 if not shr else 0.70), lt, shr]); break
+        assert len(berries) >= 30, len(berries)
+        pts = [p for s0, s1 in segs for p in (s0, s1, (s0 + s1) / 2)]
+        def rigid_ok(dz):
+            off = Vector((0, 0, dz))
+            if not all(_support_free(c + off, a, apos, ar) for c, a, _, _, _ in berries):
+                return False
+            return all(q.z + dz > z_in(min(math.hypot(q.x, q.y), BOWL_R)) + 0.002 and (q + off - (apos + Vector((0, 0, 0.031)))).length > ar + 0.003 for q in pts)
+        dz = 0.0
+        while rigid_ok(dz - 0.001):
+            dz -= 0.001
+        assert dz < -0.01, "bunch did not drop"
         off = Vector((0, 0, dz))
-        if not all(_support_free(c + off, a, apos, ar) for c, a, _, _, _ in berries):
-            return False
-        return all(q.z + dz > z_in(min(math.hypot(q.x, q.y), BOWL_R)) + 0.002 and (q + off - (apos + Vector((0, 0, 0.031)))).length > ar + 0.003 for q in pts)
-    dz = 0.0
-    while rigid_ok(dz - 0.001):
-        dz -= 0.001
-    assert dz < -0.01, "bunch did not drop"
-    off = Vector((0, 0, dz))
-    main = [p + off for p in main]; lats = [(a_ + off, b_ + off) for a_, b_ in lats]; segs = [(a_ + off, b_ + off) for a_, b_ in segs]
-    for bb in berries:
-        bb[0] += off; bb[3] += off
-    # per-berry sag along gravity: pedicels bend, berries settle onto the bowl/apple/each other
-    for bb in sorted(berries, key=lambda q: q[0].z):
-        c, a = bb[0], bb[1]
-        Lp = (c - bb[3]).length
-        for _ in range(40):   # swing on the pedicel (fixed length, may stretch 3 mm) until the berry rests
-            n = c - Vector((0, 0, 0.0006))
-            n = bb[3] + (n - bb[3]).normalized() * min(Lp + 0.003, (n - bb[3]).length)
-            if (c - n).length < 1e-5 or not _support_free(n, a, apos, ar):
-                break
-            if not all((n - q[0]).length >= a + q[1] + 0.0004 for q in berries if q is not bb):
-                break
-            if not all(_seg_dist(n, s0, s1) >= a + 0.0012 for s0, s1 in segs if (s1 - bb[3]).length > 1e-9):
-                break
-            c = n
-        bb[0] = c
+        main = [p + off for p in main]; lats = [(a_ + off, b_ + off) for a_, b_ in lats]; segs = [(a_ + off, b_ + off) for a_, b_ in segs]
+        for bb in berries:
+            bb[0] += off; bb[3] += off
+        # per-berry sag along gravity: pedicels bend, berries settle onto the bowl/apple/each other
+        for bb in sorted(berries, key=lambda q: q[0].z):
+            c, a = bb[0], bb[1]
+            Lp = (c - bb[3]).length
+            for _ in range(40):   # swing on the pedicel (fixed length, may stretch 3 mm) until the berry rests
+                n = c - Vector((0, 0, 0.0006))
+                n = bb[3] + (n - bb[3]).normalized() * min(Lp + 0.003, (n - bb[3]).length)
+                if (c - n).length < 1e-5 or not _support_free(n, a, apos, ar):
+                    break
+                if not all((n - q[0]).length >= a + q[1] + 0.0004 for q in berries if q is not bb):
+                    break
+                if not all(_seg_dist(n, s0, s1) >= a + 0.0012 for s0, s1 in segs if (s1 - bb[3]).length > 1e-9):
+                    break
+                c = n
+            bb[0] = c
+        rest = [bb for bb in berries if not _support_free(bb[0] - Vector((0, 0, 0.0015)), bb[1], apos, ar)]
+        return len(rest), (Z, ax, main, segs, lats, berries)
+    # several bunch layouts (seeds); keep the first that rests on >= 3 berries (a stable 3-point support on the bowl/apple)
+    for k in range(16):
+        nrest, st = attempt(random.Random(rnd.random()))
+        if nrest >= 3:
+            break
+    assert nrest >= 3, f"no bunch layout rests on 3 berries (best try {nrest})"
+    Z, ax, main, segs, lats, berries = st
     grape, dry = grape_mat(D), D.M("GrapeDry", (0.42, 0.32, 0.10), 0.6, sheen=0.2)
     stalk = D.M("GrapeStalk", (0.26, 0.24, 0.10), 0.7, patina=(0.22, 0.15, 0.07))
     peds = []
@@ -248,19 +265,27 @@ def grape_bunch(D, g, rnd, apos, ar):
         o.rotation_euler = dirv.to_track_quat("Z", "Y").to_euler()
         att = c - dirv * a * 0.97
         peds.append(([tuple(lt), tuple(lt + (att - lt) * 0.5 + Vector((0, 0, 0.0008))), tuple(att)], 0.0006, 0.0011))   # flared brown-green receptacle at the berry
-    peduncle = [main[0] - ax * 0.035 + Vector((0, 0, 0.012)), main[0] - ax * 0.018 + Vector((0, 0, 0.008)), main[0]]
+    # peduncle lies from the shoulder over the bowl rim and droops outside it
+    xr = main[0].x
+    rim_in = Vector((xr, math.sqrt((BOWL_R - 0.003) ** 2 - xr * xr), BOWL_H + 0.002 + 0.0021 + 0.0015))   # rim top + stalk radius + 1.5 mm
+    rim_out = Vector((xr - 0.004, math.sqrt((BOWL_R + 0.022) ** 2 - xr * xr), BOWL_H - 0.008))
+    mid = (main[0] + rim_in) / 2 + Vector((0, 0, 0.004))
+    peduncle = [rim_out, rim_in, mid, main[0]]
+    for t in [i / 10 for i in range(11)]:
+        q = main[0] + (mid - main[0]) * t if t < 0.5 else mid + (rim_in - mid) * (t * 2 - 1)
+        assert q.z > min(z_in(min(math.hypot(q.x, q.y), BOWL_R)), BOWL_H + 0.002) + 0.0025, f"peduncle dips into the bowl at {tuple(round(c, 3) for c in q)}"
+    top_b = max(c.z + a for c, a, _, _, _ in berries)
+    hi = max(p.z for p in main + [q for l in lats for q in l])
+    assert hi < top_b + 0.005, f"rachis stands up: {hi:.3f} vs top berry {top_b:.3f}"
     polys = [([tuple(p) for p in peduncle + main[1:]], 0.0021, 0.0008)] + [([tuple(a_), tuple(b_)], 0.0010, 0.0007) for a_, b_ in lats] + peds
     _curves(D, "Det_GrapeRachis", polys, stalk, g)
-    # contact: the bunch must rest; at least 3 berries (a stable 3-point support) touch the bowl or the apple (1.5 mm)
-    rest = [bb for bb in berries if not _support_free(bb[0] - Vector((0, 0, 0.0015)), bb[1], apos, ar)]
-    assert len(rest) >= 3, f"only {len(rest)} berries rest on the bowl/apple"
     return [(c, a) for c, a, _, _, _ in berries]
 
 
 def flesh_mat(D, zc=0.031):
     """Cut apple flesh (object coords: z = apple axis): cream, translucent; core outline + 5-lobed seed cavity (star in plan), faint
     vascular ring, tan oxidation toward the skin; moist (roughness 0.25)."""
-    m = D.M("AppleFlesh", (0.88, 0.78, 0.50), 0.25, coat=0.3)
+    m = D.M("AppleFlesh", (0.88, 0.78, 0.50), 0.15, coat=0.4)   # wet cut face
     nt = m.node_tree; b = nt.nodes["Principled BSDF"]; L = nt.links.new; N = nt.nodes.new
     b.inputs["Subsurface Weight"].default_value = 0.3; b.inputs["Subsurface Radius"].default_value = (0.003, 0.0025, 0.0015); b.inputs["Subsurface Scale"].default_value = 1.0
     tc = N("ShaderNodeTexCoord"); sp = N("ShaderNodeSeparateXYZ"); L(tc.outputs["Object"], sp.inputs[0])
@@ -284,12 +309,13 @@ def flesh_mat(D, zc=0.031):
     lob = op("MAXIMUM", op("COSINE", op("MULTIPLY", th, 5.0)), 0.0)
     loc = op("SQRT", op("ADD", op("POWER", op("DIVIDE", op("SUBTRACT", r, 0.0055), op("ADD", 0.0016, op("MULTIPLY", 0.0018, lob))), 2.0), op("POWER", op("DIVIDE", dz, 0.0095), 2.0)))
     star = mr(loc, 1.0, 0.85)
-    core_line = mr(op("ABSOLUTE", op("SUBTRACT", e1, 1.0)), 0.07, 0.0)
-    vasc = mr(op("ABSOLUTE", op("SUBTRACT", e2, 1.0)), 0.035, 0.0)
+    core_line = mr(op("ABSOLUTE", op("SUBTRACT", e1, 1.0)), 0.10, 0.0)
+    vasc = mr(op("ABSOLUTE", op("SUBTRACT", e2, 1.0)), 0.05, 0.0)
     tan = mr(r, 0.018, 0.038)
     col = (0.88, 0.78, 0.50, 1)
-    for f, c2, k in ((mr(e1, 1.0, 0.9), (0.84, 0.80, 0.55, 1), 0.7), (core_line, (0.62, 0.52, 0.32, 1), 0.7), (vasc, (0.74, 0.66, 0.42, 1), 0.45),
-                     (star, (0.60, 0.50, 0.32, 1), 0.8), (tan, (0.76, 0.58, 0.32, 1), 0.8)):
+    wall = mr(op("ABSOLUTE", op("SUBTRACT", loc, 1.0)), 0.18, 0.0)   # locule wall: a dark brown rim round each cavity
+    for f, c2, k in ((mr(e1, 1.0, 0.9), (0.74, 0.74, 0.44, 1), 0.9), (core_line, (0.40, 0.40, 0.18, 1), 0.95), (vasc, (0.58, 0.58, 0.30, 1), 0.85),
+                     (star, (0.58, 0.46, 0.27, 1), 0.9), (wall, (0.36, 0.24, 0.12, 1), 0.9), (tan, (0.70, 0.52, 0.28, 1), 0.85)):
         mx = N("ShaderNodeMix"); mx.data_type = "RGBA"; L(op("MULTIPLY", f, k), mx.inputs[0])
         if isinstance(col, tuple): mx.inputs[6].default_value = col
         else: L(col, mx.inputs[6])
@@ -300,9 +326,9 @@ def flesh_mat(D, zc=0.031):
 
 def seeds(D, parent, places, name):
     """Brown apple pips half-exposed on a cut face: places = [(point, plane angle)] in apple object coords."""
-    sm = D.M("AppleSeed", (0.11, 0.055, 0.025), 0.3, coat=0.5)
+    sm = D.M("AppleSeed", (0.08, 0.035, 0.015), 0.3, coat=0.5)
     for i, (p, ang) in enumerate(places):
-        o = D.ball(f"{name}{i}", tuple(p), 0.0021, sm, parent, sub=2, sz=1.6)
+        o = D.ball(f"{name}{i}", tuple(p), 0.0022, sm, parent, sub=2, sz=1.6)   # 7 mm pip
         o.scale = (1.0, 0.62, 1.0); o.rotation_euler = (0.0, 0.25 if i % 2 else -0.2, ang)
 
 
@@ -321,7 +347,7 @@ def apply(D):
     skin = skin_mat(D)
     flesh = flesh_mat(D)
     # apple in the bowl, resting on the glaze toward -y
-    ar = 0.043; apos = Vector((0.0, -0.03, z_in(0.03) + 0.0015))
+    ar = 0.043; apos = Vector((0.030, -0.020, z_in(0.036) + 0.0015))
     a1 = D.reg(D.B.new_obj("Det_AppleBowl", apple_mesh("Det_AppleBowl", 5), g, tuple(apos), (0.06, -0.04, 0.6)))
     a1.data.materials.append(skin)
     stem(D, "Det_AppleBowlStem", tuple(Vector(apos) + Vector((0.003, 0.01, 0.052))), g, rnd)
