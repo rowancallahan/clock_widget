@@ -162,11 +162,10 @@ def shell(m, h0, az, rows, band_pad=np.radians(0.02), dd=30.0, chunk=256):
 def normals(m, lat, lon, az_deg, d):
     """Unit surface normals in the observer's frame (x = towards az, y = right (az+90), z = up) from DEM gradients,
     tilted by the earth-curvature angle d/R_EFF; returns (..., 3) as (forward, right, up)."""
-    e = 30.0 / 111132.0
-    hn, hs = sample(m, lat + e, lon), sample(m, lat - e, lon)
+    e = 150.0 / 111132.0   # low-passed (+-150 m)
     c = np.cos(np.radians(lat)); ee = e / c
-    he, hw = sample(m, lat, lon + ee), sample(m, lat, lon - ee)
-    gn, ge = (hn - hs) / (2 * 30.0 * 1.0), (he - hw) / (2 * 30.0)    # dh/dN, dh/dE (30 m spacing both ways)
+    gn = (sample(m, lat + e, lon) - sample(m, lat - e, lon)) / 300.0
+    ge = (sample(m, lat, lon + ee) - sample(m, lat, lon - ee)) / 300.0
     n = np.stack([-ge, -gn, np.ones_like(gn)], -1)   # (E, N, U)
     n /= np.linalg.norm(n, axis=-1, keepdims=True)
     a = np.radians(az_deg)
@@ -179,9 +178,9 @@ def normals(m, lat, lon, az_deg, d):
 
 def normals_enu(m, lat, lon):
     """unit surface normal (E, N, U) from DEM gradients (central differences over +-30 m)"""
-    e = 30.0 / 111132.0
+    e = 150.0 / 111132.0          # low-passed: the range is seen through 60-150 km of haze, so no rock-scale shading
     ee = e / np.cos(np.radians(lat))
-    gn = (sample(m, lat + e, lon) - sample(m, lat - e, lon)) / 60.0
-    ge = (sample(m, lat, lon + ee) - sample(m, lat, lon - ee)) / 60.0
+    gn = (sample(m, lat + e, lon) - sample(m, lat - e, lon)) / 300.0
+    ge = (sample(m, lat, lon + ee) - sample(m, lat, lon - ee)) / 300.0
     n = np.stack([-ge, -gn, np.ones_like(gn)], -1)
     return n / np.linalg.norm(n, axis=-1, keepdims=True)

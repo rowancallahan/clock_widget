@@ -11,7 +11,7 @@ Surface: Sentinel-2 L2A reflectance (July, 10-40 m) as vertex albedo; DEM normal
 snow fields from height / slope / aspect / curvature; clouded S2 pixels fall back to the procedural albedo.
 Aerial perspective uses the REAL slant range of each vertex (attribute "Dist", km): exp(-sigma * AIR["scale"] * dist) towards the
 sky-coloured horizon haze. AIR["scale"] (or env ALPS_AIR_SCALE, or the Value node "alps_air_scale" in the material) is the knob for
-the effective distance of air: 1.0 = Monviso (67 km) keeps 38 % of its own light, 150 km keeps 11 %, 2.0 doubles every distance.
+the effective distance of air: 1.0 = Monviso (67 km) keeps 18 % of its own light, 100 km 7 %, 2.0 doubles every distance.
 """
 import math, os, sys
 import numpy as np
@@ -21,8 +21,10 @@ sys.path.insert(0, HERE)
 import alps_data as D  # noqa: E402
 import alps_geo as G  # noqa: E402
 
+ZOOM = float(os.environ.get("ALPS_ZOOM", 2.5))   # telephoto: angular magnification of the range about Monviso's azimuth, base kept on the foreground skyline
+PIVOT_AZ = 272.75
 SCALE = 1.0 / 40.0                      # micro-Alps size; farthest vertex (150 km) 3.75 km away, inside the sun disc / cloud radius (5 km)
-AIR = dict(sigma_per_km=0.0145, scale=float(os.environ.get("ALPS_AIR_SCALE", 1.0)), cap=0.93, gain=1.0)
+AIR = dict(sigma_per_km=0.026, scale=float(os.environ.get("ALPS_AIR_SCALE", 1.0)), cap=0.96, gain=1.0)
 SNOW_LINE_M = 3050.0                    # mid-July snow line on neutral aspect; -300 m on north faces, -250 m in gullies
 
 
@@ -119,7 +121,7 @@ def make_material(B, el):
     P = sc.outputs[0]
     n_big = noise(P, 1 / 400.0, 5)      # 400 m blobs
     n_mid = noise(P, 1 / 60.0, 6)       # 60 m
-    n_fine = noise(P, 1 / 8.0, 4)       # 8 m
+    n_fine = noise(P, 1 / 150.0, 3)     # soft: nothing below ~150 m (a few px at 67 km)
     slope = math_("ARCCOSINE", math_("MINIMUM", nup, 1.0))   # rad
     steep = rng(slope, math_("ADD", 0.70, math_("MULTIPLY", math_("SUBTRACT", n_mid, 0.5), 0.25)), 0.98)     # rock walls beyond ~40 deg
     scree_b = math_("MULTIPLY", rng(slope, 0.45, 0.58), math_("SUBTRACT", 1.0, rng(slope, 0.62, 0.74)))      # 26-42 deg band
@@ -141,24 +143,35 @@ def make_material(B, el):
     proc = c
     base = mix(alb.outputs["Alpha"], proc, alb.outputs["Color"])        # S2 where valid
     # strata modulate rock colour; scree lightens; S2 gets only a little extra snow, procedural gets all of it
-    base = mix(math_("MULTIPLY", rockm, math_("MULTIPLY", rng(hm, 1800.0, 2200.0), 0.6)), base, mulc(base, mix(strata, (0.8, 0.8, 0.8, 1), (1.15, 1.15, 1.15, 1))))
+    base = mix(math_("MULTIPLY", rockm, math_("MULTIPLY", rng(hm, 1800.0, 2200.0), 0.6)), base, mulc(base, mix(strata, (0.92, 0.92, 0.92, 1), (1.06, 1.06, 1.06, 1))))
     sn_amt = math_("MULTIPLY", snow, mixf(alb.outputs["Alpha"], 1.0, 0.35))
     base = mix(sn_amt, base, (0.80, 0.83, 0.88, 1))
     rough = mixf(rng(hm, 2000.0, 3000.0), 0.97, 0.82)
     rough = mixf(sn_amt, mixf(math_("MULTIPLY", n_fine, 1.0), rough, math_("SUBTRACT", rough, 0.12)), 0.42)
-    # detail normals: noise bump + strata ledges, rock only (real size: 8 m and 60 m features)
-    bm = N("ShaderNodeBump"); bm.inputs["Strength"].default_value = 0.6; bm.inputs["Distance"].default_value = 1.0
-    hgt = math_("ADD", math_("MULTIPLY", n_fine, 0.12), math_("ADD", math_("MULTIPLY", n_mid, 0.25), math_("MULTIPLY", strata, math_("MULTIPLY", rockm, 0.18))))
-    L(hgt, bm.inputs["Height"])
     bsdf = N("ShaderNodeBsdfPrincipled")
-    L(base, bsdf.inputs["Base Color"]); L(rough, bsdf.inputs["Roughness"]); L(bm.outputs["Normal"], bsdf.inputs["Normal"])
+    base = mulc(base, mix(0.0, (0.80, 0.86, 1.12, 1), (0.80, 0.86, 1.12, 1)))     # blue-violet shadow side
+    L(base, bsdf.inputs["Base Color"]); L(rough, bsdf.inputs["Roughness"])
     bsdf.inputs["Specular IOR Level"].default_value = 0.2
+    # warm side light (the sun is behind the range, so the Sun lamp cannot reach what the camera sees; wrap-lit by hand)
+    sd = B.A["sun_dir"]
+    ng = N("ShaderNodeNewGeometry")
+    nd = N("ShaderNodeVectorMath"); nd.operation = "DOT_PRODUCT"; nd.inputs[1].default_value = (sd.x, sd.y, sd.z)
+    L(ng.outputs["Normal"], nd.inputs[0])
+    lit = rng(nd.outputs["Value"], -0.15, 0.7)
+    k = min(1.0, max(0.0, el / 25.0))
+    warm = (1.0, 0.45 + 0.4 * k, 0.22 + 0.5 * k, 1)                   # pink-orange at sunset, near white by day
+    wem = N("ShaderNodeEmission"); wem.inputs["Strength"].default_value = 0.0
+    wc = mulc(base, mix(0.0, warm, warm))
+    L(wc, wem.inputs["Color"]); L(math_("MULTIPLY", lit, 0.5 + 0.3 * (1 - k)), wem.inputs["Strength"])
+    ad = N("ShaderNodeAddShader"); L(bsdf.outputs[0], ad.inputs[0]); L(wem.outputs[0], ad.inputs[1])
     # aerial perspective on the real slant range
     av = N("ShaderNodeValue"); av.label = av.name = "alps_air_scale"; av.outputs[0].default_value = AIR["scale"]
     tau = math_("MULTIPLY", math_("MULTIPLY", dst.outputs["Fac"], AIR["sigma_per_km"]), av.outputs[0])
     f = math_("MULTIPLY", math_("SUBTRACT", 1.0, math_("EXPONENT", math_("MULTIPLY", tau, -1.0))), AIR["cap"])
     lp = N("ShaderNodeLightPath")
     cam = math_("MAXIMUM", lp.outputs["Is Camera Ray"], lp.outputs["Is Transmission Ray"])
+    base_t = attr("Base").outputs["Fac"]
+    f = math_("MAXIMUM", f, math_("MULTIPLY", math_("SUBTRACT", 1.0, rng(base_t, 0.0, 0.3)), AIR["cap"]))   # base of the range dissolves into a haze band
     f = math_("MULTIPLY", f, cam)
     sk = N("ShaderNodeTexSky")
     sk.sky_type = "MULTIPLE_SCATTERING" if B.A["quality"] == "final" else "SINGLE_SCATTERING"
@@ -173,7 +186,7 @@ def make_material(B, el):
     hz = tuple(B.haze_color(el)) + (1.0,)   # scene haze colour (pale blue by day, warm at sunset): half of the airlight
     L(mix(0.5, sk.outputs["Color"], hz), em.inputs["Color"])
     ms = N("ShaderNodeMixShader")
-    L(f, ms.inputs[0]); L(bsdf.outputs[0], ms.inputs[1]); L(em.outputs[0], ms.inputs[2])
+    L(f, ms.inputs[0]); L(ad.outputs[0], ms.inputs[1]); L(em.outputs[0], ms.inputs[2])
     L(ms.outputs[0], out.inputs["Surface"])
     return m
 
@@ -182,8 +195,12 @@ def build_mesh(B, room, obs, data, col):
     import bpy
     A_, R_ = data["eps"].shape
     az = data["az"].astype(np.float64)
-    th = np.radians(az - B.WALL_AZ)[:, None]
     eps = data["eps"].astype(np.float64)
+    eps0 = eps[:, :1]
+    az_z = PIVOT_AZ + ZOOM * (az - PIVOT_AZ)                       # telephoto: magnify width about Monviso's bearing ...
+    lo_z = np.interp(az_z, az, eps0[:, 0])[:, None]                # ... and height above the foreground skyline (the base stays on the hills' skyline at its new bearing)
+    eps = lo_z + ZOOM * (eps - eps0)
+    th = np.radians(az_z - B.WALL_AZ)[:, None]
     rho = data["rho"].astype(np.float64) * SCALE
     ce = np.cos(eps)
     dirv = np.stack([-ce * np.cos(th), ce * np.sin(th), np.sin(eps)], -1)          # room-local unit rays (-X is out of the window)
@@ -217,6 +234,8 @@ def build_mesh(B, room, obs, data, col):
     alb = np.concatenate([rgb, col["ok"][..., None].astype(np.float32)], -1)
     ca = me.color_attributes.new("Albedo", "FLOAT_COLOR", "POINT")
     ca.data.foreach_set("color", alb.reshape(-1))
+    ba = me.attributes.new("Base", "FLOAT", "POINT")
+    ba.data.foreach_set("value", np.tile(np.linspace(0, 1, R_, dtype=np.float32), A_))
     da = me.attributes.new("Dist", "FLOAT", "POINT")
     da.data.foreach_set("value", (data["rho"] / 1000.0).reshape(-1).astype(np.float32))
     return me
@@ -232,13 +251,16 @@ def verify(B, obj, obs, data, tol_deg=0.003):
     th = np.degrees(np.arctan2(v[..., 1], -v[..., 0]))
     az_m = B.WALL_AZ + th
     el_m = np.degrees(np.arctan2(v[..., 2], np.hypot(v[..., 0], v[..., 1])))
-    d_az = np.abs(az_m - data["az"][:, None]).max()
-    d_el_top = np.abs(el_m[:, -1] - np.degrees(data["eps"][:, -1])).max()
+    az_z = PIVOT_AZ + ZOOM * (data["az"] - PIVOT_AZ)
+    e0 = data["eps"][:, :1].astype(np.float64)
+    eps_z = np.interp(az_z, data["az"], e0[:, 0])[:, None] + ZOOM * (data["eps"] - e0)
+    d_az = np.abs(az_m - az_z[:, None]).max()
+    d_el_top = np.abs(el_m[:, -1] - np.degrees(eps_z[:, -1])).max()
     # independent check of the skyline itself, from the DEM along each azimuth (coarser step) vs the mesh top row
     m = G.corrected_dem()
     sel = np.arange(0, A_, 7)
     el_true, _, _ = G.skyline(m, float(data["h0"]), data["az"][sel], dd=40.0)
-    d_sky = np.abs(el_true - el_m[sel, -1]).max()
+    d_sky = np.abs(el_true - np.degrees(data["eps"][sel, -1])).max()   # true skyline vs the unzoomed shell top row (ZOOM only remaps it)
     rng_ratio = np.linalg.norm(v, axis=-1) / (data["rho"] * SCALE)
     print(f"alps verify: max azimuth error {d_az:.5f} deg, top-row elevation vs shell {d_el_top:.5f} deg, vs independent skyline {d_sky:.4f} deg, range ratio {rng_ratio.min():.6f}..{rng_ratio.max():.6f}")
     assert d_az < tol_deg and d_el_top < tol_deg and d_sky < 0.02 and abs(rng_ratio - 1).max() < 1e-4
