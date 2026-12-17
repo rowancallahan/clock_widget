@@ -3,6 +3,11 @@
 Adds: a hilltop village ~2.1 km out on a ridge (brick bell tower, church facade, 3-4 storey ochre/cream/pink houses with
 coppi roofs, castle block, lit windows at dusk), 6 isolated cascine (L plan, loggia arches, hay barn, cypress pairs), white
 gravel + asphalt ridge roads, a pilone votivo at a crossroads, sparse power poles, scattered ciabot huts.
+Textures (CC0, Poly Haven): plastered_wall_02 walls, roof_tiles coppi, red_brick tower/barn; roads, windows, the ridge mound stay procedural (README).
+Geometry is never a perfect box: every vertex is displaced by a smooth position noise (walls out of plumb, wavy eaves),
+roof ridges sag and coppi rows are separate bumped strips.
+EXT_QUALITY=final: coppi rows at 0.4 m (not 1.5), ridges in 18 segments, every cascina at full detail, 4k textures + displacement
+maps, true displacement on the ridge mound with a 2x finer grid, 40 ciabot instead of 14, 3x the cypresses.
 Detail is cut by distance: windows/arches/pillars only inside LOD_HI metres, cascine and cypresses are instanced meshes.
 
 Removes nothing built-in. It only adds objects named "Settle_*" (and a "Settle_Ridge" mound beyond the built-in terrain
@@ -10,12 +15,17 @@ edge at u=1600, u = distance out from the window wall). Ground under cascine/roa
 "Terrain" object (analytic B.terrain_h beyond it). Runs last: it needs the terrain.
 Geometry is built in a (X=v, Y=u, Z) frame and mapped to room-local (x0-Y, X, Z).
 """
-import math
+import math, os
 import bpy
 import numpy as np
 from mathutils import Vector
 
-LOD_HI = 1500.0
+QUALITY = os.environ.get("EXT_QUALITY", "preview")   # "final": see the docstring
+assert QUALITY in ("preview", "final")
+FINAL = QUALITY == "final"
+LOD_HI = 1e9 if FINAL else 1500.0
+STRIP = 0.4 if FINAL else 1.5       # coppi row pitch (m) in the roof geometry
+RIDGE_SEG = 18 if FINAL else 6
 UC0, VC = 2100.0, -240.0           # ridge crest distance and lateral position of the village
 C = {}
 
@@ -40,6 +50,12 @@ class M:
     def mesh(s, name, x0=0.0):
         B = C["B"]
         v = np.array(s.v)
+        X, Y, Z = v[:, 0] + x0 * 0.31, v[:, 1], v[:, 2]   # smooth displacement as a function of position keeps shared corners welded
+        zr = np.clip(Z, 0, None)
+        dX = 0.018 * zr * np.sin(0.21 * X + 0.13 * Y) + 0.10 * np.sin(0.9 * X + 0.4 * Y + 1.3)   # out of plumb + wavy walls
+        dY = 0.018 * zr * np.sin(0.17 * Y - 0.11 * X + 2.0) + 0.10 * np.sin(0.7 * Y - 0.5 * X)
+        dZ = 0.07 * np.sin(1.3 * X + 0.5 * Y) * (Z > 1.0) + 0.04 * np.sin(2.1 * Y + 0.7 * X)         # irregular eaves and sills
+        v = np.stack([v[:, 0] + dX, v[:, 1] + dY, v[:, 2] + dZ], 1)
         me = B.mesh_from(name, np.stack([x0 - v[:, 1], v[:, 0], v[:, 2]], 1).tolist(), s.f)
         me.color_attributes.new("Col", "FLOAT_COLOR", "POINT").data.foreach_set("color", np.concatenate([np.array(s.c), np.ones((len(s.c), 1))], 1).ravel())
         me.polygons.foreach_set("material_index", s.m)
@@ -57,23 +73,34 @@ def Q(m, t, pts, col, mat=0):
     m.face([t(*p) for p in pts], col, mat)
 
 
-def block(m, t, w, d, z0, z1, col, top=False, a0=0.0, b0=0.0):
+def block(m, t, w, d, z0, z1, col, top=False, a0=0.0, b0=0.0, mat=0):
     x0, x1, y0, y1 = a0 - w / 2, a0 + w / 2, b0 - d / 2, b0 + d / 2
-    Q(m, t, [(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)], col)
-    Q(m, t, [(x1, y1, z0), (x0, y1, z0), (x0, y1, z1), (x1, y1, z1)], col)
-    Q(m, t, [(x0, y1, z0), (x0, y0, z0), (x0, y0, z1), (x0, y1, z1)], col)
-    Q(m, t, [(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)], col)
+    Q(m, t, [(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)], col, mat)
+    Q(m, t, [(x1, y1, z0), (x0, y1, z0), (x0, y1, z1), (x1, y1, z1)], col, mat)
+    Q(m, t, [(x0, y1, z0), (x0, y0, z0), (x0, y0, z1), (x0, y1, z1)], col, mat)
+    Q(m, t, [(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)], col, mat)
     if top:
-        Q(m, t, [(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], col)
+        Q(m, t, [(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], col, mat)
 
 
 def gable(m, t, w, d, z1, rh, rc, wc, ov=0.5, a0=0.0, b0=0.0):
+    """Gable roof: two slopes cut into coppi-row strips along the ridge; the ridge sags and the rows are bumped alternately."""
     x0, x1, y0, y1 = a0 - w / 2 - ov, a0 + w / 2 + ov, b0 - d / 2 - ov, b0 + d / 2 + ov
-    Q(m, t, [(x0, y0, z1), (x1, y0, z1), (x1, b0, z1 + rh), (x0, b0, z1 + rh)], rc)
-    Q(m, t, [(x1, y1, z1), (x0, y1, z1), (x0, b0, z1 + rh), (x1, b0, z1 + rh)], tuple(np.array(rc) * 0.9))
+    n = max(RIDGE_SEG, int((x1 - x0) / STRIP))
+    xs = np.linspace(x0, x1, n + 1)
+    sag = lambda x: -0.012 * (x1 - x0) * math.sin(math.pi * (x - x0) / (x1 - x0))
+    rr = np.random.default_rng(int(abs(a0 * 7 + b0 * 13 + z1 * 31)) % 9973)
+    for i in range(n):
+        k = 1.0 + 0.12 * (rr.random() - 0.5) * 2 + (0.06 if i % 2 else -0.06)
+        c = tuple(np.array(rc) * k); bp = 0.05 * (i % 2)
+        for fr, ya, sgn in ((0, y0, 1), (1, y1, -1)):
+            p = [(xs[i], ya, z1 + bp), (xs[i + 1], ya, z1 + bp), (xs[i + 1], b0, z1 + rh + sag(xs[i + 1]) + bp), (xs[i], b0, z1 + rh + sag(xs[i]) + bp)]
+            if fr:
+                p = p[::-1]
+            Q(m, t, p, tuple(np.array(c) * (1 if fr == 0 else 0.9)), 3)
     xl, xr, yy0, yy1 = a0 - w / 2, a0 + w / 2, b0 - d / 2, b0 + d / 2
-    m.face([t(xl, yy1, z1), t(xl, yy0, z1), t(xl, b0, z1 + rh)], wc)
-    m.face([t(xr, yy0, z1), t(xr, yy1, z1), t(xr, b0, z1 + rh)], wc)
+    m.face([t(xl, yy1, z1), t(xl, yy0, z1), t(xl, b0, z1 + rh + sag(xl))], wc)
+    m.face([t(xr, yy0, z1), t(xr, yy1, z1), t(xr, b0, z1 + rh + sag(xr))], wc)
 
 
 def pyramid(m, t, w, d, z1, h, rc, ov=0.5, a0=0.0, b0=0.0):
@@ -82,7 +109,7 @@ def pyramid(m, t, w, d, z1, h, rc, ov=0.5, a0=0.0, b0=0.0):
     cs = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
     for i in range(4):
         p, q = cs[i], cs[(i + 1) % 4]
-        m.face([t(p[0], p[1], z1), t(q[0], q[1], z1), t(*ap)], tuple(np.array(rc) * (1.0, 0.92, 0.85, 0.95)[i]))
+        m.face([t(p[0], p[1], z1), t(q[0], q[1], z1), t(*ap)], tuple(np.array(rc) * (1.0, 0.92, 0.85, 0.95)[i]), 3)
 
 
 def wins(m, t, t0, t1, z0, floors, fh, pos, rnd, lit, door=False, ww=1.1, wh=1.7, pitch=3.0):
@@ -161,8 +188,8 @@ def visible(u, v, z):
 
 def ridge_mound(room):
     B = C["B"]
-    us = np.concatenate([np.arange(1590, 2500, 18.0), np.arange(2500, 3401, 45.0)])
-    vs = np.concatenate([np.arange(-1700, -560, 40.0), np.arange(-560, 100, 14.0), np.arange(100, 1401, 40.0)])
+    us = np.concatenate([np.arange(1590, 2500, 9.0 if FINAL else 18.0), np.arange(2500, 3401, 22.0 if FINAL else 45.0)])
+    vs = np.concatenate([np.arange(-1700, -560, 40.0), np.arange(-560, 100, 7.0 if FINAL else 14.0), np.arange(100, 1401, 40.0)])
     U, V = np.meshgrid(us, vs, indexing="ij")
     Z = B.terrain_h(U, V) + bumps(U, V) + 0.6
     rng = np.random.default_rng(5)
@@ -177,6 +204,11 @@ def ridge_mound(room):
     me = B.mesh_from("Settle_Ridge", verts.tolist(), quad.tolist(), smooth=True)
     me.color_attributes.new("Col", "FLOAT_COLOR", "POINT").data.foreach_set("color", col.reshape(-1, 4).ravel())
     me.materials.append(C["mound"])
+    if FINAL:   # true displacement: terraces + furrows, centimetre-scale at the village
+        nt = C["mound"].node_tree; C["mound"].displacement_method = "BOTH"
+        ns = nt.nodes.new("ShaderNodeTexNoise"); ns.inputs["Scale"].default_value = 0.08; ns.inputs["Detail"].default_value = 8
+        dp = nt.nodes.new("ShaderNodeDisplacement"); dp.inputs["Scale"].default_value = 1.2; dp.inputs["Midlevel"].default_value = 0.5
+        nt.links.new(ns.outputs["Fac"], dp.inputs["Height"]); nt.links.new(dp.outputs[0], nt.nodes["Material Output"].inputs["Displacement"])
     B.new_obj("Settle_Ridge", me, room)
 
 
@@ -271,11 +303,11 @@ def cascina(kind, hi, rnd):
     bw, bd, bh = 16.0, 10.0, 7.5
     ba, bb = -sg * (mw / 2 + bw / 2 + 4.0), -2.0
     brick, hay = jit((0.36, 0.14, 0.08), rnd), (0.42, 0.32, 0.1)
-    block(m, t, bw, 0.4, -6.0, bh, brick, a0=ba, b0=bb + bd / 2)          # back wall
-    block(m, t, 0.4, bd, -6.0, bh, brick, a0=ba - bw / 2, b0=bb); block(m, t, 0.4, bd, -6.0, bh, brick, a0=ba + bw / 2, b0=bb)
+    block(m, t, bw, 0.4, -6.0, bh, brick, a0=ba, b0=bb + bd / 2, mat=4)          # back wall
+    block(m, t, 0.4, bd, -6.0, bh, brick, a0=ba - bw / 2, b0=bb, mat=4); block(m, t, 0.4, bd, -6.0, bh, brick, a0=ba + bw / 2, b0=bb, mat=4)
     Q(m, t, [(ba - bw / 2 + 0.2, bb + bd / 2 - 0.3, 0.0), (ba + bw / 2 - 0.2, bb + bd / 2 - 0.3, 0.0), (ba + bw / 2 - 0.2, bb + bd / 2 - 0.3, bh), (ba - bw / 2 + 0.2, bb + bd / 2 - 0.3, bh)], hay if hi else brick)
     for k in range(4):
-        block(m, t, 1.0, 1.0, -6.0, bh, brick, a0=ba - bw / 2 + 0.5 + k * (bw - 1.0) / 3, b0=bb - bd / 2 + 0.5, top=True)
+        block(m, t, 1.0, 1.0, -6.0, bh, brick, a0=ba - bw / 2 + 0.5 + k * (bw - 1.0) / 3, b0=bb - bd / 2 + 0.5, top=True, mat=4)
     gable(m, t, bw, bd, bh, 1.9, jit((0.3, 0.1, 0.06), rnd), brick, ov=0.7, a0=ba, b0=bb)
     return m
 
@@ -283,9 +315,9 @@ def cascina(kind, hi, rnd):
 def tower(m, t, hgt, rnd):
     """Brick campanile: shaft, clock, belfry with four arched openings, cornice, pyramidal coppi cap."""
     br = (0.34, 0.12, 0.065); w = 7.4
-    block(m, t, w, w, -8.0, hgt, br)
+    block(m, t, w, w, -8.0, hgt, br, mat=4)
     zb = hgt
-    block(m, t, w - 0.6, w - 0.6, zb, zb + 8.0, br)
+    block(m, t, w - 0.6, w - 0.6, zb, zb + 8.0, br, mat=4)
     for sgn in (-1, 1):   # belfry openings on all four faces (front/back and sides)
         for ac in (-1.4, 1.4):
             arch(m, t, ac, zb + 1.8, 1.6, 2.8, yy=sgn * (w / 2 - 0.3 + 0.05))
@@ -330,7 +362,7 @@ def castle(m, t, rnd):
         for k in range(N):
             a0_, a1_ = 2 * math.pi * k / N, 2 * math.pi * (k + 1) / N
             m.face([t(cx + r * math.cos(a0_), cy + r * math.sin(a0_), -10), t(cx + r * math.cos(a1_), cy + r * math.sin(a1_), -10), t(cx + r * math.cos(a1_), cy + r * math.sin(a1_), ht), t(cx + r * math.cos(a0_), cy + r * math.sin(a0_), ht)], st)
-            m.face([t(cx + (r + 0.6) * math.cos(a0_), cy + (r + 0.6) * math.sin(a0_), ht), t(cx + (r + 0.6) * math.cos(a1_), cy + (r + 0.6) * math.sin(a1_), ht), t(cx, cy, ht + 8.0)], (0.28, 0.09, 0.05))
+            m.face([t(cx + (r + 0.6) * math.cos(a0_), cy + (r + 0.6) * math.sin(a0_), ht), t(cx + (r + 0.6) * math.cos(a1_), cy + (r + 0.6) * math.sin(a1_), ht), t(cx, cy, ht + 8.0)], (0.28, 0.09, 0.05), 3)
     for k in range(3):
         for ac in (-9, -3, 3, 9):
             Q(m, t, [(ac - 0.5, -d / 2 - 0.08, 5 + k * 5), (ac + 0.5, -d / 2 - 0.08, 5 + k * 5), (ac + 0.5, -d / 2 - 0.08, 7 + k * 5), (ac - 0.5, -d / 2 - 0.08, 7 + k * 5)], (0.02, 0.02, 0.025), 1)
@@ -395,18 +427,41 @@ def mats_(B):
         nt.links.new(rr.outputs[0], sep.inputs[k])
     nt.links.new(at.outputs["Color"], mx.inputs[6]); nt.links.new(sep.outputs[0], mx.inputs[7])
     nt.links.new(mx.outputs[2], b.inputs["Base Color"])
+    def tex(mt, tid, scale, gain=2.0, nrm=0.6):
+        """Multiply the vertex colour by a Poly Haven photo texture (object-space box projection); roughness + normal map from it."""
+        import fetch
+        mp = fetch.fetch_texture(tid, "final" if FINAL else "draft")
+        n_ = mt.node_tree; N_ = n_.nodes.new; b_ = n_.nodes["Principled BSDF"]
+        tc = N_("ShaderNodeTexCoord"); mpn = N_("ShaderNodeMapping"); mpn.inputs["Scale"].default_value = (scale,) * 3
+        n_.links.new(tc.outputs["Object"], mpn.inputs[0])
+        def img(path, nc):
+            i = N_("ShaderNodeTexImage"); i.image = bpy.data.images.load(path); i.projection = "BOX"; i.projection_blend = 0.2
+            i.image.colorspace_settings.name = "Non-Color" if nc else "sRGB"
+            n_.links.new(mpn.outputs[0], i.inputs[0]); return i
+        d = img(mp["Diffuse"], False)
+        old = b_.inputs["Base Color"].links[0].from_socket
+        mx = N_("ShaderNodeMix"); mx.data_type, mx.blend_type = "RGBA", "MULTIPLY"; mx.inputs[0].default_value = 1.0
+        n_.links.new(old, mx.inputs[6]); n_.links.new(d.outputs["Color"], mx.inputs[7])
+        gm = N_("ShaderNodeVectorMath"); gm.operation = "SCALE"; gm.inputs["Scale"].default_value = gain
+        n_.links.new(mx.outputs[2], gm.inputs[0]); n_.links.new(gm.outputs[0], b_.inputs["Base Color"])
+        r = img(mp["Rough"], True); n_.links.new(r.outputs["Color"], b_.inputs["Roughness"])
+        nm = N_("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value = nrm
+        n_.links.new(img(mp["nor_gl"], True).outputs["Color"], nm.inputs["Color"]); n_.links.new(nm.outputs[0], b_.inputs["Normal"])
+        return mt
+    mound = main.copy(); mound.name = "Settle_Mound"
+    roof, brick = main.copy(), main.copy(); roof.name, brick.name = "Settle_Roof", "Settle_Brick"
+    tex(main, "plastered_wall_02", 0.35); tex(roof, "roof_tiles", 0.8, 2.2); tex(brick, "red_brick", 0.5, 2.0)
     dark = B.plain("Settle_Win", (0.02, 0.02, 0.025), 0.2)
     litm = B.plain("Settle_Lit", (1.0, 0.5, 0.15), 0.5, emit=14.0)
     ro = B.plain("Settle_Gravel", (0.4, 0.37, 0.31), 0.9)
     asp = B.plain("Settle_Asphalt", (0.05, 0.05, 0.055), 0.8)
-    mound = main.copy(); mound.name = "Settle_Mound"
     B.hazify(mound, 60000.0)
     C["mound"] = mound
-    for mt in (main, mound, dark, litm, ro, asp):   # no Fresnel sheen at grazing view angles (the built-in terrain does the same)
+    for mt in (main, mound, dark, litm, ro, asp, roof, brick):   # no Fresnel sheen at grazing view angles (the built-in terrain does the same)
         mt.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.0
-    for mt, L in ((main, 10000.0), (dark, 10000.0), (litm, 12000.0), (ro, 8000.0), (asp, 8000.0)):
+    for mt, L in ((main, 10000.0), (roof, 10000.0), (brick, 10000.0), (dark, 10000.0), (litm, 12000.0), (ro, 8000.0), (asp, 8000.0)):
         B.hazify(mt, L)
-    return [main, dark, litm], ro, asp
+    return [main, dark, litm, roof, brick], ro, asp
 
 
 def apply(B, room, el, az):
@@ -458,11 +513,11 @@ def apply(B, room, el, az):
             ribbon(room, f"Settle_Drive{k}", [(u - 12, v), (u - 90, v + 40 * sd), (max(u - 220, 260), v + 90 * sd)], 3.0, gravel, amp=6, seed=10 + k, step=12.0)
     # ciabot huts + cypress along the village approach (instanced)
     cb = ciabot(rnd).mesh("Settle_CiabotProto")
-    for k in range(14):
+    for k in range(40 if FINAL else 14):
         R = rnd.uniform(300, 1500); thd = rnd.uniform(-22, 28); u, v = R * math.cos(math.radians(thd)), R * math.sin(math.radians(thd))
         B.new_obj("Settle_Ciabot", cb, room, (C["x0"] - u, v, ground(u, v)), (0, 0, rnd.uniform(-0.8, 0.8))).scale = (1, 1, 1) if R < 1000 else (1.8, 1.8, 1.8)
-    for k in range(7):
-        u = 1800 + 40 * k; v = -240 - 0.1 * (u - 1800) + 6
+    for k in range(21 if FINAL else 7):
+        u = 1800 + (40 / (3 if FINAL else 1)) * k; v = -240 - 0.1 * (u - 1800) + 6
         B.new_obj("Settle_Cypress", cyp, room, (C["x0"] - u, v, ground(u, v)))
     # sparse power poles along road A
     route = [(r[0], r[1] + 12.0) for r in ra[(ra[:, 0] > 480) & (ra[:, 0] < 1250)][::8]]
