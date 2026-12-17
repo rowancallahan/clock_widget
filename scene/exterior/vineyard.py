@@ -1,0 +1,688 @@
+"""Nebbiolo vineyards (Guyot, girapoggio) for the window view.  Enable with `--ext vineyard`.
+
+Replaces built-in objects:
+  * deletes object `VineRows` (and its material `Vine`): the thin straight 30 deg ribbons;
+  * zeroes the alpha of Terrain's `Col` attribute, which switches the Terrain shader's own row stripes off
+    (the Terrain object itself stays; its meadow colours show between parcels).
+Adds (all objects are named `VineRows_*`, materials `Vine*`, so finish_materials() skips them):
+  * parcels = elliptical plots whose rows follow the terrain contours (blended to a per-parcel heading where it is flat);
+    parallel offsets of one contour, pitch 2.3-2.5 m, cut by a 0.96 ellipse, the house meadow (u < MEADOW_U) and the cedar knoll.
+  * VineRows_Ground: one ground strip per alley, with row coordinates as vertex data: grass, bare strip under the vines,
+    two tractor tracks; beyond FAR_R the same shader paints the canopy stripes and fades to a mean colour (texture LOD).
+  * VineRows_Hedge (mid LOD, to HEDGE_R): hedge meshes 0.5 m thick, 0.6-1.9 m, flat-trimmed top, gaps for dead vines.
+  * VineRows_Leaves / _Grapes / _Trunks (near LOD, r < NEAR_R): leaf polygons over the hedge shell, green bunches, trunks.
+  * VineRows_Posts / _Wire: chestnut posts every 5.5 m, 4 wires; end posts lean outward with a strut and a ground-anchor wire.
+  * VineRows_Roses: a rose bush (leaves + flowers) at each row end.
+"""
+import math
+import os
+import bpy
+import numpy as np
+
+QUALITY = os.environ.get("EXT_QUALITY", "preview")   # "final": 2.4x leaf density, near LOD to 120 m, 10-sided posts, 6-sided wires, finest hedge/ground sampling
+assert QUALITY in ("preview", "final")
+FINAL = QUALITY == "final"
+HAZE_L = 12000.0   # the built-in 4000 m washes dark foliage out to cream at the low sun
+MEADOW_U = 14.0                 # no vines nearer than this (house meadow)
+CAM = np.array([-3.15, 0.45])   # camera in plan (u, v); LOD distances
+WEDGE = 27.0                    # deg: only the part of the terrain the window can see is built
+NEAR_R, HEDGE_R, POST_R, WIRE_R, FAR_R = (120.0 if FINAL else 50.0), 700.0, 450.0, (150.0 if FINAL else 90.0), 650.0
+PSEG, WSEG = (10, 6) if FINAL else (6, 4)
+WIRES = (0.75, 1.15, 1.50, 1.95)
+PROF = np.array([(-.17, .60), (-.24, .78), (-.27, 1.2), (-.26, 1.6), (-.21, 1.9), (.21, 1.9), (.26, 1.6), (.27, 1.2), (.24, .78), (.17, .60)])
+# (centre u, v, half length along rows, half width, fallback heading deg)
+PARCELS = [(46, -6, 85, 30, -14), (150, 20, 80, 42, -40), (215, -75, 120, 55, 12), (330, 60, 130, 70, -30),
+           (470, -150, 170, 90, 25), (520, 50, 170, 100, -5), (700, 160, 220, 120, 35), (760, -90, 230, 120, 70),
+           (960, 40, 300, 160, -20)]
+
+
+def contour_ref(B, c, head, half, step=1.0):
+    """Polyline through c following the terrain contour (heading `head` where the slope is < 1.7 deg)."""
+    b0 = np.array([math.cos(math.radians(head)), math.sin(math.radians(head))])
+    def grad(p):
+        e = 25.0
+        return np.array([(B.terrain_h(p[0] + e, p[1], dip=False) - B.terrain_h(p[0] - e, p[1], dip=False)) / (2 * e),
+                         (B.terrain_h(p[0], p[1] + e, dip=False) - B.terrain_h(p[0], p[1] - e, dip=False)) / (2 * e)])
+    halves = []
+    for sgn in (1, -1):
+        p, tp, pts = np.array(c, float), b0 * sgn, []
+        for _ in range(int(half / step) + 2):
+            g = grad(p); gn = np.linalg.norm(g)
+            tc = np.array([-g[1], g[0]]) / (gn + 1e-9)
+            tc = tc if tc @ tp > 0 else -tc
+            bb = b0 if b0 @ tp > 0 else -b0
+            w = min(1.0, gn / 0.03)
+            t = w * tc + (1 - w) * bb; t /= np.linalg.norm(t)
+            tp = 0.85 * tp + 0.15 * t; tp /= np.linalg.norm(tp)
+            p = p + tp * step; pts.append(p.copy())
+        halves.append(np.array(pts))
+    ref = np.concatenate([halves[1][::-1], [np.array(c, float)], halves[0]])
+    # smooth the heading (girapoggio rows curve gently), then re-integrate from the centre
+    T = np.gradient(ref, axis=0)
+    th = np.unwrap(np.arctan2(T[:, 1], T[:, 0]))
+    ker = np.ones(81) / 81
+    th = np.convolve(np.pad(th, 40, mode="edge"), ker, "valid")
+    T = np.stack([np.cos(th), np.sin(th)], 1)
+    c0 = len(ref) // 2
+    pos = np.cumsum(np.concatenate([[T[0] * 0], T[1:] * step]), axis=0)
+    pos += np.array(c, float) - pos[c0]
+    return pos
+
+
+def inside(poly, pts):
+    """Even-odd point in polygon, vectorised over pts (n, 2)."""
+    x, y = pts[:, 0], pts[:, 1]
+    res = np.zeros(len(pts), bool)
+    for (x0, y0), (x1, y1) in zip(poly, np.roll(poly, -1, 0)):
+        cond = (y0 > y) != (y1 > y)
+        xi = x0 + (y - y0) * (x1 - x0) / (y1 - y0 + 1e-12)
+        res ^= cond & (x < xi)
+    return res
+
+
+def layout(B, rng):
+    """-> list of parcels: dict(PP (nk, ni, 2), real (nk, ni), view (nk, ni), pitch, s (ni,), ref, k)."""
+    out, polys = [], []
+    for pi, (cu, cv, a, b, head) in enumerate(PARCELS):
+        pitch = rng.uniform(2.3, 2.5)
+        ref = contour_ref(B, (cu, cv), head, a * 1.05)
+        T = np.gradient(ref, axis=0); T /= np.linalg.norm(T, axis=1, keepdims=True)
+        N = np.stack([-T[:, 1], T[:, 0]], 1)
+        seg = np.linalg.norm(np.diff(ref, axis=0), axis=1)
+        s = np.concatenate([[0], np.cumsum(seg)]); s -= s[len(ref) // 2]
+        K = int(b / pitch)
+        ks = np.arange(-K, K + 1)
+        PP = ref[None] + (ks * pitch)[:, None, None] * N[None]
+        ell = (s[None, :] / a) ** 2 + ((ks * pitch)[:, None] / b) ** 2
+        real = ell < 0.96 ** 2
+        kap = np.gradient(np.unwrap(np.arctan2(T[:, 1], T[:, 0])), s)                 # curvature (1/m), +ve = turning left
+        real &= (1 - kap[None] * (ks * pitch)[:, None]) > 0.4                          # no folded (cusped) offset rows
+        real &= PP[..., 0] > MEADOW_U
+        real &= B.row_rho(PP[..., 0], PP[..., 1]) > 30.0
+        for q in polys:   # not inside an earlier parcel
+            real &= ~inside(q, PP.reshape(-1, 2)).reshape(real.shape)
+        ph = np.linspace(0, 2 * np.pi, 120, endpoint=False)
+        ci = np.clip(np.searchsorted(s, a * np.cos(ph)), 0, len(s) - 1)
+        polys.append(ref[ci] + (b * np.sin(ph))[:, None] * N[ci])
+        th = np.degrees(np.arctan2(PP[..., 1] - CAM[1], PP[..., 0] - CAM[0]))
+        view = real & (np.abs(th) < WEDGE) & (PP[..., 0] < 1450)
+        if view.any():
+            out.append(dict(PP=PP, real=real, view=view, pitch=pitch, s=s, ks=ks, T=T, N=N, id=pi))
+    assert out, "no parcel in view"
+    return out
+
+
+def runs(m):
+    """[(i0, i1)] inclusive runs of True."""
+    d = np.diff(np.concatenate([[0], m.astype(int), [0]]))
+    return list(zip(np.where(d == 1)[0], np.where(d == -1)[0] - 1))
+
+
+def dist(P):
+    return np.hypot(P[..., 0] - CAM[0], P[..., 1] - CAM[1])
+
+
+def stride_idx(i0, i1, rr, table):
+    """Indices i0..i1 (inclusive) thinned by distance table [(r_max, stride)]; always keeps the last."""
+    idx, i = [], i0
+    while i <= i1:
+        idx.append(i)
+        i += next(st for rm, st in table if rr[i - i0] < rm)
+    if idx[-1] != i1:
+        idx.append(i1)
+    return np.array(idx)
+
+
+# ---------------------------------------------------------------------------------------------- mesh accumulation
+class Acc:
+    def __init__(self):
+        self.V, self.C, self.F, self.n = [], [], [], 0
+
+    def add(self, V, faces, col=1.0):
+        V = np.asarray(V, float).reshape(-1, 3)
+        assert np.isfinite(V).all()
+        col = np.broadcast_to(np.asarray(col, float), (len(V), 3)) if np.ndim(col) else np.full((len(V), 3), col)
+        self.V.append(V); self.C.append(col)
+        for f in faces:
+            self.F.append(np.asarray(f) + self.n)
+        self.n += len(V)
+
+    def build(self, B, name, room, mat, smooth=True):
+        assert self.n > 0, name
+        V = np.concatenate(self.V)
+        F = [f.reshape(-1, f.shape[-1]).tolist() for f in self.F]
+        faces = [t for g in F for t in g]
+        me = B.mesh_from(name, V.tolist(), faces, smooth=smooth)
+        col = np.concatenate(self.C)
+        at = me.color_attributes.new("Shade", "FLOAT_COLOR", "POINT")
+        at.data.foreach_set("color", np.concatenate([col, np.ones((len(col), 1))], 1).ravel())
+        o = B.new_obj(name, me, room)
+        o.data.materials.append(mat)
+        print(f"  {name}: {len(V)} verts, {len(faces)} faces", flush=True)
+        return o
+
+
+def to_room(B, u, v, z):
+    x0 = -B.RX / 2 - B.WALL_T
+    return np.stack([x0 - np.asarray(u), np.asarray(v), np.asarray(z)], -1)
+
+
+def basis(a):
+    a = a / np.linalg.norm(a, axis=-1, keepdims=True)
+    ref = np.where(np.abs(a[..., 2:3]) < 0.9, np.array([0, 0, 1.0]), np.array([1.0, 0, 0]))
+    e1 = np.cross(a, ref); e1 /= np.linalg.norm(e1, axis=-1, keepdims=True)
+    return a, e1, np.cross(a, e1)
+
+
+def prisms(base, axis, r, length, seg=6, taper=1.0):
+    """n tapered prisms from base along axis (room coords). -> V (n*2seg, 3), [quads, caps]"""
+    base = np.atleast_2d(base); n = len(base)
+    a, e1, e2 = basis(np.broadcast_to(axis, base.shape).astype(float))
+    ang = np.linspace(0, 2 * np.pi, seg, endpoint=False)
+    ring = np.cos(ang)[None, :, None] * e1[:, None] + np.sin(ang)[None, :, None] * e2[:, None]
+    r = np.broadcast_to(np.asarray(r, float), (n,))[:, None, None]
+    L = np.broadcast_to(np.asarray(length, float), (n,))[:, None]
+    bot = base[:, None] + r * ring
+    top = (base + a * L)[:, None] + (r * taper) * ring
+    V = np.concatenate([bot, top], 1).reshape(-1, 3)
+    j = np.arange(seg); j2 = (j + 1) % seg
+    q = np.stack([j, j2, seg + j2, seg + j], -1)[None] + (np.arange(n) * 2 * seg)[:, None, None]
+    cap = (seg + j)[None] + (np.arange(n) * 2 * seg)[:, None]
+    return V, [q, cap]
+
+
+def tube(P, r, up=np.array([0, 0, 1.0]), seg=4):
+    """Thin tube along polyline P (m, 3)."""
+    T = np.gradient(P, axis=0); T /= np.linalg.norm(T, axis=1, keepdims=True)
+    Nn = np.cross(up, T); Nn /= np.linalg.norm(Nn, axis=1, keepdims=True)
+    Z = np.cross(T, Nn)
+    ang = np.linspace(0, 2 * np.pi, seg, endpoint=False)
+    ring = P[:, None] + r * (np.cos(ang)[None, :, None] * Nn[:, None] + np.sin(ang)[None, :, None] * Z[:, None])
+    j = np.arange(seg); j2 = (j + 1) % seg
+    i = np.arange(len(P) - 1)[:, None, None] * seg
+    q = np.stack([j, j2, seg + j2, seg + j], -1)[None] + i
+    return ring.reshape(-1, 3), [q]
+
+
+def tubes(P, r, seg=4):
+    """Thin tubes along n polylines P (n, m, 3) -> V, [quads]"""
+    n, m, _ = P.shape
+    T = np.gradient(P, axis=1); T /= np.linalg.norm(T, axis=2, keepdims=True) + 1e-9
+    Nn = np.cross(np.array([0, 0, 1.0]), T); Nn /= np.linalg.norm(Nn, axis=2, keepdims=True) + 1e-9
+    Z = np.cross(T, Nn)
+    ang = np.linspace(0, 2 * np.pi, seg, endpoint=False)
+    ring = P[:, :, None] + r * (np.cos(ang)[None, None, :, None] * Nn[:, :, None] + np.sin(ang)[None, None, :, None] * Z[:, :, None])
+    j = np.arange(seg); j2 = (j + 1) % seg
+    q = np.stack([j, j2, seg + j2, seg + j], -1)[None, None] + (np.arange(m - 1) * seg)[None, :, None, None] + (np.arange(n) * m * seg)[:, None, None, None]
+    return ring.reshape(-1, 3), [q]
+
+
+OCT = np.array([(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)], float)
+OCT_F = np.array([(0, 2, 4), (2, 1, 4), (1, 3, 4), (3, 0, 4), (2, 0, 5), (1, 2, 5), (3, 1, 5), (0, 3, 5)])
+BERRY = 48
+
+
+# leaf template: palmate 5-lobed outline, petiole at the origin, blade along +y
+_th = np.linspace(0, 2 * np.pi, 11)[:-1]
+_r = 0.5 * (0.72 + 0.28 * np.cos(5 * (_th - np.pi / 2)))
+_r[(np.degrees(_th) > 255) & (np.degrees(_th) < 285)] *= 0.55   # petiolar sinus
+LEAF = np.concatenate([[(0, 0.5)], np.stack([_r * np.cos(_th), 0.5 + _r * np.sin(_th)], 1)])   # centre + 10 outline pts
+LEAF_F = np.array([(0, 1 + i, 1 + (i + 1) % 10) for i in range(10)])
+
+
+def leaves(C, nrm, size, rng, col, cup=0.35):
+    """Leaf polygons at C (n, 3) facing nrm, random roll with a drooping bias. -> V, [faces], colour per vertex"""
+    n = len(C)
+    nrm = nrm / np.linalg.norm(nrm, axis=1, keepdims=True)
+    t = 0.7 * np.array([0, 0, -1.0]) + rng.standard_normal((n, 3))
+    t -= (t * nrm).sum(1, keepdims=True) * nrm
+    t /= np.linalg.norm(t, axis=1, keepdims=True)
+    s = np.cross(nrm, t)
+    x, y = LEAF[:, 0][None, :, None] * size[:, None, None], LEAF[:, 1][None, :, None] * size[:, None, None]
+    rad = np.hypot(LEAF[:, 0], LEAF[:, 1] - 0.5)[None, :, None] * 2
+    V = C[:, None] + x * s[:, None] + y * t[:, None] + cup * size[:, None, None] * rad ** 2 * nrm[:, None] * 0.5
+    nv = len(LEAF)
+    F = LEAF_F[None] + (np.arange(n) * nv)[:, None, None]
+    colr = np.stack([np.repeat(col[:, 0], nv), np.tile(LEAF[:, 0] + 0.5, n), np.tile(LEAF[:, 1], n)], 1)   # Shade attribute: R = brightness, G/B = leaf-space uv for the vein pattern
+    return V.reshape(-1, 3), [F], colr
+
+
+# ---------------------------------------------------------------------------------------------- materials
+def node_mat(name):
+    m = bpy.data.materials.new(name); m.use_nodes = True
+    return m, m.node_tree, m.node_tree.nodes["Principled BSDF"]
+
+
+def shade_attr(nt):
+    a = nt.nodes.new("ShaderNodeAttribute"); a.attribute_name = "Shade"
+    return a.outputs["Color"]
+
+
+def tint(nt, col, var, scale=6.0, shade=True):
+    """colour * (1 +- var noise) * Shade attribute"""
+    N_ = nt.nodes.new
+    tc = N_("ShaderNodeTexCoord")
+    nz = N_("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = scale; nz.inputs["Detail"].default_value = 5
+    nt.links.new(tc.outputs["Object"], nz.inputs["Vector"])
+    mr = N_("ShaderNodeMapRange"); mr.inputs["To Min"].default_value = 1 - var; mr.inputs["To Max"].default_value = 1 + var
+    mr.inputs["From Min"].default_value = 0.3; mr.inputs["From Max"].default_value = 0.7
+    nt.links.new(nz.outputs["Fac"], mr.inputs[0])
+    m1 = N_("ShaderNodeMix"); m1.data_type, m1.blend_type = "RGBA", "MULTIPLY"; m1.inputs[0].default_value = 1.0
+    m1.inputs[6].default_value = (*col, 1)
+    g = N_("ShaderNodeCombineColor")
+    for c in ("Red", "Green", "Blue"):
+        nt.links.new(mr.outputs[0], g.inputs[c])
+    nt.links.new(g.outputs[0], m1.inputs[7])
+    if not shade:
+        return m1.outputs[2]
+    m2 = N_("ShaderNodeMix"); m2.data_type, m2.blend_type = "RGBA", "MULTIPLY"; m2.inputs[0].default_value = 1.0
+    nt.links.new(m1.outputs[2], m2.inputs[6]); nt.links.new(shade_attr(nt), m2.inputs[7])
+    return m2.outputs[2]
+
+
+def bump(nt, b, scale, strength, dist_=0.05, voronoi=False):
+    N_ = nt.nodes.new
+    tc = N_("ShaderNodeTexCoord")
+    t = N_("ShaderNodeTexVoronoi" if voronoi else "ShaderNodeTexNoise"); t.inputs["Scale"].default_value = scale
+    nt.links.new(tc.outputs["Object"], t.inputs["Vector"])
+    bp = N_("ShaderNodeBump"); bp.inputs["Strength"].default_value = strength; bp.inputs["Distance"].default_value = dist_
+    nt.links.new(t.outputs["Distance" if voronoi else "Fac"], bp.inputs["Height"])
+    nt.links.new(bp.outputs["Normal"], b.inputs["Normal"])
+
+
+def leaf_mat(B, name, col, trans, rough=0.45, bump_scale=30.0, veins=False):
+    m, nt, b = node_mat(name)
+    b.inputs["Roughness"].default_value = max(rough, 0.7); b.inputs["Specular IOR Level"].default_value = 0.03   # grazing-angle specular turns distant foliage into cream sky mirrors
+    N_ = nt.nodes.new
+    vor = N_("ShaderNodeTexVoronoi"); vor.inputs["Scale"].default_value = bump_scale * 1.3
+    nt.links.new(N_("ShaderNodeTexCoord").outputs["Object"], vor.inputs["Vector"])
+    bw = N_("ShaderNodeRGBToBW"); nt.links.new(vor.outputs["Color"], bw.inputs[0])
+    mr = N_("ShaderNodeMapRange"); mr.inputs["To Min"].default_value = 0.55; mr.inputs["To Max"].default_value = 1.3
+    nt.links.new(bw.outputs[0], mr.inputs[0])
+    cc = N_("ShaderNodeCombineColor")
+    for c_ in ("Red", "Green", "Blue"):
+        nt.links.new(mr.outputs[0], cc.inputs[c_])
+    cm = N_("ShaderNodeMix"); cm.data_type, cm.blend_type = "RGBA", "MULTIPLY"; cm.inputs[0].default_value = 1.0
+    nt.links.new(tint(nt, col, 0.25, 4.0, shade=not veins), cm.inputs[6]); nt.links.new(cc.outputs[0], cm.inputs[7])
+    base_out = cm.outputs[2]
+    if veins:
+        def mth(op, a=None, c=None, clamp=False):
+            n_ = N_("ShaderNodeMath"); n_.operation = op; n_.use_clamp = clamp
+            for i, v in enumerate((a, c)):
+                if isinstance(v, (int, float)):
+                    n_.inputs[i].default_value = v
+                elif v is not None:
+                    nt.links.new(v, n_.inputs[i])
+            return n_.outputs[0]
+        sp = N_("ShaderNodeSeparateColor"); nt.links.new(shade_attr(nt), sp.inputs[0])
+        x = mth("SUBTRACT", sp.outputs["Green"], 0.5); y = sp.outputs["Blue"]
+        ang = mth("ARCTAN2", x, y); rr = mth("SQRT", mth("ADD", mth("MULTIPLY", x, x), mth("MULTIPLY", y, y)))
+        cs = mth("COSINE", mth("MULTIPLY", ang, 2 * math.pi / 0.611))
+        vein = mth("MULTIPLY", mth("DIVIDE", mth("SUBTRACT", cs, 0.78), 0.2, clamp=True), mth("SUBTRACT", 1.0, mth("DIVIDE", mth("SUBTRACT", rr, 0.55), 0.4, clamp=True)))
+        gain = N_("ShaderNodeCombineColor")
+        for c_ in ("Red", "Green", "Blue"):
+            nt.links.new(mth("MULTIPLY", sp.outputs["Red"], mth("ADD", 1.0, mth("MULTIPLY", vein, 0.9))), gain.inputs[c_])
+        vm = N_("ShaderNodeMix"); vm.data_type, vm.blend_type = "RGBA", "MULTIPLY"; vm.inputs[0].default_value = 1.0
+        nt.links.new(base_out, vm.inputs[6]); nt.links.new(gain.outputs[0], vm.inputs[7]); base_out = vm.outputs[2]
+        bp = N_("ShaderNodeBump"); bp.inputs["Strength"].default_value = 0.6; bp.inputs["Distance"].default_value = 0.004
+        nt.links.new(vein, bp.inputs["Height"]); nt.links.new(bp.outputs["Normal"], b.inputs["Normal"])
+    nt.links.new(base_out, b.inputs["Base Color"])
+    if not veins:
+        bump(nt, b, bump_scale, 0.2, voronoi=True)
+    tr = nt.nodes.new("ShaderNodeBsdfTranslucent")
+    nt.links.new(tint(nt, trans, 0.2, 4.0), tr.inputs["Color"])
+    mx = nt.nodes.new("ShaderNodeMixShader"); mx.inputs[0].default_value = 0.55   # translucency: low sun glows through the canopy
+    nt.links.new(b.outputs[0], mx.inputs[1]); nt.links.new(tr.outputs[0], mx.inputs[2])
+    nt.links.new(mx.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
+    B.hazify(m, HAZE_L)
+    return m
+
+
+def simple_mat(B, name, col, rough, var=0.25, scale=6.0, metal=0.0, shade=True, bump_s=None, spec=0.3):
+    m, nt, b = node_mat(name)
+    b.inputs["Roughness"].default_value = rough; b.inputs["Metallic"].default_value = metal
+    b.inputs["Specular IOR Level"].default_value = spec
+    nt.links.new(tint(nt, col, var, scale, shade), b.inputs["Base Color"])
+    if bump_s:
+        bump(nt, b, *bump_s)
+    B.hazify(m, HAZE_L)
+    return m
+
+
+def wood_mat(B):
+    m, nt, b = node_mat("VineWood")
+    b.inputs["Roughness"].default_value = 0.8; b.inputs["Specular IOR Level"].default_value = 0.2
+    N_ = nt.nodes.new
+    tc = N_("ShaderNodeTexCoord"); mp = N_("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (40, 40, 3)   # grain along Z
+    nt.links.new(tc.outputs["Object"], mp.inputs[0])
+    nz = N_("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 1.0; nz.inputs["Detail"].default_value = 6
+    nt.links.new(mp.outputs[0], nz.inputs["Vector"])
+    cr = N_("ShaderNodeValToRGB")
+    cr.color_ramp.elements[0].color = (0.06, 0.038, 0.022, 1); cr.color_ramp.elements[1].color = (0.20, 0.14, 0.09, 1)   # chestnut, weathered grey-brown
+    nt.links.new(nz.outputs["Fac"], cr.inputs[0]); nt.links.new(cr.outputs[0], b.inputs["Base Color"])
+    bp = N_("ShaderNodeBump"); bp.inputs["Strength"].default_value = 0.6; bp.inputs["Distance"].default_value = 0.01
+    nt.links.new(nz.outputs["Fac"], bp.inputs["Height"]); nt.links.new(bp.outputs["Normal"], b.inputs["Normal"])
+    B.hazify(m, HAZE_L)
+    return m
+
+
+def ground_mat(B):
+    """Row-aware ground. Vertex attribute 'VG': R = metres across the alley from the row on its left, G = metres along, B = far-LOD ramp,
+    A = row pitch."""
+    m, nt, b = node_mat("VineGround")
+    b.inputs["Roughness"].default_value = 1.0; b.inputs["Specular IOR Level"].default_value = 0.0   # any specular mirrors the sky at grazing angles
+    N_ = nt.nodes.new
+    def math_(op, a=None, c=None, d=None, clamp=False):
+        n_ = N_("ShaderNodeMath"); n_.operation = op; n_.use_clamp = clamp
+        for i, v in enumerate((a, c, d)):
+            if isinstance(v, (int, float)):
+                n_.inputs[i].default_value = v
+            elif v is not None:
+                nt.links.new(v, n_.inputs[i])
+        return n_.outputs[0]
+    def sstep(x, lo, hi):
+        t = math_("DIVIDE", math_("SUBTRACT", x, lo), hi - lo, clamp=True)
+        return math_("MULTIPLY", math_("MULTIPLY", t, t), math_("SUBTRACT", 3.0, math_("MULTIPLY", t, 2.0)))
+    at = N_("ShaderNodeAttribute"); at.attribute_name = "VG"
+    sp = N_("ShaderNodeSeparateColor"); nt.links.new(at.outputs["Color"], sp.inputs[0])
+    R, G, Bf, pitch = sp.outputs["Red"], sp.outputs["Green"], sp.outputs["Blue"], at.outputs["Alpha"]
+    d = math_("MINIMUM", R, math_("SUBTRACT", pitch, R))                       # distance to the nearest row line
+    c = math_("ABSOLUTE", math_("SUBTRACT", R, math_("MULTIPLY", pitch, 0.5)))  # distance from the alley centre
+    under = math_("SUBTRACT", 1.0, sstep(d, 0.28, 0.45))                       # bare strip under the vines
+    track = math_("MULTIPLY", math_("SUBTRACT", 1.0, sstep(math_("ABSOLUTE", math_("SUBTRACT", c, 0.72)), 0.06, 0.20)), 0.8)   # wheel tracks 1.44 m apart
+    tc = N_("ShaderNodeTexCoord")
+    def noise(scale, detail=4):
+        n_ = N_("ShaderNodeTexNoise"); n_.inputs["Scale"].default_value = scale; n_.inputs["Detail"].default_value = detail
+        nt.links.new(tc.outputs["Object"], n_.inputs["Vector"])
+        return n_.outputs["Fac"]
+    patch, fine = noise(0.12), noise(14.0, 3)
+    def mix(a, c_, f):
+        n_ = N_("ShaderNodeMix"); n_.data_type = "RGBA"
+        n_.inputs[6].default_value, n_.inputs[7].default_value = (*a, 1), (*c_, 1)
+        nt.links.new(f, n_.inputs[0]); return n_
+    grass = mix((0.075, 0.105, 0.016), (0.25, 0.18, 0.045), math_("MULTIPLY", math_("SUBTRACT", patch, 0.25), 2.0, clamp=True))   # green with dry-straw patches
+    fv = math_("ADD", 0.7, math_("MULTIPLY", fine, 0.6))
+    gv = N_("ShaderNodeMix"); gv.data_type, gv.blend_type = "RGBA", "MULTIPLY"; gv.inputs[0].default_value = 1.0
+    nt.links.new(grass.outputs[2], gv.inputs[6])
+    gc = N_("ShaderNodeCombineColor")
+    for ch in ("Red", "Green", "Blue"):
+        nt.links.new(fv, gc.inputs[ch])
+    nt.links.new(gc.outputs[0], gv.inputs[7])
+    soil = mix((0.17, 0.105, 0.05), (0.26, 0.17, 0.08), fine)
+    c_tr = N_("ShaderNodeMix"); c_tr.data_type = "RGBA"
+    nt.links.new(track, c_tr.inputs[0]); nt.links.new(gv.outputs[2], c_tr.inputs[6]); nt.links.new(soil.outputs[2], c_tr.inputs[7])
+    c_un = N_("ShaderNodeMix"); c_un.data_type = "RGBA"
+    nt.links.new(under, c_un.inputs[0]); nt.links.new(c_tr.outputs[2], c_un.inputs[6]); nt.links.new(soil.outputs[2], c_un.inputs[7])
+    # far LOD: canopy stripe painted on the ground, then fade to the mean colour
+    band = math_("MULTIPLY", Bf, math_("SUBTRACT", 1.0, sstep(d, 0.20, 0.34)))
+    c_bd = mix((0, 0, 0), (0.028, 0.06, 0.011), band); nt.links.new(c_un.outputs[2], c_bd.inputs[6])
+    cam = N_("ShaderNodeCameraData")
+    fade = math_("MULTIPLY", Bf, math_("DIVIDE", math_("SUBTRACT", cam.outputs["View Distance"], 800.0), 1200.0, clamp=True))
+    c_fd = mix((0, 0, 0), (0.075, 0.095, 0.022), fade); nt.links.new(c_bd.outputs[2], c_fd.inputs[6])
+    ve = N_("ShaderNodeAttribute"); ve.attribute_name = "VE"
+    c_ed = mix((0, 0, 0), (0.27, 0.20, 0.065), ve.outputs["Fac"]); nt.links.new(c_fd.outputs[2], c_ed.inputs[6])   # blend into the Terrain meadow at the row ends
+    nt.links.new(c_ed.outputs[2], b.inputs["Base Color"])
+    tp = N_("ShaderNodeBsdfTransparent"); mxa = N_("ShaderNodeMixShader")   # sheet dissolves into the Terrain at the row ends
+    nt.links.new(ve.outputs["Fac"], mxa.inputs[0]); nt.links.new(b.outputs[0], mxa.inputs[1]); nt.links.new(tp.outputs[0], mxa.inputs[2])
+    nt.links.new(mxa.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
+    bp = N_("ShaderNodeBump"); bp.inputs["Strength"].default_value = 0.4; bp.inputs["Distance"].default_value = 0.04
+    nt.links.new(fine, bp.inputs["Height"]); nt.links.new(bp.outputs["Normal"], b.inputs["Normal"])
+    B.hazify(m, HAZE_L)
+    return m
+
+
+# ---------------------------------------------------------------------------------------------- build
+def apply(B, room, el, az):
+    rng = np.random.default_rng(15)
+    old = bpy.data.objects["VineRows"]
+    bpy.data.objects.remove(old, do_unlink=True)
+    bpy.data.materials.remove(bpy.data.materials["Vine"])
+    ter = bpy.data.objects["Terrain"]
+    col = ter.data.color_attributes["Col"]
+    arr = np.zeros(len(col.data) * 4); col.data.foreach_set("color", arr)   # alpha 0: Terrain's own stripes off
+
+    parcels = layout(B, rng)
+    for p in parcels:   # polylines with z
+        PP = p["PP"]; p["Z"] = B.terrain_h(PP[..., 0], PP[..., 1])
+        p["R"] = dist(PP)
+    mats = dict(
+        leaf=leaf_mat(B, "VineLeaf", (0.04, 0.095, 0.012), (0.08, 0.18, 0.015), veins=True),
+        hedge=leaf_mat(B, "VineHedge", (0.022, 0.055, 0.007), (0.04, 0.09, 0.01), rough=0.55, bump_scale=50.0),
+        grape=simple_mat(B, "VineGrape", (1, 1, 1), 0.4, 0.08, 8.0, spec=0.05),
+        wood=wood_mat(B),
+        wire=simple_mat(B, "VineWire", (0.22, 0.23, 0.24), 0.5, 0.1, 3.0, metal=1.0, shade=False),
+        trunk=simple_mat(B, "VineTrunk", (0.10, 0.075, 0.055), 0.85, 0.3, 30.0, shade=False),
+        rose=leaf_mat(B, "VineRoseLeaf", (0.025, 0.07, 0.012), (0.05, 0.12, 0.01), veins=True),
+        flower=simple_mat(B, "VineRoseFlower", (1, 1, 1), 0.5, 0.05, 5.0, spec=0.4),
+        ground=ground_mat(B),
+    )
+    G, H, Lf, Gr, Tr, Po, Wi, Ro, Fl = (Acc() for _ in range(9))
+
+    # ---- ground strips (one quad per alley and sample, vertices duplicated for the across coordinate)
+    gv, gc, gf, ge = [], [], [], []
+    ng = 0
+    for p in parcels:
+        PP, Z, view, R = p["PP"], p["Z"], p["view"], p["R"]
+        nk, ni = view.shape
+        ref_r = R[nk // 2]
+        I = stride_idx(0, ni - 1, ref_r, [(60, 2), (250, 4), (1e9, 10)])
+        ok = view[:, I]
+        valid = ok[:-1, :-1] & ok[:-1, 1:] & ok[1:, :-1] & ok[1:, 1:]
+        valid = valid[:, :]  # (nk-1, len(I)-1)
+        # vertices: (nk-1, len(I), 2) -> left row k (across 0) and right row k+1 (across pitch)
+        L, Rr = PP[:-1][:, I], PP[1:][:, I]
+        lift = lambda r: 0.03 + 0.0003 * r
+        zl = Z[:-1][:, I] + lift(R[:-1][:, I]); zr = Z[1:][:, I] + lift(R[1:][:, I])
+        V = np.stack([to_room(B, L[..., 0], L[..., 1], zl), to_room(B, Rr[..., 0], Rr[..., 1], zr)], 2)   # (nk-1, ni', 2, 3)
+        far = np.clip((R[:-1][:, I] - FAR_R) / 100.0, 0, 1)
+        along = np.broadcast_to(p["s"][I][None], far.shape)
+        rl = (p["real"][:-1][:, I] & p["real"][1:][:, I])
+        ef = np.zeros(far.shape)
+        sI = p["s"][I]
+        for kk in range(far.shape[0]):
+            for (a0, a1) in runs(rl[kk]):
+                ef[kk, a0:a1 + 1] = 1 - np.clip(np.minimum(sI[a0:a1 + 1] - sI[a0], sI[a1] - sI[a0:a1 + 1]) / 7.0, 0, 1)
+        ge.append(np.repeat(ef[:, :, None], 2, 2).reshape(-1))
+        C = np.zeros(V.shape[:3] + (4,))
+        C[:, :, 1, 0] = p["pitch"]; C[..., 1] = along[..., None]; C[..., 2] = far[..., None]; C[..., 3] = p["pitch"]
+        idx = np.arange(V.shape[0] * V.shape[1] * 2).reshape(V.shape[:3])
+        q = np.stack([idx[:, :-1, 0], idx[:, 1:, 0], idx[:, 1:, 1], idx[:, :-1, 1]], -1)[valid]
+        gv.append(V.reshape(-1, 3)); gc.append(C.reshape(-1, 4)); gf.append(q + ng); ng += V.size // 3
+    GV = np.concatenate(gv); GF = np.concatenate(gf)
+    assert len(GF) > 0
+    me = B.mesh_from("VineRows_Ground", GV.tolist(), GF.tolist(), smooth=True)
+    at = me.color_attributes.new("VG", "FLOAT_COLOR", "POINT"); at.data.foreach_set("color", np.concatenate(gc).ravel())
+    at2 = me.color_attributes.new("VE", "FLOAT_COLOR", "POINT"); ev = np.concatenate(ge)
+    at2.data.foreach_set("color", np.stack([ev, ev, ev, np.ones_like(ev)], 1).ravel())
+    go = B.new_obj("VineRows_Ground", me, room); go.data.materials.append(mats["ground"])
+    print(f"  ground: {len(GV)} verts {len(GF)} quads", flush=True)
+
+    # ---- per-row geometry
+    nrow = nplant = nend = 0
+    for p in parcels:
+        PP, Z, view, real, R = p["PP"], p["Z"], p["view"], p["real"], p["R"]
+        nk, ni = view.shape
+        for k in range(nk):
+            for (r0, r1) in runs(real[k]):
+                sub = view[k, r0:r1 + 1]
+                for (s0, s1) in runs(sub):
+                    i0, i1 = r0 + s0, r0 + s1
+                    if i1 - i0 < 8:
+                        continue
+                    nrow += 1
+                    start_real, end_real = i0 == r0, i1 == r1
+                    rr = R[k, i0:i1 + 1]
+                    xyz = lambda idx, h=0.0: to_room(B, PP[k, idx, 0], PP[k, idx, 1], Z[k, idx] + h)
+                    # hedge ribbon
+                    ih = stride_idx(i0, i1, rr, [(300, 1), (500, 2), (1e9, 4)] if FINAL else [(100, 1), (300, 3), (1e9, 6)])
+                    P3 = np.stack([PP[k, ih, 0], PP[k, ih, 1], Z[k, ih]], 1)
+                    Tg = np.gradient(P3[:, :2], axis=0); Tg /= np.linalg.norm(Tg, axis=1, keepdims=True)
+                    Nn = np.stack([-Tg[:, 1], Tg[:, 0]], 1)
+                    m = len(ih)
+                    sm = lambda w: np.convolve(rng.standard_normal(m + 8), np.ones(5) / 5, "same")[4:-4] * w
+                    wj = np.clip(1 + sm(0.5), 0.75, 1.25)
+                    hj = 1.9 + np.clip(sm(0.12), -0.08, 0.1)
+                    dead = rng.random(m) < 0.02; hj[dead] = 1.3
+                    lat = PROF[:, 0][None] * wj[:, None]
+                    hh = np.where(PROF[:, 1][None] > 1.85, hj[:, None], PROF[:, 1][None])
+                    u_ = P3[:, 0, None] + lat * Nn[:, 0, None]; v_ = P3[:, 1, None] + lat * Nn[:, 1, None]
+                    Vh = to_room(B, u_, v_, P3[:, 2, None] + hh).reshape(-1, 3)
+                    NP_ = len(PROF)
+                    j = np.arange(NP_); j2 = (j + 1) % NP_
+                    q = np.stack([j, j2, NP_ + j2, NP_ + j], -1)[None] + (np.arange(m - 1) * NP_)[:, None, None]
+                    shade = np.tile(0.75 + 0.5 * (PROF[:, 1] - 0.6) / 1.3, m)[:, None] * (0.85 + 0.3 * rng.random((m * NP_, 1)))
+                    caps = np.stack([np.arange(NP_), (m - 1) * NP_ + np.arange(NP_)])
+                    H.add(Vh, [q, caps], np.repeat(shade, 3, 1))
+                    # plants along the row at ~0.9 m (arclength resample)
+                    pts = np.stack([PP[k, i0:i1 + 1, 0], PP[k, i0:i1 + 1, 1]], 1)
+                    cl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+                    tl = np.gradient(pts, axis=0); tl /= np.linalg.norm(tl, axis=1, keepdims=True)
+                    near = rr.min() < NEAR_R + 30
+                    if rr.min() < POST_R:
+                        sp = np.arange(0, cl[-1], 5.5) + 0.0
+                        sp = np.unique(np.concatenate([sp, [cl[-1]]]))
+                        pu = np.interp(sp, cl, pts[:, 0]); pv = np.interp(sp, cl, pts[:, 1])
+                        pz = B.terrain_h(pu, pv)
+                        keep = dist(np.stack([pu, pv], 1)) < POST_R
+                        mid = np.ones(len(sp), bool); mid[0] = not start_real; mid[-1] = not end_real   # real ends get end posts below
+                        sel = keep & mid
+                        base = to_room(B, pu[sel], pv[sel], pz[sel] - 0.15)
+                        V, F = prisms(base, np.array([0, 0, 1.0]) + rng.normal(0, 0.035, (len(base), 3)), rng.uniform(0.04, 0.05, len(base)), rng.uniform(2.05, 2.2, len(base)), seg=PSEG)   # leaning, uneven posts
+                        Po.add(V, F, 1.0)
+                        for flag, ie, sgn in ((start_real, 0, -1), (end_real, len(sp) - 1, 1)):
+                            if not flag or dist(np.array([[pu[ie], pv[ie]]]))[0] > POST_R:
+                                continue
+                            nend += 1
+                            tdir = np.array([np.interp(sp[ie], cl, tl[:, 0]), np.interp(sp[ie], cl, tl[:, 1])]) * sgn   # outward
+                            top = np.array([pu[ie], pv[ie], pz[ie]])
+                            out3 = np.array([tdir[0], tdir[1], 0.0])
+                            b0 = to_room(B, top[0], top[1], top[2] - 0.2)
+                            ax = np.array([-out3[0], out3[1], 0.0])   # room x = -u
+                            ax = ax * math.sin(math.radians(12)) + np.array([0, 0, math.cos(math.radians(12))])
+                            V, F = prisms(b0, ax, 0.065, 2.35, seg=7)
+                            Po.add(V, F, 1.0)
+                            gnd = to_room(B, top[0] + tdir[0] * 2.6, top[1] + tdir[1] * 2.6, B.terrain_h(top[0] + tdir[0] * 2.6, top[1] + tdir[1] * 2.6))
+                            stm = to_room(B, top[0] + tdir[0] * 1.7, top[1] + tdir[1] * 1.7, B.terrain_h(top[0] + tdir[0] * 1.7, top[1] + tdir[1] * 1.7))
+                            hi = b0 + ax * 1.75                              # strut meets the post
+                            V, F = prisms(stm - np.array([0, 0, 0.05]), hi - stm, 0.04, np.linalg.norm(hi - stm), seg=5)
+                            Po.add(V, F, 1.0)
+                            wtop = b0 + ax * 2.2                            # anchor wire: post head -> ground anchor
+                            Vw, Fw = tube(np.linspace(wtop, gnd, 8), 0.004)
+                            Wi.add(Vw, Fw, 1.0)
+                            dw = (wtop - gnd) / np.linalg.norm(wtop - gnd)   # ground anchor stake in line with the wire
+                            Po.add(*prisms(gnd - dw * 0.25, dw, 0.03, 0.55, seg=5), 1.0)
+                            # rose bush beside the end post
+                            c = np.array([top[0] + tdir[0] * 0.6, top[1] + tdir[1] * 0.6, 0.0]) + np.array([-tdir[1], tdir[0], 0.0]) * 0.45
+                            c[2] = B.terrain_h(c[0], c[1])
+                            if dist(c[None, :2])[0] < 350:
+                                nl = 170
+                                d_ = rng.standard_normal((nl, 3)); d_ /= np.linalg.norm(d_, axis=1, keepdims=True)
+                                cen = to_room(B, c[0], c[1], c[2] + 0.4) + d_ * np.array([0.3, 0.3, 0.35]) * rng.uniform(0.2, 1.0, (nl, 1))
+                                Vl, Flf, cl_ = leaves(cen, d_, rng.uniform(0.06, 0.10, nl), rng, 0.7 + 0.5 * rng.random((nl, 1)).repeat(3, 1) / 1.0)
+                                Ro.add(Vl, Flf, cl_)
+                                nf = 9
+                                d2 = d_[:nf]
+                                fc = to_room(B, c[0], c[1], c[2] + 0.45) + d2 * np.array([0.34, 0.34, 0.38])
+                                cols = np.array([(0.45, 0.01, 0.03), (0.6, 0.06, 0.12), (0.7, 0.35, 0.4)])[rng.integers(0, 3, nf)]
+                                Vf, Ff = prisms(fc, d2, 0.04, 0.025, seg=6, taper=0.5)
+                                Fl.add(Vf, Ff, np.repeat(cols, 12, 0))
+                    # wires
+                    if rr.min() < WIRE_R:
+                        iw = ih[dist(PP[k, ih]) < WIRE_R]
+                        if len(iw) > 3:
+                            for hw in WIRES:
+                                W3 = xyz(iw, hw)
+                                cw = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(W3, axis=0), axis=1))])
+                                x_ = (cw % 5.5) / 5.5
+                                W3[:, 2] -= 0.025 * 4 * x_ * (1 - x_)        # catenary-like sag between posts
+                                Vw, Fw = tube(W3, 0.003, seg=WSEG)
+                                Wi.add(Vw, Fw, 1.0)
+                    if rr.min() < 200:   # trunks, one per vine
+                        sp = np.arange(0.3, cl[-1], 1.0)
+                        tu = np.interp(sp, cl, pts[:, 0]); tv = np.interp(sp, cl, pts[:, 1])
+                        kp = dist(np.stack([tu, tv], 1)) < 200
+                        V, F = prisms(to_room(B, tu[kp], tv[kp], B.terrain_h(tu[kp], tv[kp]) - 0.05), np.array([0, 0, 1.0]), 0.03, 0.8, seg=5, taper=0.8)
+                        Tr.add(V, F, 1.0)
+                    # near LOD: leaves, bunches
+                    if near:
+                        sp = np.arange(0.3, cl[-1], 0.9)
+                        sp = sp + rng.uniform(-0.08, 0.08, len(sp))
+                        sp = sp[(sp > 0) & (sp < cl[-1])]
+                        pu = np.interp(sp, cl, pts[:, 0]); pv = np.interp(sp, cl, pts[:, 1])
+                        keep = dist(np.stack([pu, pv], 1)) < NEAR_R
+                        sp, pu, pv = sp[keep], pu[keep], pv[keep]
+                        if len(sp) == 0:
+                            continue
+                        tx = np.interp(sp, cl, tl[:, 0]); ty = np.interp(sp, cl, tl[:, 1])
+                        pz = B.terrain_h(pu, pv)
+                        nplant += len(sp)
+                        n_ = len(sp)
+                        rp = dist(np.stack([pu, pv], 1))
+                        NLp = (np.where(rp < 28, 420, 230) * (2.4 if FINAL else 1.0)).astype(int)
+                        pi_ = np.repeat(np.arange(n_), NLp); NLt = len(pi_)
+                        side = rng.choice([-1.0, 1.0, 0.0], size=NLt, p=[0.4, 0.4, 0.2])    # 0 = top
+                        lat_ = np.where(side == 0, rng.uniform(-0.22, 0.22, NLt), side * rng.uniform(0.17, 0.30, NLt))
+                        hgt = np.where(side == 0, 1.93, rng.uniform(0.62, 1.92, NLt))
+                        gap = (side != 0) & (hgt > 0.65) & (hgt < 1.2) & (rng.random(NLt) < 0.6)   # leaf-stripped fruit zone
+                        al = rng.uniform(-0.5, 0.5, NLt)
+                        Nx, Ny = -ty[pi_], tx[pi_]
+                        u_ = pu[pi_] + tx[pi_] * al + Nx * lat_; v_ = pv[pi_] + ty[pi_] * al + Ny * lat_
+                        C = to_room(B, u_, v_, pz[pi_] + hgt)
+                        outp = np.stack([-(Nx * side), Ny * side, np.where(side == 0, 1.0, 0.25)], 1) + 0.35 * rng.standard_normal((NLt, 3))
+                        C, outp, side, hgt = C[~gap], outp[~gap], side[~gap], hgt[~gap]
+                        sh = (0.65 + 0.6 * rng.random(len(C)))[:, None].repeat(3, 1) * (0.8 + 0.3 * (hgt[:, None] / 1.9))
+                        Vl, Flf, cl_ = leaves(C, outp, rng.uniform(0.10, 0.16, len(C)), rng, sh)
+                        Lf.add(Vl, Flf, cl_)
+                        # bunches hang below the leaf wall, 8-10 per vine; green with the first purple blush; berries when close
+                        nb = n_ * 9
+                        bi = rng.integers(0, n_, nb)
+                        bl = rng.choice([-1.0, 1.0], nb) * rng.uniform(0.2, 0.3, nb)
+                        bu = pu[bi] - ty[bi] * bl + tx[bi] * rng.uniform(-0.4, 0.4, nb)
+                        bv = pv[bi] + tx[bi] * bl + ty[bi] * rng.uniform(-0.4, 0.4, nb)
+                        top = to_room(B, bu, bv, pz[bi] + rng.uniform(0.78, 0.95, nb))
+                        BL = rng.uniform(0.12, 0.2, nb)
+                        purple = rng.random(nb) < 0.3
+                        bc = np.where(purple[:, None], np.array([0.07, 0.035, 0.06]), np.array([0.04, 0.08, 0.015])) * rng.uniform(0.8, 1.2, (nb, 1))
+                        V, F = prisms(top - np.array([0, 0, 1.0]) * BL[:, None], np.array([0, 0, 1.0]) + rng.standard_normal((nb, 3)) * 0.1, 0.006, BL, seg=6, taper=4.0)
+                        Gr.add(V, F, bc.repeat(12, 0))
+                        nr_ = np.where(dist(np.stack([bu, bv], 1)) < (60 if FINAL else 30))[0]
+                        if len(nr_):
+                            t_ = rng.random((len(nr_), BERRY)); an = rng.uniform(0, 2 * np.pi, t_.shape)
+                            rc = (0.03 * (1 - t_) + 0.007)
+                            cen = top[nr_, None] - np.array([0, 0, 1.0]) * (BL[nr_, None, None] * t_[..., None]) + rc[..., None] * np.stack([np.cos(an), np.sin(an), 0 * an], -1)
+                            Vb = (cen[:, :, None] + OCT[None, None] * rng.uniform(0.007, 0.0095, t_.shape)[..., None, None]).reshape(-1, 3)
+                            Fb = OCT_F[None] + (np.arange(len(nr_) * BERRY) * 6)[:, None, None]
+                            Gr.add(Vb, [Fb], (bc[nr_, None] * rng.uniform(0.85, 1.15, t_.shape + (1,))).reshape(-1, 3).repeat(6, 0))
+                        # shoots arching over the top wire and drooping, with leaves along them
+                        ns = n_ * 6
+                        si = rng.integers(0, n_, ns)
+                        sd = rng.choice([-1.0, 1.0], ns)
+                        Nr = np.stack([ty[si], tx[si], 0 * tx[si]], 1)          # lateral, room coords
+                        Tr_ = np.stack([-tx[si], ty[si], 0 * tx[si]], 1)        # along, room coords
+                        dirh = sd[:, None] * Nr + 0.5 * rng.standard_normal((ns, 1)) * Tr_
+                        dirh /= np.linalg.norm(dirh, axis=1, keepdims=True)
+                        st = to_room(B, pu[si], pv[si], pz[si] + rng.uniform(1.6, 1.9, ns)) + Nr * (sd * rng.uniform(0.0, 0.2, ns))[:, None]
+                        tt = np.linspace(0, 1, 6)[None, :, None]
+                        Ls = rng.uniform(0.4, 0.9, ns)[:, None, None]
+                        P6 = st[:, None] + dirh[:, None] * (Ls * tt) + np.array([0, 0, 1.0]) * (0.25 * np.sin(np.pi * 0.9 * tt) - 0.5 * Ls * tt ** 2)
+                        Vs, Fs = tubes(P6, 0.004)
+                        Tr.add(Vs, Fs, 1.0)
+                        lp = P6[:, 2:].reshape(-1, 3)
+                        ln = np.repeat(np.array([0, 0, 0.6])[None], len(lp), 0) + 0.5 * np.repeat(dirh, 4, 0) + 0.5 * rng.standard_normal((len(lp), 3))
+                        Vl, Flf, cl_ = leaves(lp, ln, rng.uniform(0.11, 0.16, len(lp)), rng, (0.7 + 0.6 * rng.random((len(lp), 1))).repeat(3, 1))
+                        Lf.add(Vl, Flf, cl_)
+                        # cordon along the fruiting wire
+                        icd = ih[dist(PP[k, ih]) < NEAR_R + 30]
+                        if len(icd) > 3:
+                            Vc, Fc = tube(xyz(icd, 0.8), 0.02, seg=5)
+                            Tr.add(Vc, Fc, 1.0)
+    print(f"vineyard: {nrow} row pieces, {nplant} near vines, {nend} row ends", flush=True)
+    assert nrow > 20 and nplant > 100 and nend > 4
+    H.build(B, "VineRows_Hedge", room, mats["hedge"], smooth=False)
+    Lf.build(B, "VineRows_Leaves", room, mats["leaf"], smooth=False)
+    Gr.build(B, "VineRows_Grapes", room, mats["grape"])
+    Tr.build(B, "VineRows_Trunks", room, mats["trunk"])
+    Po.build(B, "VineRows_Posts", room, mats["wood"], smooth=False)
+    Wi.build(B, "VineRows_Wire", room, mats["wire"])
+    Ro.build(B, "VineRows_Roses", room, mats["rose"], smooth=False)
+    Fl.build(B, "VineRows_RoseFlowers", room, mats["flower"], smooth=False)
