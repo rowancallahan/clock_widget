@@ -33,7 +33,7 @@ Each event is a pie sector between 0.045 m and 0.125 m from the centre (dial pla
 ## Two ways to use it
 
 1. **Python, full quality**: `python scene/relight/relight.py key.exr geo.json today.json out.png --blend scene.blend --hour 15`. Reads the multilayer EXR of one key time and writes the PNG.
-2. **Browser, no Python**: `scene/live/player.html` fetches `today.json` (same folder as `index.html`) and recolours small crops (see `scene/relight/crops.py`). Only active when the sprite set was packed with `relight/` crops. Anything wrong (404, bad key, stale date, text too long) throws and shows a red banner.
+2. **Browser, no Python**: `scene/live/player.html` keeps to-dos and the calendar in `localStorage` (edit panel: the faint pencil button, bottom right; 3 to-dos per sheet, 6 in all) and recolours small crops (see `scene/relight/crops.py`). `Export`/`Import` in the panel read and write this `today.json` format (import needs today's date, or `?anyday`). Calendar: a local `.ics` file or a URL typed into the panel (timed VEVENTs of today; DAILY/WEEKLY recurrence; floating and TZID times are taken as local). Only active when the sprite set was packed with `relight/` crops. Anything wrong throws and shows a red banner. URL params: `mode=desk|basic`, `fps=30|60|120`. Test: `sh scene/live/test_app.sh`.
 
 ## Notes and caveats
 
