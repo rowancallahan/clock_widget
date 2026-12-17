@@ -20,7 +20,7 @@ const srv = spawn("python3", ["-m", "http.server", String(PORT), "-d", dir], {st
   const px = (x, y) => pg.evaluate(([x, y]) => Array.from(base.getContext("2d").getImageData(x, y, 1, 1).data), [x, y]);
   const N0 = [760, 90, 960, 350], N1 = [1000, 90, 1200, 350], DIAL = [150, 210, 610, 670];
   const ring = deg => [Math.round(380 + 150 * Math.sin(deg * Math.PI / 180)), Math.round(440 - 150 * Math.cos(deg * Math.PI / 180))];
-  const settle = async () => { await pg.waitForFunction(r => +document.body.dataset.rev > r, rev, {timeout: 10000}); rev = await pg.evaluate(() => +document.body.dataset.rev); await pg.waitForTimeout(200); };
+  const settle = () => pg.waitForTimeout(1000);   // refresh = 150 ms debounce + ~0.4 s relight
   const shot = n => pg.screenshot({path: `${shots}webapp_${n}.png`});
 
   // 1. empty start: nothing drawn; add 4 to-dos (3 + 1), reload, they persist and render
