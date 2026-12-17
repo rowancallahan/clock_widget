@@ -244,18 +244,19 @@ def brass_aged():
 
 
 def shade_mats(lit):
-    """Cased glass: outer layer clear green glass, inner layer white opal (diffuse + translucent, faint warm glow when lit)."""
+    """Cased glass: deep bottle-green outer layer (glossy, little transmission) over a thin white opal layer that leaks ~3 % of the
+    bulb light: lit, the outside stays dark green; the glow shows at the opal rim and the bottom opening."""
     gm = bpy.data.materials.new("ShadeGreenGlass"); gm.use_nodes = True
     b = gm.node_tree.nodes["Principled BSDF"]
-    b.inputs["Base Color"].default_value = (0.003, 0.065, 0.014, 1); b.inputs["Transmission Weight"].default_value = 1.0
+    b.inputs["Base Color"].default_value = (0.003, 0.028, 0.008, 1); b.inputs["Transmission Weight"].default_value = 0.45
     b.inputs["Roughness"].default_value = 0.03; b.inputs["IOR"].default_value = 1.52
-    gm.diffuse_color = (0.05, 0.3, 0.1, 1)
+    gm.diffuse_color = (0.01, 0.12, 0.03, 1)
     om = bpy.data.materials.new("ShadeOpal"); om.use_nodes = True
     nt = om.node_tree; nt.nodes.clear(); g = wood.G(nt)
     df = g.n("ShaderNodeBsdfDiffuse", {"Color": (0.86, 0.85, 0.80, 1)}).outputs[0]
-    tl = g.n("ShaderNodeBsdfTranslucent", {"Color": (0.30, 0.28, 0.24, 1)}).outputs[0]
+    tl = g.n("ShaderNodeBsdfTranslucent", {"Color": (0.03, 0.028, 0.022, 1)}).outputs[0]
     gl = g.n("ShaderNodeBsdfGlossy", {"Roughness": 0.08}).outputs[0]
-    em = g.n("ShaderNodeEmission", {"Color": (1.0, 0.78, 0.5, 1), "Strength": 0.12 if lit else 0.0}).outputs[0]
+    em = g.n("ShaderNodeEmission", {"Color": (1.0, 0.78, 0.5, 1), "Strength": 0.0}).outputs[0]
     z = g.n("ShaderNodeSeparateXYZ", {0: g.n("ShaderNodeTexCoord").outputs["Object"]}).outputs["Z"]
     scorch = g.m("MULTIPLY", g.rng(z, 0.455, 0.49, 0.0, 0.55), g.rng(g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeTexCoord").outputs["Object"], "Scale": 60.0}).outputs["Fac"], 0.3, 0.7, 0.5, 1.0))
     df = g.n("ShaderNodeBsdfDiffuse", {"Color": g.mix(scorch, (0.86, 0.85, 0.80, 1), (0.42, 0.30, 0.16, 1))}).outputs[0]   # faint scorch above the bulb

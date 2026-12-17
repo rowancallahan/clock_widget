@@ -45,14 +45,17 @@ def rush_mat():
     uv = g.n("ShaderNodeUVMap", uv_map="UV").outputs[0]
     fib = g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeMapping", {"Vector": uv, "Scale": (25.0, 900.0, 1.0)}).outputs[0], "Scale": 1.0, "Detail": 3.0}).outputs["Fac"]
     blot = g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeNewGeometry").outputs["Position"], "Scale": 30.0, "Detail": 3.0}).outputs["Fac"]
-    ramp = g.n("ShaderNodeValToRGB"); g.link(g.m("MULTIPLY_ADD", blot, 0.45, g.m("MULTIPLY_ADD", rnd, 0.3, 0.3)), ramp.inputs[0])
+    ramp = g.n("ShaderNodeValToRGB"); g.link(rnd, ramp.inputs[0])         # per strand: straw / olive / tan
+    ramp.color_ramp.interpolation = "CONSTANT"
     el = ramp.color_ramp.elements
-    el[0].color = (0.16, 0.10, 0.04, 1); el[0].position = 0.1
-    el[1].color = (0.46, 0.33, 0.14, 1); el[1].position = 0.85
-    mid = el.new(0.5); mid.color = (0.33, 0.25, 0.10, 1)            # dried rush: brown, olive-straw, gold
-    col = g.mul(ramp.outputs[0], g.m("MULTIPLY_ADD", fib, 0.4, 0.8))
+    el[0].color = (0.46, 0.36, 0.16, 1); el[0].position = 0.0              # straw
+    el[1].color = (0.40, 0.29, 0.15, 1); el[1].position = 0.70             # tan
+    el.new(0.40).color = (0.33, 0.31, 0.13, 1)                             # olive
+    val = g.m("MULTIPLY_ADD", g.m("FRACT", g.m("MULTIPLY", rnd, 7.31)), 0.30, 0.85)   # +-15 % value per strand
+    col = g.mul(g.mul(ramp.outputs[0], val), g.m("MULTIPLY_ADD", blot, 0.16, 0.92))
+    col = g.mul(col, g.m("MULTIPLY_ADD", fib, 0.3, 0.85))
     col = g.mul(col, g.rng(g.n("ShaderNodeAmbientOcclusion", {"Distance": 0.006}).outputs["AO"], 0.0, 1.0, 0.35, 1.0))   # dark between cords
-    col = g.mul(col, g.m("MULTIPLY_ADD", gr, -0.55, 1.0))
+    col = g.mul(col, g.m("MULTIPLY_ADD", gr, -0.68, 1.0))                 # sat-in / leg wear: darker, oilier
     g.link(col, bs.inputs["Base Color"])
     g.link(g.m("MULTIPLY_ADD", gr, -0.15, g.m("MULTIPLY_ADD", fib, 0.2, 0.52)), bs.inputs["Roughness"])
     bs.inputs["Sheen Weight"].default_value = 0.35; bs.inputs["Sheen Roughness"].default_value = 0.4
@@ -79,7 +82,7 @@ def rush_cords(root, mat, rng):
     tubes = []
     pitch = 2 * RW_ * 0.9
     def grime(X):
-        return np.clip(0.9 * _gauss(X, (FX, 0, ZR), (0.05, 0.16, 0.05)) + 0.45 * _gauss(X, (0.03, 0, 0.45), (0.10, 0.12, 0.05)), 0, 1)
+        return np.clip(0.7 * _gauss(X, (FX, 0, ZR), (0.05, 0.16, 0.05)) + 0.85 * _gauss(X, (0.02, 0, 0.45), (0.08, 0.10, 0.06)), 0, 1)
     def hit(q, n, a, b):   # ray q + s n against segment a-b (2D) -> s or None
         e = b - a; den = n[0] * (-e[1]) - n[1] * (-e[0])
         if abs(den) < 1e-9:
