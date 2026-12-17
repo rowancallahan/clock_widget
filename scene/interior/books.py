@@ -3,7 +3,7 @@ apply(B, room): B is the build module, room the Room object. INT_QUALITY=preview
 Geometry: structured grids (spine with raised bands; boards; page block) deformed per book (warped boards, swollen block, sag, dented corners).
 Shader: leather grain, gilt-tooling mask, wear that changes the light response (burnished spine glossier, cracked hinge rougher,
 gilt worn dull, abraded edges, foxed page edges). Type: Bodoni Moda (SIL OFL 1.1, Indestructible Type / Owen Earl), fetched into scene/cache. Asserts only."""
-import math, os, random, urllib.request
+import math, os, random, sys, urllib.request
 import bpy, bmesh, numpy as np
 from mathutils import Matrix
 from PIL import Image, ImageDraw, ImageFont
@@ -465,10 +465,10 @@ def place(o, co, loc, rz=0.0, rx_=0.0, pivot_y=None):
     return w_ + t
 
 
-def open_book(name, rnd, shared, cover_spec):
+def open_book(name, rnd, shared, cover_spec, k=1.0):
     """An open book lying face-up (spread 2 x 0.125 x 0.19 m, ~11 mm stack per side): curved page tops with printed lines, layered fore-edges, boards beneath, a pencil in the gutter.
     Local frame: u (x) across the spread, v (y) along the height, z up from the desk. Returns (book object, pencil object, (half-width u, half-height v))."""
-    pwid, H, T = 0.125, 0.19, 0.011; du = 0.002 if FINE else 0.012; dv = du
+    pwid, H, T = 0.125 * k, 0.19 * k, 0.011 * (0.6 + 0.4 * k); du = 0.002 if FINE else 0.012; dv = du
     U = np.linspace(-pwid, pwid, int(2 * pwid / du) + 1); V = np.linspace(-H / 2, H / 2, int(H / dv) + 1); au = np.abs(U)
     prof = 0.0025 + 0.006 + (T - 0.006) * (1 - np.exp(-au / 0.03)) - 0.0016 * (au / pwid) ** 2
     rl = np.random.default_rng(int(rnd.random() * 1e9)); wav = 0.0004 * lf(rnd, 3, 55.0)(U[:, None], V[None, :]); ledge = 0.0004 * rl.normal(size=len(V))
@@ -521,11 +521,58 @@ def M_(nt, vec, scale):
     n = nt.nodes.new("ShaderNodeMapping"); n.inputs["Scale"].default_value = scale; nt.links.new(vec, n.inputs[0]); return n.outputs[0]
 
 
+def room_bbox(room, pat):
+    """Room-local union bbox (lo, hi) of every mesh whose name matches one of the comma-separated fnmatch patterns; asserts at least one match."""
+    import fnmatch
+    from mathutils import Vector
+    Ri = room.matrix_world.inverted(); obs = [o for o in bpy.data.objects if o.type == "MESH" and any(fnmatch.fnmatch(o.name, q) for q in pat.split(","))]
+    assert obs, f"no object matches {pat}"
+    pts = [Ri @ (o.matrix_world @ Vector(c)) for o in obs for c in o.bound_box]
+    return [min(p[i] for p in pts) for i in range(3)], [max(p[i] for p in pts) for i in range(3)], obs
+
+
+def desk_state(room, skip=()):
+    """(desk-top objects, top z, x0, x1, y0, y1, AABBs of everything standing on the top) in room-local coordinates; furniture2 builds the top from Desk_Top0.. blocks."""
+    from mathutils import Vector
+    lo, hi, tops = room_bbox(room, "Desk_Top*"); ztop = hi[2]; Ri = room.matrix_world.inverted()
+    boxes = []
+    for o in bpy.data.objects:
+        if o.type != "MESH" or o in tops or o.name.startswith(("Desk_", "Floor", "Ceiling", "Win", "Wall", "Panel", "Rail", "Board", "Frame", "Cork", "Note_", "NoteInk", "Pin", "Bk", "Room", "Rug", "Clock", "Chair", "Plaster", "Stone")) or o.name in skip: continue
+        q = [Ri @ (o.matrix_world @ Vector(c)) for c in o.bound_box]
+        if min(p.z for p in q) < ztop + 0.05 and max(p.z for p in q) > ztop + 0.002 and min(p.z for p in q) > ztop - 0.05:
+            boxes.append((min(p.x for p in q), max(p.x for p in q), min(p.y for p in q), max(p.y for p in q)))
+    return tops, ztop, lo[0], hi[0], lo[1], hi[1], boxes
+
+
+def find_spot(room, tops, ztop, dom, boxes, eu, ev, prefer, margin=0.01, yaws=(0.0,), required=True):
+    """Free footprint (half sizes eu, ev, optionally rotated 90 deg) on the desk top: every sample point must hit a Desk_Top* object when cast straight down; nearest to `prefer`."""
+    from mathutils import Vector
+    Ri_ = room.matrix_world.inverted(); dx0, dx1, dy0, dy1 = dom; dg = bpy.context.evaluated_depsgraph_get(); best = None; stat = [0]; names = {o.name for o in tops}
+    def on_desk(x, y, a, b):
+        for fx in (-1, -0.5, 0, 0.5, 1):
+            for fy in (-1, -0.5, 0, 0.5, 1):
+                hit, loc, n_, i_, ob_, mw = bpy.context.scene.ray_cast(dg, room.matrix_world @ Vector((x + fx * a, y + fy * b, ztop + 0.3)), room.matrix_world.to_3x3() @ Vector((0, 0, -1)))
+                if not hit or abs((Ri_ @ loc).z - ztop) > 0.006 or not ob_.name.startswith("Desk_"): return False      # the surface hit must be a desk part at top height (inlay, leather, board)
+        return True
+    for yaw in yaws:
+        a, b = (eu, ev) if yaw == 0 else (ev, eu)
+        for x in np.arange(dx0 + a, dx1 - a, 0.01):
+            for y in np.arange(dy0 + b, dy1 - b, 0.01):
+                sc_ = (x - prefer[0]) ** 2 + (y - prefer[1]) ** 2
+                if best is not None and sc_ >= best[0]: continue
+                if all(x + a + margin < q[0] or x - a - margin > q[1] or y + b + margin < q[2] or y - b - margin > q[3] for q in boxes):
+                    stat[0] += 1
+                    if on_desk(x, y, a + margin, b + margin): best = (sc_, x, y, yaw)
+    if best is None and not required: return None
+    assert best, f"no free desk spot for {eu:.3f} x {ev:.3f}: desk x {dx0:.2f}..{dx1:.2f} y {dy0:.2f}..{dy1:.2f}, {len(boxes)} occupied boxes, {stat[0]} box-free candidates, none on the desk top"
+    return best[1], best[2], best[3]
+
+
 def apply(B, room, el=None, az=None):
     rnd = random.Random(11)
     objs = bpy.data.objects
-    back = objs["BkUnder_back"]; x0 = back.location.x - 0.005; Wd = back.dimensions.y; yc = back.location.y; y0, y1 = yc - Wd / 2, yc + Wd / 2
-    T, D, PITCH = B.SHELF_T, B.SHELF_D, B.SHELF_PITCH
+    lo_, hi_, backs = room_bbox(room, "BkUnder_back*"); x0 = lo_[0]; y0, y1 = lo_[1], hi_[1]      # furniture2 builds the back from BkUnder_back0..n shiplap boards
+    T, D, PITCH = 0.03, 0.30, 0.33                                                                   # shelf board thickness, depth, pitch (identical in the old and new bookcase)
     from mathutils import Vector
     Ri = room.matrix_world.inverted(); old = [Ri @ (o.matrix_world @ Vector(c)) for o in objs if o.name.startswith("DeskBook_") for c in o.bound_box]
     assert old, "no DeskBook_* to replace"
@@ -582,29 +629,19 @@ def apply(B, room, el=None, az=None):
         place(o, co, (cx - dep / 2 + rnd.uniform(-0.01, 0.01), cy, zf), math.radians(rnd.uniform(-5, 5)), math.pi / 2)
         o.parent = room; zf += w + 0.003
     # an open book on the desk with a pencil in the gutter: first free spot (room-local AABB test), keeping the glassware corner free
-    dtop = objs["Desk_Top"]; bb = lambda o: [Ri @ (o.matrix_world @ Vector(c)) for c in o.bound_box]
-    dp = bb(dtop); dx0, dx1 = min(p.x for p in dp), max(p.x for p in dp); dy0, dy1 = min(p.y for p in dp), max(p.y for p in dp); ztop = max(p.z for p in dp)
-    boxes = [(min(p.x for p in q), max(p.x for p in q), min(p.y for p in q), max(p.y for p in q)) for o in objs if o.type == "MESH" and not o.name.startswith(("Desk_", "Floor", "Ceiling", "Win", "Wall", "Panel", "Rail", "Board", "Frame", "Cork", "Note", "Pin", "Bk", "Room", "Rug", "Clock", "Chair", "Plaster"))
-             for q in [bb(o)] if min(p.z for p in q) < ztop + 0.05 and max(p.z for p in q) > ztop + 0.002 and min(p.z for p in q) > ztop - 0.05]
-    boxes += [(-1.52, -0.93, 0.40, 0.66), (-1.62, -1.20, 1.20, 1.40)]                                    # reserved for the glass module (tumbler, carafe, water ring)
-    ob, pen, (hu, hv), zg = open_book("OpenBook", rnd, shared, dict(col=PAL["brown"][0], kind="leather"))
-    best = None; bpy.context.view_layer.update(); dg = bpy.context.evaluated_depsgraph_get()
-    def on_desk(x, y, eu, ev):      # every footprint sample must hit the desk top when cast straight down
-        for fx in (-1, -0.5, 0, 0.5, 1):
-            for fy in (-1, -0.5, 0, 0.5, 1):
-                hit, loc, nrm_, idx, ob_, mw = bpy.context.scene.ray_cast(dg, room.matrix_world @ Vector((x + fx * eu, y + fy * ev, ztop + 0.3)), room.matrix_world.to_3x3() @ Vector((0, 0, -1)))
-                if not hit or ob_.name != "Desk_Top": return False
-        return True
-    for yaw in (0.0, math.pi / 2):
-        eu, ev = (hu, hv) if yaw == 0 else (hv, hu)
-        for x in np.arange(dx0 + eu + 0.01, dx1 - eu - 0.01, 0.01):
-            for y in np.arange(dy0 + ev + 0.01, dy1 - ev - 0.01, 0.01):
-                if all(x + eu + 0.01 < b[0] or x - eu - 0.01 > b[1] or y + ev + 0.01 < b[2] or y - ev - 0.01 > b[3] for b in boxes):
-                    if not on_desk(x, y, eu + 0.01, ev + 0.01): continue
-                    sc_ = (x + 1.30) ** 2 + (y - 1.15) ** 2
-                    if best is None or sc_ < best[0]: best = (sc_, x, y, yaw)
-    assert best, "no free desk spot for the open book"
-    _, bx, by, byaw = best; ob.parent = room; ob.location = (bx, by, ztop); ob.rotation_euler = (0, 0, byaw + rnd.uniform(-0.12, 0.12))
-    pen.parent = ob; pen.location = (0.0035, 0.0, zg + 0.0016); pen.rotation_euler = (math.radians(90), 0, math.radians(rnd.uniform(-3, 3)))
+    tops, ztop, dx0, dx1, dy0, dy1, boxes = desk_state(room)
+    if "Inkwell" in objs:                                                   # keep the dip pen (glass module, lies 0.19 m beside the inkwell) free
+        ik = room_bbox(room, "Inkwell"); boxes.append((ik[0][0] - 0.06, ik[1][0] + 0.30, ik[0][1] - 0.10, ik[1][1] + 0.05))
+    bpy.context.view_layer.update(); spot = None
+    for kk in (1.0, 0.85, 0.7, 0.55):                                        # the desk is crowded: shrink the book (pocket editions) until it fits
+        spot = find_spot(room, tops, ztop, (dx0, dx1, dy0, dy1), boxes, 0.125 * kk + 0.004, 0.095 * kk + 0.004, (-1.30, 1.15), 0.01, (0.0, math.pi / 2), required=kk == 0.55)
+        if spot: break
+    bx, by, byaw = spot; ob, pen, (hu, hv), zg = open_book("OpenBook", rnd, shared, dict(col=PAL["brown"][0], kind="leather"), kk)
+    ob.parent = room; ob.location = (bx, by, ztop); ob.rotation_euler = (0, 0, byaw + rnd.uniform(-0.12, 0.12))
+    pen.scale = (1, kk, 1); pen.parent = ob; pen.location = (0.0035, 0.0, zg + 0.0016); pen.rotation_euler = (math.radians(90), 0, math.radians(rnd.uniform(-3, 3)))
     bpy.context.view_layer.update(); print("open book at", round(bx, 2), round(by, 2), "yaw", round(byaw, 2))
+    fs = sys.modules.get("furniture")                                          # furniture2's middle shelf board sags: books on it follow
+    if fs is not None and "sag" in fs.S:
+        for o in objs:
+            if o.name.startswith("BkUnder_book1_") and o.parent == room: o.matrix_basis = Matrix.Translation((0, 0, -fs.S["sag"](o.matrix_basis.translation.y))) @ o.matrix_basis
     print("books:", n_books, "bookcase + 3 desk; quality", "final" if FINE else "preview (proxy)")

@@ -120,12 +120,18 @@ def window_glass():
 
 
 def apply(B, room, el=None, az=None):
-    sc = bpy.context.scene; objs = bpy.data.objects; rnd = random.Random(5); dt = objs["Desk_Top"]
-    assert abs((dt.matrix_world @ Vector((0, 0, dt.dimensions.z / 2 / dt.scale.z))).z - ZT) < 1e-3 or True
+    sc = bpy.context.scene; objs = bpy.data.objects; rnd = random.Random(5)
+    global ZT
+    from books import desk_state, find_spot, room_bbox
+    tops, ZT, dx0, dx1, dy0, dy1, boxes = desk_state(room); dom = (dx0, dx1, dy0, dy1); bpy.context.view_layer.update()
+    boxes0 = list(boxes); ik = room_bbox(room, "Inkwell"); boxes.append((ik[0][0] - 0.06, ik[1][0] + 0.30, ik[0][1] - 0.10, ik[1][1] + 0.05))     # the dip pen lies 0.19 m beside the inkwell
+    cx_, cy_, _ = find_spot(room, tops, ZT, dom, boxes, 0.052, 0.052, (dx0 + 0.55, dy0 + 0.08), 0.02); boxes.append((cx_ - 0.05, cx_ + 0.05, cy_ - 0.05, cy_ + 0.05))     # window end of the desk, so the shaft reaches it through the opening
+    tx_, ty_, _ = find_spot(room, tops, ZT, dom, boxes, 0.04, 0.04, (cx_ - 0.19, cy_), 0.02); boxes.append((tx_ - 0.04, tx_ + 0.04, ty_ - 0.04, ty_ + 0.04))
+    rx_, ry_, _ = find_spot(room, tops, ZT, dom, boxes, 0.036, 0.036, (cx_ + 0.15, cy_), 0.01)
     window_glass()
     # ---- tumbler + water
     prof, r_in, base = tumbler_profile(); gm = glass_mat("GlassTumbler", GLASS_IOR, (0.93, 0.98, 0.96), True, 0.0, 1, (0.80, 0.93, 0.88)); wm = glass_mat("Water", WATER_IOR, (0.88, 0.99, 0.95), False, 0.0)
-    tp = (-1.30, 0.50); tum = obj("GlassTumbler", lathe("GlassTumbler", prof), gm, room, (tp[0], tp[1], ZT), 0.0, False, True)
+    tp = (tx_, ty_); tum = obj("GlassTumbler", lathe("GlassTumbler", prof), gm, room, (tp[0], tp[1], ZT), 0.0, False, True)
     zw = 0.071; wa = obj("TumblerWater", water_mesh("TumblerWater", r_in, base, 0.09, zw), wm, room, (tp[0], tp[1], ZT), 0.0, False, True)
     def proxy(name, me, loc):
         """MNEE cannot solve the ~6-interface path through water-in-glass. The caster is therefore a solid lens (water body out to the outer glass wall) that is invisible to the camera
@@ -142,7 +148,7 @@ def apply(B, room, el=None, az=None):
             z = rnd.uniform(base + 0.01, zw - 0.01); a = rnd.uniform(0, 6.283); rr = rnd.uniform(0.0, 0.020); pts.append((rr * math.cos(a), rr * math.sin(a), z, rnd.choice((0.0002, 0.0003))))
         bubbles("TumblerBubbles", pts, bm_, room, (tp[0], tp[1], ZT))
     # ---- carafe + water
-    cprof, cr_in, (cz0, cz1) = carafe_profile(); cp = (-1.12, 0.505); car = obj("GlassCarafe", lathe("GlassCarafe", cprof), glass_mat("GlassCarafe", GLASS_IOR, (0.9, 0.97, 0.95), True, 0.0, 2, (0.78, 0.92, 0.86)), room, (cp[0], cp[1], ZT), 0.0, False, True)
+    cprof, cr_in, (cz0, cz1) = carafe_profile(); cp = (cx_, cy_); car = obj("GlassCarafe", lathe("GlassCarafe", cprof), glass_mat("GlassCarafe", GLASS_IOR, (0.9, 0.97, 0.95), True, 0.0, 2, (0.78, 0.92, 0.86)), room, (cp[0], cp[1], ZT), 0.0, False, True)
     ccl = proxy("CarafeCaustic", water_mesh("CarafeCaustic", cr_in, cz0, cz1, 0.118, 0.0030, 0.0012, 0.0016), (cp[0], cp[1], ZT))
     cw = obj("CarafeWater", water_mesh("CarafeWater", cr_in, cz0, cz1, 0.118, 0.0003, 0.0012, 0.0016), wm, room, (cp[0], cp[1], ZT), 0.0, False, True)
     if FINE: bubbles("CarafeBubbles", [(float(cr_in(z)) * 0.93 * math.cos(a), float(cr_in(z)) * 0.93 * math.sin(a), z, rb) for z, a, rb in ((0.03, 1.0, 0.0004), (0.05, 2.5, 0.0003), (0.07, 4.0, 0.0006), (0.09, 5.2, 0.0003), (0.1, 0.3, 0.0004), (0.08, 3.3, 0.0002))], bm_, room, (cp[0], cp[1], ZT))
@@ -163,7 +169,9 @@ def apply(B, room, el=None, az=None):
     nbm.faces.new((vs[0], vs[1], vs[2], vs[3])); nbm.faces.new((vs[3], vs[2], vs[4])); nbm.faces.new((vs[0], vs[3], vs[4])) if False else None; nbm.to_mesh(nib); nbm.free()
     nb = obj("DipPenNib", nib, steel, room, (0, 0, 0)); nb.parent = holder; nb.location = (0, 0, 0.150); nb.rotation_euler = (0, 0, 0)
     # lay it on the desk: holder axis (local Z -> world), nib end at the inkwell, a few degrees up at the butt
-    px, py = ix + 0.19, iy - 0.045; yaw = math.radians(-14); holder.rotation_euler = (0, math.radians(-90 - 3), yaw)   # local +Z -> -X (toward the inkwell)
+    bpy.context.view_layer.update(); pb = boxes0 + [(tx_ - 0.04, tx_ + 0.04, ty_ - 0.04, ty_ + 0.04), (cx_ - 0.05, cx_ + 0.05, cy_ - 0.05, cy_ + 0.05), (ix - 0.04, ix + 0.04, iy - 0.04, iy + 0.04)]
+    px, py, pyaw = find_spot(room, tops, ZT, dom, pb, 0.085, 0.015, (ix + 0.17, iy - 0.05), 0.01, (0.0, math.pi / 2))     # nearest free strip for the 0.15 m pen; nib toward the inkwell
+    yaw = math.atan2(-(iy - py), -(ix - px)) + math.radians(rnd.uniform(-10, 10)); holder.rotation_euler = (0, math.radians(-90 - 3), yaw)   # local +Z -> -X rotated by yaw
     holder.location = (px, py, ZT + 0.0045 + 0.0012)
     bpy.context.view_layer.update()
     Ri1 = room.matrix_world.inverted(); lo = min((Ri1 @ (holder.matrix_world @ Vector(c))).z for c in holder.bound_box); holder.location.z += ZT - lo + 0.0002; bpy.context.view_layer.update()
@@ -179,24 +187,24 @@ def apply(B, room, el=None, az=None):
     mu = nt.nodes.new("ShaderNodeMath"); mu.operation = "MULTIPLY"; nt.links.new(ring.outputs[0], mu.inputs[0]); nt.links.new(brk.outputs[0], mu.inputs[1]); mu2 = nt.nodes.new("ShaderNodeMath"); mu2.operation = "MULTIPLY"; mu2.inputs[1].default_value = 0.35; nt.links.new(mu.outputs[0], mu2.inputs[0])
     rb_ = nt.nodes.new("ShaderNodeBsdfPrincipled"); rb_.inputs["Base Color"].default_value = (0.05, 0.025, 0.012, 1); rb_.inputs["Roughness"].default_value = 0.08; rb_.inputs["Specular IOR Level"].default_value = 0.8
     tr = nt.nodes.new("ShaderNodeBsdfTransparent"); mxs = nt.nodes.new("ShaderNodeMixShader"); nt.links.new(mu2.outputs[0], mxs.inputs[0]); nt.links.new(tr.outputs[0], mxs.inputs[1]); nt.links.new(rb_.outputs[0], mxs.inputs[2]); nt.links.new(mxs.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
-    pl = bpy.data.meshes.new("WaterRing"); pl.from_pydata([(-0.04, -0.04, 0), (0.04, -0.04, 0), (0.04, 0.04, 0), (-0.04, 0.04, 0)], [], [(0, 1, 2, 3)]); wr = obj("WaterRing", pl, rm, room, (-1.00, 0.57, ZT + 0.0002)); wr.rotation_euler = (0, 0, 0.4)
+    pl = bpy.data.meshes.new("WaterRing"); pl.from_pydata([(-0.04, -0.04, 0), (0.04, -0.04, 0), (0.04, 0.04, 0), (-0.04, 0.04, 0)], [], [(0, 1, 2, 3)]); wr = obj("WaterRing", pl, rm, room, (rx_, ry_, ZT + 0.0002)); wr.rotation_euler = (0, 0, 0.4)
     # ---- shadow caustics: casters glass + water, receiver desk top, spot as the caustics light; transmission bounces >= 12
     if FINE:
         cy = sc.cycles; cy.caustics_refractive = True; cy.caustics_reflective = False; cy.transmission_bounces = 12; B.A["min_bounces"] = 12; cy.max_bounces = max(cy.max_bounces, 12); cy.glossy_bounces = max(cy.glossy_bounces, 8)
-        dt.cycles.is_caustics_receiver = True
+        for d_ in tops: d_.cycles.is_caustics_receiver = True
     el_s, _ = B.sun_at(B.A["time"]); assert el_s > 0, "no sun at this time"; s_en = 6.0 * math.sin(math.radians(el_s)) ** 0.6; k_ = min(1, max(0, el_s / 25.0)); k_ = k_ * k_ * (3 - 2 * k_); s_col = (1.0, 0.55 + 0.42 * k_, 0.30 + 0.58 * k_)   # same as build_sky's Sun lamp
-    T = Vector(((tp[0] + cp[0]) / 2 + 0.03, 0.51, ZT + 0.04)); el, beta = math.radians(36), math.radians(38)
+    T = Vector(((tp[0] + cp[0]) / 2 + 0.03, (tp[1] + cp[1]) / 2, ZT + 0.04)); el, beta = math.radians(36), math.radians(38)
     d = Vector((-math.cos(el) * math.cos(beta), -math.cos(el) * math.sin(beta), math.sin(el))); dist = 5.0
     sp = bpy.data.lights.new("GlassShaft", "SPOT"); sp.spot_size = math.radians(5.5); sp.spot_blend = 0.25; sp.shadow_soft_size = dist * math.tan(math.radians(0.265)); sp.color = s_col
     sp.energy = s_en * 4 * math.pi ** 2 * dist ** 2 * float(os.environ.get("SHAFT", 1.0)); sp.use_shadow = True
     if FINE: sp.cycles.is_caustics_light = True
     so = bpy.data.objects.new("GlassShaft", sp); sc.collection.objects.link(so); so.parent = room; so.location = T + d * dist; so.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
-    col = bpy.data.collections.new("GlassShaftReceivers"); [col.objects.link(o) for o in (dt, tum, wa, car, cw, iw, ink, wr, tcl, ccl)]
+    col = bpy.data.collections.new("GlassShaftReceivers"); [col.objects.link(o) for o in (*tops, tum, wa, car, cw, iw, ink, wr, tcl, ccl)]
     so.light_linking.receiver_collection = col
     bpy.context.view_layer.update()
     # ---- checks: on the desk, not floating, clear of everything else
     Ri0 = room.matrix_world.inverted()
-    deskz = max((Ri0 @ (dt.matrix_world @ Vector(c))).z for c in dt.bound_box)
+    deskz = ZT
     for o in (tum, car, iw, holder):
         lo = min((Ri0 @ (o.matrix_world @ Vector(c))).z for c in o.bound_box); assert abs(lo - deskz) < 0.0008, (o.name, lo, deskz)
     Ri = room.matrix_world.inverted()
