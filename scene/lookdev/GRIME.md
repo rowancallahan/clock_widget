@@ -1,25 +1,21 @@
-# Surface wear (dust, grime, smudges)
+# Grime v2: one light wear layer
 
-`python scene/build.py --quality draft --grime [strength]` calls `lookdev/grime.py: apply(scene, strength=1.0, seed=7)`.
-Crops: `python scene/lookdev/grime_crops.py <scene.blend> <out_prefix>`.
+`python scene/build.py --quality draft --hero --materials --grime [GRIME]` -> `lookdev/grime.py: apply(scene, strength=GRIME)`.
+`GRIME` (0..1, bare `--grime` = 0.35) is the single global knob; every mask is multiplied by it. 0.35 is only readable up close or in raking light.
+Replaces v1 (dust/grime/smudge). With `--grime` on, `build.finish_materials` zeroes `grunge()` dirt/dust (it keeps only roughness/specular breakup), so nothing is applied twice.
+Brass fingerprints from `lookdev/materials.py` are separate (high-frequency) and are not repeated here: v2 only adds roughness prints on glass, varnish, brass handles.
 
-## Method
-- **Dust** = world-normal Z (up-facing) x local AO (dust slightly heavier in sheltered spots) x two-octave noise breakup.
-  Pale albedo (mix <= 0.4), roughness pulled toward 0.9, Sheen Weight +0.5, metallic reduced up to 50 %. Desk/floor/rug x0.6.
-- **Grime** = 1 - AO ("Only Local", 0.1 m) remapped, x broad noise; albedo darkened by <= 0.4.
-- **Smudge** = vertically stretched noise x fine noise; adds roughness: +0.08 on glass, +0.25 on brass.
-- All noise is 4D with the seed as W, so output is reproducible. Pointiness was not used: the scene meshes are low-poly boxes.
+One node group `Grime_v2` is inserted in front of Base Color / Roughness / Coat / Sheen / Metallic of every interior Principled BSDF (`GrimeV2` node; asserts no double wiring).
+Per-object variation comes from Object Info Random.
 
-## Sources
-- Blender manual, Ambient Occlusion node (Only Local, weathering in corners): https://docs.blender.org/manual/en/dev/render/shader_nodes/input/ao.html
-- Substance 3D Designer Dust generator (dust in occluded areas facing up, from AO + world-space normals): https://helpx.adobe.com/substance-3d-designer/substance-compositing-graphs/nodes-reference-for-substance-compositing-graphs/node-library/mesh-based-generators/mask-generators/dust.html
-- Substance 3D Painter Dirt generator (curvature + AO + world normal): https://experienceleague.adobe.com/en/docs/substance-3d-painter/using/effects/generators/dirt
-- Substance 3D Painter Metal Edge Wear (edge wear reference, not implemented): https://experienceleague.adobe.com/en/docs/substance-3d-painter/using/effects/generators/metal-edge-wear
-- BlenderNation, procedural dust material for Cycles (up-facing normal mask): https://www.blendernation.com/2015/03/18/download-cycles-procedural-dust-material/
-
-## Draft render times (CPU, 640x400, 12 samples, 15:00)
-| crop | before | after |
+| mask | driver | effect |
 |---|---|---|
-| desk | 9.4 s | 15.3 s |
-| sill | 7.1 s | 10.2 s |
-| hood | 9.0 s | 14.2 s |
+| dust | normal Z (up-facing) x two-octave noise x (1 - touch*noise) | paler, rougher, sheen, less coat/metal |
+| cavity | AO (outside, 6 cm) x noise | darker albedo |
+| edge | AO "inside" (1.2 cm) = convex edges x fine noise | lighter, glossier, less coat (rubbed paint/varnish) |
+| finger | voronoi blobs gated by per-cell hash, concentric ridges, smear noise | roughness on glass, brass, varnish |
+| rings | thin voronoi circles on up-facing surfaces | darker, glossier ring (cups) |
+| fade | up-facing x proximity to the window wall x noise | desaturate and lighten (sun fading) |
+
+Per-material gains (`KIND` in grime.py): dust gain, touch (handles, desk, brass), fingerprint gain, rings (desk only).
+Exterior, sky, bulbs, ink and note ink are skipped.

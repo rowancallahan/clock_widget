@@ -1933,6 +1933,8 @@ def finish_materials(room):
         if not m.node_tree.nodes.get("Principled BSDF"):
             continue
         dirt, dust, amp = GRUNGE.get(name.split(".")[0], (0.0, 0.35, 0.8))
+        if A.get("grime"):
+            dirt = dust = 0.0   # grime v2 (lookdev/grime.py) owns dirt and dust; grunge keeps only the roughness/specular breakup
         grunge(m, dirt, dust, amp)
         n += 1
     print(f"grunge on {n} materials")
@@ -2023,8 +2025,9 @@ def main():
     ap.add_argument("--ev", type=float, default=None)
     ap.add_argument("--atmos", action="store_true", help="final only: room sunbeam volume, dust motes, distance haze")
     ap.add_argument("--haze", type=float, default=0.000008)
-    ap.add_argument("--grime", type=float, nargs="?", const=1.0, default=0.0, help="opt-in dust/grime/smudges (lookdev/grime.py); optional strength, default 1.0")
+    ap.add_argument("--grime", type=float, nargs="?", const=0.35, default=0.0, help="GRIME 0..1: unified light wear layer v2 (lookdev/grime.py); bare --grime = 0.35")
     ap.add_argument("--materials", action="store_true", help="opt-in photographic material pass (lookdev/materials.py), runs before --grime")
+    ap.add_argument("--hero", action="store_true", help="opt-in hero rebuild of the unowned objects (lookdev/hero.py) + per-object palette jitter (lookdev/palette.py)")
     ap.add_argument("--parts", default="room,furniture,exterior,clouds")
     ap.add_argument("--ext", default="", help="comma list of scene/exterior/<name>.py modules, applied after the built-in exterior")
     ap.add_argument("--terrain", action="store_true", help="real Langhe DEM out to Monviso (lookdev/terrain.py) instead of procedural hills")
@@ -2102,13 +2105,17 @@ def main():
         sc.view_settings.exposure = 0
     if "furniture" in parts and "room" in parts:
         assert_dimensions(room)
+    if a.hero:
+        sys.path.insert(0, os.path.join(HERE, "lookdev")); import hero; hero.apply(sys.modules[__name__], room)   # before materials/grime: they read its sockets
     if a.materials:
         sys.path.insert(0, os.path.join(HERE, "lookdev")); import materials; materials.apply(sc)   # before finish_materials/grime: both build on its sockets
+    if a.hero:
+        import palette; palette.vary(sc)
     if q == "final":
         finish_materials(room)
         build_compositor()
     if a.grime:
-        sys.path.insert(0, os.path.join(HERE, "lookdev")); import grime; grime.apply(sc, a.grime)
+        sys.path.insert(0, os.path.join(HERE, "lookdev")); import grime; grime.apply(sc, min(a.grime, 1.0), win_x=-RX / 2, room_rot=ROOM_ROT)
     repair_images()
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.splitext(os.path.abspath(a.out))[0] + ".blend")
