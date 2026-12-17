@@ -146,9 +146,9 @@ def surface_mat(name, col, kind, mask=None, gilt=(212, 170, 80), metallic_gilt=T
     c = mixc(nt, edge, c, wornc)
     crk = 0.0
     if kind in ("leather", "paper") and (crack > 0 or creases):                                # craquelure along the hinge (spine UV u near 0/1) or patchy on boards
-        vc = nt.nodes.new("ShaderNodeTexVoronoi"); vc.feature = "DISTANCE_TO_EDGE"; vc.inputs["Scale"].default_value = 170; nt.links.new(P, vc.inputs["Vector"])
+        vc = nt.nodes.new("ShaderNodeTexVoronoi"); vc.feature = "DISTANCE_TO_EDGE"; vc.inputs["Scale"].default_value = 320; nt.links.new(P, vc.inputs["Vector"])
         warp = M(nt, "ADD", vc.outputs["Distance"], M(nt, "MULTIPLY", noise(nt, P, 400, 2), 0.02))
-        lines = mr(nt, warp, 0.0, 0.09, 1.0, 0.0)
+        lines = mr(nt, warp, 0.0, 0.03, 1.0, 0.0) if kind == "leather" else 0.0
         if spine:
             uvs = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(tc.outputs["UV"], uvs.inputs[0])
             zone = mr(nt, M(nt, "ABSOLUTE", M(nt, "SUBTRACT", M(nt, "MULTIPLY", uvs.outputs["X"], 2.0), 1.0)), 0.68, 0.92, 0.0, 1.0)
@@ -460,7 +460,7 @@ def make_book(name, w, h, dep, spec, entry, vol, rnd, shared, seed, sag=0.0, rib
     if paper: gilt, metal = ((24, 22, 20) if lum > 110 else (238, 230, 208)), False
     if blind: gilt, metal = tuple(int(c * 0.72) for c in spec["col"]), False
     sm = spine_mask(L, h, bz, entry, vol, style); SANS[0] = False
-    cr = min(1.0, rnd.uniform(0.3, 1.0) * read * 1.5) if kind != "paper" else 0.2 + 0.8 * read; fade = min(1.0, rnd.uniform(0.5, 0.9) * (0.5 + 0.5 * read) * sun * (1.7 if bleach else 1.0)) * (1.45 if paper else 1.0) * (0.06 if vivid else 1.0); dust = 0.08 + 0.45 * (1 - read) ** 1.5; wear = 0.12 + 0.88 * read
+    cr = (min(1.0, rnd.uniform(0.3, 1.0) * read * 1.5) if read > 0.45 else 0.0) if kind != "paper" else 0.2 + 0.8 * read; fade = min(1.0, rnd.uniform(0.5, 0.9) * (0.5 + 0.5 * read) * sun * (1.7 if bleach else 1.0)) * (1.45 if paper else 1.0) * (0.06 if vivid else 1.0); dust = 0.08 + 0.45 * (1 - read) ** 1.5; wear = 0.12 + 0.88 * read
     lab = (rnd.choice([(96, 24, 26), (30, 60, 44), (20, 20, 22)]) if style == "label" and kind != "vellum" else ((226, 214, 184) if style == "label" else None)) if not paper else ((234, 226, 204) if lum < 140 else (40, 40, 44))
     spine = surface_mat("Book_spine", spec["col"], kind, load_img(sm), gilt, metal, label=lab, wear=wear, seed=seed, spine=True, crack=cr, read=read, fade=fade, dust=dust, fray=1.5 if rnd.random() < 0.4 else 0.45, fb=rnd.choice((0.0, 0.0, rnd.uniform(0.25, 0.75))), tone=rnd.choice((0, 0, 1)), vivid=vivid, fv=rnd.uniform(0.35, 0.6) if top else 0.0, creases=tuple(rnd.uniform(0.15, 0.85) for _ in range(3)) if paper else ())
     bmk = board_mask(dep - rx, h, rnd.choice(("double", "single"))) if (kind == "leather" and rnd.random() < 0.55 and not blind) else None
@@ -554,7 +554,7 @@ def open_book(name, rnd, shared, cover_spec, k=1.0):
     me.materials.append(pm); me.materials.append(pages_mat("Open_edges", lin((220, 204, 164)), False, 0.7, 5))
     o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); o["read_amount"] = 0.9
     if not FINE: o["proxy"] = True
-    return o, None, (xs, ys), float(prof[len(U) // 2])
+    return o, None, (xs, ys), (U, prof)
 
 
 def M_(nt, vec, scale):
@@ -565,7 +565,7 @@ def room_bbox(room, pat):
     """Room-local union bbox (lo, hi) of every mesh whose name matches one of the comma-separated fnmatch patterns; asserts at least one match."""
     import fnmatch
     from mathutils import Vector
-    Ri = room.matrix_world.inverted(); obs = [o for o in bpy.data.objects if o.type == "MESH" and any(fnmatch.fnmatch(o.name, q) for q in pat.split(","))]
+    bpy.context.view_layer.update(); Ri = room.matrix_world.inverted(); obs = [o for o in bpy.data.objects if o.type == "MESH" and any(fnmatch.fnmatch(o.name, q) for q in pat.split(","))]
     assert obs, f"no object matches {pat}"
     pts = [Ri @ (o.matrix_world @ Vector(c)) for o in obs for c in o.bound_box]
     return [min(p[i] for p in pts) for i in range(3)], [max(p[i] for p in pts) for i in range(3)], obs
@@ -574,6 +574,7 @@ def room_bbox(room, pat):
 def desk_state(room, skip=()):
     """(desk-top objects, top z, x0, x1, y0, y1, AABBs of everything standing on the top) in room-local coordinates; furniture2 builds the top from Desk_Top0.. blocks."""
     from mathutils import Vector
+    bpy.context.view_layer.update()                                       # matrix_world of freshly built objects is stale until the depsgraph runs
     lo, hi, tops = room_bbox(room, "Desk_Top*"); ztop = hi[2]; Ri = room.matrix_world.inverted()
     boxes = []
     for o in bpy.data.objects:
@@ -680,7 +681,18 @@ def apply(B, room, el=None, az=None):
         if spot: break
     bx, by, byaw = spot; ob, pen, (hu, hv), zg = open_book("OpenBook", rnd, shared, dict(col=PAL["brown"][0], kind="leather"), kk)
     ob.parent = room; ob.location = (bx, by, ztop); ob.rotation_euler = (0, 0, byaw + rnd.uniform(-0.05, 0.05))
-    pe = objs["Pencil_2"]; assert pe.type == "EMPTY", "furniture2 pencils missing"; pe.parent = ob; pe.matrix_parent_inverse = Matrix.Identity(4); pe.location = (0.0035, 0.0, zg + 0.0042); pe.rotation_euler = (0, 0, math.pi / 2 + math.radians(rnd.uniform(-4, 4)))   # the red stub lies in the gutter, point toward +v
+    Ug, Pg = zg; R_ = 0.0037; u0 = 0.0; zc = max(float(np.max(Pg[np.abs(Ug - u0) < R_] + np.sqrt(R_ ** 2 - (Ug[np.abs(Ug - u0) < R_] - u0) ** 2))), 0.0)
+    assert abs(float(np.min(np.hypot(Ug - u0, zc - Pg))) - R_) <= 0.0005, "pencil does not touch the pages"
+    src = objs["Pencil_2"]; assert src.type == "EMPTY", "furniture2 pencils missing"
+    pe = src.copy(); pe.name = "BookPencil"; bpy.context.scene.collection.objects.link(pe)      # a linked duplicate of furniture2's red stub (the originals keep their desk positions and the dimension groups)
+    for c in src.children:
+        c2 = c.copy(); c2.name = c.name.replace("Pencil_2", "BookPencil"); c2.parent = pe; bpy.context.scene.collection.objects.link(c2)
+    pe.parent = ob; pe.matrix_parent_inverse = Matrix.Identity(4); pe.location = (u0, 0.0, zc); pe.rotation_euler = (0, 0, math.pi / 2 + math.radians(rnd.uniform(-4, 4)))   # rests in the gutter on both pages (circle of 3.7 mm radius tangent to the two page profiles)
+    bpy.context.view_layer.update(); obq = [Ri @ (ob.matrix_world @ Vector(c)) for c in ob.bound_box]; ob_lo = [min(p[i] for p in obq) for i in range(3)]; ob_hi = [max(p[i] for p in obq) for i in range(3)]
+    for o in objs:
+        if o.type != "MESH" or o.name.startswith(("OpenBook", "Desk_", "BookPencil")) or o.parent is ob or o.name.startswith(("Floor", "Ceiling", "Win", "Wall", "Panel", "Rail", "Room", "Rug", "Plaster", "Stone", "Bk", "Clock", "Chair")): continue
+        q = [Ri @ (o.matrix_world @ Vector(c)) for c in o.bound_box]; lo = [min(p[i] for p in q) for i in range(3)]; hi = [max(p[i] for p in q) for i in range(3)]
+        if hi[2] > ztop + 0.002 and lo[2] < ztop + 0.05: assert not all(lo[i] < ob_hi[i] and ob_lo[i] < hi[i] for i in range(3)), f"open book overlaps {o.name}: book {[round(v, 3) for v in ob_lo]} {[round(v, 3) for v in ob_hi]} vs {[round(v, 3) for v in lo]} {[round(v, 3) for v in hi]} (spot {bx:.2f},{by:.2f} k={kk})"
     bpy.context.view_layer.update(); print("open book at", round(bx, 2), round(by, 2), "yaw", round(byaw, 2))
     fs = sys.modules.get("furniture")                                          # furniture2's middle shelf board sags: books on it follow
     if fs is not None and "sag" in fs.S:
