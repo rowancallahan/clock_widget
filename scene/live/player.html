@@ -24,13 +24,28 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;cursor:none}
 <script>
 // Wallpaper: the scene, the clock and the notes. No controls. URL params (for testing): fast[=rate] (default 60x), fps=15..20 (dust), perSheet is fixed in store.js.
 // Power: nothing redraws per animation frame. Background = two <img> crossfaded by CSS. Hands and pendulum = background-position on a sprite strip (no canvas).
-// Notes and dial sectors = small overlay canvases, painted when the data changes. Dust = one canvas the size of the beam's bounding box at 15-20 fps. A single timer, stopped while hidden.
+// Notes and dial sectors = small overlay canvases, painted when the data changes. Dust = one canvas the size of the beam's bounding box at 15-20 fps.
+// Wind/dapple (optional) = one WebGL canvas over the window, drawn from the same timer. A single timer, stopped while hidden or paused by the Mac app.
 const STAGE = $("stage"), DUST = $("dust"), SPRITES = "sprites/";
 const load = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("missing " + src)); i.src = src; });
 const json = async u => { const r = await fetch(u); assert(r.ok, u + ": HTTP " + r.status); return r.json(); };
 let M, baseImg, FR, W, H, st, TODAY;
 const FAST = Q.has("fast") ? (+Q.get("fast") || 60) : 1, T0 = Date.now(), P0 = performance.now();
 const clockNow = () => new Date(T0 + (performance.now() - P0) * FAST);   // fast clock: FAST minutes... of clock time per real minute
+
+const fadeS = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--fade"));
+
+// ---- Wind on grass/vines and leaf dapple on the sill (web/loops.js): one small WebGL canvas over the window, drawn from tick().
+// Only when frames.json has "loops" (mock_frames.sh LOOPS=1). Above the two background <img>, under glow, dust, hands and notes.
+let LOOPS = null, LOOPS_FADE = Promise.resolve();
+async function startLoopsLayer(plate, sun) {
+  const { startLoops } = await import("./loops.js");
+  const [lm, meta] = await Promise.all([load(FR.dir + FR.loops.mask), json(FR.dir + FR.loops.meta)]);
+  assert(lm.width / lm.height === W / H || Math.abs(lm.width / lm.height - W / H) < 0.01, "loops mask aspect");
+  LOOPS = startLoops(STAGE, {plate, sun}, lm, meta, { ownTimer: false });
+  LOOPS.canvas.id = "loops"; STAGE.insertBefore(LOOPS.canvas, $("glowwrap")); LOOPS.canvas.style.zIndex = 2;
+  LOOPS.draw(performance.now() / 1000);
+}
 
 // ---- Frames: pick the one nearest in (circular) minutes of the day, crossfade with CSS opacity
 const mins = s => +s.slice(0, 2) * 60 + +s.slice(3);
@@ -44,12 +59,16 @@ async function showFrame(f) {
   want = f; if (fading || f === cur) return;
   fading = true; cur = f;
   back.src = FR.dir + f.file; await back.decode(); FRIMG = back; paintOverlays();
+  const sunImg = FR.loops ? await load(FR.dir + f.sun_mask) : null;
+  await LOOPS_FADE;   // a crossfade only ends on a draw(); if the page was paused mid-fade, wait for it
   const first = !front.classList.contains("on"); if (first) back.style.transition = "none";   // the first frame appears at once
   back.style.zIndex = 1; front.style.zIndex = 0; back.classList.add("on"); if (first) { void back.offsetWidth; back.style.transition = ""; }
   setBeam(f);
+  if (sunImg && !LOOPS) await startLoopsLayer(back, sunImg);   // first frame: start the wind layer on it
+  else if (sunImg) LOOPS_FADE = LOOPS.setKey({plate: back, sun: sunImg}, Math.max(fadeS(), 0.05), performance.now() / 1000);
   document.body.dataset.frame = f.t; document.body.dataset.sun = `${f.sun.az},${f.sun.el}`;
   if (first) { fading = false; [front, back] = [back, front]; return; }
-  await new Promise(ok => setTimeout(ok, parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--fade")) * 1000 + 100));
+  await new Promise(ok => setTimeout(ok, fadeS() * 1000 + 100));
   front.classList.remove("on"); front.style.transition = "none"; void front.offsetWidth; front.style.transition = ""; [front, back] = [back, front]; fading = false;
   if (want !== cur) showFrame(want);
 }
@@ -259,15 +278,22 @@ function tick() {
     else if (FAST === 1 && TODAY.date !== dayStr(d)) refresh(true);
   }
   dust(now);
+  if (LOOPS) LOOPS.draw(now / 1000);
   timer = setTimeout(tick, 1000 / FPS);
 }
 const FPS = Q.has("fps") ? +Q.get("fps") : 18; assert(FPS >= 15 && FPS <= 20, "fps=15..20");
-document.addEventListener("visibilitychange", () => { clearTimeout(timer); if (!document.hidden) { dustPrev = performance.now(); lastSec = -1; tick(); } });
+let hostPaused = false;
+const resume = () => { clearTimeout(timer); timer = 0; if (!document.hidden && !hostPaused && document.body.dataset.up) { dustPrev = performance.now(); lastSec = -1; tick(); } };
+document.addEventListener("visibilitychange", resume);
+// The Mac app (scene-macapp) calls window.__setPaused(bool) on occlusion, display sleep and lock. Its own hook only holds
+// requestAnimationFrame callbacks; this page runs on setTimeout, so stop the timer here too.
+{ const prev = window.__setPaused; window.__setPaused = p => { if (prev) prev(p); hostPaused = !!p; resume(); }; }
 (async () => {
   M = await json(SPRITES + "meta.json"); W = M.W; H = M.H; STAGE.style.setProperty("--ar", W / H);
   FR = await json("frames/frames.json"); assert(FR.W === W && FR.H === H || FR.W / FR.H === W / H, "frames are for another aspect ratio"); FR.dir = "frames/";
   assert(FR.frames.length >= 1, "no frames"); for (const f of FR.frames) { f.m = mins(f.t); assert(f.sun && f.file && Array.isArray(f.beam) && f.overlays, "frame entry " + f.t); }
   FR.frames.sort((a, b) => a.m - b.m);
+  if (FR.loops) for (const f of FR.frames) assert(f.sun_mask, "frame " + f.t + ": loops needs sun_mask");
   document.documentElement.style.setProperty("--fade", (Q.has("fade") ? +Q.get("fade") : 4) + "s"); assert(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--fade")) >= 0, "fade");
   baseImg = await load(SPRITES + "base.jpg"); assert(baseImg.width === W, "base size");
   for (const k of Object.keys(M.layers)) sprInit(k);
@@ -276,6 +302,6 @@ document.addEventListener("visibilitychange", () => { clearTimeout(timer); if (!
   for (const f of FR.frames) for (const n of Object.keys(RL.regions)) assert(f.overlays[n], `frame ${f.t}: no overlay mask for ${n}`);
   await refresh(false); await showFrame(nearestFrame(clockNow()));
   addEventListener("storage", e => e.key && e.key.startsWith("clock.") && refresh(false));   // edit.html open in the same browser (only once loaded)
-  tick(); document.body.dataset.up = 1;
+  document.body.dataset.up = 1; resume();
 })();
 </script></body></html>

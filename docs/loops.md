@@ -79,7 +79,38 @@ The sway/class/depth mask does not depend on the sun: **one per camera/layout**,
 - So no Swift change is needed: occluded, display asleep or locked means the timer is cleared and nothing wakes. The previous `__setPaused` is still called, and `stop()` restores it.
 - Tested headless: pause stops the loop, resume restarts it, the host's hook is still called. Not yet run in the real app.
 
-## Integration into the web player (`scene-webapp2`, `scene/live/player.html`)
+## Integration into the web player (`scene-webapp2`, `scene/live/player.html`): done on this branch
+
+`origin/scene-webapp2` is merged into `scene-loops`. What changed:
+- `scene/live/player.html`: optional loops layer (only if `frames.json` has `"loops"`).
+  - `loops.js` is loaded with a dynamic `import()`. The canvas gets id `#loops` and sits after the two background `<img>`, before glow, dust, sprites and notes.
+  - It is drawn from the player's single 18 fps `tick()` (`ownTimer: false`).
+  - `showFrame` calls `setKey` with the same `--fade` duration and awaits the previous crossfade before starting the next.
+  - The page now wraps `window.__setPaused` (the Mac app's occlusion/sleep/lock hook) and stops its `setTimeout` timer. Before this, the app's hook only held rAF callbacks, which this page never used, so the player kept running while occluded.
+- `scene/live/mock_frames.sh`: env `FW` (frame width; 1440 here), `EXT` (`--ext` modules) and `LOOPS=1`. With `LOOPS=1` it bakes `s_HHMM.png` per frame and `loops_mask.png/.json` once, via the new `scene/loops_bake.py`, which works on a saved `.blend` with no beauty render.
+- `scene/live/manifest.py`: adds `"loops"` and per-frame `"sun_mask"` when the mask is there.
+- `scene/live/pack.py`: copies `web/loops.js` next to `index.html`.
+- `scene/live/test_loops.js` (`node test_loops.js packdir outdir`), on a fake clock:
+  - layer order
+  - 15–20 draws/s from the page timer
+  - `__setPaused(true)` stops all drawing and still calls the host's hook; `false` resumes
+  - hidden page stops drawing
+  - the 19:00 → 20:00 frame change is captured
+  - no page errors
+  - It writes 6 s of full-page frames.
+- The existing `test_web.js` still passes with the loops layer on.
+
+**headon2 bake** (`LAYOUT=headon2`, 1440×932, `--ext meadow,vineyard`, 4 mock frames at 8 spp):
+- hfov 82°, 56 swaying materials.
+- Classes in the mask: grass 7.5 k px, flowers 9.3 k, vine 28 k, tree 2.6 k, sill 15.8 k, cloud 5.7 k, sky 32 k.
+- `Win_Sill` exists in headon2 and the meadow's `SillStone` is the outer ledge, so the class table needed one fix: headon2's cumulus material `CuDraft` was class 0 and is now class 6.
+- The window is small in this layout: canvas 435×247 grid px of 1440×932 (8 % of the frame). The vineyard is far, so the motion is subtle: on a 1440 grid the 2 px-at-2880 cap is 1 grid px.
+- Crossfade seam check on the capture: the difference across the canvas border moves smoothly from 17.5 to 16 (the frame edge's own gradient) during the 4 s fade, with no spike.
+- Needs the meadow/vineyard modules from `scene-ext-meadow` / `scene-ext-vineyard` in `scene/exterior/`. They are not merged here.
+
+Previews: `scene/previews/loops_wallpaper.mp4` (full page, 6 s across the 19:30 frame change), `loops_wallpaper_window2x.mp4` (window 2×), `loops_wallpaper.png`.
+
+### Integration recipe (as implemented)
 
 The player shows the frame nearest the clock time from `frames/frames.json`, crossfading two `<img>` with a 4 s CSS opacity transition. It runs one `setTimeout` timer at 18 fps that is cleared while `document.hidden`, and uses `LAYOUT=headon2` at 1440×932. Steps:
 
@@ -103,12 +134,11 @@ The player shows the frame nearest the clock time from `frames/frames.json`, cro
 7. **Options:** `maxPx2880` 2, `tipPx2880` 3.5 (≤ 4), `wind` [x, y] direction in the camera's ground plane (default [1, −0.35]: left to right, slightly away), `speed` 1–3 m/s, `dapple` 0–0.6. Night frames: the sun mask is black, so the dapple vanishes; the grass keeps moving under the lull envelope.
 8. **Errors:** everything throws (no WebGL, aspect mismatch, empty mask, bounds, shader compile). Let it reach the player's red `#err` banner.
 
-Not done here: the player edits themselves (`scene-webapp2` is another branch), a `headon2` bake, and a Mac `powermetrics` run.
+Not done: a Mac `powermetrics` run, and a real (per-minute, final-quality) frame set.
 
 **Still to do for production:**
 1. Measure with `powermetrics` (A/B/A, `realtime-overlays.md` §7) in the Mac app. If 18–24 Hz over 1.1 Mpx costs > ~30 mW, split the canvas or drop to 15 Hz.
-2. Bake masks for `headon2`, then check its class table: its window and sill names differ from the default layout's.
-3. Optional: render the sway mask at final quality once per layout, and commit the masks next to the stills.
+2. Optional: render the sway mask at final quality once per layout, and commit the masks next to the stills.
 
 **Previews** (`scene/previews/`):
 - `loops_window.mp4`: 6 s at 1:1, the whole canvas. Contains the 15:00 → 15:20 crossfade (2–5 s) and the dapple.

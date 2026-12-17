@@ -136,7 +136,7 @@ export function startLoops(host, key, mask, meta, { fps = 24, maxPx2880 = 2, tip
       fade = Math.min(1, (t - fadeT0) / fadeDur);
       if (fade >= 1) { T.plate.reverse(); T.sun.reverse(); bind(); fade = 0; fadeDur = 0; fadeDone(); }   // incoming key becomes A
     }
-    gl.uniform1f(U('fade'), fade); gl.uniform1f(U('t'), t); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.uniform1f(U('fade'), fade * fade * (3 - 2 * fade)); gl.uniform1f(U('t'), t); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);   // smoothstep ~ CSS ease-in-out
   };
 
   // Run only when the page is visible and the host has not paused us. The Mac app (scene-macapp) calls

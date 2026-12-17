@@ -1,7 +1,7 @@
 <!doctype html><meta charset="utf-8"><title>loops test</title>
 <!-- ?plate=..&sun=..&mask=..&meta=..[&plate2=..&sun2=..][&manual=1]; key 2 crossfades in after 2 s (base <img> and canvas together) -->
 <style>body{margin:0;background:#111}#h{position:relative;width:100vw}#h img{width:100%;display:block}
-#h img.next{position:absolute;left:0;top:0;opacity:0;transition:opacity 3s linear}</style>
+#h img.next{position:absolute;left:0;top:0;opacity:0;transition:opacity 3s ease-in-out}</style>
 <div id="h"><img id="plate"></div>
 <script type="module">
 import { startLoops } from './loops.js';

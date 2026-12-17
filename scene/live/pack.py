@@ -21,5 +21,6 @@ for f in os.listdir(o):
 HERE = os.path.dirname(os.path.abspath(__file__))
 shutil.copy(f"{HERE}/player.html", f"{o}/index.html")   # wallpaper: scene, clock, notes, no controls
 for f in ("edit.html", "store.js"): shutil.copy(f"{HERE}/{f}", f"{o}/{f}")   # edit.html: to-dos + calendar (the Mac app's "Edit notes")
+shutil.copy(f"{HERE}/../../web/loops.js", f"{o}/loops.js")   # wind + sill dapple, used when frames.json has "loops"
 if FRAMES: shutil.copytree(FRAMES, f"{o}/frames", dirs_exist_ok=True)
 print("packed", list(M["layers"]))

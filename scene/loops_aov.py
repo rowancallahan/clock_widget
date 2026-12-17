@@ -26,7 +26,7 @@ CLASSES = [
     (r"^Geranium", 0.5, 2, 0.6),
     (r"^Vine(Leaf|Grape|RoseLeaf|RoseFlower|Hedge)", 0.6, 3, 1.8),
     (r"(_leaves|_twig|_branches|^CedarFoliage)", 0.35, 4, 12.0),
-    (r"^Cirrus|^Cloud", 0.0, 6, 1.0),
+    (r"^(Cirrus|Cloud|CuDraft)", 0.0, 6, 1.0),
     (r"^(LoopSill|SillStone)", 0.0, 5, 1.0),   # dapple receivers: inner sill board, outer stone sill (meadow)
 ]
 SKY = (0.0, 7 / 8, 1.0)
