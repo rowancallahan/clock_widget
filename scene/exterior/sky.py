@@ -326,10 +326,10 @@ AUR_G, AUR_K = 0.8, float(os.environ.get("SKY_AUREOLE", 0.5))   # unified sky: H
 
 def _room_sky(B, N, nt, dn, sv, aur=None):
     """Non-camera rays: exactly the sky build_sky used, so the approved room lighting is unchanged.
-    aur=(sun_colour, low) (SKY_UNIFIED only): a little more aerosol (turbidity) and a Henyey-Greenstein forward-scatter aureole
+    aur=(sun_colour, low) (SKY_UNIFIED only): real air density, a little more aerosol (turbidity) and a Henyey-Greenstein forward-scatter aureole
     around the sun, sun-coloured, stronger at low sun; it lights the room and colours the haze too (one sky)."""
     sk = N.node("ShaderNodeTexSky", sky_type="MULTIPLE_SCATTERING" if B.A["quality"] == "final" else "SINGLE_SCATTERING", sun_disc=False, sun_direction=sv)
-    sk.air_density, sk.aerosol_density, sk.ozone_density = 3.0, (0.5 if aur else 0.3), 1.5
+    sk.air_density, sk.aerosol_density, sk.ozone_density = (1.0, 0.5, 1.0) if aur else (3.0, 0.3, 1.5)   # unified: real air (3x air reddens the day sky), a bit more aerosol
     nt.links.new(dn, sk.inputs["Vector"])
     z = N.node("ShaderNodeSeparateXYZ"); nt.links.new(dn, z.inputs[0])
     mx = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY"); mx.inputs[7].default_value = (0.06, 0.28, 1.0, 1.0)

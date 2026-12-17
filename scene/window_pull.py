@@ -5,7 +5,7 @@
 Renders the built .blend once (Combined + object index, multilayer EXR, compositor off), then in numpy:
   mask = feathered window aperture (Win_* frame projected through the camera, Gaussian feather 10 px at 1440 w)
          x (window glass is the first hit: object index pass), so mullions and sill keep the interior exposure;
-  out  = linear * (1 + mask * (2^EV - 1)), EV in [-2.5, -1.5] picked so the sky median (glass pixels > 6 deg above the horizon; display, through Blender's own view
+  out  = linear * (1 + mask * (2^EV - 1)), EV in [-3.5, -1.5] picked so the sky median (glass pixels > 6 deg above the horizon; display, through Blender's own view
          transform) is closest to TARGET. --assert-blue: sky mean B / R > 1.15 (15:00).
 """
 import os, sys
@@ -17,7 +17,7 @@ from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Vector
 from PIL import Image, ImageDraw, ImageFilter
 
-TARGET, EVS = 0.6, np.arange(-2.5, -1.49, 0.125)
+TARGET, EVS = 0.6, np.arange(-3.5, -1.49, 0.125)   # midday unified sky needs ~-3 EV
 blend, out = sys.argv[1], sys.argv[2]
 blue = "--assert-blue" in sys.argv
 bpy.ops.wm.open_mainfile(filepath=blend)
