@@ -39,7 +39,7 @@ def tile_table(cache):
             items = [p for y in range(2019, 2026) for p in _list(f"sentinel-s2-l2a-cogs/{z}/T/{c + r}/{y}/7/")]
             def cc(p):
                 return json.loads(_get(BUCKET + p + p.rstrip("/").rsplit("/", 1)[1] + ".json"))["properties"]["eo:cloud_cover"]
-            with ThreadPoolExecutor(16) as ex:
+            with ThreadPoolExecutor(4) as ex:
                 sc = sorted(zip(ex.map(cc, items), items))
             with rasterio.open(BUCKET + sc[0][1] + "B04.tif") as ds:
                 tab[z + c + r] = dict(bounds=list(ds.bounds), crs=ds.crs.to_string(), scenes=sc)
