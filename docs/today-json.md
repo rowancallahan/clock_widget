@@ -20,7 +20,7 @@ Default location `~/Clock/today.json`. Never commit a real one; `scene/relight/t
 | `start`, `end` | 24 h `HH:MM`, `start < end`. No event crosses midnight: split it in two. |
 | `color` | `#rrggbb` (sRGB). |
 | `title` | string, kept for the app's own use. Not drawn on the dial. |
-| `todos` | at most 10 strings, 1 to 28 characters, no newlines. Items 0 to 4 go on `Note_0`, 5 to 9 on `Note_1`. Five lines of Caveat fit a US Letter sheet. |
+| `todos` | at most 12 items, each a string or `{"text": str, "done": bool}` (done items are struck through). 1 to 28 characters, no newlines. 3 per sheet: items 0 to 2 on `Note_0`, 3 to 5 on `Note_1`, and so on up to `Note_3`. |
 
 No extra keys, no missing keys: the loaders `assert` and stop. (`scene/relight/today.py`, and `checkToday` in `scene/live/player.html`.)
 

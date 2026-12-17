@@ -8,7 +8,7 @@ const srv = http.createServer((q, r) => { const u = q.url.split("?")[0]; const f
   const b = await chromium.launch(), ctx = await b.newContext({timezoneId: "UTC", viewport: {width: 1000, height: 700}}), pg = await ctx.newPage();
   await pg.clock.setFixedTime(new Date("2026-12-17T15:00:00Z")); const errs = [];
   pg.on("pageerror", e => errs.push(String(e))); pg.on("console", m => m.type() === "error" && errs.push(m.text()));
-  await pg.goto(`http://localhost:${srv.address().port}/?anyday`); await pg.waitForFunction("typeof RLkey !== 'undefined' && RLkey !== undefined", null, {timeout: 60000}).catch(() => {});
+  await pg.goto(`http://localhost:${srv.address().port}/?anyday&src=file`); await pg.waitForFunction("typeof RLkey !== 'undefined' && RLkey !== undefined", null, {timeout: 60000}).catch(() => {});
   if (errs.length || (await pg.$eval("#err", e => e.textContent))) { console.log("PAGE ERRORS:", errs, await pg.$eval("#err", e => e.textContent)); process.exitCode = 1; }
   else { const data = await pg.evaluate(async () => { const bl = await base.convertToBlob(), a = new Uint8Array(await bl.arrayBuffer()); let s = ""; for (const c of a) s += String.fromCharCode(c); return btoa(s); });
     fs.writeFileSync(out, Buffer.from(data, "base64")); console.log("saved", out); }

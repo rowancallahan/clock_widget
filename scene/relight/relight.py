@@ -127,9 +127,11 @@ def note_ink(lines, size=TEX):
     """Handwriting coverage (h,w) float 0..1 in the note's UV space (row 0 = top = v 1)."""
     S = 2; w, h = size[0] * S, size[1] * S; im = Image.new("L", (w, h), 0); d = ImageDraw.Draw(im)
     font = ImageFont.truetype(FONT, int(h / 13)); y = int(h * 0.09)
-    for ln in lines:
-        assert d.textlength("- " + ln, font=font) < w * 0.88, f"line too long for the note: {ln!r}"
-        d.text((int(w * 0.08), y), "- " + ln, font=font, fill=255); y += int(h / 9)
+    for ln, done in lines:
+        tw = d.textlength("- " + ln, font=font); assert tw < w * 0.88, f"line too long for the note: {ln!r}"
+        d.text((int(w * 0.08), y), "- " + ln, font=font, fill=255)
+        if done: d.rectangle([int(w * 0.08) - 4, y + int(h / 22), int(w * 0.08) + tw + 4, y + int(h / 22) + max(3, h // 230)], fill=255)   # struck through
+        y += int(h / 9)
     assert y < h, "too many lines"
     return np.asarray(im.resize(size, Image.LANCZOS), np.float32) / 255.0
 

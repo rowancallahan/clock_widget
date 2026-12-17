@@ -9,6 +9,12 @@ canvas{display:block;width:100%;height:auto}
 label{cursor:pointer;user-select:none}
 select{background:#2a2018;color:inherit;border:1px solid #5a4a38;border-radius:4px}
 #stat{margin-left:auto;opacity:.75;font-variant-numeric:tabular-nums}
+#edBtn{position:fixed;right:10px;bottom:10px;width:34px;height:34px;border-radius:50%;border:1px solid #5a4a38;background:#2a2018;color:#e8dcc8;font-size:18px;cursor:pointer;opacity:0;transition:opacity .2s;z-index:5}
+#edBtn:hover,#edBtn:focus,#panel:not([hidden])~#edBtn{opacity:.9}
+#panel{position:fixed;right:10px;bottom:54px;width:300px;max-height:75vh;overflow:auto;background:#2a2018f2;border:1px solid #5a4a38;border-radius:8px;padding:10px;z-index:5;font-size:13px}
+#panel[hidden]{display:none}#panel h4{margin:8px 0 4px}#panel .row{display:flex;gap:4px;align-items:center;margin:2px 0}
+#panel input[type=text]{flex:1;background:#1b140e;color:inherit;border:1px solid #5a4a38;border-radius:4px;padding:2px 5px;min-width:0}
+#panel input.done{text-decoration:line-through;opacity:.6}#panel button{background:#3a2c20;color:inherit;border:1px solid #5a4a38;border-radius:4px;cursor:pointer}
 #err{display:none;position:fixed;left:0;right:0;top:0;padding:10px 14px;background:#a01818;color:#fff;font:13px monospace;white-space:pre-wrap;z-index:9}
 </style></head><body>
 <div id="err"></div>
@@ -23,8 +29,20 @@ select{background:#2a2018;color:inherit;border:1px solid #5a4a38;border-radius:4
  <label><input type="checkbox" id="fast"> Fast clock</label>
  <label>Cap <select id="cap"><option>30</option><option selected>60</option><option>120</option></select></label>
  <label>Quality <select id="tier"><option selected>auto</option><option>low</option><option>medium</option><option>high</option></select></label>
+ <span id="ampm"></span>
  <span id="stat"></span>
 </div>
+<div id="panel" hidden>
+ <h4>To-dos <span id="cap3"></span></h4><div id="todoList"></div>
+ <div class="row"><input type="text" id="todoNew" maxlength="28" placeholder="new to-do"><button id="todoAdd">Add</button></div>
+ <h4>Calendar (today only)</h4>
+ <div class="row"><input type="file" id="icsFile" accept=".ics,text/calendar"></div>
+ <div class="row"><input type="text" id="icsUrl" placeholder="https://… .ics (needs CORS)"><button id="icsGo">Load</button></div>
+ <div id="evList"></div>
+ <h4>today.json</h4>
+ <div class="row"><button id="exportBtn">Export</button><input type="file" id="importFile" accept=".json,application/json"></div>
+</div>
+<button id="edBtn" title="Edit to-dos and calendar (key: e)">&#9998;</button>
 <script>
 "use strict";
 const assert = (c, m) => { if (!c) throw new Error("assert: " + m); };
@@ -146,15 +164,17 @@ function put(layer, f) { const b = M.layers[layer].box; X.drawImage(f.strip, f.s
 const HEXRE = /^#[0-9a-f]{6}$/i, HMRE = /^([01]\d|2[0-3]):[0-5]\d$/, hmv = s => +s.slice(0, 2) + +s.slice(3) / 60;
 function checkToday(d) {
   assert(Object.keys(d).sort().join() === "date,events,todos", "today.json keys");
-  assert(/^\d{4}-\d\d-\d\d$/.test(d.date), "date"); assert(Array.isArray(d.events) && d.events.length <= 12, "events");
+  assert(/^\d{4}-\d\d-\d\d$/.test(d.date), "date"); assert(Array.isArray(d.events) && d.events.length <= 12, "events");   // today.json events: no midnight crossing
   for (const e of d.events) {
     assert(Object.keys(e).sort().join() === "color,end,start,title", "event keys " + JSON.stringify(e));
     assert(HMRE.test(e.start) && HMRE.test(e.end) && hmv(e.start) < hmv(e.end) && HEXRE.test(e.color), "event " + JSON.stringify(e));
   }
-  assert(Array.isArray(d.todos) && d.todos.length <= 10 && d.todos.every(t => typeof t === "string" && t.length > 0 && t.length <= 28), "todos");
-  const n = new Date(), ld = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
-  assert(d.date === ld || location.search.includes("anyday"), `today.json is for ${d.date}, local date is ${ld}`);
+  assert(Array.isArray(d.todos) && d.todos.length <= 12 && d.todos.every(t => { const x = typeof t === "string" ? {text: t} : t;
+    return typeof x.text === "string" && x.text.length > 0 && x.text.length <= 28 && (x.done === undefined || typeof x.done === "boolean"); }), "todos");
+  assert(d.date === ldate() || location.search.includes("anyday"), `today.json is for ${d.date}, local date is ${ldate()}`);
 }
+const ldate = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`; };
+const todoObj = t => typeof t === "string" ? {text: t, done: false} : {text: t.text, done: !!t.done};
 const lin = c => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 const hexRGB = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 function sectorsOf(d, hour) {   // 12-hour placement: AM events before noon, PM events from noon; clipped to the shown half
@@ -165,7 +185,7 @@ function sectorsOf(d, hour) {   // 12-hour placement: AM events before noon, PM 
 }
 async function rgba(url) { const i = await load(url), c = new OffscreenCanvas(i.width, i.height), g = c.getContext("2d", {willReadFrequently: true});
   g.drawImage(i, 0, 0); return g.getImageData(0, 0, i.width, i.height).data; }
-let RL, RLD = {}, TODAY, RLkey, RLhalf, CAVEAT;
+let RL, RLD = {}, TODAY, RLkey, RLhalf, CAVEAT; const SHEET_CAP = 3;   // at most 3 to-dos per Letter sheet, overflowing to the next sheet
 async function relightLoad() {
   RL = await (await fetch("sprites/" + M.relight)).json(); const dir = "sprites/" + M.relight.replace(/meta\.json$/, "");
   assert(RL.W === W && RL.H === H, "relight crops are for another frame size");
@@ -189,7 +209,14 @@ function inkMask(lines) {   // same layout as relight.note_ink (2x supersampled,
   const [tw, th] = RL.tex, w = tw * 2, h = th * 2, c = new OffscreenCanvas(w, h), g = c.getContext("2d", {willReadFrequently: true});
   g.fillStyle = "#000"; g.fillRect(0, 0, w, h); g.fillStyle = "#fff"; g.font = `${Math.floor(h / 13)}px Caveat`; g.textBaseline = "alphabetic";
   const asc = g.measureText("M").fontBoundingBoxAscent; let y = Math.floor(h * 0.09);
-  for (const ln of lines) { assert(g.measureText("- " + ln).width < w * 0.88, "to-do too long for the note: " + ln); g.fillText("- " + ln, Math.floor(w * 0.08), y + asc); y += Math.floor(h / 9); }
+  for (const t of lines) {
+    const ln = t.text, wd = g.measureText("- " + ln).width; assert(wd < w * 0.88, "to-do too long for the note: " + ln);
+    let hs = 0; for (const ch of ln) hs = (hs * 31 + ch.charCodeAt(0)) >>> 0;   // slight per-line jitter, stable for a given text
+    const j = k => ((hs >>> (k * 5)) & 31) / 31 - 0.5, x = Math.floor(w * 0.08);
+    g.save(); g.translate(x + j(0) * 8, y + asc + j(1) * 6); g.rotate(j(2) * 0.03); g.fillText("- " + ln, 0, 0);
+    if (t.done) g.fillRect(-4, -asc * 0.32, wd + 8, Math.max(3, h / 230));
+    g.restore(); y += Math.floor(h / 9);
+  }
   assert(y < h, "too many lines"); const a = g.getImageData(0, 0, w, h).data, o = new Float32Array(tw * th);
   for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) { let s = 0; for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) s += a[((2 * j + dy) * w + 2 * i + dx) * 4]; o[j * tw + i] = s / 1020; }
   return o;
@@ -215,12 +242,13 @@ const tone = (c, x) => { const T = RL.tone; return T.lut[c][Math.min(T.n - 1, Ma
 function relightApply() {   // rebuild the patched base layer: display(new) - display(old) added to the base pixels, inside each mask
   const key = Object.keys(RL.keys).reduce((a, b) => { const t = (new Date().getHours() * 60 + new Date().getMinutes()), m = k => +k.slice(0, 2) * 60 + +k.slice(3);
     return Math.abs(m(b) - t) < Math.abs(m(a) - t) ? b : a; });
-  RLkey = key; RLhalf = new Date().getHours() >= 12; const secs = sectorsOf(TODAY, RLhalf ? 12 : 0);
+  RLkey = key; RLhalf = new Date().getHours() >= 12; const secs = sectorsOf(TODAY = todayObj(), RLhalf ? 12 : 0); $("ampm").textContent = RLhalf ? "PM dial" : "AM dial";
   const oc = new OffscreenCanvas(W, H), og = oc.getContext("2d", {willReadFrequently: true}); og.drawImage(baseImg, 0, 0);
-  const notes = Object.keys(RL.regions).filter(n => n !== "dial"), split = notes.map((_, i) => TODAY.todos.slice(i * 5, i * 5 + 5));
+  const notes = Object.keys(RL.regions).filter(n => n !== "dial"), split = notes.map((_, i) => TODAY.todos.slice(i * SHEET_CAP, (i + 1) * SHEET_CAP).map(todoObj));
+  assert(TODAY.todos.length <= notes.length * SHEET_CAP, `${TODAY.todos.length} to-dos, room for ${notes.length * SHEET_CAP}`);
   for (const [name, r] of Object.entries(RL.regions)) {
     const D = RLD[name], K = D.keys[key], [x0, y0] = r.box, img = og.getImageData(x0, y0, D.w, D.h), px = img.data, g = name === "dial";
-    const ink = g ? null : blurInk(inkMask(split[notes.indexOf(name)]), r.foot), inkc = RL.ink.map(lin), H3 = RL.dial.h_pix2plane;
+    const lines = g ? [] : split[notes.indexOf(name)], ink = lines.length ? blurInk(inkMask(lines), r.foot) : null, inkc = RL.ink.map(lin), H3 = RL.dial.h_pix2plane;
     for (let i = 0; i < D.w * D.h; i++) {
       const m = D.mask[i]; if (m <= 0) continue;
       let f = [1, 1, 1], k = 0;
@@ -232,7 +260,7 @@ function relightApply() {   // rebuild the patched base layer: display(new) - di
           if (rr >= RL.dial.rIn && rr <= RL.dial.rOut) for (const [a0, a1, col] of secs) if (ang >= a0 && ang < a1) c = col.map(v => (1 - RL.dial.glaze) + RL.dial.glaze * v);
           f = f.map((v, j) => v + c[j] / 9);
         }
-      } else k = bilin(ink, RL.tex[0], RL.tex[1], D.u[i], D.v[i]);
+      } else k = ink ? bilin(ink, RL.tex[0], RL.tex[1], D.u[i], D.v[i]) : 0;
       for (let c = 0; c < 3; c++) {
         const j = i * 3 + c, oldD = K.dc[j], newD = g ? oldD * f[c] : oldD * (1 - k) + inkc[c] * k;
         let o = K.rest[j] + K.ld[j] * oldD, n = K.rest[j] + K.ld[j] * newD;
@@ -244,12 +272,70 @@ function relightApply() {   // rebuild the patched base layer: display(new) - di
   }
   base = oc; drawnOnce = false;
 }
-async function todayLoad() { const r = await fetch("today.json", {cache: "no-store"}); assert(r.ok, "today.json: HTTP " + r.status); TODAY = await r.json(); checkToday(TODAY); }
-async function relightTick() {   // AM -> PM flips the dial; a new date needs a new today.json
-  const h = new Date().getHours() >= 12;
-  if (h !== RLhalf) { await todayLoad(); relightApply(); }
+// ---- App state: to-dos (kept across days) and today's calendar events, in localStorage. today.json is optional (?src=file).
+const Q = new URLSearchParams(location.search), PALETTE = ["#d94f38", "#2a8fa8", "#6a9e3f", "#d9a421", "#8a5fb5", "#c75b8f"];
+const store = {get: k => JSON.parse(localStorage.getItem(k) || "null"), set: (k, v) => localStorage.setItem(k, JSON.stringify(v))};
+const STATE = {todos: (store.get("clock.todos") || []).map(todoObj), events: [], icsUrl: store.get("clock.icsUrl") || "", eventsDate: ldate()};
+{ const e = store.get("clock.events"); if (e && e.date === ldate()) STATE.events = e.events; }
+const todayObj = () => ({date: ldate(), events: STATE.events, todos: STATE.todos});
+let applyT = 0, lastIcs = 0;
+function changed() {   // save, then rebuild the dial/notes soon (debounced)
+  store.set("clock.todos", STATE.todos); store.set("clock.events", {date: STATE.eventsDate, events: STATE.events}); store.set("clock.icsUrl", STATE.icsUrl);
+  renderPanel(); clearTimeout(applyT); applyT = setTimeout(() => relightApply(), 250);
 }
-
+function parseICS(txt, day) {   // VEVENTs overlapping local date `day` (Date at 00:00). All-day events and RRULE recurrence are not drawn.
+  const rows = txt.replace(/\r?\n[ \t]/g, "").split(/\r?\n/), evs = []; let cur = null;
+  for (const l of rows) {
+    if (l === "BEGIN:VEVENT") cur = {}; else if (l === "END:VEVENT") { evs.push(cur); cur = null; }
+    else if (cur) { const i = l.indexOf(":"), [nm, ...pr] = l.slice(0, i).split(";"); cur[nm.toUpperCase()] = {v: l.slice(i + 1), p: pr.join(";").toUpperCase()}; }
+  }
+  assert(cur === null, "ics: unterminated VEVENT"); assert(txt.includes("BEGIN:VCALENDAR"), "ics: not a calendar");
+  const when = x => { const m = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)(Z?)$/.exec(x.v); assert(m, "ics: bad date " + x.v);
+    const a = m.slice(1, 7).map(Number); return m[7] ? new Date(Date.UTC(a[0], a[1] - 1, a[2], a[3], a[4], a[5])) : new Date(a[0], a[1] - 1, a[2], a[3], a[4], a[5]); };   // TZID parameters are read as local time
+  const d0 = day.getTime(), d1 = d0 + 864e5, out = [], hm = t => `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`;
+  for (const e of evs) {
+    assert(e.DTSTART, "ics: VEVENT without DTSTART"); if (e.DTSTART.p.includes("VALUE=DATE") && !e.DTSTART.p.includes("DATE-TIME")) continue;
+    const s0 = when(e.DTSTART); let e0;
+    if (e.DTEND) e0 = when(e.DTEND); else { assert(e.DURATION, "ics: VEVENT without DTEND or DURATION");
+      const m = /^PT(?:(\d+)H)?(?:(\d+)M)?$/.exec(e.DURATION.v); assert(m, "ics: unsupported DURATION " + e.DURATION.v); e0 = new Date(s0.getTime() + ((+m[1] || 0) * 60 + (+m[2] || 0)) * 6e4); }
+    const a = Math.max(s0.getTime(), d0), b = Math.min(e0.getTime(), d1); if (b - a < 6e4) continue;
+    out.push({start: hm(new Date(a)), end: b === d1 ? "23:59" : hm(new Date(b)), title: ((e.SUMMARY || {}).v || "event").replace(/\\([,;n\\])/g, (_, c) => c === "n" ? " " : c), _t: a});
+  }
+  out.sort((x, y) => x._t - y._t); assert(out.length <= 12, "ics: more than 12 events today");
+  return out.map(({_t, ...e}, i) => ({...e, color: PALETTE[i % PALETTE.length]}));
+}
+function setEvents(txt) { const n = new Date(); STATE.events = parseICS(txt, new Date(n.getFullYear(), n.getMonth(), n.getDate())); STATE.eventsDate = ldate(); lastIcs = Date.now(); changed(); }
+async function loadIcsUrl() { const r = await fetch(STATE.icsUrl, {cache: "no-store"}); assert(r.ok, "calendar URL: HTTP " + r.status); setEvents(await r.text()); }
+function renderPanel() {
+  const cap = Object.keys(RL.regions).length - 1, el = $("todoList"); el.textContent = ""; $("cap3").textContent = `(${STATE.todos.length}/${cap * SHEET_CAP})`;
+  STATE.todos.forEach((t, i) => {
+    const r = document.createElement("div"); r.className = "row";
+    const c = Object.assign(document.createElement("input"), {type: "checkbox", checked: t.done}); c.onchange = () => { t.done = c.checked; changed(); };
+    const x = Object.assign(document.createElement("input"), {type: "text", value: t.text, maxLength: 28, className: t.done ? "done" : ""}); x.onchange = () => { assert(x.value.trim(), "empty to-do"); t.text = x.value.trim(); changed(); };
+    const d = Object.assign(document.createElement("button"), {textContent: "\u00d7", title: "remove"}); d.onclick = () => { STATE.todos.splice(i, 1); changed(); };
+    r.append(c, x, d); el.append(r);
+  });
+  $("todoAdd").disabled = STATE.todos.length >= cap * SHEET_CAP; $("icsUrl").value = STATE.icsUrl;
+  $("evList").textContent = STATE.events.map(e => `${e.start}\u2013${e.end} ${e.title}`).join("\n") || "no events"; $("evList").style.whiteSpace = "pre";
+}
+function initApp() {
+  const add = () => { const v = $("todoNew").value.trim(); if (!v) return; STATE.todos.push({text: v, done: false}); $("todoNew").value = ""; changed(); };
+  $("todoAdd").onclick = add; $("todoNew").onkeydown = e => { if (e.key === "Enter") add(); };
+  $("icsFile").onchange = async e => { setEvents(await e.target.files[0].text()); };
+  $("icsGo").onclick = async () => { STATE.icsUrl = $("icsUrl").value.trim(); assert(/^https?:\/\//.test(STATE.icsUrl), "calendar URL must be http(s)"); await loadIcsUrl(); };
+  $("exportBtn").onclick = () => { const a = Object.assign(document.createElement("a"), {download: "today.json",
+    href: URL.createObjectURL(new Blob([JSON.stringify({date: ldate(), events: STATE.events, todos: STATE.todos}, null, 1)], {type: "application/json"}))}); a.click(); };
+  $("importFile").onchange = async e => { const d = JSON.parse(await e.target.files[0].text()); checkToday(d);
+    STATE.todos = d.todos.map(todoObj); if (d.date === ldate()) { STATE.events = d.events; STATE.eventsDate = d.date; } changed(); };
+  const tog = () => { $("panel").hidden = !$("panel").hidden; };
+  $("edBtn").onclick = tog; addEventListener("keydown", e => { if (e.key === "e" && !/INPUT/.test(document.activeElement.tagName)) tog(); });
+  renderPanel();
+}
+async function relightTick() {   // AM -> PM flips the dial; a new date clears yesterday's events; the calendar URL is re-read every 15 min
+  if (STATE.eventsDate !== ldate()) { STATE.events = []; STATE.eventsDate = ldate(); changed(); }
+  if (STATE.icsUrl && Date.now() - lastIcs > 9e5) await loadIcsUrl();
+  if ((new Date().getHours() >= 12) !== RLhalf) relightApply();
+}
 let drawnOnce = false, lastDial = -1, shaftC, t0 = performance.now(), prev = 0, lastDraw = 0, frames = 0, lastStat = 0, lastSec = -1, cost = 1, tier = "medium";
 function draw(now) {
   const dt = Math.min(100, now - prev); prev = now;
@@ -304,7 +390,15 @@ function loop(now) {
   W = M.W; H = M.H; C.width = W; C.height = H; if (M.beam) BEAM = M.beam;
   assert(W > 0 && H > 0 && BEAM.length >= 3, "meta");
   base = baseImg = await load("sprites/base.jpg"); assert(base.width === W, "base size");
-  if (M.relight) { await relightLoad(); await todayLoad(); relightApply(); setInterval(() => relightTick(), 30000); }
+  const mode = Q.get("mode") || "desk", fps = Q.get("fps"); assert(["desk", "basic"].includes(mode), "mode must be desk|basic, got " + mode);
+  assert(fps === null || ["30", "60", "120"].includes(fps), "fps must be 30|60|120, got " + fps); assert(["0", "1", null].includes(Q.get("bar")), "bar must be 0|1");
+  if (M.relight) {
+    await relightLoad();
+    if (Q.get("src") === "file") { const r = await fetch("today.json", {cache: "no-store"}); assert(r.ok, "today.json: HTTP " + r.status); const d = await r.json(); checkToday(d);
+      STATE.todos = d.todos.map(todoObj); STATE.events = d.events; STATE.eventsDate = d.date; }
+    initApp(); relightApply(); setInterval(() => relightTick(), 30000);
+    if (STATE.icsUrl && Q.get("src") !== "file") await loadIcsUrl();
+  } else $("edBtn").style.display = "none";
   for (const k of Object.keys(M.layers)) {
     const strip = await load(`sprites/${k}.png`), n = M.layers[k].angles.length, w = strip.width / n;
     assert(Number.isInteger(w), "strip width " + k);
@@ -315,6 +409,7 @@ function loop(now) {
   for (const id of ["dust", "shaft", "lens"]) $(id).addEventListener("change", () => { drawnOnce = false; });
   $("mode").onchange = () => { const d = $("mode").value === "desk";   // basic: almost static, lowest power
     for (const id of ["dust", "shaft"]) $(id).checked = d; drawnOnce = false; $("cap").value = d ? "60" : "30"; $("tier").value = d ? "auto" : "low"; choose(); };
-  requestAnimationFrame(loop);
+  $("mode").value = mode; $("mode").onchange(); if (fps) $("cap").value = fps; if (Q.get("bar") === "0") $("bar").style.display = "none";
+  window.APPREADY = true; requestAnimationFrame(loop);
 })();
 </script></body></html>

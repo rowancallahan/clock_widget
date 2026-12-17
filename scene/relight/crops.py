@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE); import relight as R
 LUT_N, LUT_MAX = 1024, 16.0      # index = sqrt(x / LUT_MAX) * (LUT_N - 1)
-NOTES = ("Note_0", "Note_1")
+NOTES = ("Note_0", "Note_1", "Note_2", "Note_3")
 
 
 def tone(blend, out):

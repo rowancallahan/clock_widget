@@ -2,7 +2,7 @@
 import json, os, datetime, re
 DEFAULT = os.path.expanduser("~/Clock/today.json")
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$"); HM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
-MAX_EVENTS, MAX_TODOS, MAX_TODO_CHARS = 12, 10, 28
+MAX_EVENTS, MAX_TODOS, MAX_TODO_CHARS, PER_NOTE = 12, 12, 28, 3
 
 def hm(s): return int(s[:2]) + int(s[3:]) / 60
 
@@ -18,7 +18,10 @@ def validate(d):
         assert HM.match(e["start"]) and HM.match(e["end"]) and hm(e["start"]) < hm(e["end"]), e   # no events across midnight
         assert HEX.match(e["color"]) and isinstance(e["title"], str), e
     assert isinstance(d["todos"], list) and len(d["todos"]) <= MAX_TODOS
-    assert all(isinstance(t, str) and 0 < len(t) <= MAX_TODO_CHARS and "\n" not in t for t in d["todos"]), d["todos"]
+    for t in d["todos"]:   # a string, or {"text": str, "done": bool}
+        x = {"text": t} if isinstance(t, str) else t
+        assert set(x) <= {"text", "done"} and isinstance(x.get("text"), str) and 0 < len(x["text"]) <= MAX_TODO_CHARS and "\n" not in x["text"], t
+        assert isinstance(x.get("done", False), bool), t
 
 def rgb(hexstr): return [int(hexstr[i:i + 2], 16) for i in (1, 3, 5)]
 
@@ -31,6 +34,10 @@ def sectors(d, now_hour):
         if s < t: out.append(((s - h0) * 30.0, (t - h0) * 30.0, rgb(e["color"])))
     return out
 
-def note_split(d, notes=("Note_0", "Note_1"), per_note=5):
-    """to-dos 0..4 on the first note, 5..9 on the second."""
-    return {n: d["todos"][i * per_note:(i + 1) * per_note] for i, n in enumerate(notes)}
+def todo(t): return (t, False) if isinstance(t, str) else (t["text"], bool(t.get("done", False)))
+
+def note_split(d, notes=("Note_0", "Note_1", "Note_2", "Note_3"), per_note=PER_NOTE):
+    """3 to-dos per sheet, overflowing to the next sheet. Returns {note: [(text, done)]} for sheets that have any."""
+    assert len(d["todos"]) <= len(notes) * per_note, "more to-dos than sheet space"
+    out = {n: [todo(t) for t in d["todos"][i * per_note:(i + 1) * per_note]] for i, n in enumerate(notes)}
+    return {n: v for n, v in out.items() if v}

@@ -31,3 +31,6 @@ Ground truth: same scene, dial atlas and note textures changed on disk, re-rende
 
 Browser path (8-bit crops, grey tone LUT, JPEG base): dial 3.39, notes 2.17, whole frame 1.80 vs truth. It differs from the Python path by 2.2 / 1.3 / 1.5.
 Limits: the notes are only 25 to 60 px tall at 960 px wide, so the handwriting is a few pixels; it should be re-checked at 2880. One scene, one time of day, one seed.
+
+## Web app (scene-webapp)
+`scene/live/player.html` is now a daily app: hidden edit panel (button bottom right, or key `e`), to-dos in localStorage (3 per sheet, overflow to the next sheet, tick = struck through), a calendar from a `.ics` file or URL (today only; all-day events and RRULE recurrence are not drawn; TZID is read as local time; a URL needs CORS), export/import of `today.json`, and `?mode=desk|basic&fps=30|60|120&bar=0|1&src=file`. Test: `node scene/live/test_webapp.js` (fixture sprites in `scene/live/fixture`, regenerate with `make_fixture.py`). The RMSE table above was measured with the earlier layout (5 lines on 2 sheets); the notes row is not comparable with the 3-per-sheet layout until the truth render is redone.
