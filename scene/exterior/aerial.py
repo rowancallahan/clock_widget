@@ -6,6 +6,8 @@ hazed and the air above ~1200 m is nearly clear (<10 % of the floor density). Op
 tau = sigma(z_cam) * d * (1 - exp(-x)) / x, x = (z_hit - z_cam) / H; rays climbing out of the layer thin out, rays down into the
 valleys stay in it. Room floor = Z_ASL0 (La Morra knoll, hills.py observer).
   * near field untouched: tau ramps in from 0 at NEAR0 (300 m) to full at NEAR1 (1 km), so T = 1 within 300 m (asserted).
+  * AERIAL_RIDGE_BANDS=1 (off by default): matte-painting cheat, each band between hills.py's ladder crests (2.6/4.1/5.9/8.2 km)
+    is hazed flat at its crest distance x (1 + 0.12 k): flat value inside a ridge, an exaggerated step at each crest.
   * breakup: tau x (1 +- BREAK) from a low-frequency world-space noise (~2.5 km features), so the valley band is not one flat stripe.
 In-scatter: L = L_surface * T + L_horizon(azimuth) * (1 - T). L_horizon is the world's camera-ray colour just above the horizon,
 baked from a 720 x 4 equirectangular render of the final world (whatever sky module built it), then desaturated away from the
@@ -41,6 +43,9 @@ NEAR0, NEAR1 = 300.0, 1000.0                         # haze ramps in between the
 BREAK, BREAK_SCALE = 0.2, 1 / 2500.0                 # +-20 % density breakup, noise features ~2.5 km
 SAT_AWAY, SAT_SUN = 0.35, 0.6                        # in-scatter saturation away from / towards the sun
 GLOW_BREAK = 0.15                                    # +-15 % in-scatter brightness from the same noise (visible where T ~ 0)
+RIDGE_BANDS = os.environ.get("AERIAL_RIDGE_BANDS", "0") == "1"   # matte-painting value steps at hills.py's ridge ladder (off by default)
+RIDGES = (2600.0, 4100.0, 5900.0, 8200.0)            # hills.py height_enu ladder crests (m); band k = (crest k-1, crest k], first from 1500 m
+STEP, BAND_W = 0.12, 60.0                            # band k is hazed as if at crest_k * (1 + STEP * k); soft band edges +-BAND_W m
 HZ_W = 720                                           # horizon bake: 0.5 deg per texel
 
 
@@ -115,7 +120,13 @@ def t_group():
     g.links.new(gm.outputs["Position"], nz.inputs["Vector"])
     brk = _map(g, nz.outputs["Fac"], 0.35, 0.65, 1 - BREAK, 1 + BREAK)
     g.links.new(brk, go.inputs["Break"])
-    tau = M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", d, f), sig_c), _map(g, d, NEAR0, NEAR1, 0.0, 1.0, smooth=True)), brk)
+    dh = d
+    if RIDGE_BANDS:   # flat haze inside each ridge band, a step at each crest: d -> crest distance of its band (x 1 + STEP k)
+        lo = (1500.0,) + RIDGES[:-1]
+        for k, (a, b) in enumerate(zip(lo, RIDGES), 1):
+            box = M("SUBTRACT", _map(g, d, a - BAND_W, a + BAND_W, 0.0, 1.0, smooth=True), _map(g, d, b - BAND_W, b + BAND_W, 0.0, 1.0, smooth=True))
+            dh = M("ADD", dh, M("MULTIPLY", box, M("SUBTRACT", b * (1 + STEP * k), d)))
+    tau = M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", dh, f), sig_c), _map(g, d, NEAR0, NEAR1, 0.0, 1.0, smooth=True)), brk)
     g.links.new(M("EXPONENT", M("MULTIPLY", tau, -1.0)), go.inputs["T"])
     lp = g.nodes.new("ShaderNodeLightPath").outputs
     through = M("MULTIPLY", lp["Is Transmission Ray"], M("LESS_THAN", M("ADD", lp["Diffuse Depth"], lp["Glossy Depth"]), 0.5))   # not translucent leaves
