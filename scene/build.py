@@ -2025,6 +2025,7 @@ def main():
     ap.add_argument("--haze", type=float, default=0.000008)
     ap.add_argument("--grime", type=float, nargs="?", const=1.0, default=0.0, help="opt-in dust/grime/smudges (lookdev/grime.py); optional strength, default 1.0")
     ap.add_argument("--materials", action="store_true", help="opt-in photographic material pass (lookdev/materials.py), runs before --grime")
+    ap.add_argument("--shading", action="store_true", help="opt-in physically based shading fixes from the albedo audit (lookdev/shading_fix.py), runs last")
     ap.add_argument("--parts", default="room,furniture,exterior,clouds")
     ap.add_argument("--ext", default="", help="comma list of scene/exterior/<name>.py modules, applied after the built-in exterior")
     ap.add_argument("--terrain", action="store_true", help="real Langhe DEM out to Monviso (lookdev/terrain.py) instead of procedural hills")
@@ -2109,6 +2110,8 @@ def main():
         build_compositor()
     if a.grime:
         sys.path.insert(0, os.path.join(HERE, "lookdev")); import grime; grime.apply(sc, a.grime)
+    if a.shading:
+        sys.path.insert(0, os.path.join(HERE, "lookdev")); import shading_fix; shading_fix.apply(sc)   # last: gains act on the audited (post-grime) albedo
     repair_images()
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.splitext(os.path.abspath(a.out))[0] + ".blend")
