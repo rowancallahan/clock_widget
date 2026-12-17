@@ -22,6 +22,7 @@ import leaftex as LT   # noqa: E402
 QUALITY = os.environ.get("EXT_QUALITY", "preview")
 assert QUALITY in ("preview", "final"), QUALITY
 FIN = QUALITY == "final"
+TREE_LOD = os.environ.get("TREE_LOD", "0") == "1"     # 0 (default): full geometry for every tree, no skyline pruning of woods (GPU frames); 1: distance LODs + pruning (small CPU containers)
 Q = dict(
     tex="4k" if FIN else "2k", heights="2k" if FIN else "1k", leaf_tile=1024 if FIN else 512, cedar_tile=2048 if FIN else 768,
     bark_amp=0.07 if FIN else 0.035, ring0=0.05 if FIN else 0.14, ring1=0.12 if FIN else 0.35, leaf_mult=2 if FIN else 1,
@@ -416,7 +417,7 @@ def apply(B, room, el, az):
     for lo, hi in ((60, 150), (150, 300), (300, 600), (600, 1200), (1200, 2600), (2600, 4000)):
         mm = (cone_r >= lo) & (cone_r < hi)
         print(f"trees: visible (14 m trees) {lo}-{hi} m: {vis14[mm].mean() if mm.any() else float('nan'):.2f}  wood candidates {int((mm & (p_acc > 0.1)).sum())}", flush=True)
-    keep = (rng.random(len(cu_)) < p_acc) & ~blocked(cu_, cv_, B) & vis14
+    keep = (rng.random(len(cu_)) < p_acc) & ~blocked(cu_, cv_, B) & (vis14 | (not TREE_LOD))
     cu_, cv_, sp_r, cone_r = cu_[keep], cv_[keep], sp_r[keep], cone_r[keep]
     order = np.argsort(cone_r + rng.normal(0, 40, len(cone_r)))               # near first: they win the blue-noise competition
     cu_, cv_, sp_r = cu_[order], cv_[order], sp_r[order]
@@ -508,7 +509,7 @@ def apply(B, room, el, az):
     pts = {}
     for idx, (k, u, v, sc) in enumerate(items):
         d = math.hypot(u - cam_u, v - cam_v)
-        lod = 0 if d < Q["lod"][0] else (1 if d < Q["lod"][1] else 2)
+        lod = 0 if (not TREE_LOD or d < Q["lod"][0]) else (1 if d < Q["lod"][1] else 2)
         z = float(G.z(u, v)) - 0.25 * sc
         lean = rng.normal(0, 0.035 if k != "hedge" else 0.02, 2) * (1.6 if k in ("oak", "walnut") else 1.0)
         asp = np.exp(rng.normal(0, 0.06, 2)); sgn = rng.choice([-1.0, 1.0])
