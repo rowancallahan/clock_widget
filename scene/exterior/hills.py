@@ -160,7 +160,7 @@ def apply(B, room, el, az):
         d = np.asarray(d, float) + 0 * h
         if d.max() > 400.0:
             ws = np.clip((d - 400.0) / 1500.0, 0, 1)
-            sm = np.clip(d * 0.03, 40.0, 500.0)                       # smoothing radius grows with distance: DEM speckle becomes soft rolling ridges
+            sm = np.clip(d * 0.05, 40.0, 1200.0)                       # smoothing radius grows with distance: DEM speckle becomes soft rolling ridges
             ring = ((1, 0), (-1, 0), (0, 1), (0, -1), (0.7, 0.7), (-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7))
             hs = (h + sum(raw_h(E + sx * sm, N + sy * sm) for sx, sy in ring) + sum(raw_h(E + 2 * sx * sm, N + 2 * sy * sm) for sx, sy in ring) * 0.5) / 13.0
             h = h * (1 - ws) + hs * ws
@@ -264,9 +264,24 @@ def apply(B, room, el, az):
     wS = okS * st(D, 80.0, 400.0) * (1 - st(D, 17500.0, 19500.0)) * (1 - cloud)
     lin = np.clip(rgb, 0, 1) ** 2.2
     lin = 0.55 * lin / (1.0 + 4.0 * lin)                                 # TCI is contrast-stretched: compress highlights to real albedo
+    far_i = np.nonzero(D.ravel() > 2500.0)[0]                            # haze band: low-pass the drape with distance, then converge on one colour
+    if len(far_i):
+        Ef, Nf, Df = E.ravel()[far_i], N.ravel()[far_i], D.ravel()[far_i]
+        rr = np.clip(0.05 * Df - 100.0, 0.0, 1500.0)
+        acc = lin.reshape(-1, 3)[far_i].copy()
+        for ax, ay in ((1, 0), (-1, 0), (0, 1), (0, -1), (0.7, 0.7), (-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7)):
+            c8, o8 = _s2_sample(center, Ef + ax * rr, Nf + ay * rr)
+            c8 = np.clip(c8, 0, 1) ** 2.2
+            c8 = 0.55 * c8 / (1.0 + 4.0 * c8)
+            acc += np.where(o8[:, None], c8, acc / 1.0 * 0 + lin.reshape(-1, 3)[far_i])
+        lin = lin.reshape(-1, 3)
+        lin[far_i] = acc / 9.0
+        lin = lin.reshape(E.shape + (3,))
+        k = (0.85 * st(D, 4000.0, 16000.0))[..., None]                       # colours converge on the warm horizon tone: smooth low-contrast band
+        lin = lin * (1 - k) + np.array([0.42, 0.33, 0.30]) * k
     cell = np.floor(E / 170.0).astype(np.int64) * 7919 + np.floor(N / 170.0).astype(np.int64) * 104729   # Langhe patchwork beyond 3 km: per-parcel tone
     rnd = ((cell * 2654435761) & 0xFFFF) / 65535.0
-    mosaic = 1.0 + (rnd - 0.5) * 1.0 * st(D, 1500.0, 3500.0)
+    mosaic = 1.0 + (rnd - 0.5) * 0.7 * st(D, 1000.0, 2500.0) * (1 - st(D, 3500.0, 5500.0))
     lin = lin * mosaic[..., None]
     Y = (0.3 * lin[..., 0] + 0.59 * lin[..., 1] + 0.11 * lin[..., 2])[..., None]
     lin = lin * (1 - 0.7 * fld_img[..., None]) + 0.7 * fld_img[..., None] * Y * np.array([1.25, 1.0, 0.55])   # stubble/hay: warm straw, not the pink of the stretched TCI
@@ -393,6 +408,11 @@ def apply(B, room, el, az):
     nt.links.new(cam.outputs["View Distance"], cfade.inputs["Value"])
     camt = N_("ShaderNodeMath"); camt.operation = "MULTIPLY"
     nt.links.new(gsep.outputs["Red"], camt.inputs[0]); nt.links.new(cfade.outputs["Result"], camt.inputs[1])
+    vor2 = N_("ShaderNodeTexVoronoi"); vor2.feature = "F1"; vor2.inputs["Scale"].default_value = 0.045      # 20 m clumps for the mid-field woods
+    nt.links.new(tc.outputs["Object"], vor2.inputs["Vector"])
+    mfade = N_("ShaderNodeMapRange"); mfade.inputs["From Min"].default_value, mfade.inputs["From Max"].default_value = 150.0, 4000.0
+    mfade.inputs["To Min"].default_value, mfade.inputs["To Max"].default_value = 1.0, 0.0
+    nt.links.new(cam.outputs["View Distance"], mfade.inputs["Value"])
     cdark = N_("ShaderNodeMath"); cdark.operation = "MULTIPLY_ADD"; cdark.inputs[1].default_value, cdark.inputs[2].default_value = 0.0, 0.0
     cv = N_("ShaderNodeMath"); cv.operation = "MULTIPLY_ADD"; cv.inputs[1].default_value, cv.inputs[2].default_value = -0.9, 1.35     # crown centre light, gaps dark
     nt.links.new(vor.outputs["Distance"], cv.inputs[0])
@@ -400,6 +420,13 @@ def apply(B, room, el, az):
     nt.links.new(camt.outputs[0], cmix.inputs["Factor"]); nt.links.new(cv.outputs[0], cmix.inputs["B"])
     allm = N_("ShaderNodeMath"); allm.operation = "MULTIPLY"
     nt.links.new(vgain.outputs[0], allm.inputs[0]); nt.links.new(cmix.outputs["Result"], allm.inputs[1])
+    cv2 = N_("ShaderNodeMath"); cv2.operation = "MULTIPLY_ADD"; cv2.inputs[1].default_value, cv2.inputs[2].default_value = -1.1, 1.45
+    nt.links.new(vor2.outputs["Distance"], cv2.inputs[0])
+    cw2 = N_("ShaderNodeMath"); cw2.operation = "MULTIPLY"; nt.links.new(gsep.outputs["Red"], cw2.inputs[0]); nt.links.new(mfade.outputs["Result"], cw2.inputs[1])
+    cmix2 = N_("ShaderNodeMix"); cmix2.data_type = "FLOAT"; cmix2.inputs["A"].default_value = 1.0
+    nt.links.new(cw2.outputs[0], cmix2.inputs["Factor"]); nt.links.new(cv2.outputs[0], cmix2.inputs["B"])
+    allm_b = N_("ShaderNodeMath"); allm_b.operation = "MULTIPLY"
+    nt.links.new(allm.outputs[0], allm_b.inputs[0]); nt.links.new(cmix2.outputs["Result"], allm_b.inputs[1])
     # world-space detail over the drape: +-15% value patches (1-5 m, 10-50 m), stubble lines + harvest tracks on fields, hedgerows on parcel edges
     def noise(scale, detail=2.0):
         n_ = N_("ShaderNodeTexNoise"); n_.inputs["Scale"].default_value, n_.inputs["Detail"].default_value = scale, detail
@@ -450,7 +477,7 @@ def apply(B, room, el, az):
     hedge = mth("SUBTRACT", 1.0, mth("MULTIPLY", mth("MULTIPLY", edge, hfade.outputs["Result"]), mth("SUBTRACT", 1.0, gsep.outputs["Red"])))   # not inside woods
     hedge = mth("MULTIPLY_ADD", hedge, 0.8, 0.2)
     detail = mth("MULTIPLY", mth("MULTIPLY", patch, fmod), hedge)
-    allm2 = mth("MULTIPLY", allm.outputs[0], detail)
+    allm2 = mth("MULTIPLY", allm_b.outputs[0], detail)
     fin = N_("ShaderNodeMix"); fin.data_type = "RGBA"; fin.blend_type = "MULTIPLY"; fin.inputs["Factor"].default_value = 1.0
     nt.links.new(tcol2.outputs["Result"], fin.inputs["A"]); nt.links.new(allm2, fin.inputs["B"])
     nt.links.new(fin.outputs["Result"], bs.inputs["Base Color"])
