@@ -107,7 +107,7 @@ def wood_mats(name, tint, tile=0.5, coat=0.0, bare=(1.0, 0.8, 0.62), grain_gain=
     rough = g.rng(rt.outputs["Color"], 0.0, 1.0, 0.52, 0.66)
     rough = g.m("MULTIPLY_ADD", pores.outputs["Roughness"], 0.4, rough)
     rough = g.m("MULTIPLY_ADD", Wr, -0.16, rough); rough = g.m("MULTIPLY_ADD", Gr, -0.1, rough); rough = g.m("MULTIPLY_ADD", E, -0.04, rough)
-    nrm = g.n("ShaderNodeNormalMap", {"Color": nm.outputs["Color"], "Strength": 0.18}).outputs[0]
+    nrm = g.n("ShaderNodeNormalMap", {"Color": nm.outputs["Color"], "Strength": 0.11}).outputs[0]
     nrm = g.n("ShaderNodeBump", {"Height": pores.outputs["Height"], "Strength": 0.06, "Distance": 0.0005, "Normal": nrm}).outputs[0]
     if top:   # desk top: glass rings and scratches in Desk_Root-local coords (Object), all raise roughness
         ob = g.n("ShaderNodeTexCoord").outputs["Object"]
@@ -121,13 +121,15 @@ def wood_mats(name, tint, tile=0.5, coat=0.0, bare=(1.0, 0.8, 0.62), grain_gain=
             halo = g.m("MULTIPLY", g.rng(g.m("ABSOLUTE", dz), 0.0, 0.012, k, 0.0), 0.5)   # wider low-gloss halo
             halos = halo if ring is None else g.m("MAXIMUM", halos, halo)
             ring = band if ring is None else g.m("MAXIMUM", ring, band)
-        sc1 = TL.instance(nt, "TL_MicroScratches", ob, Scale=450.0, Density=0.45, Width=0.05, Direction=(1.0, 0.25, 0.0), Spread=0.7, Strength=1.0)
-        sc2 = TL.instance(nt, "TL_MicroScratches", ob, Scale=110.0, Density=0.35, Width=0.025, Direction=(0.8, -0.6, 0.0), Spread=0.5, Strength=1.0)
-        scr = g.m("MAXIMUM", sc1.outputs["Mask"], sc2.outputs["Mask"])
+        sc1 = TL.instance(nt, "TL_MicroScratches", ob, Scale=450.0, Density=0.12, Width=0.05, Direction=(1.0, 0.25, 0.0), Spread=1.9, Strength=1.0)
+        sc2 = TL.instance(nt, "TL_MicroScratches", ob, Scale=300.0, Density=0.12, Width=0.03, Direction=(0.3, 0.95, 0.0), Spread=1.9, Strength=1.0)
+        osx = g.n("ShaderNodeSeparateXYZ", {0: ob})
+        zone = g.m("MULTIPLY", g.rng(osx.outputs["Y"], -0.02, -0.18), g.rng(g.m("ABSOLUTE", osx.outputs["X"]), 0.45, 0.25))   # use zone in front of the chair
+        scr = g.m("MULTIPLY", g.m("MAXIMUM", sc1.outputs["Mask"], sc2.outputs["Mask"]), zone)
         col = g.mix(g.m("MULTIPLY", ring, 0.2), col, (0.50, 0.42, 0.33, 1))                  # whitish water rings under the wax
         col = g.mix(g.m("MULTIPLY", scr, 0.35), col, light)
         rough = g.m("MULTIPLY_ADD", halos, 0.14, g.m("MULTIPLY_ADD", ring, 0.3, rough)); rough = g.m("MULTIPLY_ADD", scr, 0.25, rough)
-        nrm = g.n("ShaderNodeBump", {"Height": g.m("MINIMUM", sc1.outputs["Height"], sc2.outputs["Height"]), "Strength": 0.25, "Distance": 0.0003, "Normal": nrm}).outputs[0]
+        nrm = g.n("ShaderNodeBump", {"Height": g.m("SUBTRACT", 0.5, g.m("MULTIPLY", scr, 0.5)), "Strength": 0.25, "Distance": 0.0003, "Normal": nrm}).outputs[0]
     g.link(col, bs.inputs["Base Color"])
     g.link(g.m("MINIMUM", g.m("MAXIMUM", rough, 0.42), 0.72), bs.inputs["Roughness"])
     g.link(nrm, bs.inputs["Normal"])
