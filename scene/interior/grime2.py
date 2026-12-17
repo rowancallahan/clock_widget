@@ -73,7 +73,7 @@ def dust_tops(D, cleans):
     done, n = {}, 0
     for pat, k in DUST:
         hit = [o for o in objs if _match(o, pat)]
-        assert hit or pat == "Win_*", f"dust: nothing matches {pat}"
+        assert hit or pat in ("Win_*", "Cornice_*"), f"dust: nothing matches {pat}"   # wainscot b has no cornice
         for o in hit:
             for sl in o.material_slots:
                 m = sl.material
