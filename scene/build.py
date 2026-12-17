@@ -18,6 +18,7 @@ from mathutils import Vector, Matrix, Euler
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import fetch  # noqa: E402
+import camera_fx  # noqa: E402
 
 ROOM_ROT = -15.0           # deg (CCW about Z): local -X wall normal -> azimuth 270 - ROOM_ROT = 285 (west window: afternoon sun, sunset)
 WALL_AZ = 285.0   # main window facing; --facing overrides (ROOM_ROT = 270 - WALL_AZ)
@@ -1696,71 +1697,9 @@ def build_atmos(room, el):
     cube_obj("AtmosHaze", room, (x0 - L_ / 2, 0, 2000.0), (L_, 60000.0, 6000.0 + 600.0), vol_mat("AtmosHaze", A["haze"], 0.35, (0.5, 0.62, 0.85)))
 
 
-CAM_ISO, CAM_DISPERSION, CAM_VIG_EXP = 800, 0.003, 0.25   # camera-matched post: sensor ISO, lateral CA (Lens Distortion dispersion), share of the cos^4 law kept
-
-
 def build_compositor():
-    """Camera post (final only): fog-glow bloom on HDR highlights, lateral chromatic aberration, cos^4 lens vignette for the
-    actual horizontal FOV, and per-channel luminance-dependent sensor grain (relative sigma = 0.012 * ISO/800 * (L+0.03)^-0.5:
-    ~2.6 % at mid-grey, 6 % in deep shadow, 1.2 % in highlights, independent per channel)."""
-    sc = bpy.context.scene
-    ng = bpy.data.node_groups.new("Comp", "CompositorNodeTree")
-    sc.compositing_node_group = ng
-    sc.render.compositor_device = "CPU"   # no GPU/EGL context here
-    sc.render.use_compositing = True
-    ng.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
-    N_ = ng.nodes.new
-    L = ng.links.new
-    rl = N_("CompositorNodeRLayers")
-    gl = N_("CompositorNodeGlare")
-    gl.inputs["Type"].default_value = "Fog Glow"
-    gl.inputs["Threshold"].default_value = 1.6
-    gl.inputs["Strength"].default_value = 0.22
-    gl.inputs["Size"].default_value = 0.6
-    ld = N_("CompositorNodeLensdist")
-    ld.inputs["Type"].default_value = "Radial"
-    ld.inputs["Distortion"].default_value = 0.0
-    ld.inputs["Dispersion"].default_value = CAM_DISPERSION
-    ld.inputs["Fit"].default_value = False
-    def packed(name, arr, noncolor_neg=False):
-        im_ = bpy.data.images.new(name, arr.shape[1], arr.shape[0], alpha=False, float_buffer=True)
-        im_.colorspace_settings.name = "Non-Color"
-        im_.pixels.foreach_set(np.repeat(arr.astype(np.float32)[..., None], 4, -1).flatten())
-        im_.pack()
-        n_ = N_("CompositorNodeImage"); n_.image = im_
-        sl_ = N_("CompositorNodeScale")
-        sl_.inputs["Type"].default_value = "Render Size"; sl_.inputs["Frame Type"].default_value = "Stretch"
-        L(n_.outputs["Image"], sl_.inputs["Image"])
-        return sl_.outputs[0]
-    def sep(img):
-        n_ = N_("CompositorNodeSeparateColor"); n_.mode = "RGB"; L(img, n_.inputs["Image"])
-        return n_.outputs
-    def math_(op, a, b=None):
-        n_ = N_("ShaderNodeMath"); n_.operation = op
-        for k_, v_ in enumerate((a, b)):
-            if v_ is None: continue
-            if isinstance(v_, (int, float)): n_.inputs[k_].default_value = v_
-            else: L(v_, n_.inputs[k_])
-        return n_.outputs[0]
-    w_, h_ = 1280, 800
-    yy, xx = np.mgrid[0:h_, 0:w_]
-    fpx = (w_ / 2) / math.tan(math.radians(sc.camera.data.angle_x if sc.camera else math.radians(82)) / 2)   # focal length in pixels
-    r2 = ((xx - w_ / 2) ** 2 + (yy - h_ / 2) ** 2)
-    vig = (fpx ** 2 / (fpx ** 2 + r2)) ** (2 * CAM_VIG_EXP)                                                  # cos^4(theta)^exp
-    rng = np.random.default_rng(1)
-    grains = [rng.normal(0.0, 1.0, (h_, w_)) for _ in range(3)]
-    vg = N_("ShaderNodeMix"); vg.data_type, vg.blend_type = "RGBA", "MULTIPLY"; vg.inputs[0].default_value = 1.0
-    L(rl.outputs["Image"], gl.inputs["Image"]); L(gl.outputs["Image"], ld.inputs["Image"])
-    L(ld.outputs["Image"], vg.inputs[6]); L(packed("Vignette", vig), vg.inputs[7])
-    R_, G_, B_, _a = sep(vg.outputs[2])
-    lum = math_("ADD", math_("ADD", math_("MULTIPLY", R_, 0.2126), math_("MULTIPLY", G_, 0.7152)), math_("MULTIPLY", B_, 0.0722))
-    sigma = math_("MULTIPLY", math_("POWER", math_("ADD", math_("MAXIMUM", lum, 0.0), 0.03), -0.5), 0.012 * CAM_ISO / 800)
-    out = N_("CompositorNodeCombineColor"); out.mode = "RGB"
-    for k_, (c_, g_) in enumerate(zip((R_, G_, B_), grains)):
-        noisy = math_("MULTIPLY", c_, math_("ADD", 1.0, math_("MULTIPLY", packed(f"Grain{k_}", g_), sigma)))
-        L(noisy, out.inputs[k_])
-    out.inputs["Alpha"].default_value = 1.0
-    go = N_("NodeGroupOutput"); L(out.outputs["Image"], go.inputs[0])
+    """Camera post (final only) lives in camera_fx.py: veiling glare, CA, vignette matched to the aperture, ISO grain."""
+    camera_fx.build_compositor(bpy.context.scene, A["lens"] or "wide82")
 
 
 def camera_targets():
@@ -2051,6 +1990,7 @@ def main():
     ap.add_argument("--grime", type=float, nargs="?", const=1.0, default=0.0, help="opt-in dust/grime/smudges (lookdev/grime.py); optional strength, default 1.0")
     ap.add_argument("--materials", action="store_true", help="opt-in photographic material pass (lookdev/materials.py), runs before --grime")
     ap.add_argument("--shading", action="store_true", help="opt-in physically based shading fixes from the albedo audit (lookdev/shading_fix.py), runs last")
+    camera_fx.add_args(ap)
     ap.add_argument("--parts", default="room,furniture,exterior,clouds")
     ap.add_argument("--ext", default="", help="comma list of scene/exterior/<name>.py modules, applied after the built-in exterior")
     ap.add_argument("--terrain", action="store_true", help="real Langhe DEM out to Monviso (lookdev/terrain.py) instead of procedural hills")
@@ -2120,6 +2060,9 @@ def main():
     cy.use_adaptive_sampling = True
     sc.render.resolution_x, sc.render.resolution_y = (int(os.environ.get("RES_W", 960)), int(os.environ.get("RES_H") or _res_h(int(os.environ.get("RES_W", 960))))) if q == "draft" else (2880, _res_h(2880))
     sc.render.resolution_percentage = 100
+    if a.lens:   # pose/FOV/shift/DOF/back-wall visibility (needs the final resolution for the aspect); without it the legacy camera stays
+        assert HEADON2, "--lens presets are authored for LAYOUT=headon2"
+        camera_fx.apply(sc, a.lens)
     sc.view_settings.view_transform = "AgX"
     sc.view_settings.exposure = a.ev if a.ev is not None else (1.0 if el > 20 else (0.8 if el > 3 else 1.8))
     if a.plan:
