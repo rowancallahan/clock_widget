@@ -1200,6 +1200,113 @@ def build_sky(el, az):
     print(f"sun el={el:.1f} az={az:.1f}; light travels / shadows fall towards azimuth {(math.degrees(math.atan2(-sv.x, -sv.y)) + 360) % 360:.0f}")
 
 
+def vol_mat(name, density, aniso, color):
+    m = bpy.data.materials.new(name); m.use_nodes = True
+    nt = m.node_tree
+    for n_ in list(nt.nodes):
+        if n_.type != "OUTPUT_MATERIAL":
+            nt.nodes.remove(n_)
+    v = nt.nodes.new("ShaderNodeVolumePrincipled")
+    v.inputs["Density"].default_value = density; v.inputs["Anisotropy"].default_value = aniso
+    v.inputs["Color"].default_value = (*color, 1)
+    nt.links.new(v.outputs[0], nt.nodes["Material Output"].inputs["Volume"])
+    return m
+
+
+def cube_obj(name, parent, loc, size, mat):
+    import bmesh
+    bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0)
+    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
+    o = new_obj(name, me, parent, loc); o.scale = size
+    o.data.materials.append(mat)
+    return o
+
+
+def build_atmos(room, el):
+    """--atmos (final only): room-only volume for sunbeams, dust motes (geometry nodes), exterior distance haze."""
+    sc = bpy.context.scene
+    hx, hy = RX / 2, RY / 2
+    # 1) room volume, slightly inset from the walls (homogeneous: analytic, cheap)
+    cube_obj("AtmosRoom", room, (0, 0, H / 2), (RX - 0.04, RY - 0.04, H - 0.04), vol_mat("AtmosRoom", 0.008, 0.65, (1.0, 0.95, 0.85)))
+    sc.cycles.volume_bounces = 1
+    sc.cycles.volume_max_steps = 256
+    # 2) dust motes: Points -> random offsets inside the room -> tiny icospheres with random scale
+    me = bpy.data.meshes.new("Motes"); me.from_pydata([(0, 0, 0)], [], [])
+    mo = new_obj("Motes", me, room)
+    ng = bpy.data.node_groups.new("MoteScatter", "GeometryNodeTree")
+    ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    N_ = ng.nodes.new
+    gi, go = N_("NodeGroupInput"), N_("NodeGroupOutput")
+    pts = N_("GeometryNodePoints"); pts.inputs["Count"].default_value = 450
+    rv = N_("FunctionNodeRandomValue"); rv.data_type = "FLOAT_VECTOR"
+    rv.inputs[0].default_value = (-hx + 0.15, -hy + 0.15, 0.15); rv.inputs[1].default_value = (hx - 0.15, hy - 0.15, H - 0.15)
+    rv.inputs["Seed"].default_value = 17
+    sp = N_("GeometryNodeSetPosition")
+    ico = N_("GeometryNodeMeshIcoSphere"); ico.inputs["Radius"].default_value = 0.0025; ico.inputs["Subdivisions"].default_value = 1
+    rs = N_("FunctionNodeRandomValue"); rs.data_type = "FLOAT"
+    rs.inputs[0].default_value = 0.5; rs.inputs[1].default_value = 1.7; rs.inputs["Seed"].default_value = 5
+    ins = N_("GeometryNodeInstanceOnPoints")
+    sm = N_("GeometryNodeSetMaterial")
+    mm = bpy.data.materials.new("Mote"); mm.use_nodes = True
+    mb = mm.node_tree.nodes["Principled BSDF"]
+    mb.inputs["Base Color"].default_value = (0.22, 0.2, 0.17, 1); mb.inputs["Roughness"].default_value = 0.8
+    mb.inputs["Emission Color"].default_value = (1.0, 0.9, 0.7, 1); mb.inputs["Emission Strength"].default_value = 0.0
+    sm.inputs["Material"].default_value = mm
+    L = ng.links.new
+    L(pts.outputs[0], sp.inputs["Geometry"]); L(next(o_ for o_ in rv.outputs if o_.enabled), sp.inputs["Offset"])
+    L(sp.outputs[0], ins.inputs["Points"]); L(ico.outputs[0], ins.inputs["Instance"]); L(next(o_ for o_ in rs.outputs if o_.enabled), ins.inputs["Scale"])
+    L(ins.outputs[0], sm.inputs["Geometry"]); L(sm.outputs[0], go.inputs[0])
+    mod = mo.modifiers.new("Motes", "NODES"); mod.node_group = ng
+    mo.visible_shadow = False
+    # 3) exterior distance haze: one big homogeneous volume starting at the outside of the window wall (never in the room)
+    x0 = -hx - WALL_T
+    L_ = 60000.0
+    cube_obj("AtmosHaze", room, (x0 - L_ / 2, 0, 2000.0), (L_, 60000.0, 6000.0 + 600.0), vol_mat("AtmosHaze", A["haze"], 0.35, (0.5, 0.62, 0.85)))
+
+
+def build_compositor():
+    """Subtle window glare (fog glow on the HDR highlights), a gentle vignette and a very light film grain."""
+    sc = bpy.context.scene
+    ng = bpy.data.node_groups.new("Comp", "CompositorNodeTree")
+    sc.compositing_node_group = ng
+    sc.render.compositor_device = "CPU"   # no GPU/EGL context here
+    sc.render.use_compositing = True
+    ng.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+    N_ = ng.nodes.new
+    rl = N_("CompositorNodeRLayers")
+    gl = N_("CompositorNodeGlare")
+    gl.inputs["Type"].default_value = "Fog Glow"
+    gl.inputs["Threshold"].default_value = 1.6
+    gl.inputs["Strength"].default_value = 0.22
+    gl.inputs["Size"].default_value = 0.6
+    def packed(name, arr):
+        im_ = bpy.data.images.new(name, arr.shape[1], arr.shape[0], alpha=False, float_buffer=True)
+        im_.colorspace_settings.name = "Non-Color"
+        im_.pixels.foreach_set(np.repeat(arr.astype(np.float32)[..., None], 4, -1).flatten())
+        im_.pack()
+        n_ = N_("CompositorNodeImage"); n_.image = im_
+        sl_ = N_("CompositorNodeScale")
+        sl_.inputs["Type"].default_value = "Render Size"; sl_.inputs["Frame Type"].default_value = "Stretch"
+        ng.links.new(n_.outputs["Image"], sl_.inputs["Image"])
+        return sl_.outputs[0]
+    w_, h_ = 1280, 800
+    yy, xx = np.mgrid[0:h_, 0:w_]
+    r2 = ((xx / w_ - 0.5) / 0.5) ** 2 * 0.8 + ((yy / h_ - 0.5) / 0.5) ** 2 * 0.8   # 0 centre .. 1.6 corners
+    vig = 1.0 - 0.22 * np.clip((r2 - 0.35) / 1.25, 0, 1) ** 1.5
+    grain = np.clip(np.random.default_rng(1).normal(0.5, 0.25, (h_, w_)), 0, 1)
+    gm = N_("ShaderNodeMath"); gm.operation = "MULTIPLY_ADD"; gm.inputs[1].default_value = 0.05; gm.inputs[2].default_value = 0.975   # x1 +-2.5 %
+    L = ng.links.new
+    L(packed("FilmGrain", grain), gm.inputs[0])
+    vg = N_("ShaderNodeMix"); vg.data_type, vg.blend_type = "RGBA", "MULTIPLY"; vg.inputs[0].default_value = 1.0
+    gr = N_("ShaderNodeMix"); gr.data_type, gr.blend_type = "RGBA", "MULTIPLY"; gr.inputs[0].default_value = 1.0
+    go = N_("NodeGroupOutput")
+    L(rl.outputs["Image"], gl.inputs["Image"])
+    L(gl.outputs["Image"], vg.inputs[6]); L(packed("Vignette", vig), vg.inputs[7])
+    L(vg.outputs[2], gr.inputs[6]); L(gm.outputs[0], gr.inputs[7])
+    L(gr.outputs[2], go.inputs[0])
+
+
 def build_camera(room):
     cd = bpy.data.cameras.new("Cam")
     cd.lens, cd.sensor_width, cd.clip_end = LENS, 36, 300000
@@ -1290,7 +1397,7 @@ def grunge(m, dirt=0.0, dust=0.0, rough_amp=1.0):
         mask = math_("MULTIPLY", math_("MULTIPLY", up, dn), dust)
         mx2 = N_("ShaderNodeMix"); mx2.data_type = "RGBA"
         nt.links.new(mask, mx2.inputs[0]); nt.links.new(col, mx2.inputs[6])
-        mx2.inputs[7].default_value = (0.60, 0.56, 0.48, 1)
+        mx2.inputs[7].default_value = (0.52, 0.44, 0.33, 1)
         col = mx2.outputs[2]
         rough = math_("ADD", math_("MULTIPLY", rough, math_("SUBTRACT", 1.0, mask)), math_("MULTIPLY", 0.9, mask), clamp=True)
     nt.links.new(rough, b.inputs["Roughness"])
@@ -1299,7 +1406,7 @@ def grunge(m, dirt=0.0, dust=0.0, rough_amp=1.0):
 
 GRUNGE = {   # material-name prefix -> (dirt, dust, rough_amp)
     "Plaster": (0.8, 0.0, 0.8), "Ceiling": (0.7, 0.0, 0.8), "Panel": (0.7, 0.0, 1.0), "Rail": (0.55, 0.45, 1.0), "RailVX": (0.55, 0.25, 1.0), "RailVY": (0.55, 0.25, 1.0),
-    "Floor": (0.6, 0.15, 1.0), "Desk": (0.35, 0.28, 1.0), "Frame": (0.3, 0.6, 1.0), "FrameDark": (0.2, 0.5, 1.0),
+    "Floor": (0.6, 0.15, 1.0), "Desk": (0.35, 0.16, 1.0), "Frame": (0.3, 0.6, 1.0), "FrameDark": (0.2, 0.5, 1.0),
     "Book": (0.0, 0.6, 0.8), "Paper": (0.0, 0.3, 0.5), "Cork": (0.2, 0.15, 0.8),
 }
 
@@ -1408,6 +1515,8 @@ def main():
     ap.add_argument("--no-render", action="store_true")
     ap.add_argument("--samples", type=int, default=0)
     ap.add_argument("--ev", type=float, default=None)
+    ap.add_argument("--atmos", action="store_true", help="final only: room sunbeam volume, dust motes, distance haze")
+    ap.add_argument("--haze", type=float, default=0.000008)
     ap.add_argument("--parts", default="room,furniture,exterior,clouds")
     a = ap.parse_args()
     A.update(vars(a))
@@ -1453,6 +1562,9 @@ def main():
         build_clouds(a.clouds)
     build_sky(el, az)
     cam = build_camera(room)
+    if a.atmos:
+        assert a.quality == "final", "--atmos is final only"
+        build_atmos(room, el)
     lamp_light(room, el)
     q = a.quality
     sc.render.engine = "CYCLES"
@@ -1472,6 +1584,7 @@ def main():
         sc.view_settings.exposure = 0
     if q == "final":
         finish_materials(room)
+        build_compositor()
     repair_images()
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.splitext(os.path.abspath(a.out))[0] + ".blend")
