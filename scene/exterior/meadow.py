@@ -106,11 +106,13 @@ def tex_flower(name, W, kind, seed):
         dr.ellipse([c - c * 0.12, c - c * 0.12, c + c * 0.12, c + c * 0.12], fill=(70, 70, 150))
     elif kind == "geranium":   # 5 red petals
         for i in range(5):
-            _petal(dr, da, c, c, 2 * math.pi * i / 5 + 0.3, c * 0.95, c * 0.62, _lerp((190, 25, 25), (225, 55, 45), rng.random()), S)
-        dr.ellipse([c - c * 0.1, c - c * 0.1, c + c * 0.1, c + c * 0.1], fill=(235, 190, 150))
+            _petal(dr, da, c, c, 2 * math.pi * i / 5 + 0.3, c * 0.95, c * 0.62, _lerp((178, 48, 42), (228, 92, 78), rng.random()), S)
+            _petal(dr, da, c, c, 2 * math.pi * i / 5 + 0.3, c * 0.5, c * 0.22, (120, 18, 28), S)   # darker throat
+        dr.ellipse([c - c * 0.09, c - c * 0.09, c + c * 0.09, c + c * 0.09], fill=(60, 12, 18))
     elif kind == "leaf":   # round scalloped leaf with a darker horseshoe zone
         pts = [(c + c * 0.95 * (1 + 0.06 * math.cos(9 * t)) * math.cos(t), c + c * 0.95 * (1 + 0.06 * math.cos(9 * t)) * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 90)]
-        dr.polygon(pts, fill=(78, 122, 44)); da.polygon(pts, fill=255)
+        dr.polygon(pts, fill=(40, 66, 22)); da.polygon(pts, fill=255)
+        pts2 = [(c + 0.9 * (x_ - c), c + 0.9 * (y_ - c)) for x_, y_ in pts]; dr.polygon(pts2, fill=(78, 122, 44))   # darker leaf edge
         dr.ellipse([c * 0.4, c * 0.4, c * 1.6, c * 1.6], outline=(52, 84, 30), width=int(c * 0.12))
         for i in range(7):
             a = 2 * math.pi * i / 7
@@ -172,16 +174,16 @@ class M:
         return bpy.data.objects.new(name, me)
 
 
-def _blade_clump(rng, nb, hr, mat, name):
+def _blade_clump(rng, nb, hr, mat, name, w=0.0045, r0max=0.04):
     m = M()
     for _ in range(nb):
         ph, bend = rng.uniform(0, 2 * math.pi), rng.uniform(0, 2 * math.pi)
-        r0, h = rng.uniform(0, 0.04), rng.uniform(*hr)
+        r0, h = rng.uniform(0, r0max), rng.uniform(*hr)
         base = np.array([r0 * math.cos(ph), r0 * math.sin(ph), 0.0])
         d = np.array([math.cos(bend), math.sin(bend), 0.0]); side = np.array([-d[1], d[0], 0.0])
         ts = np.linspace(0, 1, 9 if FIN else 6)
         pts = [base + d * h * rng.uniform(0.25, 0.5) * t ** 2 + np.array([0, 0, h * (t - 0.12 * t ** 2)]) for t in ts]
-        m.ribbon(pts, 0.0045 * (1 - ts) ** 0.7 + 0.0004, side)
+        m.ribbon(pts, w * (1 - ts) ** 0.7 + 0.0004, side)
     return m.obj(name, mat)
 
 
@@ -268,7 +270,7 @@ def stone_mat(name, base=(0.36, 0.27, 0.16), scale=30.0, lichen=True):
     if lichen:
         N, L = nt.nodes.new, nt.links.new
         tc = N("ShaderNodeTexCoord"); nz = N("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 6.0; nz.inputs["Detail"].default_value = 4; L(tc.outputs["Object"], nz.inputs["Vector"])
-        mr = N("ShaderNodeMapRange"); mr.inputs["From Min"].default_value = 0.6; mr.inputs["From Max"].default_value = 0.66; L(nz.outputs["Fac"], mr.inputs[0])
+        mr = N("ShaderNodeMapRange"); mr.inputs["From Min"].default_value = 0.5; mr.inputs["From Max"].default_value = 0.58; L(nz.outputs["Fac"], mr.inputs[0])
         lm = N("ShaderNodeMix"); lm.data_type = "RGBA"; lm.inputs[7].default_value = (0.2, 0.2, 0.06, 1); L(mr.outputs[0], lm.inputs[0])
         L(b.inputs["Base Color"].links[0].from_socket, lm.inputs[6]); L(lm.outputs[2], b.inputs["Base Color"])
     return m
@@ -297,7 +299,7 @@ def ground_mat(B, name, kind, sun):
     if kind == "gravel":
         vo = N("ShaderNodeTexVoronoi"); vo.inputs["Scale"].default_value = 45.0; vo.inputs["Randomness"].default_value = 1.0; L(tc.outputs["Object"], vo.inputs["Vector"])
         bw = N("ShaderNodeRGBToBW"); L(vo.outputs["Color"], bw.inputs[0])
-        pal = mix(rng_(bw.outputs[0], 0.2, 0.8), (0.55, 0.35, 0.15, 1), (0.34, 0.23, 0.11, 1))
+        pal = mix(rng_(bw.outputs[0], 0.2, 0.8), (0.7, 0.5, 0.26, 1), (0.42, 0.3, 0.15, 1))
         pal = mix(rng_(noise(1.3), 0.4, 0.7), pal, (0.5, 0.3, 0.12, 1))
         col = mix(rng_(vo.outputs["Distance"], 0.15, 0.55), pal, (0.1, 0.085, 0.065, 1))   # dark dusty gaps between stones
         hgt = vo.outputs["Distance"]; bs = 1.4
@@ -312,10 +314,10 @@ def ground_mat(B, name, kind, sun):
         hgt = pebbles.outputs["Distance"]; bs = 0.7
     else:   # meadow ground: straw / olive patches, dark cracks
         patch, mid, fine = noise(0.09, 3), noise(1.2), noise(14.0, 3)
-        base = mix(rng_(patch, 0.38, 0.62), (0.19, 0.13, 0.05, 1), (0.09, 0.085, 0.03, 1))
+        base = mix(rng_(patch, 0.38, 0.62), (0.2, 0.2, 0.05, 1), (0.07, 0.12, 0.025, 1))
         base = mix(0.35, base, mix(rng_(fine, 0.3, 0.7), (0.7, 0.7, 0.7, 1), (1.25, 1.2, 1.1, 1)), "MULTIPLY")
         cr = N("ShaderNodeTexVoronoi"); cr.feature = "DISTANCE_TO_EDGE"; cr.inputs["Scale"].default_value = 3.0; L(tc.outputs["Object"], cr.inputs["Vector"])
-        col = mix(rng_(cr.outputs["Distance"], 0.005, 0.02), (0.05, 0.035, 0.02, 1), base)
+        col = mix(rng_(cr.outputs["Distance"], 0.005, 0.02), (0.04, 0.05, 0.015, 1), base)
         hgt = fine; bs = 0.5
     bp = N("ShaderNodeBump"); bp.inputs["Strength"].default_value = bs; bp.inputs["Distance"].default_value = 0.02; L(hgt, bp.inputs["Height"]); L(bp.outputs["Normal"], b.inputs["Normal"])
     L(col, b.inputs["Base Color"])
@@ -349,7 +351,7 @@ def scan_glow(B, m, dry):
     """Per-use copy of a Poly Haven plant material (its shader group already has Translucency, Dead Amount, Hue/Sat/Value inputs)."""
     m = m.copy(); m.name += "_dry" if dry else "_g"
     g = next(n for n in m.node_tree.nodes if n.type == "GROUP")
-    for k, v in (("Dead Amount", 1.0 if dry else 0.0), ("Translucency", 1.0), ("Value", 1.0)):
+    for k, v in (("Dead Amount", 1.0 if dry else 0.0), ("Translucency", 0.45 if dry else 0.15), ("Value", 0.8)):
         if k in g.inputs:
             g.inputs[k].default_value = v
     return m
@@ -465,8 +467,8 @@ def apply(B, room, el, az):
 
     # ---- yard (aia) mask: irregular blob next to the house
     def yard(u, v):
-        r = np.hypot((np.asarray(u) - 0.0) / 10.5, (np.asarray(v) + 1.0) / 17.0)
-        return 1.0 - np.clip((r - 0.85 + 0.12 * np.sin(np.asarray(v) * 0.55) + 0.08 * np.sin(np.asarray(u) * 1.3 + 2)) / 0.18, 0, 1)
+        r = np.hypot((np.asarray(u) - 0.0) / 7.5, (np.asarray(v) + 1.0) / 12.0)
+        return 1.0 - np.clip((r - 0.85 + 0.12 * np.sin(np.asarray(v) * 0.55) + 0.08 * np.sin(np.asarray(u) * 1.3 + 2)) / 0.05, 0, 1)
 
     bpy.context.scene.cycles.transparent_max_bounces = 48   # alpha cards stack deeper than the default 8 (black holes otherwise)
     sun = B.A["sun_dir"]
@@ -478,10 +480,10 @@ def apply(B, room, el, az):
 
     # ---- meadow overlay (0.6 m grid, hole along the track, alpha-faded to the Terrain beyond ~60 m)
     GR = 0.3 if FIN else 0.6
-    us, vs = np.arange(0.3, 64.0, GR), np.arange(-55, 55.01, GR)
+    us, vs = np.arange(0.3, 78.0, GR), np.arange(-60, 60.01, GR)
     U, V = np.meshgrid(us, vs, indexing="ij")
     td, _ = track_dist(U, V); td = td.reshape(U.shape)
-    fade = np.clip((62 - U) / 22.0, 0, 1) * np.clip((52 - np.abs(V)) / 20.0, 0, 1)
+    fade = np.clip((76 - U) / 40.0, 0, 1) * np.clip((55 - np.abs(V)) / 30.0, 0, 1)
     mask = fade * np.clip((td - 1.15) / 0.5, 0, 1)
     def grid_obj(name, U, V, dz, mat, attrs):
         h, w = U.shape
@@ -518,8 +520,8 @@ def apply(B, room, el, az):
     sill.rotation_euler[1] = -0.05   # slopes outward (drains)
     drip = B.box("MeadowSillDrip", (X0 - 0.30, (B.WIN_Y0 + B.WIN_Y1) / 2, B.SILL - 0.01), (0.04, B.WIN_Y1 - B.WIN_Y0 + 0.30, 0.09), stone, room); B.bev(drip, 0.01, 2)
     if FIN:
-        ph_surface(B, mats["gravel"], "gravel_ground_01", 0.6, disp=0.05, want="8k")
-        ph_surface(B, mats["track"], "dry_ground_rocks", 0.5, disp=0.06)
+        ph_surface(B, mats["gravel"], "gravel_ground_01", 0.6, replace=True, tint=(1.5, 1.1, 0.65), disp=0.05, want="8k")
+        ph_surface(B, mats["track"], "dry_ground_rocks", 0.5, replace=True, tint=(1.5, 1.05, 0.65), disp=0.06)
         ph_surface(B, mats["ground"], "dry_ground_rocks", 0.3, disp=0.04)
         ph_surface(B, stone, "old_sandstone_02", 1.2, replace=True, disp=0.025, want="8k", tint=(1.25, 1.0, 0.75))
         deform(sill, 5, 0.012, 8.0); deform(drip, 5, 0.01, 8.0)
@@ -529,6 +531,13 @@ def apply(B, room, el, az):
     if FIN:
         ph_surface(B, plinth.data.materials[0], "sandstone_blocks_08", 0.5, replace=True, tint=(1.2, 1.0, 0.8)); deform(plinth, 6, 0.02, 3.0)
 
+    soil_m = principled("WallSoil", (0.1, 0.07, 0.04), 0.95, noise=0.5, noise_scale=25.0, bump=0.8)
+    su, sv = np.meshgrid(np.arange(11.7, 13.4, 0.1 if FIN else 0.25), np.arange(-25.0, -2.5, 0.1 if FIN else 0.25), indexing="ij")
+    grid_obj("MeadowWallSoil", su, sv, 0.06, soil_m, {})   # damp dark soil line at the wall base
+    mortar_m = principled("WallMortar", (0.35, 0.3, 0.22), 0.95, noise=0.4, noise_scale=30.0, bump=0.5)
+    zc_ = float(th(12.5, -14.0))
+    mort = B.box("MeadowWallCore", (X0 - 12.5, -13.75, zc_ + 0.4), (0.36, 22.5, 0.8), mortar_m, room)
+    mort.rotation_euler[1] = 0.0
     pot_m = principled("Terracotta", (0.62, 0.27, 0.12), 0.8, noise=0.45, noise_scale=7.0, bump=0.35)
     ptn = pot_m.node_tree; pb = ptn.nodes["Principled BSDF"]; PN, PL = ptn.nodes.new, ptn.links.new
     ptc = PN("ShaderNodeTexCoord"); psp = PN("ShaderNodeSeparateXYZ"); PL(ptc.outputs["Object"], psp.inputs[0])
@@ -564,7 +573,7 @@ def apply(B, room, el, az):
         h = 0.225 + 0.08 * (1 - r / 0.14) + rng.uniform(0, 0.12)
         c = np.array([r * math.cos(a), r * math.sin(a), h]); s_ = rng.uniform(0.045, 0.07)
         tilt = np.array([math.cos(a), math.sin(a), 0]) * rng.uniform(0.2, 0.6)
-        n_ = np.array([0, 0, 1.0]) + tilt; n_ /= np.linalg.norm(n_)
+        n_ = np.array([0, 0, 1.0]) * rng.uniform(0.35, 1.0) + tilt * 1.6; n_ /= np.linalg.norm(n_)
         t1 = np.cross(n_, [0, 1, 0]); t1 /= np.linalg.norm(t1); t2 = np.cross(n_, t1)
         (dm_ if li >= 38 else gm).card(c, t1 * s_, t2 * s_, (4, 4), cup=0.35 * s_)
         gm.ribbon([np.array([0.0, 0.0, 0.21]) + (c - [0, 0, 0.21]) * t for t in np.linspace(0, 1, 3)], [0.0025] * 3, [0, 0, 1])
@@ -572,17 +581,19 @@ def apply(B, room, el, az):
     bpy.context.scene.collection.objects.link(pot_geo); pot_geo.parent = room; pot_geo.location = pc
     dried = dm_.obj("MeadowDriedLeaves", foliage(B, "DriedLeaf", tex["leaf"], trans=0.3, rim=0.2, thr=0.5, mul=(2.6, 1.7, 0.9)))
     bpy.context.scene.collection.objects.link(dried); dried.parent = room; dried.location = pc
-    fm = M()
+    fm, spent = M(), M()
     for _ in range(9):   # flower heads on tall peduncles: ~34 florets each
         a, r = rng.uniform(0, 2 * math.pi), 0.09 * math.sqrt(rng.random())
         base = np.array([r * math.cos(a), r * math.sin(a), 0.22]); top = base + np.array([math.cos(a), math.sin(a), 0]) * rng.uniform(0, 0.05) + np.array([0, 0, rng.uniform(0.15, 0.3)])
         fm.ribbon([base + (top - base) * t for t in np.linspace(0, 1, 4)], [0.003] * 4, [-math.sin(a), math.cos(a), 0])
-        for _ in range(34):
+        for _ in range(28):
             d = rng.normal(0, 1, 3); d[2] = abs(d[2]) * 0.8 + 0.1; d /= np.linalg.norm(d)
-            c = top + d * 0.04; t1 = np.cross(d, [0.3, 0.8, 0.1]); t1 /= np.linalg.norm(t1); t2 = np.cross(d, t1)
-            fm.card(c, t1 * 0.016, t2 * 0.016)
+            c = top + d * 0.05; t1 = np.cross(d, [0.3, 0.8, 0.1]); t1 /= np.linalg.norm(t1); t2 = np.cross(d, t1)
+            (spent if rng.random() < 0.12 else fm).card(c, t1 * 0.0125, t2 * 0.0125)
     fl = fm.obj("MeadowGeraniumFlowers", foliage(B, "GeraniumFlower", tex["geranium"], trans=0.5, rim=0.2, thr=0.5))
     bpy.context.scene.collection.objects.link(fl); fl.parent = room; fl.location = pc
+    sp_ = spent.obj("MeadowSpentFlowers", foliage(B, "SpentFlower", tex["geranium"], trans=0.4, rim=0.1, thr=0.5, mul=(0.7, 0.5, 0.4)))
+    bpy.context.scene.collection.objects.link(sp_); sp_.parent = room; sp_.location = pc
 
     # ---- grass / seed / flower prototypes
     gtex = [tex_grass("g_a", 256, 512, 40, 1, 0.14, (0.4, 1.0), 0.22), tex_grass("g_b", 256, 512, 34, 2, 0.2, (0.3, 0.9), 0.3), tex_grass("g_patch", 512, 512, 110, 3, 0.26, (0.25, 0.85), 0.3)]
@@ -590,9 +601,9 @@ def apply(B, room, el, az):
     stexs = [tex_seed("g_seed_" + st, 256, 512, i, st) for i, st in enumerate(("rye", "brome", "dactylis", "avena"))]
     gm_card = foliage(B, "GrassCard", None, trans=0.4, rim=0.3, tint=0.9)
     mats_card = [foliage(B, f"GrassCard{i}", t, trans=0.4, rim=0.3, tint=0.9) for i, t in enumerate(gtex)]
-    mat_seeds = [foliage(B, "SeedCard" + str(i), t, trans=0.45, rim=0.3, tint=0.7) for i, t in enumerate(stexs)]
+    mat_seeds = [foliage(B, "SeedCard" + str(i), t, trans=0.65, rim=0.55, tint=0.7) for i, t in enumerate(stexs)]
     mat_blade = foliage(B, "GrassBlade", None, c0=(0.07, 0.09, 0.025), c1=(0.38, 0.32, 0.12), trans=0.4, rim=0.3, tint=0.9)
-    mat_seedg = foliage(B, "SeedGeo", None, c0=(0.3, 0.24, 0.1), c1=(0.55, 0.42, 0.2), trans=0.45, rim=0.4, tint=0.3)
+    mat_seedg = foliage(B, "SeedGeo", None, c0=(0.3, 0.24, 0.1), c1=(0.55, 0.42, 0.2), trans=0.65, rim=0.55, tint=0.3)
 
     def cards(name, mat, w, h, ncross, bend=0.05):
         m = M()
@@ -604,7 +615,7 @@ def apply(B, room, el, az):
         return m.obj(name, mat)
     # real scans for the near field: Poly Haven CC0 grass_medium_01 (green) / grass_bermuda_01 dead (dry) / weed_plant_02, scaled to real heights
     qm = "final" if FIN else "draft"; lod = "LOD0" if FIN else "LOD1"
-    dry_n = [("grass_medium_01", f"grass_medium_01_{k}_{lod}", h) for k, h in (("tall_b", 1.6), ("tall_c", 1.5), ("large_c", 1.5), ("mid_c", 1.4))]
+    dry_n = [("grass_medium_01", f"grass_medium_01_{k}_{lod}", h) for k, h in (("tall_b", 1.1), ("tall_c", 1.05), ("large_c", 1.0), ("mid_c", 1.0))]
     gre_n = [("grass_medium_01", f"grass_medium_01_{k}_{lod}", h) for k, h in (("tall_a", 1.1), ("large_a", 1.1), ("large_b", 1.0), ("mid_a", 1.0), ("mid_b", 1.0), ("small_a", 1.0))]
     scan_d, scan_g = [], []
     for asset, nm_, h_ in dry_n:
@@ -612,17 +623,17 @@ def apply(B, room, el, az):
     for asset, nm_, h_ in gre_n:
         scan_g += load_scans(B, asset, [nm_], False, qm, [h_])
     scan_g += load_scans(B, "weed_plant_02", [f"weed_plant_02_{k}_{lod if FIN else 'LOD2'}" for k in ("a", "c")], False, qm, [3.0, 3.0])
-    tall = [(_blade_clump(rng, 28 if FIN else 16, (0.3, 0.7), mat_blade, "NearA"), 1.0), (_blade_clump(rng, 24 if FIN else 14, (0.2, 0.5), mat_blade, "NearB"), 1.0)]
-    scan_d += tall
+    tall = [(_blade_clump(rng, 28 if FIN else 16, (0.2, 0.42), mat_blade, "NearA"), 0.8), (_blade_clump(rng, 24 if FIN else 14, (0.12, 0.3), mat_blade, "NearB"), 0.8)]
+    n_tall = [o for o, _ in tall]
     sg = M()   # near seed heads: stems ending in a spiky spike (ribbons)
     for _ in range(7):
-        ph, d = rng.uniform(0, 6.28), rng.uniform(0, 6.28); h = rng.uniform(0.5, 0.85); dv = np.array([math.cos(d), math.sin(d), 0])
+        ph, d = rng.uniform(0, 6.28), rng.uniform(0, 6.28); h = rng.uniform(0.38, 0.62); dv = np.array([math.cos(d), math.sin(d), 0])
         ts_ = np.linspace(0, 1, 7); pts = [np.array([0.02 * math.cos(ph), 0.02 * math.sin(ph), 0]) + dv * 0.18 * t ** 3 + np.array([0, 0, h * t]) for t in ts_]
         sg.ribbon(pts, 0.0017 + 0.0045 * np.exp(-((ts_ - 0.93) / 0.07) ** 2), [-dv[1], dv[0], 0])
     near = [o for o, _ in scan_d] + [o for o, _ in scan_g] + [sg.obj("NearSeed", mat_seedg)]
     nbase = np.array([k for _, k in scan_d] + [k for _, k in scan_g] + [1.0])
     n_dry, n_gre = list(range(len(scan_d))), list(range(len(scan_d), len(scan_d) + len(scan_g)))
-    mid = [cards("MidA", mats_card[0], 0.4, 0.62, 2), cards("MidB", mats_card[1], 0.4, 0.5, 2), cards("MidG", mats_card[3], 0.4, 0.4, 2)] + [cards(f"MidSeed{i}", m_, 0.4, 0.85, 2) for i, m_ in enumerate(mat_seeds)]
+    mid = [cards("MidA", mats_card[0], 0.4, 0.42, 2), cards("MidB", mats_card[1], 0.4, 0.34, 2), cards("MidG", mats_card[3], 0.4, 0.3, 2)] + [cards(f"MidSeed{i}", m_, 0.4, 0.6, 2) for i, m_ in enumerate(mat_seeds)]
     far = [cards("FarA", mats_card[2], 1.0, 0.55, 2), cards("FarB", mats_card[2], 0.8, 0.45, 2), cards("FarG", mats_card[3], 0.8, 0.4, 2)] + [cards(f"FarSeed{i}", m_, 0.7, 0.8, 2) for i, m_ in enumerate(mat_seeds)]
 
     # ---- scatter points
@@ -634,11 +645,11 @@ def apply(B, room, el, az):
         patch = 0.65 + 0.35 * np.sin(u * 0.21 + 1.3 * np.sin(v * 0.13)) * np.sin(v * 0.17 - u * 0.05 + 2)
         td, sg_ = track_dist(u, v)
         tr2 = np.clip((seg_dist(np.asarray(u), np.asarray(v), foot) - 0.3) / 0.6, 0.12, 1.0)   # trampled footpath
-        d = tr2 * patch * (1 - 0.93 * B_yard(u, v)) * np.clip((td - 0.55) / 0.5, 0.0, 1.0)
+        d = tr2 * patch * (1 - B_yard(u, v)) * np.clip((td - 0.55) / 0.5, 0.0, 1.0)
         hump = (np.abs(np.abs(sg_) - 0.0) < 0.3) & (td < 0.4)   # tufts on the central hump
         d = np.where(hump, 0.6, d)
         vine = B.in_vine(u, v) * np.clip((u - 40) / 20.0, 0, 1)
-        return d * (1 - 0.9 * vine) * np.clip((62 - u) / 12.0, 0, 1) * np.clip((55 - np.abs(v)) / 15.0, 0, 1)
+        return d * (1 - 0.9 * vine) * np.clip((76 - u) / 30.0, 0, 1) * np.clip((58 - np.abs(v)) / 25.0, 0, 1)
     B_yard = yard
     foot = np.array([(4.0, -4.0), (12.0, -8.0), (22.0, -9.5), (34.0, -15.0)])
     def seg_dist(u, v, pl):
@@ -653,30 +664,70 @@ def apply(B, room, el, az):
         z = th(u, v)
         s = rng.uniform(lo, hi, len(u)) * (1 + scale_boost * u / 60.0)
         pos = np.stack([X0 - u, v, z - 0.01], 1)
-        rot = np.stack([rng.normal(0, 0.06, len(u)), rng.normal(0, 0.06, len(u)), rng.uniform(0, 6.28, len(u))], 1)
+        n_ = len(u); lodged = rng.random(n_) < 0.08
+        tilt = np.where(lodged, rng.uniform(0.8, 1.25, n_), np.abs(rng.normal(0.22, 0.12, n_)))   # lean with the wind, some lodged stems
+        yaw = np.where(rng.random(n_) < 0.75, 1.3 + rng.normal(0, 0.45, n_), rng.uniform(0, 6.28, n_))
+        rot = np.stack([rng.normal(0, 0.05, n_), tilt, yaw], 1)
         scl = np.stack([s, s, s * rng.uniform(0.8, 1.25, len(u))], 1)
         return pos, rot, scl, rng.integers(0, protos_n, len(u))
     def grass_set(name, protos, pts, lo, hi, boost, seedfrac, dry, green, seed, base=None):
         u, v = pts[:, 0], pts[:, 1]; n = len(u)
         pos, rot, scl, _ = place(pts, 1, lo, hi, boost)
-        pg = np.clip((gpatch(u, v) - 0.4) * 2.2, 0, 0.95)
+        pg = np.clip((gpatch(u, v) + 0.45) * 1.6, 0, 0.97)
         idx = np.where(rng.random(n) < seedfrac, rng.choice(seed, n), np.where(rng.random(n) < pg, rng.choice(green, n), rng.choice(dry, n)))
         scl = scl * np.where(graze(u, v) > 0.62, 0.45, 1.0)[:, None] * (base[idx][:, None] if base is not None else 1.0)
         instancer(B, room, name, protos, idx.astype(np.int32), pos, rot, scl)
         return n
     K, UN, UM = (2.5, 22.0, 40.0) if FIN else (1.0, 9.0, 26.0)   # density factor; near / mid LOD boundaries (m)
-    n_near = grass_set("MeadowNear", near, sample(int(9000 * K * UN / 9), 0.3, UN, -26, 20, meadow_density), 0.8, 1.35, 0.0, 0.16, n_dry, n_gre, [len(near) - 1], nbase)
-    n_mid = grass_set("MeadowMid", mid, sample(int(26000 * K * (UM - UN) / 17), UN, UM, -34, 34, meadow_density), 0.8, 1.4, 0.0, 0.18, [0, 1], [2], [3, 4, 5, 6])
-    n_far = grass_set("MeadowFar", far, sample(int(52000 * K * (62 - UM) / 36), UM, 62.0, -52, 52, meadow_density), 0.9, 1.5, 0.5, 0.15, [0, 1], [2], [3, 4, 5, 6])
+    fr = sample(4000, 0.5, 12, -22, 18, lambda u, v: 1.0 * ((np.maximum.reduce([B_yard(u + a_, v + b_) for a_, b_ in ((0.8, 0), (-0.8, 0), (0, 0.8), (0, -0.8))]) > 0.5) & (np.minimum.reduce([B_yard(u + a_, v + b_) for a_, b_ in ((0.8, 0), (-0.8, 0), (0, 0.8), (0, -0.8))]) < 0.5)))   # weeds along the yard fringe
+    wd = [i for i in n_gre if i >= len(scan_g) - 2 + len(scan_d)]
+    n_near = grass_set("MeadowNear", near, sample(int(1500 * K * UN / 9), 0.3, UN, -26, 20, meadow_density), 0.8, 1.35, 0.0, 0.0, n_gre, n_gre, [len(near) - 1], nbase * 0.35)   # green scans only: the straw fraction comes from the lawn tufts
+    n_mid = grass_set("MeadowMid", mid, sample(int(26000 * K * (UM - UN) / 17), UN, UM, -34, 34, meadow_density), 0.8, 1.4, 0.0, 0.03, [0, 1], [2], [3, 4, 5, 6])
+    n_far = grass_set("MeadowFar", far, sample(int(52000 * K * (76 - UM) / 36), UM, 76.0, -58, 58, meadow_density), 0.9, 1.5, 0.5, 0.03, [0, 1], [2], [3, 4, 5, 6])
+    # ---- mown lawn carpet: instanced tufts of real blades (not cards), dense near the window, 8-20 cm
+    mat_lawn = foliage(B, "LawnBlade", None, c0=(0.03, 0.07, 0.01), c1=(0.17, 0.27, 0.04), trans=0.35, rim=0.25, tint=0.5)
+    lawn = [_blade_clump(rng, nb_, hr_, mat_lawn, f"Lawn{i}", w=0.0032, r0max=0.05) for i, (nb_, hr_) in enumerate(((34 if FIN else 22, (0.07, 0.18)), (30 if FIN else 20, (0.05, 0.14)), (36 if FIN else 24, (0.09, 0.21))))]
+    cm = M()
+    for _ in range(5):   # clover: stems with 3 round leaflets + a white head
+        a0 = rng.uniform(0, 6.28); b0 = np.array([0.03 * math.cos(a0), 0.03 * math.sin(a0), 0.0]); tp = b0 + np.array([0.04 * math.cos(a0), 0.04 * math.sin(a0), rng.uniform(0.05, 0.1)])
+        cm.ribbon([b0, tp], [0.0012, 0.0012], [-math.sin(a0), math.cos(a0), 0])
+        for k in range(3):
+            ak = a0 + 2.1 * k; n_ = np.array([0.3 * math.cos(ak), 0.3 * math.sin(ak), 1.0]); n_ /= np.linalg.norm(n_)
+            t1 = np.cross(n_, [0, 1, 0.2]); t1 /= np.linalg.norm(t1); t2 = np.cross(n_, t1)
+            cm.card(tp + np.array([0.018 * math.cos(ak), 0.018 * math.sin(ak), 0.0]), t1 * 0.02, t2 * 0.02, (2, 2), cup=0.006)
+    clover = cm.obj("Clover", foliage(B, "CloverLeaf", tex["leaf"], trans=0.4, rim=0.3, thr=0.5, mul=(0.55, 1.05, 0.45)))
+    def lawn_density(u, v):
+        td, _ = track_dist(u, v)
+        fade = np.clip((46 - u) / 14.0, 0, 1) * np.clip((40 - np.abs(v)) / 12.0, 0, 1) * (1 - 0.9 * B.in_vine(u, v) * np.clip((u - 40) / 20.0, 0, 1))
+        return (0.75 + 0.25 * gpatch(u, v)) * (1 - B_yard(u, v)) * np.clip((td - 1.15) / 0.3, 0, 1) * fade
+    UL = 14.0 if FIN else 9.0
+    lp = sample(int(UL * 46 * (130 if FIN else 55) / 0.8), 0.3, UL, -26, 20, lawn_density)
+    pos, rot, scl, _ = place(lp, 1, 0.8, 1.4, 0.0)
+    scl = scl * np.where(graze(lp[:, 0], lp[:, 1]) > 0.7, 0.6, 1.0)[:, None]
+    instancer(B, room, "MeadowLawn", lawn, rng.integers(0, 3, len(lp)).astype(np.int32), pos, rot, scl)
+    cp_ = sample(int(UL * 46 * 12 / 0.8), 0.3, UL, -26, 20, lawn_density)
+    pos, rot, scl, _ = place(cp_, 1, 0.9, 1.5, 0.0)
+    instancer(B, room, "MeadowClover", [clover], np.zeros(len(cp_), np.int32), pos, rot, scl)
+    mlp = sample(int(30000 * K), UL, UM, -34, 34, lawn_density)   # mid distance: dense short green cards
+    pos, rot, scl, _ = place(mlp, 1, 0.9, 1.5, 0.0)
+    instancer(B, room, "MeadowLawnMid", [cards("LawnCard", mats_card[3], 0.35, 0.2, 2)], np.zeros(len(mlp), np.int32), pos, rot, scl)
+    print(f"meadow: lawn tufts {len(lp)}, clover {len(cp_)}, lawn cards {len(mlp)}")
+    tl = sample(120, 11.0, 14.0, -25, -4, lambda u, v: np.where(np.abs(u - 12.5) < 1.6, 1.0, 0.0) * meadow_density(u, v) * 3.0)[:40]   # 2-3 tall clumps by the wall
+    pos, rot, scl, _ = place(tl, 1, 0.8, 1.3, 0.0)
+    instancer(B, room, "MeadowTall", n_tall + [near[-1]], rng.choice([0, 1, 2, 2], len(tl)).astype(np.int32), pos, rot, scl)
+    grass_set("MeadowYardWeeds", near, fr, 0.9, 1.5, 0.0, 0.0, wd, wd, [len(near) - 1], nbase * 0.35)
+    pu = sample(int(5000 * K * UN / 9), 0.3, UN, -26, 20, meadow_density)
+    grass_set("MeadowUnder", near, pu[:len(pu) // 8], 0.55, 0.9, 0.0, 0.0, n_gre, n_gre, [len(near) - 1], nbase * 0.35)   # dense short green + dead straw underneath
+    grass_set("MeadowUnderMid", mid, sample(int(12000 * K * (UM - UN) / 17), UN, UM, -34, 34, meadow_density), 0.5, 0.8, 0.0, 0.0, [0], [2], [3])
     print(f"meadow: grass clumps near {n_near} mid {n_mid} far {n_far}")
 
     # ---- flowers (instanced geometry; scaled up with distance so they still read as colour speckle)
     def stem_mat(name, c):
-        return foliage(B, name, None, c0=c, c1=tuple(x * 1.5 for x in c), trans=0.4, rim=0.4)
+        return foliage(B, name, None, c0=c, c1=tuple(x * 1.5 for x in c), trans=0.12, rim=0.04)
     sm = stem_mat("FlowerStem", (0.1, 0.14, 0.045)); sm2 = stem_mat("PoppyStem", (0.2, 0.2, 0.1))
     fmat = {k: foliage(B, "F" + k, tex[k], trans=0.6, rim=0.3, thr=0.5) for k in ("chicory", "umbel")}
     chic = []
-    for hh in (1.0, 0.8, 0.65):
+    for hh in (0.62, 0.5, 0.42):
         m = M(); pts = [np.array([0.0, 0.0, 0.0])]
         for k in range(1, 8):
             pts.append(pts[-1] + np.array([rng.normal(0, 0.035), rng.normal(0, 0.035), hh / 7]))
@@ -686,7 +737,7 @@ def apply(B, room, el, az):
             a = rng.uniform(0, 6.28); d = np.array([math.cos(a), math.sin(a), 0.25]); d /= np.linalg.norm(d)
             c = pts[k] + d * 0.05; m.ribbon([pts[k], c], [0.002, 0.002], [-d[1], d[0], 0])
             t1 = np.cross(d, [0, 0, 1.0]); t1 /= np.linalg.norm(t1); t2 = np.cross(d, t1)
-            chic_flowers.card(c, t1 * 0.027, t2 * 0.027)
+            chic_flowers.card(c, t1 * 0.034, t2 * 0.034)
         ms = M(); ms.v, ms.f, ms.uv = list(m.v), list(m.f), list(m.uv)
         ms.add(chic_flowers.v, chic_flowers.f, chic_flowers.uv)
         o_ = ms.obj("Chicory", sm); o_.data.materials.append(fmat["chicory"])
@@ -745,7 +796,7 @@ def apply(B, room, el, az):
         o_ = m.obj("QAL", sm); o_.data.materials.append(fmat["umbel"])
         o_.data.polygons.foreach_set("material_index", [0] * ns + [1] * (len(m.f) - ns))
         qal.append(o_)
-    for nm_, pl, cnt, lo, hi, umax, clump in (("MeadowChicory", chic, 1400, 0.8, 1.3, 55, 18), ("MeadowPoppy", poppy, 1800, 0.8, 1.3, 40, 24), ("MeadowLace", qal, 1000, 0.8, 1.4, 55, 14)):
+    for nm_, pl, cnt, lo, hi, umax, clump in (("MeadowChicory", chic, 450, 0.8, 1.3, 55, 18), ("MeadowPoppy", poppy, 600, 0.8, 1.2, 40, 24), ("MeadowLace", qal, 350, 0.7, 1.1, 55, 14)):
         cnt *= 2 if FIN else 1
         cen = sample(cnt // clump * 6, 0.5, umax, -45, 40, lambda u, v: meadow_density(u, v) * np.clip(1.2 - u / umax, 0.15, 1))[: cnt // clump]
         pts = np.concatenate([c + rng.normal(0, 2.3, (clump, 2)) for c in cen])
@@ -758,13 +809,13 @@ def apply(B, room, el, az):
     sp = []
     for _ in range(4):
         n, mm = 12, 8
-        e = 0.42; verts, faces = [], []
+        e = 0.62; verts, faces = [], []
         sg_ = lambda a, ex: np.sign(math.cos(a)) * abs(math.cos(a)) ** ex
         ss_ = lambda a, ex: np.sign(math.sin(a)) * abs(math.sin(a)) ** ex
         for i in range(mm + 1):
             psi = -math.pi / 2 + math.pi * i / mm
             for j in range(n):
-                t_ = 2 * math.pi * j / n; jit = 1 + rng.normal(0, 0.05)
+                t_ = 2 * math.pi * j / n; jit = 1 + rng.normal(0, 0.11)
                 verts.append((0.5 * sg_(psi, e) * sg_(t_, e) * jit, 0.5 * sg_(psi, e) * ss_(t_, e) * jit, 0.5 * ss_(psi, e) * (1 + rng.normal(0, 0.04))))
         faces = [(i * n + j, i * n + (j + 1) % n, (i + 1) * n + (j + 1) % n, (i + 1) * n + j) for i in range(mm) for j in range(n)]
         sp.append(bpy.data.objects.new("Stone", B.mesh_from("Stone", verts, faces, smooth=True)))
@@ -774,16 +825,16 @@ def apply(B, room, el, az):
     for course in range(4):
         v = -24.0 + rng.uniform(0, 0.3) - 0.2 * course
         while v < -3.2:
-            ln = rng.uniform(0.28, 0.6); dp = rng.uniform(0.4, 0.52); ht = rng.uniform(0.16, 0.23) if course < 3 else rng.uniform(0.1, 0.16)
+            ln = rng.uniform(0.18, 0.85); dp = rng.uniform(0.36, 0.55); ht = rng.uniform(0.12, 0.3) if course < 3 else rng.uniform(0.08, 0.18)
             vc = v + ln / 2
             if vc < -3.4:
                 zg = float(th(wall_u, vc))
-                pos.append((X0 - wall_u + rng.normal(0, 0.02), vc, zg - 0.08 + course * 0.19 + ht / 2)); rot.append((0, 0, rng.normal(0, 0.06))); scl.append((dp, ln * 1.03, ht * 1.1))
+                pos.append((X0 - wall_u + rng.normal(0, 0.02), vc, zg - 0.08 + course * 0.19 + ht / 2)); rot.append((rng.normal(0, 0.08), rng.normal(0, 0.08), rng.normal(0, 0.14))); scl.append((dp, ln * 0.93, ht * 1.0))
             v += ln * 0.97
     nst = len(pos)
     if FIN:
         for o_ in sp:
-            deform(o_, 2, 0.05, 2.5, simple=False)
+            deform(o_, 2, 0.11, 3.5, simple=False)
     instancer(B, room, "MeadowWall", sp, rng.integers(0, 4, nst).astype(np.int32), np.array(pos), np.array(rot), np.array(scl))
     wood = principled("WeatheredWood", (0.4, 0.29, 0.18), 0.9, noise=0.5, noise_scale=3.0, bump=0.3)
     post = M(); rail = M()

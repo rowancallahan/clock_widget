@@ -27,6 +27,7 @@ Assets: DEM from AWS Terrain Tiles (public dataset, mixed open sources incl. SRT
 - `scene/fetch.py`: `fetch_texture(..., cap="8k")` (default unchanged); hills.py uses 8k scans in final.
 - Not verified: `EXT_QUALITY=final` has not been rendered.
 
+
 ## sky.py (`--ext sky`)
 - `SKY_MODE=proc` (default: Nishita + procedural gradient/clouds) or `hdri` (optional photo sky for the evening, grey-pink in practice). `EXT_QUALITY=preview|final`: final downloads the largest HDRI (16-24k), uses 7 haze layers, volume step rate 0.5, 1024 steps.
 - HDRIs (Poly Haven, **CC0**, downloaded on first use into `scene/cache/hdri/`, not committed): `kloppenheim_06` (sunset altocumulus; 8k preview, 16k final) for the evening (`cloud_layers` was tried for 15:00 but looked grey; 15:00 uses the Nishita sky). Rotated/tilted so the HDRI's sun lands on the Sun lamp; its own sun is clamped and replaced by our orange limb-darkened disc; room lighting still uses the approved Nishita sky.
@@ -58,3 +59,8 @@ Aerial perspective and exterior exposure for everything outside the window wall 
 
 ### hills.py: orthophoto (update)
 - 0.25-6 km of the view cone is textured from the Regione Piemonte colour orthophoto 2010 (CSI Piemonte), WMS `https://geomap.reteunitaria.piemonte.it/mapproxy/service`, layer `rp_ortofoto_2010`, fetched at 1.2 m/px in 1200x800 tiles (<= 2 req/s, retried, cached in `scene/cache/hills/ortho`, not committed). Colour-graded (low-frequency shading removed, highlights compressed, albedo matched to the palette), mixed 70% over the art-directed cover colour. Licence: GetCapabilities says AccessConstraints none / Fees None; the open-data licence (believed CC-BY 4.0, attribution "Regione Piemonte") is UNVERIFIED here, so confirm before publishing the renders.
+
+- Update: procedural sky clouds are off by default (`SKY_CLOUDS=1` re-enables; the cloud agents own clouds). Sun disc is a real 0.53 deg disc (radiance 60) that clips white with an orange aureole. `SunExt` ~2500 K, `SkyFillExt` (blue, exterior-only) fills shade, haze has its own unshadowed sun copy (`SunFog`). A faint vertical band near x=210 in the 20:30 close-up is not yet explained.
+
+## Merged stack (scene-layout)
+Order matters: `--ext sky,vineyard,hills,settlements,meadow` (sky first; vineyard before hills). Needs pyproj + rasterio for the hills Sentinel drape.

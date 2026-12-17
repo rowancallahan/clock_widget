@@ -2027,6 +2027,7 @@ def main():
     ap.add_argument("--materials", action="store_true", help="opt-in photographic material pass (lookdev/materials.py), runs before --grime")
     ap.add_argument("--parts", default="room,furniture,exterior,clouds")
     ap.add_argument("--ext", default="", help="comma list of scene/exterior/<name>.py modules, applied after the built-in exterior")
+    ap.add_argument("--int", default="", help="comma list of scene/interior/<name>.py modules, applied after the built-in furniture (e.g. furniture)")
     ap.add_argument("--terrain", action="store_true", help="real Langhe DEM out to Monviso (lookdev/terrain.py) instead of procedural hills")
     a = ap.parse_args()
     A.update(vars(a))
@@ -2062,6 +2063,10 @@ def main():
         build_room(room, mats)
     if "furniture" in parts:
         build_furniture(room, mats)
+        # Interior swarm: each --int name is scene/interior/<name>.py with apply(B, room); B is this module.
+        for nm_ in [n for n in a.int.split(",") if n]:
+            sys.path.insert(0, os.path.join(HERE, "interior")); __import__(nm_).apply(sys.modules[__name__], room)
+            print("int", nm_, flush=True)
     if "exterior" in parts:
         A["sun_dir"] = sun_vec(max(el, -3), az)
         build_terrain(room)
@@ -2076,7 +2081,7 @@ def main():
         for nm_ in [n for n in a.ext.split(",") if n]:
             sys.path.insert(0, os.path.join(HERE, "exterior")); __import__(nm_).apply(sys.modules[__name__], room, el, az)
             print("ext", nm_, flush=True)
-    if "clouds" in parts:
+    if "clouds" in parts and os.environ.get("CLOUDS_3D", "0") == "1":  # mesh clouds off: haze + shader sky only
         build_clouds(a.clouds)
     build_sky(el, az)
     cam = build_camera(room)

@@ -22,11 +22,11 @@ import numpy as np
 QUALITY = os.environ.get("EXT_QUALITY", "preview")   # "final": 2.4x leaf density, near LOD to 120 m, 10-sided posts, 6-sided wires, finest hedge/ground sampling
 assert QUALITY in ("preview", "final")
 FINAL = QUALITY == "final"
-HAZE_L = 12000.0   # the built-in 4000 m washes dark foliage out to cream at the low sun
+HAZE_L = 4000.0
 MEADOW_U = 14.0                 # no vines nearer than this (house meadow)
 CAM = np.array([-3.15, 0.45])   # camera in plan (u, v); LOD distances
 WEDGE = 27.0                    # deg: only the part of the terrain the window can see is built
-NEAR_R, HEDGE_R, POST_R, WIRE_R, FAR_R = (120.0 if FINAL else 50.0), 700.0, 450.0, (150.0 if FINAL else 90.0), 650.0
+NEAR_R, HEDGE_R, POST_R, WIRE_R, FAR_R = (120.0 if FINAL else 60.0), 700.0, 450.0, (150.0 if FINAL else 90.0), 650.0
 PSEG, WSEG = (10, 6) if FINAL else (6, 4)
 WIRES = (0.75, 1.15, 1.50, 1.95)
 PROF = np.array([(-.17, .60), (-.24, .78), (-.27, 1.2), (-.26, 1.6), (-.21, 1.9), (.21, 1.9), (.26, 1.6), (.27, 1.2), (.24, .78), (.17, .60)])
@@ -217,8 +217,10 @@ def tubes(P, r, seg=4):
     return ring.reshape(-1, 3), [q]
 
 
-OCT = np.array([(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)], float)
-OCT_F = np.array([(0, 2, 4), (2, 1, 4), (1, 3, 4), (3, 0, 4), (2, 0, 5), (1, 2, 5), (3, 1, 5), (0, 3, 5)])
+_ph = (1 + 5 ** 0.5) / 2
+OCT = np.array([(-1, _ph, 0), (1, _ph, 0), (-1, -_ph, 0), (1, -_ph, 0), (0, -1, _ph), (0, 1, _ph), (0, -1, -_ph), (0, 1, -_ph), (_ph, 0, -1), (_ph, 0, 1), (-_ph, 0, -1), (-_ph, 0, 1)], float)
+OCT /= np.linalg.norm(OCT, axis=1, keepdims=True)    # icosahedron (kept under the old name): 12 verts, 20 faces
+OCT_F = np.array([(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8), (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1)])
 BERRY = 48
 
 
@@ -245,6 +247,26 @@ def leaves(C, nrm, size, rng, col, cup=0.35):
     F = LEAF_F[None] + (np.arange(n) * nv)[:, None, None]
     colr = np.stack([np.repeat(col[:, 0], nv), np.tile(LEAF[:, 0] + 0.5, n), np.tile(LEAF[:, 1], n)], 1)   # Shade attribute: R = brightness, G/B = leaf-space uv for the vein pattern
     return V.reshape(-1, 3), [F], colr
+
+
+ACG = {"grass": "Grass004", "soil": "Ground109"}   # ambientCG, CC0
+RES_TEX = "8K" if FINAL else "2K"
+
+
+def fetch_acg(asset):
+    """ambientCG zip -> scene/cache/acg/<asset>_<res>/ ; returns dict of map name -> path."""
+    import urllib.request, zipfile
+    d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cache", "acg", f"{asset}_{RES_TEX}")
+    if not os.path.isdir(d):
+        os.makedirs(d)
+        zp = d + ".zip"
+        with urllib.request.urlopen(urllib.request.Request(f"https://ambientcg.com/get?file={asset}_{RES_TEX}-JPG.zip", headers={"User-Agent": "scene-layout/1"}), timeout=600) as r, open(zp, "wb") as f:
+            f.write(r.read())
+        zipfile.ZipFile(zp).extractall(d)
+        os.remove(zp)
+    out = {k: os.path.join(d, f"{asset}_{RES_TEX}-JPG_{k}.jpg") for k in ("Color", "NormalGL", "Roughness", "Displacement")}
+    assert all(os.path.exists(v) for v in out.values()), out
+    return out
 
 
 # ---------------------------------------------------------------------------------------------- materials
@@ -330,8 +352,15 @@ def leaf_mat(B, name, col, trans, rough=0.45, bump_scale=30.0, veins=False):
     if not veins:
         bump(nt, b, bump_scale, 0.2, voronoi=True)
     tr = nt.nodes.new("ShaderNodeBsdfTranslucent")
-    nt.links.new(tint(nt, trans, 0.2, 4.0), tr.inputs["Color"])
-    mx = nt.nodes.new("ShaderNodeMixShader"); mx.inputs[0].default_value = 0.55   # translucency: low sun glows through the canopy
+    tcol = tint(nt, trans, 0.2, 4.0, shade=not veins)
+    if veins:
+        sp2 = N_("ShaderNodeSeparateColor"); nt.links.new(shade_attr(nt), sp2.inputs[0]); g2 = N_("ShaderNodeCombineColor")
+        for c_ in ("Red", "Green", "Blue"):
+            nt.links.new(sp2.outputs["Red"], g2.inputs[c_])
+        tm = N_("ShaderNodeMix"); tm.data_type, tm.blend_type = "RGBA", "MULTIPLY"; tm.inputs[0].default_value = 1.0
+        nt.links.new(tcol, tm.inputs[6]); nt.links.new(g2.outputs[0], tm.inputs[7]); tcol = tm.outputs[2]
+    nt.links.new(tcol, tr.inputs["Color"])
+    mx = nt.nodes.new("ShaderNodeMixShader"); mx.inputs[0].default_value = 0.6   # translucency: low sun glows through the canopy
     nt.links.new(b.outputs[0], mx.inputs[1]); nt.links.new(tr.outputs[0], mx.inputs[2])
     nt.links.new(mx.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
     B.hazify(m, HAZE_L)
@@ -349,6 +378,14 @@ def simple_mat(B, name, col, rough, var=0.25, scale=6.0, metal=0.0, shade=True, 
     return m
 
 
+def grape_mat(B):
+    m = simple_mat(B, "VineGrape", (1, 1, 1), 0.45, 0.08, 8.0, spec=0.35)
+    b = m.node_tree.nodes["Principled BSDF"]
+    b.inputs["Sheen Weight"].default_value = 0.5; b.inputs["Sheen Roughness"].default_value = 0.4   # waxy bloom
+    b.inputs["Subsurface Weight"].default_value = 0.3; b.inputs["Subsurface Radius"].default_value = (0.6, 0.9, 0.2)
+    return m
+
+
 def wood_mat(B):
     m, nt, b = node_mat("VineWood")
     b.inputs["Roughness"].default_value = 0.8; b.inputs["Specular IOR Level"].default_value = 0.2
@@ -358,7 +395,7 @@ def wood_mat(B):
     nz = N_("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 1.0; nz.inputs["Detail"].default_value = 6
     nt.links.new(mp.outputs[0], nz.inputs["Vector"])
     cr = N_("ShaderNodeValToRGB")
-    cr.color_ramp.elements[0].color = (0.06, 0.038, 0.022, 1); cr.color_ramp.elements[1].color = (0.20, 0.14, 0.09, 1)   # chestnut, weathered grey-brown
+    cr.color_ramp.elements[0].color = (0.09, 0.075, 0.06, 1); cr.color_ramp.elements[1].color = (0.30, 0.27, 0.23, 1)   # chestnut, weathered grey-brown
     nt.links.new(nz.outputs["Fac"], cr.inputs[0]); nt.links.new(cr.outputs[0], b.inputs["Base Color"])
     bp = N_("ShaderNodeBump"); bp.inputs["Strength"].default_value = 0.6; bp.inputs["Distance"].default_value = 0.01
     nt.links.new(nz.outputs["Fac"], bp.inputs["Height"]); nt.links.new(bp.outputs["Normal"], b.inputs["Normal"])
@@ -403,16 +440,37 @@ def ground_mat(B):
     grass = mix((0.075, 0.105, 0.016), (0.25, 0.18, 0.045), math_("MULTIPLY", math_("SUBTRACT", patch, 0.25), 2.0, clamp=True))   # green with dry-straw patches
     fv = math_("ADD", 0.7, math_("MULTIPLY", fine, 0.6))
     gv = N_("ShaderNodeMix"); gv.data_type, gv.blend_type = "RGBA", "MULTIPLY"; gv.inputs[0].default_value = 1.0
-    nt.links.new(grass.outputs[2], gv.inputs[6])
     gc = N_("ShaderNodeCombineColor")
     for ch in ("Red", "Green", "Blue"):
         nt.links.new(fv, gc.inputs[ch])
     nt.links.new(gc.outputs[0], gv.inputs[7])
     soil = mix((0.17, 0.105, 0.05), (0.26, 0.17, 0.08), fine)
+    # scanned (ambientCG CC0) clay soil with stones for the under-vine strip and the wheel tracks, scanned lawn for the alleys
+    tg, ts = fetch_acg(ACG["grass"]), fetch_acg(ACG["soil"])
+    mp = N_("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (0.5, 0.5, 0.5); nt.links.new(tc.outputs["Object"], mp.inputs[0])
+    def tex(path, noncolor=False):
+        n_ = B.img_node(nt, path, noncolor); n_.projection = "FLAT"; nt.links.new(mp.outputs[0], n_.inputs[0]); return n_
+    g_col, s_col = tex(tg["Color"]), tex(ts["Color"])
+    cam0 = N_("ShaderNodeCameraData")
+    fd = math_("DIVIDE", math_("SUBTRACT", cam0.outputs["View Distance"], 70.0), 300.0, clamp=True)   # texture detail fades to its mean colour before it can alias
+    def to_mean(col_sock, mean):
+        n_ = N_("ShaderNodeMix"); n_.data_type = "RGBA"; n_.inputs[7].default_value = (*mean, 1)
+        nt.links.new(fd, n_.inputs[0]); nt.links.new(col_sock, n_.inputs[6]); return n_.outputs[2]
+    dry = mix((1.0, 1.0, 1.0), (3.0, 2.0, 0.6), math_("MULTIPLY", math_("SUBTRACT", patch, 0.3), 2.5, clamp=True))   # sun-dried straw patches
+    gm = N_("ShaderNodeMix"); gm.data_type, gm.blend_type = "RGBA", "MULTIPLY"; gm.inputs[0].default_value = 1.0
+    nt.links.new(g_col.outputs["Color"], gm.inputs[6]); nt.links.new(dry.outputs[2], gm.inputs[7])
+    grass_tex = to_mean(gm.outputs[2], (0.07, 0.10, 0.025))
+    sw = N_("ShaderNodeMix"); sw.data_type, sw.blend_type = "RGBA", "MULTIPLY"; sw.inputs[0].default_value = 1.0; sw.inputs[7].default_value = (1.35, 1.0, 0.62, 1)   # warm the clay towards (0.18, 0.13, 0.08)
+    nt.links.new(s_col.outputs["Color"], sw.inputs[6])
+    soil_tex = to_mean(sw.outputs[2], (0.20, 0.13, 0.06))
+    g_nrm, s_nrm = N_("ShaderNodeNormalMap"), N_("ShaderNodeNormalMap")
+    nt.links.new(tex(tg["NormalGL"], True).outputs["Color"], g_nrm.inputs["Color"]); nt.links.new(tex(ts["NormalGL"], True).outputs["Color"], s_nrm.inputs["Color"])
+    g_nrm.inputs["Strength"].default_value = s_nrm.inputs["Strength"].default_value = 0.8
+    nt.links.new(grass_tex, gv.inputs[6])
     c_tr = N_("ShaderNodeMix"); c_tr.data_type = "RGBA"
-    nt.links.new(track, c_tr.inputs[0]); nt.links.new(gv.outputs[2], c_tr.inputs[6]); nt.links.new(soil.outputs[2], c_tr.inputs[7])
+    nt.links.new(track, c_tr.inputs[0]); nt.links.new(gv.outputs[2], c_tr.inputs[6]); nt.links.new(soil_tex, c_tr.inputs[7])
     c_un = N_("ShaderNodeMix"); c_un.data_type = "RGBA"
-    nt.links.new(under, c_un.inputs[0]); nt.links.new(c_tr.outputs[2], c_un.inputs[6]); nt.links.new(soil.outputs[2], c_un.inputs[7])
+    nt.links.new(under, c_un.inputs[0]); nt.links.new(c_tr.outputs[2], c_un.inputs[6]); nt.links.new(soil_tex, c_un.inputs[7])
     # far LOD: canopy stripe painted on the ground, then fade to the mean colour
     band = math_("MULTIPLY", Bf, math_("SUBTRACT", 1.0, sstep(d, 0.20, 0.34)))
     c_bd = mix((0, 0, 0), (0.028, 0.06, 0.011), band); nt.links.new(c_un.outputs[2], c_bd.inputs[6])
@@ -426,7 +484,14 @@ def ground_mat(B):
     nt.links.new(ve.outputs["Fac"], mxa.inputs[0]); nt.links.new(b.outputs[0], mxa.inputs[1]); nt.links.new(tp.outputs[0], mxa.inputs[2])
     nt.links.new(mxa.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
     bp = N_("ShaderNodeBump"); bp.inputs["Strength"].default_value = 0.4; bp.inputs["Distance"].default_value = 0.04
-    nt.links.new(fine, bp.inputs["Height"]); nt.links.new(bp.outputs["Normal"], b.inputs["Normal"])
+    nm = N_("ShaderNodeMix"); nm.data_type = "VECTOR"   # soil normals where the soil shows, lawn normals elsewhere
+    nt.links.new(math_("MAXIMUM", under, track, clamp=True), nm.inputs[0]); nt.links.new(g_nrm.outputs[0], nm.inputs[4]); nt.links.new(s_nrm.outputs[0], nm.inputs[5])
+    dsp = N_("ShaderNodeMix"); dsp.data_type = "FLOAT"   # scan displacement used as bump height (soil clods, grass relief)
+    nt.links.new(math_("MAXIMUM", under, track, clamp=True), dsp.inputs[0])
+    nt.links.new(tex(tg["Displacement"], True).outputs["Color"], dsp.inputs[2]); nt.links.new(tex(ts["Displacement"], True).outputs["Color"], dsp.inputs[3])
+    bm = N_("ShaderNodeBump"); bm.inputs["Strength"].default_value = 0.8; bm.inputs["Distance"].default_value = 0.05
+    nt.links.new(dsp.outputs[0], bm.inputs["Height"]); nt.links.new(nm.outputs[1], bm.inputs["Normal"])
+    nt.links.new(bm.outputs["Normal"], b.inputs["Normal"])
     B.hazify(m, HAZE_L)
     return m
 
@@ -446,11 +511,11 @@ def apply(B, room, el, az):
         PP = p["PP"]; p["Z"] = B.terrain_h(PP[..., 0], PP[..., 1])
         p["R"] = dist(PP)
     mats = dict(
-        leaf=leaf_mat(B, "VineLeaf", (0.04, 0.095, 0.012), (0.08, 0.18, 0.015), veins=True),
+        leaf=leaf_mat(B, "VineLeaf", (0.04, 0.095, 0.012), (0.16, 0.34, 0.03), veins=True),
         hedge=leaf_mat(B, "VineHedge", (0.022, 0.055, 0.007), (0.04, 0.09, 0.01), rough=0.55, bump_scale=50.0),
-        grape=simple_mat(B, "VineGrape", (1, 1, 1), 0.4, 0.08, 8.0, spec=0.05),
+        grape=grape_mat(B),
         wood=wood_mat(B),
-        wire=simple_mat(B, "VineWire", (0.22, 0.23, 0.24), 0.5, 0.1, 3.0, metal=1.0, shade=False),
+        wire=simple_mat(B, "VineWire", (0.5, 0.5, 0.5), 0.55, 0.1, 3.0, metal=0.7, shade=False),
         trunk=simple_mat(B, "VineTrunk", (0.10, 0.075, 0.055), 0.85, 0.3, 30.0, shade=False),
         rose=leaf_mat(B, "VineRoseLeaf", (0.025, 0.07, 0.012), (0.05, 0.12, 0.01), veins=True),
         flower=simple_mat(B, "VineRoseFlower", (1, 1, 1), 0.5, 0.05, 5.0, spec=0.4),
@@ -513,33 +578,38 @@ def apply(B, room, el, az):
                     start_real, end_real = i0 == r0, i1 == r1
                     rr = R[k, i0:i1 + 1]
                     xyz = lambda idx, h=0.0: to_room(B, PP[k, idx, 0], PP[k, idx, 1], Z[k, idx] + h)
-                    # hedge ribbon
-                    ih = stride_idx(i0, i1, rr, [(300, 1), (500, 2), (1e9, 4)] if FINAL else [(100, 1), (300, 3), (1e9, 6)])
-                    P3 = np.stack([PP[k, ih, 0], PP[k, ih, 1], Z[k, ih]], 1)
-                    Tg = np.gradient(P3[:, :2], axis=0); Tg /= np.linalg.norm(Tg, axis=1, keepdims=True)
-                    Nn = np.stack([-Tg[:, 1], Tg[:, 0]], 1)
-                    m = len(ih)
-                    sm = lambda w: np.convolve(rng.standard_normal(m + 8), np.ones(5) / 5, "same")[4:-4] * w
-                    wj = np.clip(1 + sm(0.5), 0.75, 1.25)
-                    hj = 1.9 + np.clip(sm(0.12), -0.08, 0.1)
-                    dead = rng.random(m) < 0.02; hj[dead] = 1.3
-                    lat = PROF[:, 0][None] * wj[:, None]
-                    hh = np.where(PROF[:, 1][None] > 1.85, hj[:, None], PROF[:, 1][None])
-                    u_ = P3[:, 0, None] + lat * Nn[:, 0, None]; v_ = P3[:, 1, None] + lat * Nn[:, 1, None]
-                    Vh = to_room(B, u_, v_, P3[:, 2, None] + hh).reshape(-1, 3)
-                    NP_ = len(PROF)
-                    j = np.arange(NP_); j2 = (j + 1) % NP_
-                    q = np.stack([j, j2, NP_ + j2, NP_ + j], -1)[None] + (np.arange(m - 1) * NP_)[:, None, None]
-                    shade = np.tile(0.75 + 0.5 * (PROF[:, 1] - 0.6) / 1.3, m)[:, None] * (0.85 + 0.3 * rng.random((m * NP_, 1)))
-                    caps = np.stack([np.arange(NP_), (m - 1) * NP_ + np.arange(NP_)])
-                    H.add(Vh, [q, caps], np.repeat(shade, 3, 1))
+                    # hedge core: only beyond the leaf-instanced zone (no smooth wall up close)
+                    ih_all = stride_idx(i0, i1, rr, [(300, 1), (500, 2), (1e9, 4)] if FINAL else [(100, 1), (300, 3), (1e9, 6)])
+                    ih = ih_all                                  # full list kept for wires and cordon
+                    for (c0, c1) in runs(dist(PP[k, ih_all]) >= NEAR_R):
+                      if c1 - c0 < 2:
+                        continue
+                      ih_c = ih_all[c0:c1 + 1]
+                      P3 = np.stack([PP[k, ih_c, 0], PP[k, ih_c, 1], Z[k, ih_c]], 1)
+                      Tg = np.gradient(P3[:, :2], axis=0); Tg /= np.linalg.norm(Tg, axis=1, keepdims=True)
+                      Nn = np.stack([-Tg[:, 1], Tg[:, 0]], 1)
+                      m = len(ih_c)
+                      sm = lambda w: np.convolve(rng.standard_normal(m + 8), np.ones(5) / 5, "same")[4:-4] * w
+                      wj = np.clip(1 + sm(0.5), 0.75, 1.25)
+                      hj = 1.9 + np.clip(sm(0.12), -0.08, 0.1)
+                      dead = rng.random(m) < 0.02; hj[dead] = 1.3
+                      lat = PROF[:, 0][None] * wj[:, None]
+                      hh = np.where(PROF[:, 1][None] > 1.85, hj[:, None], PROF[:, 1][None])
+                      u_ = P3[:, 0, None] + lat * Nn[:, 0, None]; v_ = P3[:, 1, None] + lat * Nn[:, 1, None]
+                      Vh = to_room(B, u_, v_, P3[:, 2, None] + hh).reshape(-1, 3)
+                      NP_ = len(PROF)
+                      j = np.arange(NP_); j2 = (j + 1) % NP_
+                      q = np.stack([j, j2, NP_ + j2, NP_ + j], -1)[None] + (np.arange(m - 1) * NP_)[:, None, None]
+                      shade = np.tile(0.75 + 0.5 * (PROF[:, 1] - 0.6) / 1.3, m)[:, None] * (0.85 + 0.3 * rng.random((m * NP_, 1)))
+                      caps = np.stack([np.arange(NP_), (m - 1) * NP_ + np.arange(NP_)])
+                      H.add(Vh, [q, caps], np.repeat(shade, 3, 1))
                     # plants along the row at ~0.9 m (arclength resample)
                     pts = np.stack([PP[k, i0:i1 + 1, 0], PP[k, i0:i1 + 1, 1]], 1)
                     cl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
                     tl = np.gradient(pts, axis=0); tl /= np.linalg.norm(tl, axis=1, keepdims=True)
                     near = rr.min() < NEAR_R + 30
                     if rr.min() < POST_R:
-                        sp = np.arange(0, cl[-1], 5.5) + 0.0
+                        sp = np.concatenate([[0], np.cumsum(rng.uniform(5.2, 5.8, int(cl[-1] / 5.2) + 1))]); sp = sp[sp < cl[-1]]
                         sp = np.unique(np.concatenate([sp, [cl[-1]]]))
                         pu = np.interp(sp, cl, pts[:, 0]); pv = np.interp(sp, cl, pts[:, 1])
                         pz = B.terrain_h(pu, pv)
@@ -575,17 +645,27 @@ def apply(B, room, el, az):
                             c = np.array([top[0] + tdir[0] * 0.6, top[1] + tdir[1] * 0.6, 0.0]) + np.array([-tdir[1], tdir[0], 0.0]) * 0.45
                             c[2] = B.terrain_h(c[0], c[1])
                             if dist(c[None, :2])[0] < 350:
-                                nl = 170
-                                d_ = rng.standard_normal((nl, 3)); d_ /= np.linalg.norm(d_, axis=1, keepdims=True)
-                                cen = to_room(B, c[0], c[1], c[2] + 0.4) + d_ * np.array([0.3, 0.3, 0.35]) * rng.uniform(0.2, 1.0, (nl, 1))
-                                Vl, Flf, cl_ = leaves(cen, d_, rng.uniform(0.06, 0.10, nl), rng, 0.7 + 0.5 * rng.random((nl, 1)).repeat(3, 1) / 1.0)
+                                nc = 10                                   # arching canes, compound leaves along them, flowers at the tips
+                                ang_ = rng.uniform(0, 2 * np.pi, nc)
+                                dirs = np.stack([np.cos(ang_), np.sin(ang_), 0 * ang_], 1)
+                                tt_ = np.linspace(0, 1, 7)[None, :, None]
+                                reach = rng.uniform(0.35, 0.6, (nc, 1, 1)); hmax = rng.uniform(0.7, 1.0, (nc, 1, 1))
+                                base = to_room(B, c[0], c[1], c[2] + 0.02)
+                                PC = base + dirs[:, None] * (reach * tt_) + np.array([0, 0, 1.0]) * (hmax * (1.6 * tt_ - 0.9 * tt_ ** 2) * 0.62)
+                                Vc, Fc = tubes(PC, 0.006, seg=4)
+                                Tr.add(Vc, Fc, 1.0)
+                                nodes = PC[:, 2:].reshape(-1, 3)                       # 5 nodes per cane, 3 leaflets each
+                                nodes3 = np.repeat(nodes, 3, 0) + 0.03 * rng.standard_normal((len(nodes) * 3, 3))
+                                out3_ = np.repeat(np.repeat(dirs, 5, 0), 3, 0) * 0.6 + np.array([0, 0, 0.7]) + 0.6 * rng.standard_normal((len(nodes3), 3))
+                                Vl, Flf, cl_ = leaves(nodes3, out3_, rng.uniform(0.04, 0.065, len(nodes3)), rng, (0.7 + 0.5 * rng.random((len(nodes3), 1))).repeat(3, 1))
                                 Ro.add(Vl, Flf, cl_)
-                                nf = 9
-                                d2 = d_[:nf]
-                                fc = to_room(B, c[0], c[1], c[2] + 0.45) + d2 * np.array([0.34, 0.34, 0.38])
-                                cols = np.array([(0.45, 0.01, 0.03), (0.6, 0.06, 0.12), (0.7, 0.35, 0.4)])[rng.integers(0, 3, nf)]
-                                Vf, Ff = prisms(fc, d2, 0.04, 0.025, seg=6, taper=0.5)
-                                Fl.add(Vf, Ff, np.repeat(cols, 12, 0))
+                                tips = PC[:, -1]
+                                nfl = nc
+                                cols = np.array([(0.30, 0.01, 0.03), (0.5, 0.05, 0.10), (0.65, 0.3, 0.36)])[rng.integers(0, 3, nfl)]
+                                Vf, Ff = prisms(tips, np.array([0, 0, 1.0]) + 0.4 * rng.standard_normal((nfl, 3)), 0.014, 0.035, seg=8, taper=1.9)   # open cup
+                                Fl.add(Vf, Ff, np.repeat(cols, 16, 0))
+                                Vf2, Ff2 = prisms(tips + np.array([0, 0, 0.012]), np.array([0, 0, 1.0]), 0.018, 0.02, seg=8, taper=0.6)             # outer petals
+                                Fl.add(Vf2, Ff2, np.repeat(cols * 0.8, 16, 0))
                     # wires
                     if rr.min() < WIRE_R:
                         iw = ih[dist(PP[k, ih]) < WIRE_R]
@@ -618,12 +698,12 @@ def apply(B, room, el, az):
                         nplant += len(sp)
                         n_ = len(sp)
                         rp = dist(np.stack([pu, pv], 1))
-                        NLp = (np.where(rp < 28, 420, 230) * (2.4 if FINAL else 1.0)).astype(int)
+                        NLp = (np.where(rp < 28, 560, 330) * (2.4 if FINAL else 1.0)).astype(int)
                         pi_ = np.repeat(np.arange(n_), NLp); NLt = len(pi_)
                         side = rng.choice([-1.0, 1.0, 0.0], size=NLt, p=[0.4, 0.4, 0.2])    # 0 = top
-                        lat_ = np.where(side == 0, rng.uniform(-0.22, 0.22, NLt), side * rng.uniform(0.17, 0.30, NLt))
-                        hgt = np.where(side == 0, 1.93, rng.uniform(0.62, 1.92, NLt))
-                        gap = (side != 0) & (hgt > 0.65) & (hgt < 1.2) & (rng.random(NLt) < 0.6)   # leaf-stripped fruit zone
+                        lat_ = np.where(side == 0, rng.uniform(-0.22, 0.22, NLt), side * np.where(rng.random(NLt) < 0.4, rng.uniform(0.0, 0.17, NLt), rng.uniform(0.17, 0.30, NLt)))   # 40% inside the canopy
+                        hgt = np.where(side == 0, rng.uniform(1.75, 1.95, NLt), rng.uniform(0.62, 1.92, NLt))
+                        gap = ((side != 0) & (hgt > 0.65) & (hgt < 1.2) & (rng.random(NLt) < 0.6)) | (rng.random(NLt) < 0.08)   # leaf-stripped fruit zone
                         al = rng.uniform(-0.5, 0.5, NLt)
                         Nx, Ny = -ty[pi_], tx[pi_]
                         u_ = pu[pi_] + tx[pi_] * al + Nx * lat_; v_ = pv[pi_] + ty[pi_] * al + Ny * lat_
@@ -641,18 +721,20 @@ def apply(B, room, el, az):
                         bv = pv[bi] + tx[bi] * bl + ty[bi] * rng.uniform(-0.4, 0.4, nb)
                         top = to_room(B, bu, bv, pz[bi] + rng.uniform(0.78, 0.95, nb))
                         BL = rng.uniform(0.12, 0.2, nb)
-                        purple = rng.random(nb) < 0.3
-                        bc = np.where(purple[:, None], np.array([0.07, 0.035, 0.06]), np.array([0.04, 0.08, 0.015])) * rng.uniform(0.8, 1.2, (nb, 1))
-                        V, F = prisms(top - np.array([0, 0, 1.0]) * BL[:, None], np.array([0, 0, 1.0]) + rng.standard_normal((nb, 3)) * 0.1, 0.006, BL, seg=6, taper=4.0)
-                        Gr.add(V, F, bc.repeat(12, 0))
+                        purple = rng.random(nb) < 0.12
+                        bc = np.where(purple[:, None], np.array([0.06, 0.04, 0.05]), np.array([0.05, 0.10, 0.018])) * rng.uniform(0.8, 1.2, (nb, 1))
                         nr_ = np.where(dist(np.stack([bu, bv], 1)) < (60 if FINAL else 30))[0]
+                        fr_ = np.setdiff1d(np.arange(nb), nr_)     # cones only where berries are too small to draw
+                        if len(fr_):
+                            V, F = prisms(top[fr_] - np.array([0, 0, 1.0]) * BL[fr_, None], np.array([0, 0, 1.0]) + rng.standard_normal((len(fr_), 3)) * 0.1, 0.006, BL[fr_], seg=6, taper=4.0)
+                            Gr.add(V, F, bc[fr_].repeat(12, 0))
                         if len(nr_):
                             t_ = rng.random((len(nr_), BERRY)); an = rng.uniform(0, 2 * np.pi, t_.shape)
                             rc = (0.03 * (1 - t_) + 0.007)
                             cen = top[nr_, None] - np.array([0, 0, 1.0]) * (BL[nr_, None, None] * t_[..., None]) + rc[..., None] * np.stack([np.cos(an), np.sin(an), 0 * an], -1)
-                            Vb = (cen[:, :, None] + OCT[None, None] * rng.uniform(0.007, 0.0095, t_.shape)[..., None, None]).reshape(-1, 3)
-                            Fb = OCT_F[None] + (np.arange(len(nr_) * BERRY) * 6)[:, None, None]
-                            Gr.add(Vb, [Fb], (bc[nr_, None] * rng.uniform(0.85, 1.15, t_.shape + (1,))).reshape(-1, 3).repeat(6, 0))
+                            Vb = (cen[:, :, None] + OCT[None, None] * rng.uniform(0.0065, 0.009, t_.shape)[..., None, None]).reshape(-1, 3)
+                            Fb = OCT_F[None] + (np.arange(len(nr_) * BERRY) * 12)[:, None, None]
+                            Gr.add(Vb, [Fb], (bc[nr_, None] * rng.uniform(0.85, 1.15, t_.shape + (1,))).reshape(-1, 3).repeat(12, 0))
                         # shoots arching over the top wire and drooping, with leaves along them
                         ns = n_ * 6
                         si = rng.integers(0, n_, ns)
