@@ -388,6 +388,9 @@ def build_furniture(room, mats):
         box(f"Paper_{i}", (dcx + rnd.uniform(-0.2, 0.2), dy - 0.1 + rnd.uniform(-0.15, 0.1), zt + 0.0015 * i),
             (0.21, 0.297, 0.001), paper, room, rotz=math.radians(rnd.uniform(-30, 30)))
     lamp = append_objs(fetch.fetch_model("desk_lamp_arm_01", q))
+    for o in lamp:   # the asset's power cords deform into the window view: drop them
+        if "wire" in o.name:
+            o.hide_render = o.hide_viewport = True
     place_fit(lamp, "DeskLamp", room, (dx0 + 0.25, dy + 0.15, zt), math.radians(-90), 0.55)
     bs = append_objs(fetch.fetch_model("decorative_book_set_01", q), lambda n: "cover" in n)
     for i in range(3):    # stack of books on the desk
