@@ -541,6 +541,23 @@ def _iron(B):
     return bpy.data.materials.get("Iron") or B.plain("Iron", (0.045, 0.04, 0.037), 0.5, metal=0.7)
 
 
+def hex_plaster(*mats):
+    """Replace pbr()'s two-sample anti-tiling mix of the plaster diffuse with histogram-preserving hex tiling (scene/lib/hextile.py),
+    triplanar in room-local coordinates: no period anywhere on the walls."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib")); import hextile
+    for m in mats:
+        nt = m.node_tree
+        mx = [n for n in nt.nodes if n.bl_idname == "ShaderNodeMix" and n.data_type == "RGBA" and n.inputs[6].links and n.inputs[7].links
+              and n.inputs[6].links[0].from_node.type == "TEX_IMAGE" and n.inputs[7].links[0].from_node.type == "TEX_IMAGE"]
+        assert len(mx) == 1, (m.name, len(mx))
+        img = mx[0].inputs[6].links[0].from_node.image
+        sc = mx[0].inputs[6].links[0].from_node.inputs["Vector"].links[0].from_node.inputs["Scale"].default_value[0]
+        tc = nt.nodes.new("ShaderNodeTexCoord"); tc.object = bpy.data.objects["Room"]
+        col = hextile.triplanar(nt, img, tc.outputs["Object"], tc.outputs["Normal"], scale=sc)
+        for l in list(mx[0].outputs[2].links): nt.links.new(col, l.to_socket)
+        nt.nodes.remove(mx[0])
+
+
 def trowel(*mats):
     """Hand-trowelled lime: TL_PlasterTrowel sweeps (one stroke direction per ~17 cm patch, lap ridges) as bump + roughness."""
     for m in mats:

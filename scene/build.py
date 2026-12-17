@@ -621,7 +621,7 @@ def build_room(room, mats):
         pl_ = new_obj(nm_, mesh_from(nm_, [(-hx, -hy, zz), (hx, -hy, zz), (hx, hy, zz), (-hx, hy, zz)], [(0, 1, 2, 3) if nm_ == "Floor" else (0, 3, 2, 1)]), room)   # ceiling normal points down into the room
         pl_.data.materials.append((farm.mortar_mat() if HEADON2 else mats["floor"]) if nm_ == "Floor" else mats["ceiling"])
     if HEADON2:   # farmhouse: travi e assi ceiling, cotto tiles (the Floor plane at z=0 is the mortar bed)
-        farm.ceiling(sys.modules[__name__], room); farm.floor(sys.modules[__name__], room); farm.trowel(mats["plaster"], mats["plasterup"])
+        farm.ceiling(sys.modules[__name__], room); farm.floor(sys.modules[__name__], room); farm.hex_plaster(mats["plaster"], mats["plasterup"]); farm.trowel(mats["plaster"], mats["plasterup"])
         if WAINSCOT == "a": mats["plasterup"] = farm.dado_band(sys.modules[__name__], mats["plasterup"])
     for i, x in enumerate(()) if HEADON2 else enumerate in enumerate((-RX / 3, 0.0, RX / 3)):
         box(f"Beam_x{i}", (x, 0, H - 0.06), (0.16, RY, 0.12), mats["rail"], room)
