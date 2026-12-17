@@ -6,8 +6,7 @@ gravel + asphalt ridge roads, a pilone votivo at a crossroads, sparse power pole
 Textures (CC0, Poly Haven): plastered_wall_02 walls, roof_tiles coppi, red_brick tower/barn; roads, windows, the village knoll stay procedural (README).
 Geometry is never a perfect box: every vertex is displaced by a smooth position noise (walls out of plumb, wavy eaves),
 roof ridges sag and coppi rows are separate bumped strips.
-EXT_QUALITY=final: coppi rows at 0.4 m (not 1.5), ridges in 18 segments, every cascina at full detail, 4k textures + displacement
-maps, a 2x finer village knoll grid, 40 ciabot instead of 14.
+EXT_QUALITY=final: coppi rows at 0.5 m (not 1.5), ridges in 18 segments, every cascina at full detail, 1k textures (4k ran out of memory), a 2x finer village knoll grid, 40 ciabot instead of 14.
 Detail is cut by distance: windows/arches/pillars only inside LOD_HI metres, cascine and cypresses are instanced meshes.
 
 Removes nothing built-in. Needs --ext hills first (ground = hills.terrain_height); it only adds objects named "Settle_*".
@@ -24,7 +23,7 @@ QUALITY = os.environ.get("EXT_QUALITY", "preview")   # "final": see the docstrin
 assert QUALITY in ("preview", "final")
 FINAL = QUALITY == "final"
 LOD_HI = 1e9 if FINAL else 1500.0
-STRIP = 0.4 if FINAL else 1.5       # coppi row pitch (m) in the roof geometry
+STRIP = 0.5 if FINAL else 1.5       # coppi row pitch (m) in the roof geometry
 RIDGE_SEG = 18 if FINAL else 6
 UC0, VC = 1620.0, -200.0           # village crest distance (bearing -7 deg, 1.63 km) and lateral position
 C = {}
@@ -191,9 +190,6 @@ def house(m, t, w, d, fl, wc, rc, rnd, hi, lit, fh=3.1, a0=0.0, b0=0.0, door=Tru
             ca = a0 + rnd.uniform(-w / 3, w / 3)
             block(m, t, 0.7, 0.7, h + d * 0.1, h + d * 0.19 + 1.3, (0.3, 0.12, 0.07), top=True, a0=ca, b0=b0 + d * 0.12, mat=4)
             block(m, t, 1.0, 1.0, h + d * 0.19 + 1.3, h + d * 0.19 + 1.5, (0.25, 0.22, 0.2), top=True, a0=ca, b0=b0 + d * 0.12)
-        if rnd.random() < 0.12:   # satellite dish on the facade
-            da = a0 + rnd.uniform(-w / 3, w / 3)
-            block(m, t, 0.8, 0.12, h - 1.6, h - 0.8, (0.7, 0.7, 0.68), top=True, a0=da, b0=b0 - d / 2 - 0.35)
         if rnd.random() < 0.2:   # TV aerial
             aa = a0 + rnd.uniform(-w / 3, w / 3)
             block(m, t, 0.05, 0.05, h + d * 0.19 - 0.3, h + d * 0.19 + 2.6, iron, top=True, a0=aa, b0=b0)
@@ -217,7 +213,7 @@ def car(rnd):
 
 def tractor(rnd):
     m = M(); t = T(0, 0, 0, 0)
-    block(m, t, 1.2, 2.6, 0.7, 1.6, (0.4, 0.04, 0.03), top=True, b0=0.8); block(m, t, 1.4, 1.4, 1.6, 2.7, (0.05, 0.06, 0.07), top=True, b0=-0.6)
+    block(m, t, 1.2, 2.6, 0.7, 1.6, (0.4, 0.04, 0.03), top=True, b0=0.8); block(m, t, 0.5, 0.5, 1.6, 2.1, (0.05, 0.05, 0.05), top=True, b0=-0.6)   # open tractor: just the seat
     for ax, r_ in ((-1.0, 1.0), (1.0, 1.0)):
         block(m, t, 0.5, 1.9, 0.0, 1.9, (0.02, 0.02, 0.02), top=True, a0=ax, b0=-0.6)
     for ax in (-0.7, 0.7):
@@ -317,7 +313,7 @@ def ribbon(room, name, pts, width, col, amp=0.0, seed=0, step=10.0, walls=True, 
         r = np.random.default_rng(seed); p1, p2 = r.uniform(0, 6.3, 2)
         off = amp * (np.sin(s / 140 + p1) + 0.5 * np.sin(s / 53 + p2)) * np.abs(np.sin(np.pi * s / s[-1])) ** 0.5
         u, v = u + off * nrm[:, 0], v + off * nrm[:, 1]
-    w = np.maximum(width, 0.0026 * u)[:, None]
+    w = (np.maximum(width, 0.0026 * u) * (1 + 0.22 * np.sin(s / 41 + seed) + 0.1 * np.sin(s / 13 + 2 * seed)))[:, None]   # width varies along the road
     c = np.stack([u, v], 1)
     Lp, Rp = c - nrm * w / 2, c + nrm * w / 2
     Z = lambda P: C["hills"].terrain_height(C["x0"] - P[:, 0], P[:, 1]) + bumps(P[:, 0], P[:, 1])
@@ -343,6 +339,10 @@ def ribbon(room, name, pts, width, col, amp=0.0, seed=0, step=10.0, walls=True, 
                 a, b = up[i], up[i + 1]
                 C["walls"].face([(a[1], a[0], zz[i] - 0.4), (b[1], b[0], zz[i + 1] - 0.4), (b[1], b[0], zz[i + 1] + hgt), (a[1], a[0], zz[i] + hgt)], (0.42, 0.34, 0.25))
                 C["walls"].face([(a[1], a[0], zz[i] + hgt), (b[1], b[0], zz[i + 1] + hgt), (b[1] + 0.0, b[0] + 0.3 * np.sign(cross[i]), zz[i + 1] + hgt), (a[1], a[0] + 0.3 * np.sign(cross[i]), zz[i] + hgt)], (0.5, 0.42, 0.32))
+    for i_ in range(2, len(c) - 2, 3):   # roadside trees, hedge-like: irregularly spaced, either side
+        if np.random.default_rng(i_ + int(seed * 7)).random() < 0.55 and u[i_] > 250:
+            sg_ = 1 if (i_ // 3) % 2 else -1
+            C["tree_pts"].append((c[i_, 0] + sg_ * nrm[i_, 0] * 5.0, c[i_, 1] + sg_ * nrm[i_, 1] * 5.0, 0 if i_ % 5 else 1))
     return c
 
 
@@ -448,7 +448,7 @@ def tower(m, t, hgt, rnd):
             xa = -(w + 1.0) / 2 + 0.45 + k * 0.9
             block(m, t, 0.4, 0.5, zb + 7.6, zb + 8.0, st, top=True, a0=xa, b0=sgn * (w / 2 + 0.3))
             block(m, t, 0.5, 0.4, zb + 7.6, zb + 8.0, st, top=True, a0=sgn * (w / 2 + 0.3), b0=xa)
-    pyramid(m, t, w, w, zb + 9.0, 9.0, (0.28, 0.09, 0.05), ov=0.3)
+    pyramid(m, t, w, w, zb + 9.0, 9.0, (0.24, 0.11, 0.075), ov=0.3)
     block(m, t, 0.5, 0.5, zb + 17.5, zb + 19.0, st, top=True)                # cusp: ball and cross
     block(m, t, 0.12, 0.12, zb + 19.0, zb + 21.0, (0.05, 0.05, 0.05), top=True)
     block(m, t, 1.0, 0.1, zb + 20.0, zb + 20.12, (0.05, 0.05, 0.05), top=True)
@@ -541,7 +541,7 @@ def village(room, rnd):
             t = T(v, uc, hh, th + (math.pi / 2 if rnd.random() < 0.1 else 0.0) + rnd.uniform(-0.07, 0.07))
             lau = (not laundry_done) and tr == -20.0 and abs(sc - 40) < 25 and fl >= 2
             laundry_done = laundry_done or lau
-            house(m, t, w, d, fl, wc, jit(rnd.choice([(0.25, 0.10, 0.06), (0.3, 0.125, 0.07), (0.22, 0.10, 0.065), (0.35, 0.145, 0.08)]), rnd, 0.2), rnd, True, lit, laundry=lau)
+            house(m, t, w, d, fl, wc, jit(rnd.choice([(0.24, 0.125, 0.085), (0.28, 0.15, 0.10), (0.21, 0.12, 0.09), (0.32, 0.17, 0.115)]), rnd, 0.2), rnd, True, lit, laundry=lau)
             s_ += w + rnd.uniform(0.0, 1.2)
     def at(sc, tr=-4.0):
         v = VC + sc; uc = float(UC(v)) + tr
@@ -577,10 +577,10 @@ def mats_(B):
         nt.links.new(rr.outputs[0], sep.inputs[k])
     nt.links.new(at.outputs["Color"], mx.inputs[6]); nt.links.new(sep.outputs[0], mx.inputs[7])
     nt.links.new(mx.outputs[2], b.inputs["Base Color"])
-    def tex(mt, tid, scale, gain=2.0, nrm=0.6, sat=0.7):
+    def tex(mt, tid, scale, gain=2.0, nrm=0.6, sat=0.7, haze=0.0 if "aerial" in __import__("sys").modules["__main__"].A["ext"] else 0.12):  # aerial owns haze when loaded
         """Multiply the vertex colour by a Poly Haven photo texture (object-space box projection); roughness + normal map from it."""
         import fetch
-        mp = fetch.fetch_texture(tid, "final" if FINAL else "draft")
+        mp = fetch.fetch_texture(tid, "draft")   # 1k: the village is under 1000 px wide even in the 2880 render; 4k x3 plus the hills pushed the final render past the 16 GB limit
         n_ = mt.node_tree; N_ = n_.nodes.new; b_ = n_.nodes["Principled BSDF"]
         tc = N_("ShaderNodeTexCoord"); mpn = N_("ShaderNodeMapping"); mpn.inputs["Scale"].default_value = (scale,) * 3
         n_.links.new(tc.outputs["Object"], mpn.inputs[0])
@@ -594,19 +594,21 @@ def mats_(B):
         n_.links.new(old, mx.inputs[6]); n_.links.new(d.outputs["Color"], mx.inputs[7])
         gm = N_("ShaderNodeVectorMath"); gm.operation = "SCALE"; gm.inputs["Scale"].default_value = gain
         hs = N_("ShaderNodeHueSaturation"); hs.inputs["Saturation"].default_value = sat   # aerial perspective: -40 % chroma
-        n_.links.new(mx.outputs[2], gm.inputs[0]); n_.links.new(gm.outputs[0], hs.inputs["Color"]); n_.links.new(hs.outputs[0], b_.inputs["Base Color"])
+        n_.links.new(mx.outputs[2], gm.inputs[0]); n_.links.new(gm.outputs[0], hs.inputs["Color"])
+        hz = N_("ShaderNodeMix"); hz.data_type = "RGBA"; hz.inputs[0].default_value = haze; hz.inputs[7].default_value = (0.42, 0.40, 0.42, 1.0)   # extra aerial haze: lift towards a pale sky tone
+        n_.links.new(hs.outputs[0], hz.inputs[6]); n_.links.new(hz.outputs[2], b_.inputs["Base Color"])
         r = img(mp["Rough"], True); n_.links.new(r.outputs["Color"], b_.inputs["Roughness"])
         nm = N_("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value = 1.0
         n_.links.new(img(mp["nor_gl"], True).outputs["Color"], nm.inputs["Color"]); n_.links.new(nm.outputs[0], b_.inputs["Normal"])
         return mt
     mound = main.copy(); mound.name = "Settle_Mound"
     roof, brick = main.copy(), main.copy(); roof.name, brick.name = "Settle_Roof", "Settle_Brick"
-    tex(main, "plastered_wall_02", 0.35); tex(roof, "roof_tiles", 0.8, 2.2, sat=1.0); tex(brick, "red_brick", 0.5, 2.0)
+    tex(main, "plastered_wall_02", 0.35); tex(roof, "roof_tiles", 0.8, 2.2, sat=0.95, haze=0.0); tex(brick, "red_brick", 0.5, 2.0)
     dark = B.plain("Settle_Win", (0.02, 0.02, 0.025), 0.2)
     litm = B.plain("Settle_Lit", (1.0, 0.62, 0.3), 0.5, emit=5.0)
-    verge = B.plain("Settle_Verge", (0.32, 0.28, 0.22), 1.0); C["edge"] = verge
-    ro = B.plain("Settle_Gravel", (0.26, 0.21, 0.15), 1.0)
-    asp = B.plain("Settle_Asphalt", (0.1, 0.095, 0.085), 1.0)
+    verge = B.plain("Settle_Verge", (0.17, 0.15, 0.115), 1.0); C["edge"] = verge
+    ro = B.plain("Settle_Gravel", (0.13, 0.105, 0.075), 1.0)
+    asp = B.plain("Settle_Asphalt", (0.06, 0.057, 0.052), 1.0)
     B.hazify(mound, 14000.0)
     C["mound"] = mound
     for mt in (main, mound, dark, litm, ro, asp, roof, brick, verge):   # no Fresnel sheen at grazing view angles (the built-in terrain does the same)
@@ -672,8 +674,8 @@ def apply(B, room, el, az):
             C["tree_pts"].append((u - 6.0, v - 5.0, 1))
     for (u, v) in C["cyp_pts"]:
         B.new_obj("Settle_Cypress", cyp, room, (C["x0"] - u, v, ground(u, v)), (0, 0, 0)).scale = (1.0, 1.0, rnd.uniform(0.85, 1.15))
-    protos = {"broad": B._proto("tree_small_02", ["tree_small_02_LOD1", "tree_small_02_trunk"], "final" if FINAL else "draft"),
-              "oak": B._proto("jacaranda_tree", ["jacaranda_tree_LOD1", "jacaranda_tree_trunk_LOD1"], "final" if FINAL else "draft")}   # Poly Haven CC0 models (as in build.scatter_trees)
+    protos = {"broad": B._proto("tree_small_02", ["tree_small_02_LOD1", "tree_small_02_trunk"], "draft"),
+              "oak": B._proto("jacaranda_tree", ["jacaranda_tree_LOD1", "jacaranda_tree_trunk_LOD1"], "draft")}   # 1k: the trees are a few pixels across, and hundreds are instanced   # Poly Haven CC0 models (as in build.scatter_trees)
     for n_, (u, v, k) in enumerate(C["tree_pts"]):
         objs, zmin, hh, wd = protos["broad" if k == 0 or k == 2 else "oak"]
         hgt = {0: rnd.uniform(3.5, 5.0), 1: rnd.uniform(8, 13), 2: rnd.uniform(16, 22)}[k]   # hazelnut / walnut / poplar
