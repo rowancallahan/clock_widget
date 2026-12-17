@@ -9,9 +9,9 @@ one vertex row per ray between the foreground skyline (terrain nearer than D_NEA
 skyline, so detail goes only where it can be seen (~0.01 deg vertex pitch = 1/3 px at 2880 px / 82 deg).
 Surface: Sentinel-2 L2A reflectance (July, 10-40 m) as vertex albedo; DEM normals as custom normals; procedural strata, scree and
 snow fields from height / slope / aspect / curvature; clouded S2 pixels fall back to the procedural albedo.
-Aerial perspective uses the REAL slant range of each vertex (attribute "Dist", km): exp(-sigma * AIR["scale"] * dist) towards the
-sky-coloured horizon haze. AIR["scale"] (or env ALPS_AIR_SCALE, or the Value node "alps_air_scale" in the material) is the knob for
-the effective distance of air: 1.0 = Monviso (67 km) keeps 18 % of its own light, 100 km 7 %, 2.0 doubles every distance.
+Aerial perspective is aerial.py's shared model (node group AerialExplicit) fed the REAL slant range (vertex attribute "Dist", km) and
+height, so alps.py needs aerial in --ext and has no haze of its own. Surface radiance is a fixed blue-violet shade (AIR["shade"] / env
+ALPS_SHADE): the sun is behind the range and the sky ambient is warm at sunset.
 """
 import math, os, sys
 import numpy as np
@@ -24,7 +24,7 @@ import alps_geo as G  # noqa: E402
 ZOOM = float(os.environ.get("ALPS_ZOOM", 2.5))   # telephoto: angular magnification of the range about Monviso's azimuth, base kept on the foreground skyline
 PIVOT_AZ = 272.75
 SCALE = 1.0 / 40.0                      # micro-Alps size; farthest vertex (150 km) 3.75 km away, inside the sun disc / cloud radius (5 km)
-AIR = dict(sigma_per_km=0.026, scale=float(os.environ.get("ALPS_AIR_SCALE", 1.0)), cap=0.90, gain=1.0, shade=float(os.environ.get("ALPS_SHADE", 2.5)))
+AIR = dict(shade=float(os.environ.get("ALPS_SHADE", 3.0)))   # surface radiance of the back-lit range (units of the 0.18-toned camera sky); haze is aerial.py's
 SNOW_LINE_M = 3300.0                    # mid-July snow line on neutral aspect; -300 m on north faces, -250 m in gullies (July: patches and couloirs only)
 
 
@@ -97,7 +97,7 @@ def _nodes(nt):
     return N, L, math_, rng, mix, mixf, noise, mulc
 
 
-def make_material(B, el):
+def make_material(B, el, az):
     import bpy
     m = bpy.data.materials.new("Alps_Real"); m.use_nodes = True
     nt = m.node_tree
@@ -167,41 +167,17 @@ def make_material(B, el):
     # shadow-side radiance of the back-lit range, set by hand (the sky's ambient light is orange at sunset and would tint it warm):
     # albedo x a fixed blue-violet shade, in the same units as the airlight (camera rays see the sky x 0.18)
     sh = N("ShaderNodeEmission")
-    L(math_("MULTIPLY", mixf(lit, 1.0 - 0.45 * k, 1.0 + 0.25 * k), 0.18 * AIR["gain"] * AIR["shade"]), sh.inputs["Strength"])   # by day: lit faces brighter, shadow faces darker (faceting)
+    L(math_("MULTIPLY", mixf(lit, 1.0 - 0.45 * k, 1.0 + 0.25 * k), 0.18 * AIR["shade"]), sh.inputs["Strength"])   # by day: lit faces brighter, shadow faces darker (faceting)
     L(mulc(base, mix(0.0, (0.42 + 0.30 * k, 0.48 + 0.34 * k, 0.85 + 0.15 * k, 1), (0.42 + 0.30 * k, 0.48 + 0.34 * k, 0.85 + 0.15 * k, 1))), sh.inputs["Color"])
     ad = N("ShaderNodeAddShader"); L(sh.outputs[0], ad.inputs[0]); L(wem.outputs[0], ad.inputs[1])
-    # aerial perspective on the real slant range
-    av = N("ShaderNodeValue"); av.label = av.name = "alps_air_scale"; av.outputs[0].default_value = AIR["scale"] * (1.0 - 0.30 * min(1.0, max(0.0, el / 25.0)))   # lighter haze by day
-    tau = math_("MULTIPLY", math_("MULTIPLY", dst.outputs["Fac"], AIR["sigma_per_km"]), av.outputs[0])
-    f = math_("MULTIPLY", math_("SUBTRACT", 1.0, math_("EXPONENT", math_("MULTIPLY", tau, -1.0))), AIR["cap"])
-    lp = N("ShaderNodeLightPath")
-    cam = math_("MAXIMUM", lp.outputs["Is Camera Ray"], lp.outputs["Is Transmission Ray"])
-    base_t = attr("Base").outputs["Fac"]
-    f = math_("MAXIMUM", f, math_("MULTIPLY", math_("SUBTRACT", 1.0, rng(base_t, 0.0, 0.2)), AIR["cap"]))   # base of the range dissolves into a haze band
-    f = math_("MULTIPLY", f, cam)
-    sk = N("ShaderNodeTexSky")
-    sk.sky_type = "MULTIPLE_SCATTERING" if B.A["quality"] == "final" else "SINGLE_SCATTERING"
-    sk.sun_disc = False; sk.sun_direction = B.A["sun_dir"]
-    sk.air_density, sk.aerosol_density, sk.ozone_density = 3.0, 0.3, 1.5
-    gm = N("ShaderNodeNewGeometry")
-    vs = N("ShaderNodeVectorMath"); vs.operation = "MULTIPLY"; vs.inputs[1].default_value = (-1.0, -1.0, 0.0)   # incoming view dir flattened to the horizon
-    L(gm.outputs["Incoming"], vs.inputs[0])
-    vz = N("ShaderNodeVectorMath"); vz.operation = "ADD"; vz.inputs[1].default_value = (0.0, 0.0, 0.03)
-    L(vs.outputs[0], vz.inputs[0]); L(vz.outputs[0], sk.inputs["Vector"])
-    em = N("ShaderNodeEmission"); em.inputs["Strength"].default_value = 0.18 * AIR["gain"]   # camera rays see the sky x 0.18 (build_sky)
-    hz = tuple(B.haze_color(el)) + (1.0,)   # scene haze colour (pale blue by day, warm at sunset): half of the airlight
-    sky_c = mix(0.5, sk.outputs["Color"], hz)
-    kk = min(1.0, max(0.0, el / 25.0))
-    bw = N("ShaderNodeRGBToBW"); L(sky_c, bw.inputs[0])
-    tint = (0.60 + 0.06 * kk, 0.64 + 0.16 * kk, 0.95 + 0.05 * kk, 1)                 # blue-violet at sunset, neutral by day
-    vio = mix(0.0, tint, tint)
-    gray = N("ShaderNodeCombineColor"); [L(math_("MULTIPLY", bw.outputs[0], 0.40 + 0.42 * kk), gray.inputs[i]) for i in range(3)]
-    cool = mix(0.30 * (1 - kk), mulc(gray.outputs[0], vio), sky_c)       # luminance of the airlight in a cool hue, a little warm glow left
-    band = mix(0.9 * kk, sky_c, hz)         # base band: the horizon sky near sunset, neutral pale blue-white by day (the sky texture is orange at midday)
-    L(mix(math_("SUBTRACT", 1.0, rng(attr("Base").outputs["Fac"], 0.0, 0.2)), cool, band), em.inputs["Color"])
-    ms = N("ShaderNodeMixShader")
-    L(f, ms.inputs[0]); L(ad.outputs[0], ms.inputs[1]); L(em.outputs[0], ms.inputs[2])
-    L(ms.outputs[0], out.inputs["Surface"])
+    # aerial perspective: the shared haze model (aerial.py), fed the REAL slant range and height (the mesh is at 1/SCALE)
+    import aerial
+    g = aerial.explicit_group(B, el, az)
+    gn = N("ShaderNodeGroup"); gn.node_tree = g; gn.name = "AerialExplicit"
+    L(ad.outputs[0], gn.inputs["Surface"])
+    L(math_("MULTIPLY", dst.outputs["Fac"], 1000.0), gn.inputs["Distance"])       # Dist attribute is km
+    L(math_("MULTIPLY", hkm, 1000.0), gn.inputs["Height"])
+    L(gn.outputs[0], out.inputs["Surface"])
     return m
 
 
@@ -293,10 +269,9 @@ def apply(B, room, el, az):
         for mt in mats:
             bpy.data.materials.remove(mt)
     global _GAIN_DONE
-    assert not _GAIN_DONE, "alps.apply ran twice: the exterior gain would be applied twice"
+    assert not _GAIN_DONE, "alps.apply ran twice"
     _GAIN_DONE = True
-    if "aerial" in B.A["ext"].split(","):   # aerial.py (which skips Alps_*) shows the sky and everything else x AERIAL_GAIN: keep the range's radiance in step
-        AIR["gain"] = float(os.environ.get("AERIAL_GAIN", 2.0))
+    assert "aerial" in B.A["ext"].split(","), "alps needs --ext ...,alps,...,aerial: it has no haze of its own (aerial.explicit_group)"
     v_, _ = B.solve_camera()
     obs = (v_[0], v_[1], v_[2] if len(v_) == 6 else B.EYE_Z)       # the camera position in room coordinates
     fine = window_span(B, obs)
@@ -306,12 +281,12 @@ def apply(B, room, el, az):
     assert data["eps"].shape[:2] == col["rgb"].shape[:2]
     me = build_mesh(B, room, obs, data, col)
     o = B.new_obj("Alps_Real", me, room)
-    o.data.materials.append(make_material(B, el))
+    o.data.materials.append(make_material(B, el, az))
     o.visible_shadow = o.visible_diffuse = o.visible_glossy = False     # a backdrop: it must not shade or light the room or the near scene
-    o["alps"] = True      # aerial.py skips objects with this property (and names starting Alps_): its haze and gain must not stack on ours
-    o["air_scale"] = AIR["scale"]
+    o["alps"] = True      # aerial.py skips objects with this property (and names starting Alps_); the haze group is applied inside the material
     o["scale"] = SCALE
-    assert not any(n.bl_idname == "ShaderNodeGroup" for n in o.data.materials[0].node_tree.nodes), "an aerial node group is already in the Alps material"
+    grp = [n.node_tree.name for n in o.data.materials[0].node_tree.nodes if n.bl_idname == "ShaderNodeGroup"]
+    assert grp == ["AerialExplicit"], f"the Alps material must use aerial's haze group only, found {grp}"   # no haze of its own
     if os.environ.get("ALPS_VERIFY", "1") == "1":
         verify(B, o, obs, data)
     return o
