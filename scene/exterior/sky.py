@@ -309,7 +309,7 @@ def _world(B, el, az):
     cm = N.math("MAXIMUM", lp.outputs["Is Camera Ray"], lp.outputs["Is Transmission Ray"])
     tone = N.vmath("SCALE", cam_rgb); tone.inputs["Scale"].default_value = float(os.environ.get("HDRI_GAIN", 0.14)) if hdri else (0.03 + 0.07 * k) * _expo(el, az)
     tone = N.vmath("ADD", tone.outputs[0], sun_vis.outputs[0])   # the sun is not toned down: it must stay far above the sky
-    lightsky = N.vmath("SCALE", _room_sky(B, N, nt, dn, sv)); lightsky.inputs["Scale"].default_value = (1.0 - (1.0 - FILL_LOW) * low * _ss((el + 1.0) / 4.0)) * _expo(el, az); lightsky = lightsky.outputs[0]   # full sky fill again once the sun is down: twilight must not be black
+    lightsky = N.vmath("SCALE", _room_sky(B, N, nt, dn, sv, (sun_c, low) if UNIFIED else None)); lightsky.inputs["Scale"].default_value = (1.0 - (1.0 - FILL_LOW) * low * _ss((el + 1.0) / 4.0)) * _expo(el, az); lightsky = lightsky.outputs[0]   # full sky fill again once the sun is down: twilight must not be black
     fin = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MIX")
     cam = N.vmath("ADD", lightsky, sun_vis.outputs[0]).outputs[0] if UNIFIED else tone.outputs[0]   # unified: only the sun disc is camera-only
     nt.links.new(cm, fin.inputs[0]); nt.links.new(lightsky, fin.inputs[6]); nt.links.new(cam, fin.inputs[7])
@@ -321,15 +321,27 @@ def _world(B, el, az):
     return w
 
 
-def _room_sky(B, N, nt, dn, sv):
-    """Non-camera rays: exactly the sky build_sky used, so the approved room lighting is unchanged."""
+AUR_G, AUR_K = 0.8, float(os.environ.get("SKY_AUREOLE", 0.5))   # unified sky: Henyey-Greenstein aerosol aureole (g, strength)
+
+
+def _room_sky(B, N, nt, dn, sv, aur=None):
+    """Non-camera rays: exactly the sky build_sky used, so the approved room lighting is unchanged.
+    aur=(sun_colour, low) (SKY_UNIFIED only): real air density, a little more aerosol (turbidity) and a Henyey-Greenstein forward-scatter aureole
+    around the sun, sun-coloured, stronger at low sun; it lights the room and colours the haze too (one sky)."""
     sk = N.node("ShaderNodeTexSky", sky_type="MULTIPLE_SCATTERING" if B.A["quality"] == "final" else "SINGLE_SCATTERING", sun_disc=False, sun_direction=sv)
-    sk.air_density, sk.aerosol_density, sk.ozone_density = 3.0, 0.3, 1.5
+    sk.air_density, sk.aerosol_density, sk.ozone_density = (1.0, 0.5, 1.0) if aur else (3.0, 0.3, 1.5)   # unified: real air (3x air reddens the day sky), a bit more aerosol
     nt.links.new(dn, sk.inputs["Vector"])
     z = N.node("ShaderNodeSeparateXYZ"); nt.links.new(dn, z.inputs[0])
     mx = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY"); mx.inputs[7].default_value = (0.06, 0.28, 1.0, 1.0)
     nt.links.new(N.ramp(z.outputs["Z"], 0.02, 0.45, 0.0, 0.85), mx.inputs[0]); nt.links.new(sk.outputs[0], mx.inputs[6])
-    return mx.outputs[2]
+    if not aur:
+        return mx.outputs[2]
+    sun_c, low = aur
+    c = N.vmath("DOT_PRODUCT", dn, sv).outputs["Value"]
+    den = N.math("POWER", N.math("SUBTRACT", 1 + AUR_G * AUR_G, N.math("MULTIPLY", c, 2 * AUR_G)), 1.5)
+    hg = N.math("DIVIDE", (1 - AUR_G * AUR_G) / (4 * math.pi) * AUR_K * (0.4 + 0.6 * low), den)
+    au = N.vmath("SCALE", tuple(sun_c)); nt.links.new(hg, au.inputs["Scale"])
+    return N.vmath("ADD", mx.outputs[2], au.outputs[0]).outputs[0]
 
 
 def _strip_hazify(mats):
