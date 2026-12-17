@@ -1696,8 +1696,13 @@ def build_atmos(room, el):
     cube_obj("AtmosHaze", room, (x0 - L_ / 2, 0, 2000.0), (L_, 60000.0, 6000.0 + 600.0), vol_mat("AtmosHaze", A["haze"], 0.35, (0.5, 0.62, 0.85)))
 
 
+CAM_ISO, CAM_DISPERSION, CAM_VIG_EXP = 800, 0.003, 0.25   # camera-matched post: sensor ISO, lateral CA (Lens Distortion dispersion), share of the cos^4 law kept
+
+
 def build_compositor():
-    """Subtle window glare (fog glow on the HDR highlights), a gentle vignette and a very light film grain."""
+    """Camera post (final only): fog-glow bloom on HDR highlights, lateral chromatic aberration, cos^4 lens vignette for the
+    actual horizontal FOV, and per-channel luminance-dependent sensor grain (relative sigma = 0.012 * ISO/800 * (L+0.03)^-0.5:
+    ~2.6 % at mid-grey, 6 % in deep shadow, 1.2 % in highlights, independent per channel)."""
     sc = bpy.context.scene
     ng = bpy.data.node_groups.new("Comp", "CompositorNodeTree")
     sc.compositing_node_group = ng
@@ -1705,13 +1710,19 @@ def build_compositor():
     sc.render.use_compositing = True
     ng.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
     N_ = ng.nodes.new
+    L = ng.links.new
     rl = N_("CompositorNodeRLayers")
     gl = N_("CompositorNodeGlare")
     gl.inputs["Type"].default_value = "Fog Glow"
     gl.inputs["Threshold"].default_value = 1.6
     gl.inputs["Strength"].default_value = 0.22
     gl.inputs["Size"].default_value = 0.6
-    def packed(name, arr):
+    ld = N_("CompositorNodeLensdist")
+    ld.inputs["Type"].default_value = "Radial"
+    ld.inputs["Distortion"].default_value = 0.0
+    ld.inputs["Dispersion"].default_value = CAM_DISPERSION
+    ld.inputs["Fit"].default_value = False
+    def packed(name, arr, noncolor_neg=False):
         im_ = bpy.data.images.new(name, arr.shape[1], arr.shape[0], alpha=False, float_buffer=True)
         im_.colorspace_settings.name = "Non-Color"
         im_.pixels.foreach_set(np.repeat(arr.astype(np.float32)[..., None], 4, -1).flatten())
@@ -1719,23 +1730,37 @@ def build_compositor():
         n_ = N_("CompositorNodeImage"); n_.image = im_
         sl_ = N_("CompositorNodeScale")
         sl_.inputs["Type"].default_value = "Render Size"; sl_.inputs["Frame Type"].default_value = "Stretch"
-        ng.links.new(n_.outputs["Image"], sl_.inputs["Image"])
+        L(n_.outputs["Image"], sl_.inputs["Image"])
         return sl_.outputs[0]
+    def sep(img):
+        n_ = N_("CompositorNodeSeparateColor"); n_.mode = "RGB"; L(img, n_.inputs["Image"])
+        return n_.outputs
+    def math_(op, a, b=None):
+        n_ = N_("ShaderNodeMath"); n_.operation = op
+        for k_, v_ in enumerate((a, b)):
+            if v_ is None: continue
+            if isinstance(v_, (int, float)): n_.inputs[k_].default_value = v_
+            else: L(v_, n_.inputs[k_])
+        return n_.outputs[0]
     w_, h_ = 1280, 800
     yy, xx = np.mgrid[0:h_, 0:w_]
-    r2 = ((xx / w_ - 0.5) / 0.5) ** 2 * 0.8 + ((yy / h_ - 0.5) / 0.5) ** 2 * 0.8   # 0 centre .. 1.6 corners
-    vig = 1.0 - 0.22 * np.clip((r2 - 0.35) / 1.25, 0, 1) ** 1.5
-    grain = np.clip(np.random.default_rng(1).normal(0.5, 0.25, (h_, w_)), 0, 1)
-    gm = N_("ShaderNodeMath"); gm.operation = "MULTIPLY_ADD"; gm.inputs[1].default_value = 0.05; gm.inputs[2].default_value = 0.975   # x1 +-2.5 %
-    L = ng.links.new
-    L(packed("FilmGrain", grain), gm.inputs[0])
+    fpx = (w_ / 2) / math.tan(math.radians(sc.camera.data.angle_x if sc.camera else math.radians(82)) / 2)   # focal length in pixels
+    r2 = ((xx - w_ / 2) ** 2 + (yy - h_ / 2) ** 2)
+    vig = (fpx ** 2 / (fpx ** 2 + r2)) ** (2 * CAM_VIG_EXP)                                                  # cos^4(theta)^exp
+    rng = np.random.default_rng(1)
+    grains = [rng.normal(0.0, 1.0, (h_, w_)) for _ in range(3)]
     vg = N_("ShaderNodeMix"); vg.data_type, vg.blend_type = "RGBA", "MULTIPLY"; vg.inputs[0].default_value = 1.0
-    gr = N_("ShaderNodeMix"); gr.data_type, gr.blend_type = "RGBA", "MULTIPLY"; gr.inputs[0].default_value = 1.0
-    go = N_("NodeGroupOutput")
-    L(rl.outputs["Image"], gl.inputs["Image"])
-    L(gl.outputs["Image"], vg.inputs[6]); L(packed("Vignette", vig), vg.inputs[7])
-    L(vg.outputs[2], gr.inputs[6]); L(gm.outputs[0], gr.inputs[7])
-    L(gr.outputs[2], go.inputs[0])
+    L(rl.outputs["Image"], gl.inputs["Image"]); L(gl.outputs["Image"], ld.inputs["Image"])
+    L(ld.outputs["Image"], vg.inputs[6]); L(packed("Vignette", vig), vg.inputs[7])
+    R_, G_, B_, _a = sep(vg.outputs[2])
+    lum = math_("ADD", math_("ADD", math_("MULTIPLY", R_, 0.2126), math_("MULTIPLY", G_, 0.7152)), math_("MULTIPLY", B_, 0.0722))
+    sigma = math_("MULTIPLY", math_("POWER", math_("ADD", math_("MAXIMUM", lum, 0.0), 0.03), -0.5), 0.012 * CAM_ISO / 800)
+    out = N_("CompositorNodeCombineColor"); out.mode = "RGB"
+    for k_, (c_, g_) in enumerate(zip((R_, G_, B_), grains)):
+        noisy = math_("MULTIPLY", c_, math_("ADD", 1.0, math_("MULTIPLY", packed(f"Grain{k_}", g_), sigma)))
+        L(noisy, out.inputs[k_])
+    out.inputs["Alpha"].default_value = 1.0
+    go = N_("NodeGroupOutput"); L(out.outputs["Image"], go.inputs[0])
 
 
 def camera_targets():

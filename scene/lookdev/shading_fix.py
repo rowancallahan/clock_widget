@@ -6,7 +6,8 @@
   4. matte    - lime plaster: roughness floor 0.8, specular level 0.3
   5. paper    - thin-sheet subsurface (light bleeds through 100 um fibre)
   6. light path - interior bounces, no caustics
-  7. exposure - -0.5 EV: the old +0.8 EV was tuned to albedo that was 1.6-3.7x too dark; walls/ceiling now reflect that much more
+  7. curvature - lookdev/curvature.py: edge wear + cavity dirt from baked per-vertex curvature
+  8. exposure - -0.5 EV: the old +0.8 EV was tuned to albedo that was 1.6-3.7x too dark; walls/ceiling now reflect that much more
 Asserts, no error handling."""
 import bpy, os, sys, re
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -112,6 +113,7 @@ def apply(scene):
         if k in ("Plaster", "PlasterUp", "Ceiling"): matte_plaster(m); done["plaster"] += 1
         if k in PAPER or k.startswith("NoteInk"): paper(m); done["paper"] += 1
     assert done["albedo"] >= len(ALBEDO) - 1 and done["clock"] == 1 and done["plaster"] >= 3, done
+    import curvature; curvature.apply(scene)      # 8. numpy-baked curvature: edge wear + cavity dirt (clock, desk, chair, bookcase, wainscot, beams)
     light_path(scene)
     scene.view_settings.exposure -= 0.5
     print("shading_fix:", done)

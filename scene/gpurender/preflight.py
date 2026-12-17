@@ -6,6 +6,7 @@ os.environ.setdefault("LAYOUT", "headon2"); assert os.environ["LAYOUT"] == "head
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); PY = sys.executable; O = f"{R}/out/preflight"
 os.makedirs(O, exist_ok=True)
 run = lambda *a: subprocess.run([PY, *a], check=True)
+print("OSL on GPU:", subprocess.run([PY, f"{R}/gpurender/osl_gpu_test.py"], capture_output=True, text=True).stdout.strip() or "FAILED (no GPU or OSL not executed): run osl_gpu_test.py for the assert", flush=True)   # report only, does not stop the preflight
 run(f"{R}/build.py", "--time", "15:00", "--quality", "final", "--clouds", "1", "--atmos", "--no-render", "--out", f"{O}/t.png")
 assert os.path.getsize(f"{O}/t.blend") > 1_000_000
 run(f"{R}/check_dims.py", f"{O}/t.blend")
