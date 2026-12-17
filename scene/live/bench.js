@@ -1,4 +1,4 @@
-// Frame-cost comparison of player.html (canvas2D) vs player_gl.html (WebGL2). usage: node bench.js http://localhost:8123
+// Frame-cost comparison of player_rig.html (canvas2D) vs player_gl.html (WebGL2). usage: node bench.js http://localhost:8123
 // (a) sync cost: call draw() 300x on a simulated 1/cap clock, forcing a GPU/raster flush at the end; ms per cap tick.
 // (b) process CPU: all chromium processes' utime+stime over 8 s of the real rAF loop, as % of one core (headless software GL).
 const {chromium} = require('playwright'), fs = require('fs'), base = process.argv[2];
@@ -9,7 +9,7 @@ const cpu = () => { let t = 0; for (const d of fs.readdirSync('/proc').filter(x 
   const b = await chromium.launch({args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']});
   const idle = async () => { const p = await b.newPage(); await p.waitForTimeout(500); const c = cpu(); await p.waitForTimeout(8000); const r = (cpu() - c) / 8; await p.close(); return r; };
   const base0 = await idle(), out = [];
-  for (const mode of ['desk', 'basic']) for (const pl of ['player', 'player_gl']) {
+  for (const mode of ['desk', 'basic']) for (const pl of ['player_rig', 'player_gl']) {
     const p = await b.newPage({viewport: {width: 960, height: 800}}); const errs = []; p.on('pageerror', e => errs.push(e.message));
     await p.goto(`${base}/${pl}.html`); await p.waitForTimeout(1500);
     await p.selectOption('#mode', mode); if (mode === 'desk') await p.selectOption('#tier', 'medium');

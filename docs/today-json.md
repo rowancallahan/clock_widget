@@ -22,7 +22,7 @@ Default location `~/Clock/today.json`. Never commit a real one; `scene/relight/t
 | `title` | string, kept for the app's own use. Not drawn on the dial. |
 | `todos` | at most 10 strings, 1 to 28 characters, no newlines. Items 0 to 4 go on `Note_0`, 5 to 9 on `Note_1`. Five lines of Caveat fit a US Letter sheet. |
 
-No extra keys, no missing keys: the loaders `assert` and stop. (`scene/relight/today.py`, and `checkToday` in `scene/live/player.html`.)
+No extra keys, no missing keys: the loaders `assert` and stop. (`scene/relight/today.py`, and `checkToday` in `scene/live/store.js`.)
 
 ## Dial placement (12 hour)
 
@@ -33,7 +33,7 @@ Each event is a pie sector between 0.045 m and 0.125 m from the centre (dial pla
 ## Two ways to use it
 
 1. **Python, full quality**: `python scene/relight/relight.py key.exr geo.json today.json out.png --blend scene.blend --hour 15`. Reads the multilayer EXR of one key time and writes the PNG.
-2. **Browser, no Python**: `scene/live/player.html` keeps to-dos and the calendar in `localStorage` (edit panel: the faint pencil button, bottom right; 3 to-dos per sheet, 6 in all) and recolours small crops (see `scene/relight/crops.py`). `Export`/`Import` in the panel read and write this `today.json` format (import needs today's date, or `?anyday`). Calendar: a local `.ics` file or a URL typed into the panel (timed VEVENTs of today; DAILY/WEEKLY recurrence; floating and TZID times are taken as local). Only active when the sprite set was packed with `relight/` crops. Anything wrong throws and shows a red banner. URL params: `mode=desk|basic`, `fps=30|60|120`. Test: `sh scene/live/test_app.sh`.
+2. **Browser, no Python**: `scene/live/player.html` is the wallpaper (no controls). To-dos and the calendar are edited in `scene/live/edit.html` (3 to-dos per sheet, 6 in all), kept in `localStorage`; `Export`/`Import` there read and write this `today.json` format (import needs today's date, or `?anyday`). Calendar: a local `.ics` file or a URL (timed VEVENTs of today; DAILY/WEEKLY recurrence; floating and TZID times are taken as local). The wallpaper recolours small crops of the real scene (see `scene/relight/crops.py`) into overlays. Anything wrong throws and shows a red banner. Details: [web-player.md](web-player.md). Test: `sh scene/live/test_web.sh packdir`.
 
 ## Notes and caveats
 

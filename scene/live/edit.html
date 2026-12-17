@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Study clock: edit notes</title>
+<style>
+html,body{margin:0;background:#1b140e;color:#e8dcc8;font:14px/1.4 -apple-system,Helvetica,sans-serif}
+main{max-width:420px;margin:0 auto;padding:18px 14px}
+#err{display:none;position:fixed;left:0;right:0;top:0;padding:10px 14px;background:#a01818;color:#fff;font:13px monospace;white-space:pre-wrap;z-index:9}
+h1{font-size:16px;margin:0 0 10px}h3{margin:16px 0 4px;font-size:13px;opacity:.8}
+ul{list-style:none;margin:0 0 6px;padding:0}li{display:flex;gap:6px;margin:3px 0}
+input[type=text],input[type=url]{flex:1;min-width:0;background:#1b140e;color:inherit;border:1px solid #5a4a38;border-radius:4px;padding:4px 6px}
+li.done .t{text-decoration:line-through;opacity:.6}
+button{background:#3a2c20;color:inherit;border:1px solid #5a4a38;border-radius:4px;cursor:pointer;padding:3px 8px}
+.row{display:flex;gap:6px;margin:6px 0}small{opacity:.7}
+</style></head><body>
+<div id="err"></div>
+<main>
+ <h1>Notes and calendar</h1>
+ <h3>To-do <span id="cnt"></span></h3><ul id="list"></ul>
+ <div class="row"><input type="text" id="newtodo" maxlength="22" placeholder="new to-do"><button id="add">Add</button></div>
+ <div class="row"><button id="export">Export today.json</button><button id="impb" type="button">Import</button><input type="file" id="imp" accept=".json" hidden></div>
+ <h3>Calendar (today's events on the dial)</h3>
+ <div class="row"><input type="file" id="icsf" accept=".ics"></div>
+ <div class="row"><input type="url" id="icsu" placeholder="https://... .ics"><button id="icsb">Load</button><button id="icsx">Clear</button></div>
+ <small id="calstat"></small>
+ <p><small>The wallpaper picks changes up on its next reload (or at once when it is open in this browser).</small></p>
+</main>
+<script src="store.js"></script>
+<script>
+let st = readState(), calMsg;
+function refresh() {   // state -> storage + panel; the wallpaper reads the same keys
+  writeState(st); calMsg = buildToday(st).msg; panelDraw();
+}
+function panelDraw() {
+  const ul = $("list"); ul.replaceChildren(); $("cnt").textContent = `${st.todos.length}/${SHEET * 2}`; $("calstat").textContent = calMsg; $("icsu").value = st.icsUrl;
+  st.todos.forEach((x, i) => { const li = document.createElement("li"); li.className = x.done ? "done" : "";
+    li.innerHTML = `<input type="checkbox" class="d"><input type="text" class="t" maxlength="22"><button class="x" title="remove">&times;</button>`;
+    const [d, t, rm] = li.children; d.checked = x.done; t.value = x.t;
+    d.onchange = () => { x.done = d.checked; refresh(); };
+    t.onchange = () => { assert(t.value.trim(), "empty to-do"); x.t = t.value.trim(); refresh(); };
+    rm.onclick = () => { st.todos.splice(i, 1); refresh(); }; ul.append(li); });
+  $("add").disabled = $("newtodo").disabled = st.todos.length >= SHEET * 2;
+}
+$("add").onclick = () => { const t = $("newtodo").value.trim(); assert(t && st.todos.length < SHEET * 2, "add"); st.todos.push({t, done: false}); $("newtodo").value = ""; refresh(); };
+$("newtodo").onkeydown = e => { if (e.key === "Enter") $("add").onclick(); };
+$("export").onclick = () => { const a = document.createElement("a"); a.download = "today.json"; a.href = URL.createObjectURL(new Blob([JSON.stringify(exportToday(st), null, 1)], {type: "application/json"})); a.click(); };
+$("impb").onclick = () => $("imp").click();
+$("imp").onchange = async () => { importToday(st, JSON.parse(await $("imp").files[0].text())); refresh(); };
+$("icsf").onchange = async () => { st.icsText = await $("icsf").files[0].text(); st.icsUrl = ""; refresh(); };
+$("icsb").onclick = async () => { st.icsUrl = $("icsu").value.trim(); st.icsText = await fetchIcs(st.icsUrl); refresh(); };
+$("icsx").onclick = () => { st.icsText = ""; st.icsUrl = ""; refresh(); };
+refresh(); document.body.dataset.up = 1;
+</script></body></html>

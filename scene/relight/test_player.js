@@ -1,4 +1,4 @@
-// Drive scene/live/player.html in headless Chromium with a made-up clock at 15:00 and save the patched base layer.
+// Drive scene/live/player_rig.html in headless Chromium with a made-up clock at 15:00 and save the patched base layer.
 // usage: node test_player.js playerdir today.json out.png      (playerdir has index.html + sprites/{meta.json,base.jpg,*.png})
 const {chromium} = require("playwright"), http = require("http"), fs = require("fs"), path = require("path");
 const [dir, today, out] = process.argv.slice(2);

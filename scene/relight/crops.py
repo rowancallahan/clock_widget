@@ -1,4 +1,4 @@
-"""Browser-path data: small PNG crops of the dial and note regions, per key time, so scene/live/player.html can recolour them
+"""Browser-path data: small PNG crops of the dial and note regions, per key time, so scene/live/player_rig.html can recolour them
 on a canvas with no Python.   usage:
     python crops.py tone scene.blend tone.json                       view-transform LUT taken from the scene (needs bpy)
     python crops.py export geo.json tone.json outdir base_key HH:MM=render.exr [HH:MM=render.exr ...]

@@ -1,6 +1,6 @@
 """End-to-end check of the browser path. usage: python test_player.py workdir today.json hour
 workdir: base.exr base.png truth.png geo.json tone.json (see test_relight.py). Exports crops, builds a minimal sprite set, runs
-scene/live/player.html in headless Chromium (clock faked to hour:00), then compares its patched base layer with the Python relight and the truth."""
+scene/live/player_rig.html in headless Chromium (clock faked to hour:00), then compares its patched base layer with the Python relight and the truth."""
 import json, os, shutil, subprocess, sys
 import numpy as np
 from PIL import Image
@@ -12,7 +12,7 @@ Image.open(f"{wd}/base.png").convert("RGB").save(f"{pl}/sprites/base.jpg", quali
 Image.fromarray(np.zeros((4, 4, 4), np.uint8)).save(f"{pl}/sprites/blank.png")
 for k in ("pendulum", "hour", "minute", "second"): shutil.copy(f"{pl}/sprites/blank.png", f"{pl}/sprites/{k}.png")
 json.dump({"W": W, "H": H, "amp": 4, "relight": "relight/meta.json", "layers": {k: {"box": [0, 0, 4, 4], "angles": [0]} for k in ("pendulum", "hour", "minute", "second")}}, open(f"{pl}/sprites/meta.json", "w"))
-shutil.copy(f"{HERE}/../overlay/Caveat.ttf", f"{pl}/sprites/Caveat.ttf"); shutil.copy(f"{HERE}/../live/player.html", f"{pl}/index.html")
+shutil.copy(f"{HERE}/../overlay/Caveat.ttf", f"{pl}/sprites/Caveat.ttf"); shutil.copy(f"{HERE}/../live/player_rig.html", f"{pl}/index.html")
 subprocess.run(["node", f"{HERE}/test_player.js", pl, os.path.abspath(tj), f"{wd}/browser.png"], check=True, cwd=HERE)
 ld = lambda n: np.asarray(Image.open(f"{wd}/{n}.png").convert("RGB"), np.float32)
 br, py, base = ld("browser"), ld("relit"), ld("base"); rm = lambda a, b, m: float(np.sqrt(((a - b)[m] ** 2).mean()))
