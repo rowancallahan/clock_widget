@@ -1964,7 +1964,10 @@ def lamp_light(room, el):
     ld.energy = 60.0 if el < 8 else 0.0
     ld.color = (1.0, 0.75, 0.45)
     ld.shadow_soft_size = 0.05
-    new_obj("DeskLampLight", ld, room, (-1.55, 1.75, 1.0))
+    o = new_obj("DeskLampLight", ld, room, (-1.55, 1.75, 1.0))
+    if "DeskLamp_Root" in bpy.data.objects:   # --int furniture lamp: the light sits at its bulb, inside the shade
+        bpy.context.view_layer.update()
+        o.location = room.matrix_world.inverted() @ (bpy.data.objects["DeskLamp_Root"].matrix_world @ Vector((0, 0, 0.39)))
 
 
 # ----------------------------------------------------------------------------- surface imperfection
@@ -2162,6 +2165,7 @@ def main():
     ap.add_argument("--materials", action="store_true", help="opt-in photographic material pass (lookdev/materials.py), runs before --grime")
     ap.add_argument("--parts", default="room,furniture,exterior,clouds")
     ap.add_argument("--ext", default="", help="comma list of scene/exterior/<name>.py modules, applied after the built-in exterior")
+    ap.add_argument("--int", default="", help="comma list of scene/interior/<name>.py modules, applied after the built-in furniture (e.g. furniture,details)")
     ap.add_argument("--terrain", action="store_true", help="real Langhe DEM out to Monviso (lookdev/terrain.py) instead of procedural hills")
     a = ap.parse_args()
     A.update(vars(a))
@@ -2200,6 +2204,10 @@ def main():
         if HEADON2 and WAINSCOT == "b": farm.paint_wainscot(sys.modules[__name__])
     if "furniture" in parts:
         build_furniture(room, mats)
+        # Interior swarm: each --int name is scene/interior/<name>.py with apply(B, room, el, az); B is this module.
+        for nm_ in [n for n in a.int.split(",") if n]:
+            sys.path.insert(0, os.path.join(HERE, "interior")); __import__(nm_).apply(sys.modules[__name__], room, el, az)
+            print("int", nm_, flush=True)
     if "exterior" in parts:
         A["sun_dir"] = sun_vec(max(el, -3), az)
         build_terrain(room)
@@ -2214,7 +2222,7 @@ def main():
         for nm_ in [n for n in a.ext.split(",") if n]:
             sys.path.insert(0, os.path.join(HERE, "exterior")); __import__(nm_).apply(sys.modules[__name__], room, el, az)
             print("ext", nm_, flush=True)
-    if "clouds" in parts:
+    if "clouds" in parts and os.environ.get("CLOUDS_3D", "0") == "1":  # mesh clouds off: haze + shader sky only
         build_clouds(a.clouds)
     build_sky(el, az)
     cam = build_camera(room)
