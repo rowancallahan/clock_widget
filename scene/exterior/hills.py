@@ -264,6 +264,10 @@ def apply(B, room, el, az):
     wS = okS * st(D, 80.0, 400.0) * (1 - st(D, 17500.0, 19500.0)) * (1 - cloud)
     lin = np.clip(rgb, 0, 1) ** 2.2
     lin = 0.55 * lin / (1.0 + 4.0 * lin)                                 # TCI is contrast-stretched: compress highlights to real albedo
+    cell = np.floor(E / 170.0).astype(np.int64) * 7919 + np.floor(N / 170.0).astype(np.int64) * 104729   # Langhe patchwork beyond 3 km: per-parcel tone
+    rnd = ((cell * 2654435761) & 0xFFFF) / 65535.0
+    mosaic = 1.0 + (rnd - 0.5) * 0.6 * st(D, 3000.0, 6000.0)
+    lin = lin * mosaic[..., None]
     Y = (0.3 * lin[..., 0] + 0.59 * lin[..., 1] + 0.11 * lin[..., 2])[..., None]
     lin = lin * (1 - 0.7 * fld_img[..., None]) + 0.7 * fld_img[..., None] * Y * np.array([1.25, 1.0, 0.55])   # stubble/hay: warm straw, not the pink of the stretched TCI
     lin = np.minimum(lin, 0.16) * (1 - 0.4 * wd_img[..., None])           # clamp highlights; woods clearly darker than vineyards
@@ -305,6 +309,7 @@ def apply(B, room, el, az):
     bs = m.node_tree.nodes["Principled BSDF"]
     bs.inputs["Roughness"].default_value = 1.0
     bs.inputs["Specular IOR Level"].default_value = 0.0
+    assert bs.inputs["Roughness"].default_value >= 0.9 and bs.inputs["Specular IOR Level"].default_value < 0.05   # terrain is diffuse: no wet sheen
     at = m.node_tree.nodes.new("ShaderNodeAttribute")
     at.attribute_name = "Col"
     nt = m.node_tree
