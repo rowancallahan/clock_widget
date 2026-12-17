@@ -495,6 +495,14 @@ def build_furniture(room, mats):
 HOUSE_Z = -2.5   # ground level at the house relative to the floor
 
 
+VINE_U0 = 85.0   # vineyards start this far from the house: open meadow in front
+
+
+def in_vine(u, v):
+    """Vineyard area: on the slopes beyond the meadow, not on the cedar's crest."""
+    return (u > VINE_U0) & (u < 520) & (v > -420) & (v < 380) & (np.hypot(u - 180.0, (v - 43.0)) > 45.0)
+
+
 def terrain_h(u, v, dip=True):
     """Height (m, relative to room floor) at distance u outward from the window wall, lateral
     v (room-local y). A hill whose crest (u~105, v~25) carries the cedar; vineyards slope down to
@@ -506,14 +514,14 @@ def terrain_h(u, v, dip=True):
     th = np.degrees(np.arctan2(v - 0.45, u + 3.15))
     dip_far = 1.0 - 0.93 * np.exp(-(((th - (299.0 - WALL_AZ)) / 10.0) ** 2))
     wn = np.clip((u - 15.0) / 40.0, 0, 1); wn = wn * wn * (3 - 2 * wn)   # keep the vineyard slope itself intact
-    dip_near = 1.0 - 0.9 * wn * np.exp(-(((th - (299.5 - WALL_AZ)) / 2.5) ** 2))   # narrow notch right of the cedar crest
+    dip_near = 1.0
     if not dip:
         dip_far = dip_near = 1.0
     h = HOUSE_Z + 0.0 * u + 7.0 * np.tanh((v - 30) / 90.0) + 1.2          # tilt: lower to the left
-    h = h + dip_near * 11.0 * np.exp(-(((u - 105) / 85.0) ** 2 + ((v - 20) / 120.0) ** 2))   # the hill
+    h = h + dip_near * 9.0 * np.exp(-(((u - 180) / 120.0) ** 2 + ((v - 30) / 200.0) ** 2))   # the hill
     for (cu, cv, ht, wu, wv) in [(650, -250, 90, 250, 260), (800, 150, 140, 280, 300), (1050, -450, 170, 300, 380),
                                  (500, 520, 80, 220, 250), (1150, 350, 190, 330, 420), (380, -520, 40, 150, 200)]:
-        h = h + dip_far * ht * np.exp(-(((u - cu) / wu) ** 2 + ((v - cv) / wv) ** 2))
+        h = h + dip_far * 0.5 * ht * np.exp(-(((u - cu) / wu) ** 2 + ((v - cv) / wv) ** 2))
     h = h + 0.8 * np.sin(u / 23.0 + v / 31.0) * np.exp(-u / 300.0)
     return h
 
@@ -531,11 +539,13 @@ def build_terrain(room):
     idx = np.arange((N + 1) * W).reshape(N + 1, W)
     quad = np.stack([idx[:-1, :-1], idx[:-1, 1:], idx[1:, 1:], idx[1:, :-1]], -1).reshape(-1, 4)
     me = mesh_from("Terrain", verts.tolist(), quad.tolist(), smooth=True)
-    vine = ((U > 4) & (U < 520) & (V > -420) & (V < 380)).astype(float)
+    vine = in_vine(U, V).astype(float)
     haze = 0.55 * np.clip((U - 700) / 1100.0, 0, 1)
     soil, grass, blue = np.array([0.22, 0.12, 0.05]), np.array([0.26, 0.28, 0.05]), np.array([0.22, 0.34, 0.60])
     patch = 0.5 + 0.5 * np.sin(U / 37.0 + 2 * np.sin(V / 53.0)) * np.sin(V / 41.0 - U / 90.0)
-    gr = grass * (0.8 + 0.4 * patch[..., None]) + np.array([0.12, 0.08, 0.0]) * (patch[..., None] > 0.7)
+    gold = np.array([0.20, 0.14, 0.04])    # dry July meadow
+    gw = np.clip(1.0 - (U - 60.0) / 400.0, 0.2, 1.0)[..., None]
+    gr = (grass * (1 - gw) + gold * gw) * (0.8 + 0.4 * patch[..., None]) + np.array([0.12, 0.08, 0.0]) * (patch[..., None] > 0.7) * 0.5
     col = vine[..., None] * soil + (1 - vine[..., None]) * gr
     col = col * (1 - haze[..., None]) + blue * haze[..., None]
     col = np.concatenate([col, vine[..., None]], -1).reshape(-1, 4)
@@ -555,7 +565,9 @@ def build_terrain(room):
         d = img_node(nt, maps["Diffuse"])
         nt.links.new(tc.outputs["Object"], mp.inputs[0]); nt.links.new(mp.outputs[0], d.inputs[0])
         mx = nt.nodes.new("ShaderNodeMix"); mx.data_type, mx.blend_type = "RGBA", "MULTIPLY"; mx.inputs[0].default_value = 0.5
-        nt.links.new(a.outputs["Color"], mx.inputs[6]); nt.links.new(d.outputs["Color"], mx.inputs[7])
+        hs = nt.nodes.new("ShaderNodeHueSaturation"); hs.inputs["Saturation"].default_value = 0.1
+        nt.links.new(d.outputs["Color"], hs.inputs["Color"])
+        nt.links.new(a.outputs["Color"], mx.inputs[6]); nt.links.new(hs.outputs["Color"], mx.inputs[7])
         base_sock = mx.outputs[2]
     else:
         base_sock = a.outputs["Color"]
@@ -585,7 +597,7 @@ def build_terrain(room):
     far = math("MINIMUM", math("MAXIMUM", math("DIVIDE", math("SUBTRACT", cam.outputs["View Z Depth"], 250.0), 300.0), 0.0), 1.0)
     near_ = math("SUBTRACT", 1.0, far)
     vmask = math("MULTIPLY", a.outputs["Alpha"], near_)
-    f_grass = math("MULTIPLY", band(0.10, 0.15), vmask)    # under-vine strip -> grass verge
+    f_grass = math("SUBTRACT", 1.0, math("MULTIPLY", math("SUBTRACT", 1.0, band(0.10, 0.15)), vmask))   # 0 = under-vine strip, 1 = verge / outside vineyard
     f_soil = math("MULTIPLY", band(0.26, 0.31), vmask)     # grass verge -> bare brown alley
     soil_c = N_("ShaderNodeMix"); soil_c.data_type = "RGBA"
     soil_c.inputs[6].default_value = (0.36, 0.22, 0.11, 1); soil_c.inputs[7].default_value = (0.45, 0.30, 0.16, 1)
@@ -595,7 +607,20 @@ def build_terrain(room):
     nt.links.new(f_grass, under.inputs[0]); nt.links.new(base_sock, under.inputs[7])
     soil = N_("ShaderNodeMix"); soil.data_type = "RGBA"
     nt.links.new(f_soil, soil.inputs[0]); nt.links.new(under.outputs[2], soil.inputs[6]); nt.links.new(soil_c.outputs[2], soil.inputs[7])
-    nt.links.new(soil.outputs[2], b.inputs["Base Color"])
+    # dirt path winding from the house out to the vineyard (analytic curve v = 0.16 u + 5 sin(u/18) + 2)
+    sp_ = N_("ShaderNodeSeparateXYZ"); nt.links.new(tc.outputs["Object"], sp_.inputs[0])
+    pu = math("ADD", math("MULTIPLY", sp_.outputs["X"], -1.0), x0)
+    pvp = math("ADD", math("MULTIPLY", pu, 0.16), math("ADD", math("MULTIPLY", math("SINE", math("MULTIPLY", pu, 1 / 18.0)), 5.0), 2.0))
+    pd = math("ABSOLUTE", math("SUBTRACT", sp_.outputs["Y"], pvp))
+    pm = math("SUBTRACT", 1.0, math("MINIMUM", math("MAXIMUM", math("DIVIDE", math("SUBTRACT", pd, 0.8), 0.7), 0.0), 1.0))
+    pm = math("MULTIPLY", pm, math("MINIMUM", math("MAXIMUM", math("DIVIDE", math("SUBTRACT", 150.0, pu), 25.0), 0.0), 1.0))
+    pm = math("MULTIPLY", pm, math("MINIMUM", math("MAXIMUM", math("SUBTRACT", pu, 3.0), 0.0), 1.0))
+    pc_ = N_("ShaderNodeMix"); pc_.data_type = "RGBA"
+    pc_.inputs[6].default_value = (0.10, 0.07, 0.04, 1); pc_.inputs[7].default_value = (0.17, 0.12, 0.07, 1)
+    nt.links.new(nz3.outputs["Fac"], pc_.inputs[0])
+    pmx = N_("ShaderNodeMix"); pmx.data_type = "RGBA"
+    nt.links.new(pm, pmx.inputs[0]); nt.links.new(soil.outputs[2], pmx.inputs[6]); nt.links.new(pc_.outputs[2], pmx.inputs[7])
+    nt.links.new(pmx.outputs[2], b.inputs["Base Color"])
     m.diffuse_color = (0.3, 0.38, 0.1, 1)
     o.data.materials.append(m)
 
@@ -613,14 +638,12 @@ def build_terrain(room):
     prof_shade = np.array([0.2, 0.2, 0.5, 0.8, 1.0, 1.0, 0.8, 0.5, 0.2, 0.2])
     NP = len(prof)
     allv, allf, alls = [], [], []
-    clump_c = []
-    post_c = []
     nv = 0
     ico = None
     for k in ks:
         t0 = np.arange(-700, 700, step)
         pts = np.array([k * n + t * d for t in t0])
-        ok = (pts[:, 0] > 5) & (pts[:, 0] < umax) & (pts[:, 1] > -410) & (pts[:, 1] < 370)
+        ok = in_vine(pts[:, 0], pts[:, 1]) & (pts[:, 0] < umax)
         if ok.sum() < 3:
             continue
         pts = pts[ok]
@@ -643,16 +666,6 @@ def build_terrain(room):
         q_ = np.stack([ii, ii + 1, ii + 1 + NP, ii + NP], -1).reshape(-1, 4) + nv
         allf.append(q_)
         nv += m_ * NP
-        # near clumps + posts, only in the part of the field the window can see
-        near = (pts[:, 0] < 45) & (np.abs(pts[:, 1]) < 18 + 1.4 * pts[:, 0]) & (~gap)
-        for idx in np.nonzero(near)[0]:
-            for _ in range(2 if pts[idx, 0] < 25 else 1):
-                zz = z[idx] + rng.uniform(0.62, 1.5) * hj[idx]
-                lat = rng.uniform(-0.1, 0.1)
-                clump_c.append((x0 - (pts[idx, 0] + lat * n[0]), pts[idx, 1] + lat * n[1], zz, rng.uniform(0.7, 1.3)))
-        for idx in np.arange(0, m_, 6 if step == 1.0 else 3):
-            if pts[idx, 0] < 60 and abs(pts[idx, 1]) < 25 + 1.4 * pts[idx, 0]:
-                post_c.append((x0 - pts[idx, 0], pts[idx, 1], z[idx]))
     rv = np.concatenate(allv); rf = np.concatenate(allf)
     me2 = mesh_from("VineRows", rv.tolist(), rf.tolist(), smooth=True)
     shade = np.concatenate(alls)
@@ -677,28 +690,6 @@ def build_terrain(room):
     nt2.links.new(bp.outputs["Normal"], bs.inputs["Normal"])
     vm.diffuse_color = (0.1, 0.25, 0.04, 1)
     vo.data.materials.append(vm)
-    # clumps: low-poly icospheres merged into one mesh
-    import bmesh
-    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0)
-    tv = np.array([v.co[:] for v in bm.verts]); tf = np.array([[v.index for v in f.verts] for f in bm.faces]); bm.free()
-    cc = np.array(clump_c)
-    assert len(cc) > 100, "no near vine clumps"
-    sc_ = np.stack([0.24 * cc[:, 3], 0.24 * cc[:, 3], 0.28 * cc[:, 3]], -1)
-    cv_ = (tv[None, :, :] * sc_[:, None, :] + cc[:, None, :3]).reshape(-1, 3)
-    cf_ = (tf[None, :, :] + (np.arange(len(cc)) * len(tv))[:, None, None]).reshape(-1, 3)
-    me3 = mesh_from("VineClumps", cv_.tolist(), cf_.tolist(), smooth=True)
-    cs = np.repeat(0.6 + 0.6 * rng.random(len(cc)), len(tv))
-    vc3 = me3.color_attributes.new("Shade", "FLOAT_COLOR", "POINT")
-    vc3.data.foreach_set("color", np.stack([cs, cs, cs, np.ones_like(cs)], -1).flatten())
-    co_ = new_obj("VineClumps", me3, room); co_.data.materials.append(vm)
-    # trellis posts
-    pc = np.array(post_c)
-    bx_v = np.array([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0), (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)], float)
-    bx_f = np.array([(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
-    pv_ = (bx_v[None] * np.array([0.04, 0.04, 1.75])[None, None] + pc[:, None, :]).reshape(-1, 3)
-    pf_ = (bx_f[None] + (np.arange(len(pc)) * 8)[:, None, None]).reshape(-1, 4)
-    po_ = new_obj("VinePosts", mesh_from("VinePosts", pv_.tolist(), pf_.tolist()), room)
-    po_.data.materials.append(plain("VinePost", (0.22, 0.15, 0.09), 0.9))
     return o
 
 
@@ -735,6 +726,86 @@ def cedar(room, u, v, height=20.0):
     return e
 
 
+def scatter_trees(room):
+    """Stylised broadleaf/cypress trees merged into one mesh: a group by the path and a few along a ridge."""
+    import bmesh
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)
+    tv = np.array([v.co[:] for v in bm.verts]); tf = np.array([[v.index for v in f.verts] for f in bm.faces]); bm.free()
+    rng = np.random.default_rng(21)
+    x0 = -RX / 2 - WALL_T
+    spots = []   # (u, v, height, kind)
+    for _ in range(7):   # group by the path
+        u = rng.uniform(60, 80); v = 0.16 * u + 5 * math.sin(u / 18) + 2 - rng.uniform(8, 16)
+        spots.append((u, v, rng.uniform(5, 7.5), 0))
+    for t in np.linspace(0, 1, 9):   # ridge line on the left, with a couple of cypresses
+        u = 190 + 60 * t + rng.uniform(-8, 8); v = -90 - 160 * t + rng.uniform(-8, 8)
+        spots.append((u, v, rng.uniform(9, 14), 1 if rng.random() < 0.4 else 0))
+    for t in np.linspace(0, 1, 5):   # a few on the right ridge
+        u = 240 + 40 * t; v = 120 + 70 * t
+        spots.append((u, v, rng.uniform(9, 13), 0))
+    V, F, C = [], [], []
+    n0 = 0
+    for (u, v, h, kind) in spots:
+        z = float(terrain_h(u, v, dip=False)); cx = x0 - u
+        parts = [(0.0, 0.0, 0.55 * h, 0.06 * h, 0.06 * h, 0.55 * h, 0.35)]   # trunk (stretched sphere), dark
+        if kind == 0:
+            for (dx, dy, dz, r) in ((0, 0, 0.72, 0.32), (0.18, 0.05, 0.62, 0.24), (-0.16, -0.08, 0.64, 0.25), (0.02, 0.18, 0.85, 0.2)):
+                parts.append((dx * h, dy * h, dz * h, r * h, r * h, r * h * 0.85, 1.0))
+        else:
+            parts.append((0, 0, 0.5 * h, 0.09 * h, 0.09 * h, 0.5 * h, 0.8))
+        for (dx, dy, dz, rx, ry, rz, shade) in parts:
+            vv = tv * np.array([rx, ry, rz]) + np.array([cx + dx, v + dy, z + dz])
+            vv += 0.08 * rx * rng.standard_normal(vv.shape) * (shade > 0.5)
+            V.append(vv); F.append(tf + n0); n0 += len(tv)
+            C.append(np.full(len(tv), shade * (0.7 + 0.5 * rng.random())) if shade < 0.5 else np.full(len(tv), shade * (0.7 + 0.5 * rng.random())))
+    me = mesh_from("Trees", np.concatenate(V).tolist(), np.concatenate(F).tolist(), smooth=True)
+    cs = np.concatenate(C)
+    vc = me.color_attributes.new("Shade", "FLOAT_COLOR", "POINT")
+    vc.data.foreach_set("color", np.stack([cs, cs, cs, np.ones_like(cs)], -1).flatten())
+    m = bpy.data.materials.new("TreeFoliage"); m.use_nodes = True
+    nt = m.node_tree; b = nt.nodes["Principled BSDF"]; b.inputs["Roughness"].default_value = 0.85; b.inputs["Specular IOR Level"].default_value = 0.1
+    at = nt.nodes.new("ShaderNodeAttribute"); at.attribute_name = "Shade"
+    mx = nt.nodes.new("ShaderNodeMix"); mx.data_type, mx.blend_type = "RGBA", "MULTIPLY"; mx.inputs[0].default_value = 1.0
+    mx.inputs[6].default_value = (0.03, 0.08, 0.015, 1)
+    nt.links.new(at.outputs["Color"], mx.inputs[7]); nt.links.new(mx.outputs[2], b.inputs["Base Color"])
+    o = new_obj("Trees", me, room); o.data.materials.append(m)
+    return o
+
+
+def alps(room, el):
+    """Hazy blue Alpine range (Monviso-style peaks) 35 km away, on bearings left of the sunset notch."""
+    rng = np.random.default_rng(3)
+    R, x0 = 30000.0, -RX / 2 - WALL_T
+    th = np.radians(np.linspace(-85, 6, 400))
+    ridge = 1500 + 700 * np.sin(th * 9 + 1) * np.sin(th * 4.3) + 400 * rng.standard_normal(len(th)).cumsum() / 20
+    for (c, hgt, w) in ((-27, 4200, 2.6), (-19, 3500, 3.0), (-10, 3300, 3.0), (-1, 3000, 3.5), (-35, 3200, 3.0)):   # -27: Monviso-like pyramid
+        ridge = ridge + hgt * np.exp(-((np.degrees(th) - c) / w) ** 2) ** 0.7 * 0.9
+    ridge = ridge + np.where(np.degrees(th) > 3, -2200 * np.clip((np.degrees(th) - 3) / 8, 0, 1), 0)   # fall away before the sun bearing
+    ridge = np.maximum(ridge, 0)
+    rows = [(0.0, 0.0), (0.5, 1.0)]    # (distance factor, height scale): a base strip + the crest
+    V, F = [], []
+    for i, (df, hs) in enumerate([(1.0, -1.0), (1.0, 1.0)]):
+        V.append(np.stack([x0 - R * np.cos(th), R * np.sin(th), (hs > 0) * ridge + (hs < 0) * -400.0], -1))
+    verts = np.concatenate(V); nn = len(th)
+    q = np.stack([np.arange(nn - 1), np.arange(1, nn), nn + np.arange(1, nn), nn + np.arange(nn - 1)], -1)
+    me = mesh_from("Alps", verts.tolist(), q.tolist(), smooth=True)
+    # snow above ~2600 m, rock below; colours baked as vertex colours, lit by emission so they stay readable
+    z = verts[:, 2]; snow = np.clip((z - 2300) / 700, 0, 1)[:, None]
+    rock = np.array([0.30, 0.38, 0.55]); col = rock * (1 - snow) + np.array([0.85, 0.88, 0.95]) * snow
+    ca = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
+    ca.data.foreach_set("color", np.concatenate([col, np.ones((len(col), 1))], -1).flatten())
+    m = bpy.data.materials.new("Alps"); m.use_nodes = True
+    nt = m.node_tree; b = nt.nodes["Principled BSDF"]
+    at = nt.nodes.new("ShaderNodeAttribute"); at.attribute_name = "Col"
+    k = min(1.0, max(0.0, el / 25.0))
+    b.inputs["Roughness"].default_value = 1.0; b.inputs["Specular IOR Level"].default_value = 0.0
+    b.inputs["Emission Strength"].default_value = 0.10 + 0.35 * k
+    nt.links.new(at.outputs["Color"], b.inputs["Base Color"]); nt.links.new(at.outputs["Color"], b.inputs["Emission Color"])
+    o = new_obj("Alps", me, room); o.data.materials.append(m)
+    o.visible_shadow = False
+    return o
+
+
 def build_clouds(preset):
     """5 seeded presets of 2-4 clouds; drift is a formula of time (0.35 deg azimuth per hour)."""
     import bmesh
@@ -750,14 +821,23 @@ def build_clouds(preset):
         for nd in list(nt.nodes):
             if nd.type != "OUTPUT_MATERIAL":
                 nt.nodes.remove(nd)
-        pv = nt.nodes.new("ShaderNodeVolumePrincipled")
-        noise = nt.nodes.new("ShaderNodeTexNoise"); noise.inputs["Scale"].default_value = 0.004; noise.inputs["Detail"].default_value = 10
         tc = nt.nodes.new("ShaderNodeTexCoord")
-        ramp = nt.nodes.new("ShaderNodeMapRange"); ramp.inputs["From Min"].default_value = 0.45; ramp.inputs["From Max"].default_value = 0.8
-        ramp.inputs["To Max"].default_value = 0.012
-        nt.links.new(tc.outputs["Object"], noise.inputs["Vector"]); nt.links.new(noise.outputs["Fac"], ramp.inputs[0])
-        nt.links.new(ramp.outputs[0], pv.inputs["Density"])
-        nt.links.new(pv.outputs[0], nt.nodes["Material Output"].inputs["Volume"])
+        noise = nt.nodes.new("ShaderNodeTexNoise"); noise.inputs["Scale"].default_value = 1.6; noise.inputs["Detail"].default_value = 8; noise.inputs["Roughness"].default_value = 0.65
+        nt.links.new(tc.outputs["Object"], noise.inputs["Vector"])
+        vl = nt.nodes.new("ShaderNodeVectorMath"); vl.operation = "LENGTH"
+        nt.links.new(tc.outputs["Object"], vl.inputs[0])
+        fall = nt.nodes.new("ShaderNodeMapRange"); fall.inputs["From Min"].default_value = 0.35; fall.inputs["From Max"].default_value = 1.0
+        fall.inputs["To Min"].default_value = 1.0; fall.inputs["To Max"].default_value = 0.0
+        nt.links.new(vl.outputs["Value"], fall.inputs[0])
+        mu = nt.nodes.new("ShaderNodeMath"); mu.operation = "MULTIPLY"
+        nt.links.new(noise.outputs["Fac"], mu.inputs[0]); nt.links.new(fall.outputs[0], mu.inputs[1])
+        mr = nt.nodes.new("ShaderNodeMapRange"); mr.inputs["From Min"].default_value = 0.22; mr.inputs["From Max"].default_value = 0.5
+        nt.links.new(mu.outputs[0], mr.inputs[0])
+        em = nt.nodes.new("ShaderNodeEmission"); em.inputs["Color"].default_value = (1.0, 0.97, 0.92, 1); em.inputs["Strength"].default_value = 0.9
+        tr = nt.nodes.new("ShaderNodeBsdfTransparent")
+        mxs = nt.nodes.new("ShaderNodeMixShader")
+        nt.links.new(mr.outputs[0], mxs.inputs[0]); nt.links.new(tr.outputs[0], mxs.inputs[1]); nt.links.new(em.outputs[0], mxs.inputs[2])
+        nt.links.new(mxs.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
     for i in range(n):
         az = rnd.uniform(235, 285) + drift
         el = rnd.uniform(9, 20)
@@ -777,11 +857,18 @@ def build_clouds(preset):
                 o.data.materials.append(mat)
                 o.visible_shadow = False
         else:
-            me = mesh_from("cloudbox", [(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1), (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)],
-                           [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
-            o = new_obj("cloudvol", me, grp)
-            o.scale = (size * 0.8, size * 0.5, size * 0.22)
+            # camera-only soft billboard (no volume: scene volumes caused a stray diagonal streak in the window)
+            me = mesh_from("cloudcard", [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], [(0, 1, 2, 3)])
+            o = new_obj("cloudcard", me, grp)
+            o.scale = (size * 1.6, size * 0.9, 1.0)
+            o.rotation_euler = (0, 0, 0)
             o.data.materials.append(mat)
+            o.visible_diffuse = o.visible_glossy = o.visible_shadow = False
+            grp.rotation_euler = (math.radians(90) - math.radians(el), 0, 0) if False else (0, 0, 0)
+            # face the origin: look along -dir
+            dirv = grp.location.normalized()
+            grp.rotation_euler = dirv.to_track_quat("Z", "Y").to_euler()
+            continue
         grp.rotation_euler = (0, 0, math.radians(rnd.uniform(0, 360)))
 
 
@@ -854,7 +941,7 @@ def build_sky(el, az):
 
 def build_camera(room):
     cd = bpy.data.cameras.new("Cam")
-    cd.lens, cd.sensor_width, cd.clip_end = LENS, 36, 20000
+    cd.lens, cd.sensor_width, cd.clip_end = LENS, 36, 300000
     co = new_obj("Camera", cd, room, CAM_POS)
     yaw = math.radians(CAM_YAW)
     d = Vector((-math.cos(yaw), math.sin(yaw), 0.0))   # -X (window wall), turned clockwise-from-above towards +Y
@@ -921,6 +1008,28 @@ def plan_view(room, el, az, cam):
 
 
 # ----------------------------------------------------------------------------- main
+def repair_images():
+    """Appended asset blends point at textures by a fixed resolution/extension that may not be cached: repoint to what
+    exists (other resolution or png/jpg); drop images that cannot be found (unused book covers)."""
+    import re
+    for im in list(bpy.data.images):
+        if not im.filepath or im.source != "FILE":
+            continue
+        p = bpy.path.abspath(im.filepath)
+        if os.path.exists(p):
+            continue
+        base = re.sub(r"_(1k|2k|4k)\.(png|jpg)$", "", p)
+        cands = [f"{base}_{r}.{e}" for r in ("4k", "2k", "1k") for e in ("png", "jpg")] + [base + ".png", base + ".jpg"]
+        hit = next((c for c in cands if os.path.exists(c)), None)
+        if hit:
+            im.filepath = hit
+        else:
+            bpy.data.images.remove(im)
+    for im in bpy.data.images:
+        if im.source == "FILE" and im.filepath:
+            assert os.path.exists(bpy.path.abspath(im.filepath)), f"missing image {im.filepath}"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--time", default="15:00")
@@ -967,7 +1076,9 @@ def main():
         gv = [(gx0, -gy, HOUSE_Z - 0.2), (gx1, -gy, HOUSE_Z - 0.2), (gx1, gy, HOUSE_Z - 0.2), (gx0, gy, HOUSE_Z - 0.2)]
         gp = new_obj("GroundNE", mesh_from("GroundNE", gv, [(0, 1, 2, 3)]), room)
         gp.data.materials.append(plain("GroundNE", (0.12, 0.16, 0.04), 0.95))
-        cedar(room, u=105.0, v=25.0, height=20.0)
+        cedar(room, u=180.0, v=43.0, height=34.0)
+        scatter_trees(room)
+        alps(room, el)
     if "clouds" in parts:
         build_clouds(a.clouds)
     build_sky(el, az)
@@ -989,6 +1100,7 @@ def main():
         plan_view(room, el, az, cam)
         sc.view_settings.view_transform = "Standard"
         sc.view_settings.exposure = 0
+    repair_images()
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.splitext(os.path.abspath(a.out))[0] + ".blend")
     print(f"build {_time.time() - t0:.0f}s")
