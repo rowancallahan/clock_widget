@@ -2004,6 +2004,7 @@ def main():
     ap.add_argument("--atmos", action="store_true", help="final only: room sunbeam volume, dust motes, distance haze")
     ap.add_argument("--haze", type=float, default=0.000008)
     ap.add_argument("--grime", type=float, nargs="?", const=1.0, default=0.0, help="opt-in dust/grime/smudges (lookdev/grime.py); optional strength, default 1.0")
+    ap.add_argument("--materials", action="store_true", help="opt-in photographic material pass (lookdev/materials.py), runs before --grime")
     ap.add_argument("--parts", default="room,furniture,exterior,clouds")
     a = ap.parse_args()
     A.update(vars(a))
@@ -2073,6 +2074,8 @@ def main():
         sc.view_settings.exposure = 0
     if "furniture" in parts and "room" in parts:
         assert_dimensions(room)
+    if a.materials:
+        sys.path.insert(0, os.path.join(HERE, "lookdev")); import materials; materials.apply(sc)   # before finish_materials/grime: both build on its sockets
     if q == "final":
         finish_materials(room)
         build_compositor()
