@@ -113,3 +113,42 @@ Audit false positives handled in the script: glass (DiffCol is 0 for transmissiv
 Other changes: bevelled normals + edge wear on wood/brass/books, plaster roughness floor 0.8 and specular level 0.3, thin-sheet subsurface on paper, light-path settings from section 6, -0.5 EV. Before/after: `scene/previews/shading_before.png`, `scene/previews/shading_after.png` (20:30, 1440 px, 32 spp, draft CPU).
 
 **After the fixes** (`audit_after`, `scene/previews/shading_audit_{before,after}.png`): 11 of 13 flagged materials now sit in range (PlasterUp 0.56, Ceiling 0.69, Desk 0.115, Cork 0.31, Book_C12 0.36, post-its 0.59-0.64). Still flagged: `Ink` (near-black ink, intentional) and the clock atlas (0.048 mean; the dial/enamel texels below 0.012 are the 11 % out of range; the case wood is about 1.5x brighter, short of the 0.07 target). Render time at 1440 px / 32 spp on 4 CPU cores: 6 min before, 4.4 min after.
+
+## 9. High-poly + tiny procedural geometry deformation (requested)
+
+Goal: every visible surface carries real geometry detail (sub-mm to mm), with textures on top. All numbers below are **estimates** (`[W]`), not measured on this scene; measure with `bpy.ops.render.render` + `nvidia-smi` on the target card before committing.
+
+**Cycles setup** ([adaptive subdivision manual](https://docs.blender.org/manual/en/latest/render/cycles/object_settings/adaptive_subdiv.html), [displacement manual](https://docs.blender.org/manual/en/4.3/render/materials/components/displacement.html) [V that the options exist]):
+- Scene: Render Engine Cycles, Device GPU (OptiX), `scene.cycles.feature_set = "EXPERIMENTAL"` if the build still gates it (the iRender guide reports adaptive subdivision is always available in Blender 5.0; check `bpy.types.CyclesObjectSettings.use_adaptive_subdivision` exists on 5.3 before relying on it). `scene.cycles.dicing_rate = 1.0` (render), `preview_dicing_rate = 8`, `offscreen_dicing_scale = 4`, `max_subdivisions = 12`.
+- Per object: Subdivision Surface modifier (Catmull-Clark, levels 1 for the base) + `object.cycles.use_adaptive_subdivision = True`, `object.cycles.dicing_rate = 1.0` (0.5 for hero close-ups: clock, brass, desk top; 2-4 for floor/ceiling).
+- Per material: Settings -> Surface -> Displacement = **Displacement and Bump** (`material.displacement_method = "BOTH"`). Displacement node `Midlevel 0.5`, `Scale` in metres; real geometry carries >= 0.5 mm features, the existing Bump/normal-map chain carries what is below one dicing step.
+- Tiny deformation: object-space noise (two octaves: 2-5 cm waves at 0.3-1 mm for plaster/wood panels; 1-3 mm bumps at 0.05-0.2 mm for brass/lacquer), fed as Height. Keep amplitude <= 2 % of the object size so panels still measure to spec (`assert_dimensions` tolerance 2 %).
+- Flat primitives (boxes, planes) have 4-8 faces: Catmull-Clark rounds them. Use an initial Simple subdivision or edge-crease/bevel (Bevel modifier 2-4 mm, 2 segments) before adaptive, or the corners will bulge.
+
+**Memory at 2880 x 1864 (5.37 Mpx), 24 GB GPU, estimates.** Micropolygon count is about (visible pixels of the surface) / dicing_rate^2 quads: a surface filling the frame at rate 1.0 is ~5 M quads = ~10 M triangles. Cycles stores about 100-150 B per triangle (vertex + normal + index + BVH) [W]:
+
+| Case | Triangles | Geometry + BVH |
+|---|---|---|
+| Whole room, rate 1.0 (sum of visible surfaces ~1.3x frame) | ~14 M | 1.5-2.5 GB |
+| Rate 0.5 everywhere | ~56 M | 6-9 GB |
+| Rate 0.5 hero, 1-4 elsewhere (recommended) | 20-30 M | 2.5-4.5 GB |
+| Offscreen (behind camera, reflections) at scale 4 | small | < 0.5 GB |
+
+Textures: 4k RGBA8 = 64 MB uncompressed; ~60-80 unique maps ~ 4-5 GB (EXR/16-bit doubles it). Add ~1 GB for the exterior (terrain, trees) and render buffers/denoise (~1 GB at this size). Expected total ~9-12 GB: fits 24 GB with 2x headroom; rate 0.5 on every object does not fit comfortably once 16-bit maps are used. If a render OOMs: raise the rate on floor/ceiling/rug first, then drop the 4k textures on out-of-focus objects.
+
+Build time cost: adaptive dicing happens per frame on the CPU before upload; expect 30-120 s for 20-30 M triangles [W].
+
+## 10. Custom-algorithm opportunities (requested)
+
+Ranked by benefit / effort. Nothing below is implemented in this commit (the albedo + bevel + light-path fixes in `shading_fix.py` are); claims about GPU support are **unverified** because this container is CPU-only.
+
+| # | Idea | Expected benefit | Effort | Notes / risk |
+|---|---|---|---|---|
+| 1 | **Compositor camera pass**: Glare (bloom/fog glow) + vignette + grain already in `build_compositor` (final only); add chromatic aberration (Lens Distortion node, Dispersion 0.002-0.005, with 0 Distortion) and a per-channel grain scaled to ISO 800-1600; match vignette to the lens (f/2.8 about -0.5 EV at corners) | Medium: removes the "perfect lens" tell, cheap; no re-render needed (post only) | S (1-2 h) | Compositor runs on CPU in this setup; keep it out of the albedo audit |
+| 2 | **numpy-baked curvature / cavity maps -> edge wear + cavity dirt** | High for hard-edged furniture: real wear lives on convex edges, dirt in concave ones; Bevel-node wear (done) is per-shader-sample and misses long-range curvature | M (1 day): per-vertex curvature (cotangent Laplacian or mean of dihedral angles) baked to a vertex colour attribute or an image through UVs | Bake once, reuse; no GPU feature risk |
+| 3 | **Light-path tricks**: Light Path -> *Is Camera Ray* to give window glass reflections without refraction offset; a caustic-free "fake" shadow-catcher for the sun patch; Is Shadow Ray to let sunlight pass glass unattenuated | Medium: brighter, cleaner sun patches with fewer fireflies | S | Biased but standard practice |
+| 4 | **OSL shaders** (wood grain with ring structure, anisotropic brushed brass, trowelled plaster) | High quality ceiling | M-L | OSL is CPU-only in Cycles unless built with OptiX OSL support: Blender documents OSL on OptiX since 3.x/4.x, but which OSL features (texture(), noise, closures, `getattribute`) run in 5.3 is **not verified here**; test with a minimal shader under `scene.cycles.device = "GPU"` and `shading_system = True` before investing |
+| 5 | Spectral/physical sky exposure metering (compute scene mean from the sun/sky model and set exposure automatically) | Low-medium: replaces the hand `-0.5 EV` | S | |
+| 6 | Procedural micro-displacement via geometry nodes (high-poly deformation, section 9) | High: parallax, true grazing-light relief | M | memory cost in section 9 |
+
+Licence rule for any adapted code: MIT, BSD, Apache-2.0 or CC0 only, source credited in the file header.
