@@ -38,7 +38,9 @@ from mathutils import Vector
 Z_ASL0 = 500.0                                       # room floor, m asl (hills.py observer)
 Z_FLOOR = 250.0                                      # valley floor / plain, m asl
 H = float(os.environ.get("AERIAL_H", 400.0))         # haze scale height, m
-V_DAY, V_EVE = 30000.0, 25000.0                     # visibility on the plain (m): 15:00 / 20:30 (Monviso must keep crest contrast)
+V_DAY, V_EVE = 45000.0, 40000.0                     # visibility on the plain (m): 15:00 / 20:30 (the 2-60 km band must keep its detail)
+AIRLIGHT_K = 0.8                                     # airlight source = 0.8 x horizon sky radiance (the sky also holds the upper air)
+OFF = os.environ.get("AERIAL_OFF", "0") == "1"       # A/B: no haze at all (T = 1); groups still exist for alps.py
 SIG_F = 3.912 / V_EVE                                # extinction at the valley floor (1/m); set per build by set_sun(el)
 NEAR0, NEAR1 = 300.0, 1000.0                         # haze ramps in between these distances (m)
 BREAK, BREAK_SCALE = 0.2, 1 / 2500.0                 # +-20 % density breakup, noise features ~2.5 km
@@ -58,7 +60,7 @@ def visibility(el):
 def set_sun(el):
     """Visibility for this sun elevation (call before building any group)."""
     global SIG_F
-    SIG_F = 3.912 / visibility(el)
+    SIG_F = 0.0 if OFF else 3.912 / visibility(el)
 
 
 def sigma(z_asl):
@@ -83,17 +85,18 @@ def table(el):
     set_sun(el)
     return dict(lvl16=trans(1600, 0, ZC), lvl5=trans(5000, 0, ZC), lvl10=trans(10000, 0, ZC),
                 val5=trans(5000, Z_FLOOR - Z_ASL0 - ZC, ZC), val10=trans(10000, Z_FLOOR - Z_ASL0 - ZC, ZC),
+                val15=trans(15000, Z_FLOOR - Z_ASL0 - ZC, ZC),
                 monviso=trans(66800, 3841 - Z_ASL0 - ZC, ZC), alps_base=trans(60000, 1000 - Z_ASL0 - ZC, ZC))
 
 
 for el_ in (30.0, 5.0):                              # 15:00 (V 30 km) and 20:30 (V 25 km)
     t_ = table(el_)
-    assert 0.2 <= t_["val10"] <= 0.4, t_            # T(10 km) down to the plain
+    assert OFF or (t_["val5"] >= 0.55 and t_["val15"] >= 0.3), t_   # down to the plain: the 2-15 km band keeps its detail
     assert t_["monviso"] >= 0.35 and t_["alps_base"] > 0.0, t_
     for d_ in range(0, 301, 10):                     # near field: T >= 0.97 and in-scatter share (1 - T) <= 2 %, any breakup / slope
         tn = trans(d_, -d_ * 0.3, ZC, 1 + BREAK)
         assert tn >= 0.97 and 1 - tn <= 0.02, (d_, tn)
-    assert sigma(1200.0) < 0.1 * SIG_F               # nearly clear above ~1200 m
+    assert sigma(1200.0) <= 0.1 * SIG_F              # nearly clear above ~1200 m
 _T = table(5.0)
 
 
@@ -205,7 +208,7 @@ def a_group(horizon, sun_dir, explicit=False):
     hs = N("ShaderNodeHueSaturation"); L(_map(g, cosaz, 0.0, 1.0, SAT_AWAY, SAT_SUN, smooth=True), hs.inputs["Saturation"])
     L(im.outputs["Color"], hs.inputs["Color"])
     em = N("ShaderNodeEmission"); L(hs.outputs["Color"], em.inputs["Color"])
-    L(M("ADD", M("MULTIPLY", M("SUBTRACT", tg.outputs["Break"], 1.0), GLOW_BREAK / BREAK), 1.0), em.inputs["Strength"])
+    L(M("MULTIPLY", M("ADD", M("MULTIPLY", M("SUBTRACT", tg.outputs["Break"], 1.0), GLOW_BREAK / BREAK), 1.0), AIRLIGHT_K), em.inputs["Strength"])
     # haze: fac = 1 - (1 - T) * Direct; Mix(fac, inscatter, surface)
     fac = M("SUBTRACT", 1.0, M("MULTIPLY", M("SUBTRACT", 1.0, tg.outputs["T"]), direct))
     hz = N("ShaderNodeMixShader"); L(fac, hz.inputs[0]); L(em.outputs[0], hz.inputs[1]); L(gi.outputs["Surface"], hz.inputs[2])
