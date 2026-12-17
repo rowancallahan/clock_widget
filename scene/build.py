@@ -1829,7 +1829,10 @@ def lamp_light(room, el):
     ld.energy = 60.0 if el < 8 else 0.0
     ld.color = (1.0, 0.75, 0.45)
     ld.shadow_soft_size = 0.05
-    new_obj("DeskLampLight", ld, room, (-1.55, 1.75, 1.0))
+    o = new_obj("DeskLampLight", ld, room, (-1.55, 1.75, 1.0))
+    if "DeskLamp_Root" in bpy.data.objects:   # --int furniture lamp: the light sits at its bulb, inside the shade
+        bpy.context.view_layer.update()
+        o.location = room.matrix_world.inverted() @ (bpy.data.objects["DeskLamp_Root"].matrix_world @ Vector((0, 0, 0.39)))
 
 
 # ----------------------------------------------------------------------------- surface imperfection
