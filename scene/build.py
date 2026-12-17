@@ -2026,6 +2026,7 @@ def main():
     ap.add_argument("--grime", type=float, nargs="?", const=1.0, default=0.0, help="opt-in dust/grime/smudges (lookdev/grime.py); optional strength, default 1.0")
     ap.add_argument("--materials", action="store_true", help="opt-in photographic material pass (lookdev/materials.py), runs before --grime")
     ap.add_argument("--parts", default="room,furniture,exterior,clouds")
+    ap.add_argument("--int", dest="int_", default="", help="comma list of scene/interior/<name>.py modules (books, rug), applied after the furniture")
     ap.add_argument("--ext", default="", help="comma list of scene/exterior/<name>.py modules, applied after the built-in exterior")
     ap.add_argument("--terrain", action="store_true", help="real Langhe DEM out to Monviso (lookdev/terrain.py) instead of procedural hills")
     a = ap.parse_args()
@@ -2062,6 +2063,8 @@ def main():
         build_room(room, mats)
     if "furniture" in parts:
         build_furniture(room, mats)
+        for nm_ in [n for n in a.int_.split(",") if n]:   # interior detail modules: apply(B, room), B is this module
+            sys.path.insert(0, os.path.join(HERE, "interior")); __import__(nm_).apply(sys.modules[__name__], room)
     if "exterior" in parts:
         A["sun_dir"] = sun_vec(max(el, -3), az)
         build_terrain(room)
