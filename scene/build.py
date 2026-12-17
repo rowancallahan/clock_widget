@@ -445,11 +445,11 @@ def build_furniture(room, mats):
             im.filepath = os.path.join(tex_dir, os.path.basename(im.filepath))
     for o in co:
         o.parent = place_fit_clock
-    # warm fill from behind/right of the viewer so the clock reads at every hour
-    ld = bpy.data.lights.new("ClockFill", "AREA"); ld.energy, ld.size, ld.color = 20.0, 0.6, (1.0, 0.85, 0.65); ld.spread = math.radians(40)
-    lo = new_obj("ClockFill", ld, room, (0.9, 0.2, 2.4))
-    tgt = Vector((-hx + PAN + 0.32, -0.55, 1.5))
-    lo.rotation_euler = (tgt - lo.location).to_track_quat("-Z", "Y").to_euler()
+    # soft room light: big diffuse warm-white ceiling panel (daylight normally drowns it; keeps the walls/clock readable)
+    ld = bpy.data.lights.new("CeilingLight", "AREA"); ld.shape = "SQUARE"; ld.energy, ld.size = 40.0, 3.0
+    ld.color = (1.0, 0.78, 0.55)   # ~3500 K
+    ld.spread = math.radians(180)
+    new_obj("CeilingLight", ld, room, (0.0, 0.0, H - 0.14))   # points down (default -Z)
     hh, mh, sh_ = [bpy.data.objects.get(n) for n in ("Clock_HourHand", "Clock_MinuteHand", "Clock_SecondHand")]
     h, mi = int(A["time"][:2]) % 12, int(A["time"][3:])
     t = h * 3600 + mi * 60
@@ -535,34 +535,49 @@ def build_terrain(room):
         base_sock = mx.outputs[2]
     else:
         base_sock = a.outputs["Color"]
-    # row stripes (2.2 m pitch, along the same direction as the VineRows geometry) so distant rows read as fine lines
+    # row-aware soil shader: dark under-vine strip, grass verge, brown tilled alley centre (2.2 m pitch, same
+    # direction as the VineRows geometry). Fades to plain colours with distance to avoid moire.
     dd = np.array([0.40, 1.0]); dd /= np.linalg.norm(dd)
     nn = np.array([dd[1], -dd[0]])
-    tc = nt.nodes.new("ShaderNodeTexCoord")
-    dot = nt.nodes.new("ShaderNodeVectorMath"); dot.operation = "DOT_PRODUCT"
+    N_ = nt.nodes.new
+    tc = N_("ShaderNodeTexCoord")
+    dot = N_("ShaderNodeVectorMath"); dot.operation = "DOT_PRODUCT"
     dot.inputs[1].default_value = (-nn[0], nn[1], 0.0)
-    off = nt.nodes.new("ShaderNodeMath"); off.operation = "ADD"; off.inputs[1].default_value = nn[0] * x0
-    off2 = nt.nodes.new("ShaderNodeMath"); off2.operation = "MULTIPLY"; off2.inputs[1].default_value = 1 / 2.2
-    off3 = nt.nodes.new("ShaderNodeMath"); off3.operation = "ADD"; off3.inputs[1].default_value = 0.5
-    wr = nt.nodes.new("ShaderNodeMath"); wr.operation = "WRAP"; wr.inputs[1].default_value = 1.0; wr.inputs[2].default_value = 0.0
-    ab = nt.nodes.new("ShaderNodeMath"); ab.operation = "SUBTRACT"; ab.inputs[1].default_value = 0.5
-    ab2 = nt.nodes.new("ShaderNodeMath"); ab2.operation = "ABSOLUTE"
-    mr = nt.nodes.new("ShaderNodeMapRange"); mr.inputs["From Min"].default_value = 0.10; mr.inputs["From Max"].default_value = 0.16
-    mr.inputs["To Min"].default_value = 1.0; mr.inputs["To Max"].default_value = 0.0
-    nt.links.new(tc.outputs["Object"], dot.inputs[0]); nt.links.new(dot.outputs["Value"], off.inputs[0])
-    nt.links.new(off.outputs[0], off2.inputs[0]); nt.links.new(off2.outputs[0], off3.inputs[0]); nt.links.new(off3.outputs[0], wr.inputs[0])
-    nt.links.new(wr.outputs[0], ab.inputs[0]); nt.links.new(ab.outputs[0], ab2.inputs[0]); nt.links.new(ab2.outputs[0], mr.inputs[0])
-    mk = nt.nodes.new("ShaderNodeMath"); mk.operation = "MULTIPLY"
-    nt.links.new(mr.outputs[0], mk.inputs[0]); nt.links.new(a.outputs["Alpha"], mk.inputs[1])
-    sm = nt.nodes.new("ShaderNodeMix"); sm.data_type = "RGBA"
-    sm.inputs[7].default_value = (0.02, 0.07, 0.012, 1)
-    nt.links.new(mk.outputs[0], sm.inputs[0]); nt.links.new(base_sock, sm.inputs[6])
-    nt.links.new(sm.outputs[2], b.inputs["Base Color"])
+    def math(op, a=None, b=None, c=None):
+        n_ = N_("ShaderNodeMath"); n_.operation = op
+        for i, val in enumerate((a, b, c)):
+            if isinstance(val, (int, float)):
+                n_.inputs[i].default_value = val
+            elif val is not None:
+                nt.links.new(val, n_.inputs[i])
+        return n_.outputs[0]
+    nt.links.new(tc.outputs["Object"], dot.inputs[0])
+    s0 = math("ADD", dot.outputs["Value"], nn[0] * x0)
+    s1 = math("ADD", math("MULTIPLY", s0, 1 / 2.2), 0.5)
+    dist = math("ABSOLUTE", math("SUBTRACT", math("WRAP", s1, 1.0, 0.0), 0.5))   # 0 on the row line .. 0.5 mid-alley
+    def band(lo, hi):
+        return math("MINIMUM", math("MAXIMUM", math("DIVIDE", math("SUBTRACT", dist, lo), hi - lo), 0.0), 1.0)
+    cam = N_("ShaderNodeCameraData")
+    far = math("MINIMUM", math("MAXIMUM", math("DIVIDE", math("SUBTRACT", cam.outputs["View Z Depth"], 250.0), 300.0), 0.0), 1.0)
+    near_ = math("SUBTRACT", 1.0, far)
+    vmask = math("MULTIPLY", a.outputs["Alpha"], near_)
+    f_grass = math("MULTIPLY", band(0.10, 0.15), vmask)    # under-vine strip -> grass verge
+    f_soil = math("MULTIPLY", band(0.26, 0.31), vmask)     # grass verge -> bare brown alley
+    soil_c = N_("ShaderNodeMix"); soil_c.data_type = "RGBA"
+    soil_c.inputs[6].default_value = (0.36, 0.22, 0.11, 1); soil_c.inputs[7].default_value = (0.45, 0.30, 0.16, 1)
+    nz3 = N_("ShaderNodeTexNoise"); nz3.inputs["Scale"].default_value = 3.0; nz3.inputs["Detail"].default_value = 4
+    nt.links.new(tc.outputs["Object"], nz3.inputs["Vector"]); nt.links.new(nz3.outputs["Fac"], soil_c.inputs[0])
+    under = N_("ShaderNodeMix"); under.data_type = "RGBA"; under.inputs[6].default_value = (0.02, 0.06, 0.012, 1)
+    nt.links.new(f_grass, under.inputs[0]); nt.links.new(base_sock, under.inputs[7])
+    soil = N_("ShaderNodeMix"); soil.data_type = "RGBA"
+    nt.links.new(f_soil, soil.inputs[0]); nt.links.new(under.outputs[2], soil.inputs[6]); nt.links.new(soil_c.outputs[2], soil.inputs[7])
+    nt.links.new(soil.outputs[2], b.inputs["Base Color"])
     m.diffuse_color = (0.3, 0.38, 0.1, 1)
     o.data.materials.append(m)
 
-    # vine rows: real hedge-profile rows (1.2 m tall, 0.5 m wide, 2.2 m apart) near the house; further out the
-    # terrain shader paints the same row pattern (stripe texture), so the rows recede as fine lines.
+    # ---- vine rows: 0.4 m wide, 1.2 m tall leafy canopy on a trellis (trunk + posts), 2.2 m apart.
+    # Ribbon rows everywhere up to umax; near the window the canopy is built from instanced leaf clumps
+    # (broken silhouette) and posts.
     d = np.array([0.40, 1.0]); d /= np.linalg.norm(d)
     n = np.array([d[1], -d[0]])
     spacing = 2.2
@@ -570,10 +585,14 @@ def build_terrain(room):
     umax = 140.0 if A["quality"] == "draft" else 230.0
     rng = np.random.default_rng(5)
     ks = np.arange(-60, 340) * spacing
-    prof = [(-0.27, 0.0), (-0.30, 0.55), (-0.17, 1.05), (0.17, 1.05), (0.30, 0.55), (0.27, 0.0)]   # (lateral, height)
+    prof = [(-0.03, 0.0), (-0.03, 0.42), (-0.17, 0.5), (-0.19, 1.0), (-0.15, 1.6), (0.15, 1.6), (0.19, 1.0), (0.17, 0.5), (0.03, 0.42), (0.03, 0.0)]
+    prof_shade = np.array([0.2, 0.2, 0.5, 0.8, 1.0, 1.0, 0.8, 0.5, 0.2, 0.2])
     NP = len(prof)
-    allv, allf = [], []
+    allv, allf, alls = [], [], []
+    clump_c = []
+    post_c = []
     nv = 0
+    ico = None
     for k in ks:
         t0 = np.arange(-700, 700, step)
         pts = np.array([k * n + t * d for t in t0])
@@ -581,50 +600,81 @@ def build_terrain(room):
         if ok.sum() < 3:
             continue
         pts = pts[ok]
-        m = len(pts)
+        m_ = len(pts)
         z = terrain_h(pts[:, 0], pts[:, 1])
-        hj = 0.75 + 0.5 * rng.random((m, 1)) * rng.random((m, 1)) ** 0.3 + 0.0   # broken top height
-        hj = np.clip(hj + 0.15 * np.sin(np.arange(m)[:, None] * 0.37 + rng.random() * 6), 0.55, 1.3)
-        wj = 0.85 + 0.3 * rng.random((m, NP))
-        vv = np.zeros((m, NP, 3))
+        hj = np.clip(1.0 + 0.12 * np.sin(np.arange(m_) * 0.9 + rng.random() * 6) + 0.1 * rng.standard_normal(m_), 0.7, 1.2)
+        wj = np.clip(1.0 + 0.2 * rng.standard_normal(m_), 0.6, 1.5)
+        gap = (rng.random(m_) < 0.04)                               # dead / missing vine: canopy collapses
+        hj[gap] = 0.45
+        vv = np.zeros((m_, NP, 3))
         for j, (lat, hh) in enumerate(prof):
-            lat_j = lat * wj[:, j:j + 1]
-            ph = hh * (hj if hh > 0.1 else 1.0) * 1.15 + 0.02
-            pu = pts[:, 0:1] + lat_j * n[0]
-            pv = pts[:, 1:2] + lat_j * n[1]
-            vv[:, j, 0] = (x0 - pu)[:, 0]
-            vv[:, j, 1] = pv[:, 0]
-            vv[:, j, 2] = z + (ph if np.ndim(ph) == 0 else ph[:, 0])
+            ph = hh if hh < 0.45 else 0.42 + (hh - 0.42) * hj
+            lat_j = lat * (wj if abs(lat) > 0.05 else 1.0)
+            vv[:, j, 0] = x0 - (pts[:, 0] + lat_j * n[0])
+            vv[:, j, 1] = pts[:, 1] + lat_j * n[1]
+            vv[:, j, 2] = z + ph
         allv.append(vv.reshape(-1, 3))
-        ii = np.arange(m - 1)[:, None] * NP + np.arange(NP - 1)[None, :]
-        q = np.stack([ii, ii + 1, ii + 1 + NP, ii + NP], -1).reshape(-1, 4) + nv
-        allf.append(q)
-        nv += m * NP
+        alls.append(np.tile(prof_shade, m_) * (0.8 + 0.4 * rng.random(m_ * NP)))
+        ii = np.arange(m_ - 1)[:, None] * NP + np.arange(NP - 1)[None, :]
+        q_ = np.stack([ii, ii + 1, ii + 1 + NP, ii + NP], -1).reshape(-1, 4) + nv
+        allf.append(q_)
+        nv += m_ * NP
+        # near clumps + posts, only in the part of the field the window can see
+        near = (pts[:, 0] < 45) & (np.abs(pts[:, 1]) < 18 + 1.4 * pts[:, 0]) & (~gap)
+        for idx in np.nonzero(near)[0]:
+            for _ in range(2 if pts[idx, 0] < 25 else 1):
+                zz = z[idx] + rng.uniform(0.62, 1.5) * hj[idx]
+                lat = rng.uniform(-0.1, 0.1)
+                clump_c.append((x0 - (pts[idx, 0] + lat * n[0]), pts[idx, 1] + lat * n[1], zz, rng.uniform(0.7, 1.3)))
+        for idx in np.arange(0, m_, 6 if step == 1.0 else 3):
+            if pts[idx, 0] < 60 and abs(pts[idx, 1]) < 25 + 1.4 * pts[idx, 0]:
+                post_c.append((x0 - pts[idx, 0], pts[idx, 1], z[idx]))
     rv = np.concatenate(allv); rf = np.concatenate(allf)
     me2 = mesh_from("VineRows", rv.tolist(), rf.tolist(), smooth=True)
-    prof_shade = np.array([0.25, 0.5, 0.95, 0.95, 0.6, 0.3])
-    shade = np.concatenate([np.tile(prof_shade, len(v) // NP) * (0.75 + 0.45 * rng.random()) for v in allv])
+    shade = np.concatenate(alls)
     vc = me2.color_attributes.new("Shade", "FLOAT_COLOR", "POINT")
     vc.data.foreach_set("color", np.stack([shade, shade, shade, np.ones_like(shade)], -1).flatten())
     vo = new_obj("VineRows", me2, room)
     vm = bpy.data.materials.new("Vine"); vm.use_nodes = True
     nt2 = vm.node_tree
-    bs = nt2.nodes["Principled BSDF"]; bs.inputs["Roughness"].default_value = 0.8; bs.inputs["Specular IOR Level"].default_value = 0.0
+    bs = nt2.nodes["Principled BSDF"]; bs.inputs["Roughness"].default_value = 0.7; bs.inputs["Specular IOR Level"].default_value = 0.1
     tc2 = nt2.nodes.new("ShaderNodeTexCoord")
-    nz = nt2.nodes.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 9.0; nz.inputs["Detail"].default_value = 6
+    nz = nt2.nodes.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 7.0; nz.inputs["Detail"].default_value = 6
     cr = nt2.nodes.new("ShaderNodeValToRGB")
-    cr.color_ramp.elements[0].color = (0.015, 0.06, 0.01, 1); cr.color_ramp.elements[1].color = (0.06, 0.15, 0.02, 1)
+    cr.color_ramp.elements[0].color = (0.03, 0.09, 0.012, 1); cr.color_ramp.elements[1].color = (0.12, 0.26, 0.03, 1)
     nt2.links.new(tc2.outputs["Object"], nz.inputs["Vector"]); nt2.links.new(nz.outputs["Fac"], cr.inputs[0])
     sh = nt2.nodes.new("ShaderNodeAttribute"); sh.attribute_name = "Shade"
     mxs = nt2.nodes.new("ShaderNodeMix"); mxs.data_type, mxs.blend_type = "RGBA", "MULTIPLY"; mxs.inputs[0].default_value = 1.0
     nt2.links.new(cr.outputs["Color"], mxs.inputs[6]); nt2.links.new(sh.outputs["Color"], mxs.inputs[7])
     nt2.links.new(mxs.outputs[2], bs.inputs["Base Color"])
     bp = nt2.nodes.new("ShaderNodeBump"); bp.inputs["Strength"].default_value = 0.8
-    nz2 = nt2.nodes.new("ShaderNodeTexNoise"); nz2.inputs["Scale"].default_value = 25.0; nz2.inputs["Detail"].default_value = 3
+    nz2 = nt2.nodes.new("ShaderNodeTexNoise"); nz2.inputs["Scale"].default_value = 30.0; nz2.inputs["Detail"].default_value = 3
     nt2.links.new(tc2.outputs["Object"], nz2.inputs["Vector"]); nt2.links.new(nz2.outputs["Fac"], bp.inputs["Height"])
     nt2.links.new(bp.outputs["Normal"], bs.inputs["Normal"])
     vm.diffuse_color = (0.1, 0.25, 0.04, 1)
     vo.data.materials.append(vm)
+    # clumps: low-poly icospheres merged into one mesh
+    import bmesh
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0)
+    tv = np.array([v.co[:] for v in bm.verts]); tf = np.array([[v.index for v in f.verts] for f in bm.faces]); bm.free()
+    cc = np.array(clump_c)
+    assert len(cc) > 100, "no near vine clumps"
+    sc_ = np.stack([0.24 * cc[:, 3], 0.24 * cc[:, 3], 0.28 * cc[:, 3]], -1)
+    cv_ = (tv[None, :, :] * sc_[:, None, :] + cc[:, None, :3]).reshape(-1, 3)
+    cf_ = (tf[None, :, :] + (np.arange(len(cc)) * len(tv))[:, None, None]).reshape(-1, 3)
+    me3 = mesh_from("VineClumps", cv_.tolist(), cf_.tolist(), smooth=True)
+    cs = np.repeat(0.6 + 0.6 * rng.random(len(cc)), len(tv))
+    vc3 = me3.color_attributes.new("Shade", "FLOAT_COLOR", "POINT")
+    vc3.data.foreach_set("color", np.stack([cs, cs, cs, np.ones_like(cs)], -1).flatten())
+    co_ = new_obj("VineClumps", me3, room); co_.data.materials.append(vm)
+    # trellis posts
+    pc = np.array(post_c)
+    bx_v = np.array([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0), (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)], float)
+    bx_f = np.array([(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
+    pv_ = (bx_v[None] * np.array([0.04, 0.04, 1.75])[None, None] + pc[:, None, :]).reshape(-1, 3)
+    pf_ = (bx_f[None] + (np.arange(len(pc)) * 8)[:, None, None]).reshape(-1, 4)
+    po_ = new_obj("VinePosts", mesh_from("VinePosts", pv_.tolist(), pf_.tolist()), room)
+    po_.data.materials.append(plain("VinePost", (0.22, 0.15, 0.09), 0.9))
     return o
 
 
@@ -855,8 +905,8 @@ def main():
     mats = {
         "floor": pbr("Floor", "wood_floor", 0.5, (0.85, 0.75, 0.65), color=(0.4, 0.28, 0.18)),
         "plaster": pbr("Plaster", "plastered_wall_03", 0.4, (1.0, 0.95, 0.85), color=(0.85, 0.8, 0.7)),
-        "panel": pbr("Panel", "black_walnut_veneer_01", 0.6, (1.0, 0.9, 0.8), color=(0.25, 0.15, 0.09)),
-        "rail": pbr("Rail", "black_walnut_veneer_01", 0.6, (1.25, 1.1, 0.95), color=(0.3, 0.18, 0.1)),
+        "panel": pbr("Panel", "black_walnut_veneer_01", 0.6, (0.42, 0.24, 0.13), color=(0.25, 0.15, 0.09)),
+        "rail": pbr("Rail", "black_walnut_veneer_01", 0.6, (0.55, 0.31, 0.17), color=(0.3, 0.18, 0.1)),
         "frame": plain("Frame", (0.88, 0.86, 0.8), 0.5),
         "frame_dark": plain("FrameDark", (0.2, 0.12, 0.07), 0.5),
         "desk": pbr("Desk", "wood_table_worn", 0.6, (0.7, 0.62, 0.55), color=(0.4, 0.3, 0.2)),
