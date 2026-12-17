@@ -10,4 +10,9 @@ for k, L in M["layers"].items():
     assert all(f.shape == fr[0].shape and f.shape[2] == 4 for f in fr), k
     Image.fromarray(np.concatenate(fr, axis=1)).save(f"{o}/{k}.png", optimize=True)
 json.dump(M, open(f"{o}/meta.json", "w"), indent=1)
+# player expects sprites/ next to index.html
+import shutil; os.makedirs(f"{o}/sprites", exist_ok=True)
+for f in os.listdir(o):
+    if f != "sprites" and f != "index.html": shutil.move(f"{o}/{f}", f"{o}/sprites/{f}")
+shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "player.html"), f"{o}/index.html")
 print("packed", list(M["layers"]))
