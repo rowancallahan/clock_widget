@@ -389,6 +389,21 @@ def used_pencil():
     ob["Pencil_2_eras"].data.materials[0] = B.plain("PencilErasWorn", (0.42, 0.30, 0.28), 0.9)
 
 
+def restack_magazines(room):
+    """build.py stacks the desk magazines 3 cm apart (they float): drop each onto the one below, with a few mm of shuffle."""
+    inv = room.matrix_world.inverted()
+    obs = sorted([o for o in bpy.data.objects if o.name.startswith("DeskBook_")], key=lambda o: o.matrix_world.translation.z)
+    assert len(obs) == 3, [o.name for o in obs]
+    bpy.context.view_layer.update()
+    zr = lambda o: [(inv @ (o.matrix_world @ Vector(c))).z for c in o.bound_box]
+    top = min(zr(obs[0]))
+    for k, o in enumerate(obs):
+        o.location.z += top - min(zr(o)) + 0.0002
+        o.location.x += 0.004 * k; o.rotation_euler.z += math.radians((-1.5, 2.0, -3.0)[k])
+        bpy.context.view_layer.update()
+        top = max(zr(o))
+
+
 def period_covers():
     obs = [o for o in bpy.data.objects if o.name.startswith("DeskBook_")]
     for k, o in enumerate(sorted(obs, key=lambda o: o.name)):
@@ -521,5 +536,6 @@ def apply(B_, room, el=None, az=None):
                 if m and m.name.startswith("Brass") and m.name != "BrassAged":
                     o.data.materials[k] = brass_aged()
     period_covers()
+    restack_magazines(room)
     used_pencil()
     print("furniture: hero pieces built (INT_QUALITY=%s)" % q, flush=True)
