@@ -257,7 +257,7 @@ def verify(B, obj, obs, data, tol_deg=0.003):
     return dict(az=d_az, el_top=d_el_top, skyline=d_sky)
 
 
-_GAIN_DONE = False
+_APPLIED = False
 
 
 def apply(B, room, el, az):
@@ -268,9 +268,9 @@ def apply(B, room, el, az):
         bpy.data.meshes.remove(me)
         for mt in mats:
             bpy.data.materials.remove(mt)
-    global _GAIN_DONE
-    assert not _GAIN_DONE, "alps.apply ran twice"
-    _GAIN_DONE = True
+    global _APPLIED
+    assert not _APPLIED, "alps.apply ran twice"
+    _APPLIED = True
     assert "aerial" in B.A["ext"].split(","), "alps needs --ext ...,alps,...,aerial: it has no haze of its own (aerial.explicit_group)"
     v_, _ = B.solve_camera()
     obs = (v_[0], v_[1], v_[2] if len(v_) == 6 else B.EYE_Z)       # the camera position in room coordinates
