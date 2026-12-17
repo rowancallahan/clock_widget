@@ -6,8 +6,8 @@
 <title>Study walk-through</title>
 <link rel="icon" href="data:,">
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #87ceeb; font: 13px/1.4 ui-monospace, monospace; }
-  canvas { display: block; width: 100vw; height: 100vh; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #222; font: 13px/1.4 ui-monospace, monospace; }
+  canvas { display: block; touch-action: none; cursor: grab; width: 100vw; height: 100vh; }
   #hud { position: fixed; left: 8px; top: 8px; padding: 6px 10px; background: #000a; color: #fff; border-radius: 4px; white-space: pre; pointer-events: none; }
   #msg { position: fixed; inset: 0; display: grid; place-items: center; color: #fff; text-shadow: 0 0 4px #000; pointer-events: none; text-align: center; }
 </style>
@@ -21,7 +21,6 @@
 <script type="module">
 import * as THREE from "three";
 import { GLTFLoader } from "./js/GLTFLoader.js";
-import { PointerLockControls } from "./js/PointerLockControls.js";
 
 const D2R = Math.PI / 180, EYE = 1.62, MARGIN = 0.25, SPEED = 2.0, VSPEED = 1.0;
 const pose = await (await fetch("./pose.json")).json();
@@ -35,35 +34,43 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false;                       // static scene: one shadow pass
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.4;
+renderer.toneMappingExposure = pose.exposure ?? 1.0;
 document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x87ceeb);
+scene.background = new THREE.Color(0x222222);
 
-const sun = new THREE.DirectionalLight(new THREE.Color(...pose.sun.color), pose.sun.energy * 0.8);
-const sd = b2t(...pose.sun.dir).normalize();
-sun.position.copy(sd.clone().multiplyScalar(30));
+// warm low sun (direction from the Blender Sun lamp at 20:30), soft shadows
+const sun = new THREE.DirectionalLight(new THREE.Color(...pose.sun.color), pose.sun.energy * 2.2);
+sun.position.copy(b2t(...pose.sun.dir).normalize().multiplyScalar(30));
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
 Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 60 });
-sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02;
+sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02; sun.shadow.radius = 4;
 scene.add(sun, sun.target);
-scene.add(new THREE.HemisphereLight(0xbcd8ff, 0x9a8670, 2.4));
+scene.add(new THREE.HemisphereLight(0xffe6c8, 0x8a6a4a, 1.0));
+const lamp = new THREE.PointLight(0xffbf73, 3.0, 6, 1.5);   // desk lamp
+lamp.position.copy(b2t(...pose.lamp));
+scene.add(lamp);
 
-const camera = new THREE.PerspectiveCamera(pose.vfov, innerWidth / innerHeight, 0.05, 100);
+// window backdrop: Cycles equirect panorama of the exterior on an inverted sphere centred on the camera
+const pano = await new THREE.TextureLoader().loadAsync("./pano.jpg");
+pano.colorSpace = THREE.SRGBColorSpace; pano.mapping = THREE.EquirectangularReflectionMapping;   // sRGB backgrounds skip tone mapping
+scene.background = pano;
+scene.environment = new THREE.PMREMGenerator(renderer).fromEquirectangular(pano).texture;   // metals (brass, dial) need something to reflect
+scene.environmentIntensity = 0.6;
+
+const camera = new THREE.PerspectiveCamera(pose.vfov, innerWidth / innerHeight, 0.05, 200);
 camera.rotation.order = "YXZ";
-const controls = new PointerLockControls(camera, renderer.domElement);
 
 // ---- state in the Blender frame
 const S = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vfov: 0 };
-const hfovOf = (vfov) => 2 * Math.atan(Math.tan(vfov * D2R / 2) * pose.aspect) / D2R;   // horizontal FOV of the scene's 16:10 frame
+const hfovOf = (vfov) => 2 * Math.atan(Math.tan(vfov * D2R / 2) * pose.aspect) / D2R;   // horizontal FOV of the scene's frame
+function assert(c, m) { if (!c) throw new Error("assert: " + m); }
 function reset() {
   [S.x, S.y, S.z] = pose.pos; S.yaw = pose.yaw; S.pitch = pose.pitch; S.vfov = pose.vfov;
-  assert(Math.abs(S.z - EYE) < 1e-3, "scene camera is not at eye height");
+  assert(Math.abs(S.z - pose.pos[2]) < 1e-9 && S.z > MARGIN && S.z < R.h - MARGIN, "scene camera outside the room");
   applyPose(); request();
 }
-function assert(c, m) { if (!c) throw new Error("assert: " + m); }
-
 function clamp() {                                           // keep 0.25 m inside the room walls (room-local, rotated by R.rot)
   const a = R.rot * D2R, c = Math.cos(a), s = Math.sin(a);
   const dx = S.x - R.center[0], dy = S.y - R.center[1];
@@ -72,6 +79,8 @@ function clamp() {                                           // keep 0.25 m insi
   ly = Math.min(Math.max(ly, -R.hy + MARGIN), R.hy - MARGIN);
   S.x = R.center[0] + c * lx - s * ly; S.y = R.center[1] + s * lx + c * ly;
   S.z = Math.min(Math.max(S.z, MARGIN), R.h - MARGIN);
+  S.pitch = Math.min(Math.max(S.pitch, -89), 89);
+  S.yaw = ((S.yaw % 360) + 540) % 360 - 180;
 }
 function applyPose() {
   clamp();
@@ -81,19 +90,21 @@ function applyPose() {
   hud();
 }
 const hud = () => document.getElementById("hud").textContent =
-  `pos   ${S.x.toFixed(2)} ${S.y.toFixed(2)} ${S.z.toFixed(2)} m\nyaw   ${S.yaw.toFixed(1)}°\npitch ${S.pitch.toFixed(1)}°\nFOV   ${hfovOf(S.vfov).toFixed(1)}° (h, 16:10)\n` +
-  `WASD move · Q/E down/up · wheel FOV · P copy pose · R reset`;
+  `pos   ${S.x.toFixed(2)} ${S.y.toFixed(2)} ${S.z.toFixed(2)} m\nyaw   ${S.yaw.toFixed(1)}°\npitch ${S.pitch.toFixed(1)}°\nFOV   ${hfovOf(S.vfov).toFixed(1)}° (h)\n` +
+  `drag look · WASD/arrows move · Q/E down/up · wheel FOV · P copy pose · R reset · dbl-click pointer lock`;
 const poseJSON = () => JSON.stringify({ pos: [S.x, S.y, S.z].map(v => +v.toFixed(3)), yaw: +S.yaw.toFixed(2), pitch: +S.pitch.toFixed(2), hfov: +hfovOf(S.vfov).toFixed(2) });
 
 // ---- render only on demand
 let pending = false, last = 0;
 const keys = new Set();
+const MOVE = { KeyW: 1, ArrowUp: 1, KeyS: 1, ArrowDown: 1, KeyA: 1, ArrowLeft: 1, KeyD: 1, ArrowRight: 1, KeyQ: 1, KeyE: 1 };
+const held = (...c) => c.some((k) => keys.has(k));
 function request() { if (!pending) { pending = true; requestAnimationFrame(frame); } }
 function frame(t) {
   pending = false;
   const dt = Math.min((t - last) / 1000, 0.5); last = t;
   if (keys.size && dt > 0) {
-    const f = (+keys.has("KeyW") - +keys.has("KeyS")) * SPEED * dt, r = (+keys.has("KeyD") - +keys.has("KeyA")) * SPEED * dt;
+    const f = (+held("KeyW", "ArrowUp") - +held("KeyS", "ArrowDown")) * SPEED * dt, r = (+held("KeyD", "ArrowRight") - +held("KeyA", "ArrowLeft")) * SPEED * dt;
     const a = S.yaw * D2R;
     S.x += -Math.sin(a) * f + Math.cos(a) * r; S.y += Math.cos(a) * f + Math.sin(a) * r;
     S.z += (+keys.has("KeyE") - +keys.has("KeyQ")) * VSPEED * dt;
@@ -101,34 +112,44 @@ function frame(t) {
   }
   renderer.render(scene, camera);
   window.__walk.frames++;
-  if (keys.size) { request(); }
+  if (keys.size) request();
 }
 addEventListener("keydown", (e) => {
   if (e.repeat) return;
   if (e.code === "KeyR") reset();
   else if (e.code === "KeyP") navigator.clipboard.writeText(poseJSON()).then(() => { window.__walk.copied = poseJSON(); });
-  else if ("WASDQE".includes(e.code.slice(3)) && e.code.startsWith("Key")) { keys.add(e.code); last = performance.now(); request(); }
+  else if (MOVE[e.code]) { e.preventDefault(); keys.add(e.code); last = performance.now(); request(); }
 });
 addEventListener("keyup", (e) => keys.delete(e.code));
 addEventListener("blur", () => keys.clear());
-addEventListener("wheel", (e) => { S.vfov = Math.min(Math.max(S.vfov * Math.exp(e.deltaY * 0.001), 20), 100); applyPose(); request(); }, { passive: true });
+addEventListener("wheel", (e) => { e.preventDefault(); S.vfov = Math.min(Math.max(S.vfov * Math.exp(e.deltaY * 0.001), 20), 100); applyPose(); request(); }, { passive: false });
 addEventListener("resize", () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); request(); });
-renderer.domElement.addEventListener("click", () => controls.lock());
-controls.addEventListener("lock", () => document.getElementById("msg").textContent = "");
-controls.addEventListener("unlock", () => document.getElementById("msg").textContent = "click to look around");
-controls.addEventListener("change", () => {                  // mouse look rotated the camera: read yaw/pitch back
-  const e = new THREE.Euler().setFromQuaternion(camera.quaternion, "YXZ");
-  S.yaw = e.y / D2R; S.pitch = e.x / D2R; hud(); request();
+
+// drag to look (works in sandboxed iframes); pointer lock is an optional extra
+const cv = renderer.domElement;
+let drag = null;
+cv.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); cv.style.cursor = "grabbing"; });
+cv.addEventListener("pointerup", () => { drag = null; cv.style.cursor = "grab"; });
+cv.addEventListener("pointermove", (e) => {
+  const locked = document.pointerLockElement === cv;
+  if (!drag && !locked) return;
+  const dx = locked ? e.movementX : e.clientX - drag.x, dy = locked ? e.movementY : e.clientY - drag.y;
+  if (drag) { drag.x = e.clientX; drag.y = e.clientY; }
+  const k = S.vfov / innerHeight, sgn = locked ? -1 : 1;     // drag grabs the world; locked mouse looks like an FPS
+  S.yaw += sgn * dx * k; S.pitch += sgn * dy * k;
+  applyPose(); request();
 });
+cv.addEventListener("dblclick", () => { if (cv.requestPointerLock) { const p = cv.requestPointerLock(); if (p) p.catch(() => {}); } });
+document.addEventListener("pointerlockerror", () => {});      // blocked in sandboxed iframes: drag keeps working
 
 // ---- load
 renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
 const gltf = await new GLTFLoader().loadAsync("./study.glb");
-gltf.scene.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
+gltf.scene.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.material.shadowSide = THREE.DoubleSide; } });
 scene.add(gltf.scene);
 renderer.shadowMap.needsUpdate = true;
 window.__walk = { S, frames: 0, copied: null, ready: true };
-document.getElementById("msg").textContent = "click to look around";
+document.getElementById("msg").textContent = "";
 reset();
 </script>
 </body>
