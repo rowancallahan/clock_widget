@@ -2018,12 +2018,15 @@ def main():
     ap.add_argument("--haze", type=float, default=0.000008)
     ap.add_argument("--grime", type=float, nargs="?", const=1.0, default=0.0, help="opt-in dust/grime/smudges (lookdev/grime.py); optional strength, default 1.0")
     ap.add_argument("--parts", default="room,furniture,exterior,clouds")
+    ap.add_argument("--terrain", action="store_true", help="real Langhe DEM out to Monviso (lookdev/terrain.py) instead of procedural hills")
     a = ap.parse_args()
     A.update(vars(a))
     global WALL_AZ, ROOM_ROT
     if a.facing is not None:
         WALL_AZ = a.facing
     ROOM_ROT = 270.0 - WALL_AZ
+    if a.terrain:
+        sys.path.insert(0, os.path.join(HERE, "lookdev")); import terrain; terrain.apply(sys.modules[__name__])
     t0 = _time.time()
     A['clock'] = fetch.prepare_clock(a.quality)   # opens/saves blends, so before the scene is built
     bpy.ops.wm.read_factory_settings(use_empty=True)
