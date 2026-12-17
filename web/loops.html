@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>loops test</title>
+<style>body{margin:0;background:#111}#h{position:relative;width:100vw}#h img{width:100%;display:block}</style>
+<div id="h"><img id="plate"></div>
+<script type="module">
+import { startLoops } from './loops.js';
+const q = new URLSearchParams(location.search);
+const load = (src) => new Promise((ok, no) => Object.assign(new Image(), { onload() { ok(this); }, onerror: no, src }));
+const [plate, mask] = await Promise.all([load(q.get('plate')), load(q.get('mask'))]);
+document.getElementById('plate').src = plate.src;
+window.loops = startLoops(document.getElementById('h'), plate, mask, { fps: +(q.get('fps') || 24) });
+</script>

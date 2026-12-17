@@ -2028,6 +2028,7 @@ def main():
     ap.add_argument("--parts", default="room,furniture,exterior,clouds")
     ap.add_argument("--ext", default="", help="comma list of scene/exterior/<name>.py modules, applied after the built-in exterior")
     ap.add_argument("--terrain", action="store_true", help="real Langhe DEM out to Monviso (lookdev/terrain.py) instead of procedural hills")
+    ap.add_argument("--aov-loops", action="store_true", help="after the beauty, render sway/class/depth masks for web/loops.js to <out>_loops.png (scene/loops_aov.py)")
     a = ap.parse_args()
     A.update(vars(a))
     global WALL_AZ, ROOM_ROT
@@ -2119,6 +2120,9 @@ def main():
         t1 = _time.time()
         bpy.ops.render.render(write_still=True)
         print(f"render {_time.time() - t1:.0f}s -> {a.out}")
+    if a.aov_loops:
+        assert not a.no_render, "--aov-loops renders after the beauty"
+        import loops_aov; loops_aov.render(sys.modules[__name__], os.path.splitext(os.path.abspath(a.out))[0] + "_loops.png")
 
 
 if __name__ == "__main__":
