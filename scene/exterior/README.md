@@ -32,3 +32,8 @@ Assets and licences:
 - Bark colour / normal / roughness / height: Poly Haven, CC0 (https://polyhaven.com): `bark_brown_02` (oak), `bark_willow_02` (hornbeam), `bark_willow` (poplar), `sakura_bark` (hazel, hedge), `bark_brown_01` (walnut), `pine_bark` (cedar, desaturated). 2k (1k height) preview, 4k (2k height) final.
 - Leaf and needle atlases: drawn by `leaftex.py` (own work, no third-party data); cached in `scene/cache/trees` (gitignored). Poly Haven has no oak / hornbeam / poplar / hazel / walnut / cedar models and no leaf alpha sets; ambientCG, Objaverse and the Blender demo files were not used (no CC0 asset of the right species found within the effort spent).
 - Ground under the trees comes from the hills module (Poly Haven CC0 scans, see above).
+- Leaf photos: ambientCG Leaf Sets, CC0 (https://ambientcg.com/a/LeafSet016 oak, LeafSet001 + LeafSet014 hornbeam, LeafSet004 poplar, LeafSet024 hazel, LeafSet003 hedge, LeafSet022 walnut leaflets), 2K preview / 4K final; cut out and re-assembled by `leaftex.py`. Cedar needles are drawn (no Cedrus set exists).
+
+Not done: `previews/ext_trees_vs_ref.png`. The reference photos (Langhe summer landscapes) had to come from Wikimedia Commons, which answered HTTP 429 to every request from this
+environment for the whole session, so no reference URLs can be listed and no side-by-side was faked. Also not done: Objaverse / Blender demo trees (not evaluated). `EXT_QUALITY=final` was built (2 min,
+8.7k instances, 210k-quad cedar) and a cropped frame rendered, but no full 2880x1864 final frame was rendered here.
