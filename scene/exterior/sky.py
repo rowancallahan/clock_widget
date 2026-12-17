@@ -26,6 +26,7 @@ SKY_MODE = os.environ.get("SKY_MODE", "proc")        # "proc" (Nishita + procedu
 assert SKY_MODE in ("hdri", "proc"), SKY_MODE
 HDRI = {"sunset": ("kloppenheim_06", 0, 0), "day": ("cloud_layers", 20, 8192)}   # name, final-res label (k), width; preview uses 8k
 HERE = os.path.dirname(os.path.abspath(__file__))
+UNIFIED = os.environ.get("SKY_UNIFIED", "0") == "1"  # 1: camera rays see the lighting sky itself (no sunward/saturation grades, no 0.03-0.10 camera scale; AgX takes the ratio)
 CLOUDS = os.environ.get("SKY_CLOUDS", "0") == "1"   # procedural world-shader clouds: off, the cloud agents own the clouds (blotchy noise otherwise)
 SKY = {}     # interface for other ext modules (clouds, alps), filled by build_sky: sun_dir, sun_color, horizon_rgb, sky_world, mode
 SUN_R = math.radians(0.2665)      # solar angular radius
@@ -310,7 +311,8 @@ def _world(B, el, az):
     tone = N.vmath("ADD", tone.outputs[0], sun_vis.outputs[0])   # the sun is not toned down: it must stay far above the sky
     lightsky = N.vmath("SCALE", _room_sky(B, N, nt, dn, sv)); lightsky.inputs["Scale"].default_value = (1.0 - (1.0 - FILL_LOW) * low * _ss((el + 1.0) / 4.0)) * _expo(el, az); lightsky = lightsky.outputs[0]   # full sky fill again once the sun is down: twilight must not be black
     fin = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MIX")
-    nt.links.new(cm, fin.inputs[0]); nt.links.new(lightsky, fin.inputs[6]); nt.links.new(tone.outputs[0], fin.inputs[7])
+    cam = N.vmath("ADD", lightsky, sun_vis.outputs[0]).outputs[0] if UNIFIED else tone.outputs[0]   # unified: only the sun disc is camera-only
+    nt.links.new(cm, fin.inputs[0]); nt.links.new(lightsky, fin.inputs[6]); nt.links.new(cam, fin.inputs[7])
     bg = N.node("ShaderNodeBackground")
     nt.links.new(fin.outputs[2], bg.inputs[0])
     nt.links.new(bg.outputs[0], nt.nodes["World Output"].inputs[0])
