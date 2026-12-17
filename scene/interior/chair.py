@@ -45,16 +45,21 @@ def rush_mat():
     uv = g.n("ShaderNodeUVMap", uv_map="UV").outputs[0]
     fib = g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeMapping", {"Vector": uv, "Scale": (25.0, 900.0, 1.0)}).outputs[0], "Scale": 1.0, "Detail": 3.0}).outputs["Fac"]
     blot = g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeNewGeometry").outputs["Position"], "Scale": 30.0, "Detail": 3.0}).outputs["Fac"]
-    ramp = g.n("ShaderNodeValToRGB"); g.link(g.m("MULTIPLY_ADD", blot, 0.45, g.m("MULTIPLY_ADD", rnd, 0.3, 0.3)), ramp.inputs[0])
+    ramp = g.n("ShaderNodeValToRGB"); g.link(rnd, ramp.inputs[0])         # per strand: straw / olive / tan
+    ramp.color_ramp.interpolation = "CONSTANT"
     el = ramp.color_ramp.elements
-    el[0].color = (0.16, 0.10, 0.04, 1); el[0].position = 0.1
-    el[1].color = (0.46, 0.33, 0.14, 1); el[1].position = 0.85
-    mid = el.new(0.5); mid.color = (0.33, 0.25, 0.10, 1)            # dried rush: brown, olive-straw, gold
-    col = g.mul(ramp.outputs[0], g.m("MULTIPLY_ADD", fib, 0.4, 0.8))
-    col = g.mul(col, g.rng(g.n("ShaderNodeAmbientOcclusion", {"Distance": 0.006}).outputs["AO"], 0.0, 1.0, 0.35, 1.0))   # dark between cords
-    col = g.mul(col, g.m("MULTIPLY_ADD", gr, -0.55, 1.0))
+    el[0].color = (0.40, 0.29, 0.12, 1); el[0].position = 0.0              # aged straw
+    el[1].color = (0.33, 0.21, 0.09, 1); el[1].position = 0.70             # honey brown
+    el.new(0.40).color = (0.29, 0.27, 0.17, 1)                             # green-grey
+    val = g.m("MULTIPLY_ADD", g.m("FRACT", g.m("MULTIPLY", rnd, 7.31)), 0.30, 0.85)   # +-15 % value per strand
+    col = g.mul(g.mul(ramp.outputs[0], val), g.m("MULTIPLY_ADD", blot, 0.16, 0.92))
+    col = g.mul(col, g.m("MULTIPLY_ADD", fib, 0.3, 0.85))
+    ao = g.n("ShaderNodeAmbientOcclusion", {"Distance": 0.006}).outputs["AO"]
+    col = g.mix(g.rng(ao, 0.9, 0.4, 0.0, 0.7), col, (0.10, 0.08, 0.06, 1))                # dust and grime packed in the grooves
+    col = g.n("ShaderNodeHueSaturation", {"Color": col, "Hue": g.m("MULTIPLY_ADD", g.m("FRACT", g.m("MULTIPLY", rnd, 3.7)), 0.05, 0.475)}).outputs[0]   # per-strand hue drift
+    col = g.mix(g.m("MULTIPLY", gr, 0.35), g.mul(col, g.m("MULTIPLY_ADD", gr, -0.25, 1.0)), (0.10, 0.065, 0.03, 1))   # sat-in / leg wear: -25 % value, oily
     g.link(col, bs.inputs["Base Color"])
-    g.link(g.m("MULTIPLY_ADD", gr, -0.15, g.m("MULTIPLY_ADD", fib, 0.2, 0.52)), bs.inputs["Roughness"])
+    g.link(g.m("MULTIPLY_ADD", gr, -0.2, g.m("MULTIPLY_ADD", fib, 0.2, 0.55)), bs.inputs["Roughness"])
     bs.inputs["Sheen Weight"].default_value = 0.35; bs.inputs["Sheen Roughness"].default_value = 0.4
     g.link(g.n("ShaderNodeBump", {"Height": fib, "Strength": 0.25, "Distance": 0.0004}).outputs[0], bs.inputs["Normal"])
     m.diffuse_color = (0.4, 0.32, 0.15, 1)
@@ -78,8 +83,10 @@ def rush_cords(root, mat, rng):
     Rw = RR + RC
     tubes = []
     pitch = 2 * RW_ * 0.9
+    def seat(p):
+        return math.exp(-((p[0] - 0.0) / 0.10) ** 2 - (p[1] / 0.12) ** 2)
     def grime(X):
-        return np.clip(0.9 * _gauss(X, (FX, 0, ZR), (0.05, 0.16, 0.05)) + 0.45 * _gauss(X, (0.03, 0, 0.45), (0.10, 0.12, 0.05)), 0, 1)
+        return np.clip(0.5 * _gauss(X, (FX + 0.01, 0, ZR), (0.025, 0.14, 0.03)) + np.clip(1.5 * _gauss(X, (0.0, 0, 0.45), (0.11, 0.13, 0.08)) - 0.2, 0, 1), 0, 1)
     def hit(q, n, a, b):   # ray q + s n against segment a-b (2D) -> s or None
         e = b - a; den = n[0] * (-e[1]) - n[1] * (-e[0])
         if abs(den) < 1e-9:
@@ -100,16 +107,33 @@ def rush_cords(root, mat, rng):
             for a in np.linspace(270, 90, 13):          # under the rail, round the outside, over the top
                 ar = math.radians(a)
                 pts.append(np.r_[q + n * Rw * math.cos(ar), ZR + Rw * math.sin(ar)])
-            for sv in np.arange(0.003, se, 0.0025):
+            for sv in np.arange(0.003, se, 0.0012):
                 p = q + n * sv
-                pts.append(np.r_[p, _dome_z(p, quad) - 0.0028 * max(0.0, (sv - se + RW_ * 2.2) / (RW_ * 2.2))])
+                pts.append(np.r_[p, _dome_z(p, quad) - 0.0028 * max(0.0, (sv - se + RW_ * 2.2) / (RW_ * 2.2)) - 0.0016 * seat(p)])   # sat-in: pressed down
             P = np.array(pts); K = len(P)
-            w = 1 + rng.uniform(-0.08, 0.08); ph = rng.uniform(0, 6.28); pit = rng.uniform(0.012, 0.016)
+            w = 1 + rng.uniform(-0.12, 0.12); ph = rng.uniform(0, 6.28); pit = rng.uniform(0.006, 0.010)
             rnd = rng.random()
-            tubes.append(dict(P=P, R=np.full(K, RW_ * w), fy=RC / RW_, up=(0, 0, 1),
-                              shape=lambda th, s, ph=ph, pit=pit: 1 - 0.2 * (0.5 + 0.5 * np.cos(2 * (th[None, :] - 2 * np.pi * s[:, None] / pit) + ph)),
+            fl = np.array([1 - 0.35 * seat(pp[:2]) for pp in P])         # compressed, flattened strands where people sit
+            tubes.append(dict(P=P, R=np.full(K, RW_ * w) * (2 - fl) ** 0.3, fy=RC / RW_ * fl, up=(0, 0, 1),
+                              shape=lambda th, s, ph=ph, pit=pit: 1 - 0.28 * (0.5 + 0.5 * np.cos(2 * (th[None, :] - 2 * np.pi * s[:, None] / pit) + ph)) ** 2,
                               attrs={"grime": grime, "rand": lambda X, r=rnd: np.full(len(X), r)}, side=0, end=None))
-    o = sweep("Chair_Rush", root, tubes, [mat], seg=10)
+    # frayed / broken fibres sticking up in the worn centre
+    for _ in range(45):
+        c = np.array((0.0, 0.0)) + rng.normal(0, (0.035, 0.045))
+        z0 = _dome_z(c, quad) + RC * 0.6 - 0.0016 * seat(c)
+        d = rng.normal(0, 1, 2); d /= np.linalg.norm(d); L = rng.uniform(0.004, 0.011); up = rng.uniform(0.3, 1.0)
+        t_ = np.linspace(0, 1, 6)[:, None]
+        P = np.c_[c + d * L * t_, z0 + L * up * t_[:, 0] ** 1.6]
+        tubes.append(dict(P=P, R=np.linspace(0.00035, 0.00012, 6), up=(0, 0, 1), side=0, end=None,
+                          attrs={"grime": lambda X: np.full(len(X), 0.6), "rand": lambda X, r=rng.random(): np.full(len(X), r)}))
+    for _ in range(14):   # broken / splayed strand ends at the front edge where legs rub
+        y = rng.uniform(-FY + 0.04, FY - 0.04); c = np.array((FX + RR * 0.6, y))
+        L = rng.uniform(0.006, 0.016); d = np.array((rng.uniform(0.2, 1.0), rng.normal(0, 0.5))); d /= np.linalg.norm(d)
+        t_ = np.linspace(0, 1, 7)[:, None]
+        P = np.c_[c + d * L * t_, ZR + RR + RC * 0.8 + L * rng.uniform(-0.6, 0.3) * t_[:, 0] ** 2]
+        tubes.append(dict(P=P, R=np.linspace(0.0011, 0.0004, 7), fy=0.6, up=(0, 0, 1), side=0, end=None,
+                          attrs={"grime": lambda X: np.full(len(X), 0.4), "rand": lambda X, r=rng.random(): np.full(len(X), r)}))
+    o = sweep("Chair_Rush", root, tubes, [mat], seg=12)
     # underside: closes the view through the cords
     zu = ZR - Rw - RC
     v = [(*p, zu) for p in quad]
