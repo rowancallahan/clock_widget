@@ -1,205 +1,281 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Study clock: live test</title>
+<title>Study clock</title>
 <style>
-html,body{margin:0;background:#1b140e;color:#e8dcc8;font:14px/1.4 -apple-system,Helvetica,sans-serif}
-#wrap{position:relative;max-width:min(100vw,1600px);margin:0 auto}
-canvas{display:block;width:100%;height:auto}
-#bar{display:flex;gap:14px;flex-wrap:wrap;align-items:center;padding:10px 12px;max-width:min(100vw,1600px);margin:0 auto}
-label{cursor:pointer;user-select:none}
-select{background:#2a2018;color:inherit;border:1px solid #5a4a38;border-radius:4px}
-#stat{margin-left:auto;opacity:.75;font-variant-numeric:tabular-nums}
+html,body{margin:0;height:100%;overflow:hidden;background:#000;cursor:none}
+#err{display:none;position:fixed;left:0;right:0;top:0;padding:10px 14px;background:#a01818;color:#fff;font:13px monospace;white-space:pre-wrap;z-index:9}
+/* The stage covers the window (cover); every layer is placed in % of it, so nothing here depends on the pixel size. */
+#stage{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:max(100vw,calc(100vh * var(--ar,1.5)));aspect-ratio:var(--ar,1.5)}
+#stage>*{z-index:2;position:absolute;display:block;pointer-events:none;user-select:none}
+.bg{/* z-index 0/1 set inline: under every other layer (2) */left:0;top:0;width:100%;height:100%;opacity:0}
+.bg.on{opacity:1;transition:opacity var(--fade,4s) ease-in-out}
+.spr{background-repeat:no-repeat}
+#glowwrap{inset:0;opacity:0;transition:opacity 1.5s}
+#glow{inset:0;position:absolute;background:linear-gradient(to bottom,rgba(255,226,170,.16),rgba(255,226,170,.05));animation:breathe 9s ease-in-out infinite alternate}   /* plain alpha: no blur filter or blend mode, those cost a full-stage composite per dust frame */
+@keyframes breathe{from{opacity:.55}to{opacity:1}}
 </style></head><body>
-<div id="wrap"><canvas id="c" width="1280" height="800"></canvas></div>
-<div id="bar">
- <label>Mode <select id="mode"><option>desk</option><option>basic</option></select></label>
- <label><input type="checkbox" id="pend" checked> Pendulum</label>
- <label><input type="checkbox" id="secs" checked> Second hand</label>
- <label><input type="checkbox" id="dust" checked> Dust motes</label>
- <label><input type="checkbox" id="shaft" checked> Light beam</label>
- <label><input type="checkbox" id="lens"> Lens dust</label>
- <label><input type="checkbox" id="fast"> Fast clock</label>
- <label>Cap <select id="cap"><option>30</option><option selected>60</option><option>120</option></select></label>
- <label>Quality <select id="tier"><option selected>auto</option><option>low</option><option>medium</option><option>high</option></select></label>
- <span id="stat"></span>
+<div id="err"></div>
+<div id="stage">
+ <img class="bg" id="bgA" alt=""><img class="bg" id="bgB" alt="">
+ <div id="glowwrap"><div id="glow"></div></div>
+ <canvas id="dust"></canvas>
 </div>
+<script src="store.js"></script>
 <script>
-"use strict";
-const assert = (c, m) => { if (!c) throw new Error("assert: " + m); };
-const $ = id => document.getElementById(id), C = $("c"), X = C.getContext("2d");
-let W = 1280, H = 800;   // replaced by the sprite set size (e.g. 2880x1864)
+// Wallpaper: the scene, the clock and the notes. No controls. URL params (for testing): fast[=rate] (default 60x), fps=15..20 (dust), perSheet is fixed in store.js.
+// Power: nothing redraws per animation frame. Background = two <img> crossfaded by CSS. Hands and pendulum = background-position on a sprite strip (no canvas).
+// Notes and dial sectors = small overlay canvases, painted when the data changes. Dust = one canvas the size of the beam's bounding box at 15-20 fps. A single timer, stopped while hidden.
+const STAGE = $("stage"), DUST = $("dust"), SPRITES = "sprites/";
 const load = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("missing " + src)); i.src = src; });
-let M, base, L = {};
+const json = async u => { const r = await fetch(u); assert(r.ok, u + ": HTTP " + r.status); return r.json(); };
+let M, baseImg, FR, W, H, st, TODAY;
+const FAST = Q.has("fast") ? (+Q.get("fast") || 60) : 1, T0 = Date.now(), P0 = performance.now();
+const clockNow = () => new Date(T0 + (performance.now() - P0) * FAST);   // fast clock: FAST minutes... of clock time per real minute
 
-// ---- Light volume: the sun column entering through the window, as a feathered mask (0..1) at 1/8 res.
-let BEAM = [[0.35, 0.25], [0.67, 0.29], [0.82, 1.0], [0.24, 1.0]];   // meta.beam overrides (screen fractions)
-const MW = 160, MH = 100, mask = new Float32Array(MW * MH);
-function buildMask() {
-  const c = new OffscreenCanvas(MW, MH), g = c.getContext("2d");
-  g.filter = "blur(6px)"; g.fillStyle = "#fff"; g.beginPath();
-  BEAM.forEach(([x, y], i) => i ? g.lineTo(x * MW, y * MH) : g.moveTo(x * MW, y * MH)); g.fill();
-  const d = g.getImageData(0, 0, MW, MH).data;
-  for (let i = 0; i < mask.length; i++) mask[i] = d[i * 4 + 3] / 255;
-  // big soft shaft glow, drawn additively at low alpha for the shimmer
-  const s = new OffscreenCanvas(W, H), h = s.getContext("2d");
-  const fg = h.createLinearGradient(0, BEAM[0][1] * H, 0, H); fg.addColorStop(0, "rgba(255,226,170,1)"); fg.addColorStop(1, "rgba(255,226,170,0.35)");
-  h.filter = "blur(40px)"; h.fillStyle = fg; h.beginPath();
-  BEAM.forEach(([x, y], i) => i ? h.lineTo(x * W, y * H) : h.moveTo(x * W, y * H)); h.fill();
-  return s;
+// ---- Frames: pick the one nearest in (circular) minutes of the day, crossfade with CSS opacity
+const mins = s => +s.slice(0, 2) * 60 + +s.slice(3);
+function nearestFrame(d) {
+  const m = d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60; let best = null, bd = 1e9;
+  for (const f of FR.frames) { const x = Math.abs(f.m - m), dd = Math.min(x, 1440 - x); if (dd < bd) { bd = dd; best = f; } }
+  return best;
 }
+let cur = null, want = null, front = $("bgA"), back = $("bgB"), fading = false, beam = [], sunK = 0;
+async function showFrame(f) {
+  want = f; if (fading || f === cur) return;
+  fading = true; cur = f;
+  back.src = FR.dir + f.file; await back.decode(); FRIMG = back; paintOverlays();
+  const first = !front.classList.contains("on"); if (first) back.style.transition = "none";   // the first frame appears at once
+  back.style.zIndex = 1; front.style.zIndex = 0; back.classList.add("on"); if (first) { void back.offsetWidth; back.style.transition = ""; }
+  setBeam(f);
+  document.body.dataset.frame = f.t; document.body.dataset.sun = `${f.sun.az},${f.sun.el}`;
+  if (first) { fading = false; [front, back] = [back, front]; return; }
+  await new Promise(ok => setTimeout(ok, parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--fade")) * 1000 + 100));
+  front.classList.remove("on"); front.style.transition = "none"; void front.offsetWidth; front.style.transition = ""; [front, back] = [back, front]; fading = false;
+  if (want !== cur) showFrame(want);
+}
+
+// ---- Sunbeam: polygon from the frame's manifest entry (screen fractions). Glow = CSS clip-path, dust = canvas over the bounding box.
+const MW = 160, MH = 100, mask = new Float32Array(MW * MH); let bx = [0, 0, 1, 1];
+function setBeam(f) {
+  const gw = $("glowwrap"); gw.style.opacity = 0; beam = [];   // dust and glow fade out, the mask is swapped, then they come back
+  setTimeout(() => {
+    beam = f.beam; sunK = Math.min(1, 0.35 + Math.max(0, f.sun.el) / 40); mask.fill(0); motes = [];
+    if (beam.length >= 3) {
+      const c = new OffscreenCanvas(MW, MH), g = c.getContext("2d"); g.filter = "blur(4px)"; g.fillStyle = "#fff"; g.beginPath();
+      beam.forEach(([x, y], i) => i ? g.lineTo(x * MW, y * MH) : g.moveTo(x * MW, y * MH)); g.fill();
+      const d = g.getImageData(0, 0, MW, MH).data; for (let i = 0; i < mask.length; i++) mask[i] = d[i * 4 + 3] / 255;
+      const xs = beam.map(p => p[0]), ys = beam.map(p => p[1]); bx = [Math.max(0, Math.min(...xs)), Math.max(0, Math.min(...ys)), Math.min(1, Math.max(...xs)), Math.min(1, Math.max(...ys))];
+      assert(bx[2] > bx[0] && bx[3] > bx[1], "beam outside the frame");
+      $("glow").style.clipPath = "polygon(" + beam.map(([x, y]) => `${x * 100}% ${y * 100}%`).join(",") + ")";
+      Object.assign(DUST.style, {left: bx[0] * 100 + "%", top: bx[1] * 100 + "%", width: (bx[2] - bx[0]) * 100 + "%", height: (bx[3] - bx[1]) * 100 + "%"});
+      sizeDust(); gw.style.opacity = sunK;
+    } else DUST.style.display = "none";
+    if (beam.length >= 3) DUST.style.display = "block";
+    document.body.dataset.beam = beam.length;
+  }, 1500);
+}
+function sizeDust() { const w = Math.min(720, Math.round(STAGE.getBoundingClientRect().width * (bx[2] - bx[0]) * 0.5)); DUST.width = Math.max(8, w); DUST.height = Math.max(8, Math.round(w * (bx[3] - bx[1]) * W / ((bx[2] - bx[0]) * H))); }
+addEventListener("resize", () => beam.length >= 3 && sizeDust());
 const maskAt = (x, y) => (x < 0 || x >= 1 || y < 0 || y >= 1) ? 0 : mask[((y * MH) | 0) * MW + ((x * MW) | 0)];
 
-// ---- Dust: points in a 3D slab; depth sets focus blur (circle of confusion), brightness is energy-conserving.
-// Motion: divergence-free (curl) flow + slow settling + tiny Brownian jitter; flakes glint as they tumble.
-const SPR = [];   // pre-rendered soft discs, radius 1..16 px; drawn with drawImage (cheap)
+// ---- Dust: points in a 3D slab; depth sets focus blur, brightness energy-conserving; curl-free drift + settling; flakes glint.
+const SPR = [];   // soft discs, radius 1..16 px
 for (let r = 1; r <= 16; r++) {
-  const s = new OffscreenCanvas(2 * r + 2, 2 * r + 2), g = s.getContext("2d"), c = r + 1;
-  const gr = g.createRadialGradient(c, c, 0, c, c, r);
+  const s = new OffscreenCanvas(2 * r + 2, 2 * r + 2), g = s.getContext("2d"), c = r + 1, gr = g.createRadialGradient(c, c, 0, c, c, r);
   gr.addColorStop(0, "rgba(255,236,200,1)"); gr.addColorStop(r > 3 ? 0.8 : 0.4, "rgba(255,236,200,0.85)"); gr.addColorStop(1, "rgba(255,236,200,0)");
   g.fillStyle = gr; g.fillRect(0, 0, 2 * c, 2 * c); SPR.push(s);
 }
-const TIERS = {low: {n: 300, bokeh: false, beam: 160}, medium: {n: 600, bokeh: true, beam: 320}, high: {n: 900, bokeh: true, beam: 640}};
-const FOCUS = 0.55;   // depth in focus (0 = at the lens, 1 = window)
-// Motes per research: no jitter (Brownian is invisible); drift 1-3 cm/s ~ 0.003-0.01 screen/s,
-// settle ~0.001 screen/s, velocity low-passed (tau ~2 s), rare gentle gusts; fade in/out; slow smooth glints.
-let motes = [], gust = 0, gustT = 0;
-function inBeamPoint() { for (;;) { const x = Math.random(), y = Math.random(); if (maskAt(x, y) > 0.25) return [x, y]; } }
+const FOCUS = 0.55, NMOTES = 160; let motes = [], gust = 0, gustT = 0;
 function newMote(m) {
-  const [x, y] = inBeamPoint(), bokeh = TIERS[tier].bokeh && Math.random() < 0.05;
-  return Object.assign(m || {}, {x, y, vx: 0, vy: 0, z: bokeh ? Math.random() * 0.15 : 0.35 + Math.random() * 0.5,
-    b: Math.random() ** 3, age: 0, life: 8 + Math.random() * 20, ph: Math.random() * 6.283, sp: 0.2 + Math.random() * 0.6});
+  for (let n = 0; ; n++) { assert(n < 5000, "no lit point in the beam"); const x = bx[0] + Math.random() * (bx[2] - bx[0]), y = bx[1] + Math.random() * (bx[3] - bx[1]);
+    if (maskAt(x, y) > 0.25) return Object.assign(m || {}, {x, y, vx: 0, vy: 0, z: Math.random() < 0.05 ? Math.random() * 0.15 : 0.35 + Math.random() * 0.5,
+      b: Math.random() ** 3, age: 0, life: 8 + Math.random() * 20, ph: Math.random() * 6.283, sp: 0.2 + Math.random() * 0.6}); }
 }
-function spawn(n) { motes = Array.from({length: n}, () => { const m = newMote(); m.age = Math.random() * m.life; return m; }); }
-function drift(x, y, t) {   // low-frequency, slowly changing air movement (screen fractions / s)
-  return [0.006 * Math.sin(1.7 * y + 0.05 * t) + 0.003 * Math.sin(2.3 * x - 0.031 * t + 2),
-          0.004 * Math.cos(1.3 * x + 0.04 * t + 1) + 0.0012];
-}
-let noiseC, beamC;
-function buildNoise() {   // soft density clouds for the beam, made once; scrolled each frame
-  noiseC = new OffscreenCanvas(512, 512); const g = noiseC.getContext("2d");
-  g.fillStyle = "#000"; g.fillRect(0, 0, 512, 512); g.filter = "blur(18px)";
-  for (let i = 0; i < 90; i++) { const x = Math.random() * 512, y = Math.random() * 512, r = 20 + Math.random() * 70;
-    g.fillStyle = `rgba(255,255,255,${0.15 + Math.random() * 0.35})`;
-    for (const [dx, dy] of [[0, 0], [512, 0], [-512, 0], [0, 512], [0, -512]]) { g.beginPath(); g.arc(x + dx, y + dy, r, 0, 6.283); g.fill(); } }
-}
-function beam(now, res) {   // glowing shaft: shaft shape x scrolling dust density, small canvas scaled up
-  const w = res, h = res * H / W;
-  if (!beamC || beamC.width !== w) beamC = new OffscreenCanvas(w, h);
-  const g = beamC.getContext("2d"); g.globalCompositeOperation = "source-over"; g.clearRect(0, 0, w, h);
-  const t = now / 1000, o1 = (t * 4) % 512, o2 = (t * -2.5) % 512;
-  for (const [o, a, sc] of [[o1, 0.6, 1], [o2, 0.5, 1.7]]) {
-    g.globalAlpha = a; const s = 512 * sc * w / 640;
-    for (let ix = -1; ix <= Math.ceil(w / s); ix++) for (let iy = -1; iy <= Math.ceil(h / s); iy++)
-      g.drawImage(noiseC, ix * s + o * w / 640, iy * s + o * 0.3 * w / 640, s, s);
-  }
-  g.globalAlpha = 1; g.globalCompositeOperation = "destination-in"; g.drawImage(shaftC, 0, 0, w, h);
-  const k = 0.16 + 0.06 * Math.sin(now / 9000) + 0.03 * Math.sin(now / 3100 + 1);   // thin cloud passing the sun
-  X.save(); X.globalCompositeOperation = "screen"; X.globalAlpha = k; X.drawImage(beamC, 0, 0, W, H); X.restore();
-}
-function dust(t, dt) {
-  const s = dt / 1000;
+const drift = (x, y, t) => [0.006 * Math.sin(1.7 * y + 0.05 * t) + 0.003 * Math.sin(2.3 * x - 0.031 * t + 2), 0.004 * Math.cos(1.3 * x + 0.04 * t + 1) + 0.0012];
+let dustPrev = 0;
+function dust(now) {
+  const s = Math.min(0.2, (now - dustPrev) / 1000); dustPrev = now;
+  if (beam.length < 3 || DUST.style.display === "none") return;
+  if (!motes.length) motes = Array.from({length: NMOTES}, () => { const m = newMote(); m.age = Math.random() * m.life; return m; });
+  const g = DUST.getContext("2d"), w = DUST.width, h = DUST.height, bw = bx[2] - bx[0], bh = bx[3] - bx[1], sw = STAGE.getBoundingClientRect().width;
+  g.clearRect(0, 0, w, h); g.globalCompositeOperation = "lighter";
   if ((gustT -= s) < 0) { gust = Math.random() < 0.15 ? 0.03 * (Math.random() - 0.3) : 0; gustT = 3 + Math.random() * 8; }
-  X.save(); X.globalCompositeOperation = "lighter";
   for (const q of motes) {
-    const [u, v] = drift(q.x, q.y, t), k = Math.min(1, s / 2);   // low-pass toward the air velocity
-    q.vx += (u + gust - q.vx) * k; q.vy += (v - q.vy) * k;
-    q.x += q.vx * s; q.y += q.vy * s; q.age += s;
+    const [u, v] = drift(q.x, q.y, now / 1000), kk = Math.min(1, s / 2);
+    q.vx += (u + gust - q.vx) * kk; q.vy += (v - q.vy) * kk; q.x += q.vx * s; q.y += q.vy * s; q.age += s;
     const lit = maskAt(q.x, q.y);
     if (q.age > q.life || lit < 0.02) { newMote(q); continue; }
-    const fade = Math.sin(Math.PI * q.age / q.life);
-    const coc = 0.5 + 18 * Math.abs(q.z - FOCUS) ** 1.5;   // px radius
-    const r = Math.min(16, Math.max(1, Math.round(coc)));
+    const fade = Math.sin(Math.PI * q.age / q.life), coc = 0.5 + 18 * Math.abs(q.z - FOCUS) ** 1.5;
+    const r = Math.min(16, Math.max(1, Math.round(coc * sw / 1440 * (w / (sw * bw)))));
     q.ph += q.sp * s;
-    const glint = 0.55 + 0.45 * Math.sin(q.ph) ** 2;
-    const a = lit * fade * glint * (0.15 + 0.85 * q.b) * Math.min(1, (0.9 / coc) ** 2) * 0.8;
+    const a = lit * sunK * fade * (0.55 + 0.45 * Math.sin(q.ph) ** 2) * (0.15 + 0.85 * q.b) * Math.min(1, (0.9 / coc) ** 2) * 0.8;
     if (a < 0.004) continue;
-    X.globalAlpha = Math.min(1, a);
-    X.drawImage(SPR[r - 1], q.x * W - r - 1, q.y * H - r - 1);
-  }
-  X.restore();
-}
-let lensC;
-function buildLens() {   // static lens grime: computed once
-  lensC = new OffscreenCanvas(W, H); const g = lensC.getContext("2d");
-  for (let i = 0; i < 60; i++) {
-    const x = Math.random() * W, y = Math.random() * H, r = 6 + Math.random() ** 2 * 40, a = 0.015 + Math.random() * 0.04;
-    const gr = g.createRadialGradient(x, y, r * 0.6, x, y, r);
-    gr.addColorStop(0, `rgba(255,240,220,${a})`); gr.addColorStop(0.9, `rgba(255,240,220,${a * 1.6})`); gr.addColorStop(1, "rgba(255,240,220,0)");
-    g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r);
+    g.globalAlpha = Math.min(1, a); g.drawImage(SPR[r - 1], (q.x - bx[0]) / bw * w - r - 1, (q.y - bx[1]) / bh * h - r - 1);
   }
 }
 
-function pick(layer, deg) {
-  const a = M.layers[layer].angles; let best = 0, bd = 1e9;
+// ---- Clock sprites: a strip per part as CSS background; the frame is chosen by background-position, so nothing is redrawn by script
+const SPRDIV = {};
+function sprInit(k, strip) {
+  const L = M.layers[k], b = L.box, n = L.angles.length, d = SPRDIV[k] = document.createElement("div"); d.className = "spr"; d.id = k;
+  Object.assign(d.style, {left: b[0] / W * 100 + "%", top: b[1] / H * 100 + "%", width: (b[2] - b[0]) / W * 100 + "%", height: (b[3] - b[1]) / H * 100 + "%",
+    backgroundImage: `url(${SPRITES}${k}.png)`, backgroundSize: `${n * 100}% 100%`}); d.dataset.i = -1; STAGE.insertBefore(d, $("glowwrap"));
+}
+function pick(k, deg) {
+  const a = M.layers[k].angles; let best = 0, bd = 1e9;
   for (let i = 0; i < a.length; i++) { const d = Math.abs(((deg - a[i]) % 360 + 540) % 360 - 180); if (d < bd) { bd = d; best = i; } }
-  return L[layer][best];
+  if (+SPRDIV[k].dataset.i !== best) { SPRDIV[k].dataset.i = best; SPRDIV[k].style.backgroundPositionX = a.length > 1 ? best / (a.length - 1) * 100 + "%" : "0"; }
 }
-function put(layer, f) { const b = M.layers[layer].box; X.drawImage(f.strip, f.sx, 0, f.w, f.h, b[0], b[1], b[2] - b[0], b[3] - b[1]); }
 
-let drawnOnce = false, lastDial = -1, shaftC, t0 = performance.now(), prev = 0, lastDraw = 0, frames = 0, lastStat = 0, lastSec = -1, cost = 1, tier = "medium";
-function draw(now) {
-  const dt = Math.min(100, now - prev); prev = now;
-  const fast = $("fast").checked, d = new Date(fast ? Date.now() + (now - t0) * 59 : Date.now());
-  const s = d.getSeconds() + (fast ? d.getMilliseconds() / 1000 : 0), m = d.getMinutes() + s / 60, h = d.getHours() % 12 + m / 60;
-  const parts = () => {
-    put("pendulum", pick("pendulum", $("pend").checked ? M.amp * Math.sin(now / 1000 * Math.PI) : 0));
-    put("hour", pick("hour", h * 30));
-    put("minute", pick("minute", m * 6));
-    if ($("secs").checked) put("second", pick("second", Math.floor(s) * 6));
-  };
-  X.globalAlpha = 1;
-  const full = $("dust").checked || $("shaft").checked || $("lens").checked || !drawnOnce;
-  if (!full) {   // basic mode: repaint only the moving parts' boxes (pendulum every frame, dial once a second)
-    const sec = Math.floor(s), rects = [M.layers.pendulum.box];
-    if (sec !== lastDial) { lastDial = sec; for (const k of ["hour", "minute", "second"]) rects.push(M.layers[k].box); }
-    for (const [x0, y0, x1, y1] of rects) {
-      X.save(); X.beginPath(); X.rect(x0, y0, x1 - x0, y1 - y0); X.clip();
-      X.drawImage(base, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0); parts(); X.restore();
+// ---- Daily relight of the real scene: dial sectors + handwritten to-dos, recoloured on small crops (docs/today-json.md), shown as overlay canvases
+const lin = c => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+const hexRGB = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+function sectorsOf(d, hour) {   // 12-hour placement: AM events before noon, PM events from noon; clipped to the shown half
+  const h0 = hour >= 12 ? 12 : 0, out = [];
+  for (const e of d.events) { const s = Math.max(hmv(e.start), h0), t = Math.min(hmv(e.end), h0 + 12); if (s < t) out.push([(s - h0) * 30, (t - h0) * 30, hexRGB(e.color).map(lin)]); }
+  return out;
+}
+async function rgba(url) { const i = await load(url), c = new OffscreenCanvas(i.width, i.height), g = c.getContext("2d", {willReadFrequently: true}); g.drawImage(i, 0, 0); return g.getImageData(0, 0, i.width, i.height).data; }
+let RL, RLD = {}, RLkey, RLhalf, OVL = {};
+async function relightLoad() {
+  RL = await json(SPRITES + M.relight); const dir = SPRITES + M.relight.replace(/meta\.json$/, "");
+  assert(RL.W === W && RL.H === H, "relight crops are for another frame size");
+  for (const [name, r] of Object.entries(RL.regions)) {
+    const w = r.box[2] - r.box[0], h = r.box[3] - r.box[1], n = w * h, g = name === "dial", D = RLD[name] = {w, h, keys: {}};
+    const mk = await rgba(`${dir}${name}_mask.png`); D.mask = Float32Array.from({length: n}, (_, i) => mk[i * 4] / 255);
+    if (!g) { const u = await rgba(`${dir}${name}_uv.png`); D.u = new Float32Array(n); D.v = new Float32Array(n);
+      for (let i = 0; i < n; i++) { D.u[i] = ((u[i * 4] << 4) | (u[i * 4 + 2] >> 4)) / 4095; D.v[i] = ((u[i * 4 + 1] << 4) | (u[i * 4 + 2] & 15)) / 4095; } }
+    for (const [key, sc] of Object.entries(RL.keys)) {
+      const K = D.keys[key] = {}, hdr = async (tag, s) => { const a = await rgba(`${dir}${key.replace(":", "")}/${name}_${tag}.png`), o = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) o[i * 3 + c] = (a[i * 4 + c] / 255) ** 2.2 * s; return o; },
+        alb = async tag => { const a = await rgba(`${dir}${key.replace(":", "")}/${name}_${tag}.png`), o = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) o[i * 3 + c] = lin(a[i * 4 + c]); return o; };
+      K.ld = await hdr("light", sc[name].light); K.rest = await hdr("rest", sc[name].rest); K.dc = await alb("albedo");
+      if (g) { K.lg = await hdr("glight", sc[name].glight); K.gc = await alb("galbedo"); }
     }
-    return;
+    const cv = OVL[name] = document.createElement("canvas"); cv.width = w; cv.height = h; cv.id = "ovl_" + name;
+    Object.assign(cv.style, {left: r.box[0] / W * 100 + "%", top: r.box[1] / H * 100 + "%", width: w / W * 100 + "%", height: h / H * 100 + "%"}); STAGE.insertBefore(cv, SPRDIV.hour || $("glowwrap"));
   }
-  drawnOnce = true; X.drawImage(base, 0, 0);
-  if ($("shaft").checked) beam(now, TIERS[tier].beam);
-  parts();
-  if ($("dust").checked) dust(now / 1000, dt);
-  if ($("lens").checked) { X.save(); X.globalCompositeOperation = "screen"; X.drawImage(lensC, 0, 0); X.restore(); }
+  const F = new FontFace("Caveat", "url(sprites/Caveat.ttf)"); await F.load(); document.fonts.add(F);
 }
-// Auto quality: measure what one frame costs. >500 fps possible -> high, >90 -> medium, else low.
-function choose() {
-  const want = $("tier").value, cap = 1000 / cost;
-  const t = want !== "auto" ? want : tier === "high" ? (cap < 350 ? "medium" : "high") : tier === "medium" ? (cap > 500 ? "high" : cap < 90 ? "low" : "medium") : (cap > 160 ? "medium" : "low");
-  if (t !== tier) { tier = t; spawn(TIERS[tier].n); }
+function inkMask(lines) {   // layout of relight.note_ink, but the writing grows (up to 1.5x) to fill the sheet when the lines are short: legible at 1440 px
+  const [tw, th] = RL.tex, w = tw * 2, h = th * 2, c = new OffscreenCanvas(w, h), g = c.getContext("2d", {willReadFrequently: true});
+  g.fillStyle = "#000"; g.fillRect(0, 0, w, h); g.fillStyle = "#fff"; g.textBaseline = "alphabetic";
+  const fs = k => { g.font = `${Math.floor(h / 13 * k)}px Caveat`; }; fs(1);
+  const maxW = Math.max(0, ...lines.map(l => g.measureText("- " + l.t).width)); assert(maxW < w * 0.88, "to-do too long for the note");
+  const k = lines.length ? Math.min(1.5, 0.84 * w / maxW) : 1; fs(k);
+  const asc = g.measureText("M").fontBoundingBoxAscent; let y = Math.floor(h * 0.09);
+  for (const {t, done} of lines) { const wd = g.measureText("- " + t).width; g.fillText("- " + t, Math.floor(w * 0.08), y + asc);
+    if (done) g.fillRect(Math.floor(w * 0.08), y + asc - Math.floor(h / 55 * k), wd, Math.max(3, Math.floor(h / 230 * k)));
+    y += Math.floor(h / 9 * k); }
+  assert(y < h, "too many lines"); const a = g.getImageData(0, 0, w, h).data, o = new Float32Array(tw * th);
+  for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) { let s = 0; for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) s += a[((2 * j + dy) * w + 2 * i + dx) * 4]; o[j * tw + i] = s / 1020; }
+  return o;
 }
-// ONE loop. Draw at most `cap` fps while something moves; once a second otherwise.
-function loop(now) {
-  requestAnimationFrame(loop);
-  const busy = $("pend").checked || $("dust").checked || $("shaft").checked || $("fast").checked;
-  const sec = Math.floor(Date.now() / 1000);
-  if (busy ? now - lastDraw < 1000 / +$("cap").value - 1 : sec === lastSec) return;
-  lastDraw = now; lastSec = sec;
-  const a = performance.now(); draw(now); cost = 0.9 * cost + 0.1 * (performance.now() - a);
-  frames++;
-  if (now - lastStat > 1000) {
-    choose();
-    $("stat").textContent = `${frames} fps · ${cost.toFixed(2)} ms/frame · busy ${Math.round(frames * cost)} ms/s (${(frames * cost / 10).toFixed(1)}% of one core) · headroom ~${Math.round(1000 / cost)} fps · ${tier}`;
-    frames = 0; lastStat = now;
+function blurInk(ink, foot) {   // Gaussian prefilter, sigma = 0.4 x texels per screen pixel (same as relight.blur_ink)
+  const [tw, th] = RL.tex; let src = ink;
+  for (const [ax, f] of [[0, foot[0]], [1, foot[1]]]) {
+    const sg = Math.max(0.4 * f, 1e-3), r = Math.floor(3 * sg) + 1, ker = Array.from({length: 2 * r + 1}, (_, i) => Math.exp(-0.5 * ((i - r) / sg) ** 2)), ks = ker.reduce((a, b) => a + b);
+    const out = new Float32Array(tw * th);
+    for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) { let s = 0;
+      for (let i = -r; i <= r; i++) { const xx = ax ? x : x + i, yy = ax ? y + i : y; if (xx >= 0 && xx < tw && yy >= 0 && yy < th) s += ker[i + r] * src[yy * tw + xx]; }
+      out[y * tw + x] = s / ks; }
+    src = out;
+  }
+  return src;
+}
+function bilin(img, tw, th, u, v) {
+  const x = u * tw - .5, y = (1 - v) * th - .5, x0 = Math.min(Math.max(Math.floor(x), 0), tw - 2), y0 = Math.min(Math.max(Math.floor(y), 0), th - 2),
+    fx = Math.min(Math.max(x - x0, 0), 1), fy = Math.min(Math.max(y - y0, 0), 1), i = y0 * tw + x0;
+  return img[i] * (1 - fx) * (1 - fy) + img[i + 1] * fx * (1 - fy) + img[i + tw] * (1 - fx) * fy + img[i + tw + 1] * fx * fy;
+}
+const tone = (c, x) => { const T = RL.tone; return T.lut[c][Math.min(T.n - 1, Math.round(Math.sqrt(Math.max(x, 0) / T.max) * (T.n - 1)))]; };
+const RATIO = {};
+function relightApply() {   // per region: display(new) - display(old) on the 20:30 base crop -> a per-pixel colour ratio, applied to whatever frame is showing (paintOverlays)
+  const d = clockNow(), t = d.getHours() * 60 + d.getMinutes(), m = k => +k.slice(0, 2) * 60 + +k.slice(3);
+  const key = RLkey = Object.keys(RL.keys).reduce((a, b) => Math.abs(m(b) - t) < Math.abs(m(a) - t) ? b : a);
+  RLhalf = d.getHours() >= 12; const secs = sectorsOf(TODAY, RLhalf ? 12 : 0);
+  const oc = new OffscreenCanvas(W, H), og = oc.getContext("2d", {willReadFrequently: true}); og.drawImage(baseImg, 0, 0);
+  const notes = Object.keys(RL.regions).filter(n => n !== "dial"), split = notes.map((_, i) => st.todos.slice(i * SHEET, (i + 1) * SHEET));
+  for (const [name, r] of Object.entries(RL.regions)) {
+    const D = RLD[name], K = D.keys[key], [x0, y0] = r.box, img = og.getImageData(x0, y0, D.w, D.h), px = img.data, orig = Uint8ClampedArray.from(px), g = name === "dial";
+    const ink = g ? null : blurInk(inkMask(split[notes.indexOf(name)]), r.foot), inkc = RL.ink.map(lin), H3 = RL.dial.h_pix2plane;
+    for (let i = 0; i < D.w * D.h; i++) {
+      const mk = D.mask[i]; if (mk <= 0) continue;
+      let f = [1, 1, 1], k = 0;
+      if (g) {   // 3x3 supersampled glaze factor from the dial-plane coordinates of the pixel
+        const x = i % D.w + x0, y = (i / D.w | 0) + y0; f = [0, 0, 0];
+        for (let sx = 0; sx < 3; sx++) for (let sy = 0; sy < 3; sy++) {
+          const X = x + (sx + .5) / 3, Y = y + (sy + .5) / 3, q = H3[6] * X + H3[7] * Y + H3[8], a = (H3[0] * X + H3[1] * Y + H3[2]) / q, b = (H3[3] * X + H3[4] * Y + H3[5]) / q;
+          const rr = Math.hypot(a, b), ang = ((Math.atan2(a, b) * 180 / Math.PI) % 360 + 360) % 360; let c = [1, 1, 1];
+          if (rr >= RL.dial.rIn && rr <= RL.dial.rOut) for (const [a0, a1, col] of secs) if (ang >= a0 && ang < a1) c = col.map(v => (1 - RL.dial.glaze) + RL.dial.glaze * v);
+          f = f.map((v, j) => v + c[j] / 9);
+        }
+      } else k = bilin(ink, RL.tex[0], RL.tex[1], D.u[i], D.v[i]);
+      for (let c = 0; c < 3; c++) {
+        const j = i * 3 + c, oldD = K.dc[j], newD = g ? oldD * f[c] : oldD * (1 - k) + inkc[c] * k;
+        let o = K.rest[j] + K.ld[j] * oldD, n = K.rest[j] + K.ld[j] * newD;
+        if (g) { o += K.lg[j] * K.gc[j]; n += K.lg[j] * K.gc[j] * f[c]; }
+        px[i * 4 + c] = Math.min(255, Math.max(0, px[i * 4 + c] + mk * (tone(c, n) - tone(c, o))));
+      }
+    }
+    const rt = RATIO[name] = new Float32Array(D.w * D.h * 3);   // display(new) / display(old) per channel: lighting-independent, so it also fits frames of other times
+    for (let i = 0; i < D.w * D.h * 3; i++) rt[i] = (px[i + (i / 3 | 0)] + 1) / (orig[i + (i / 3 | 0)] + 1);
+  }
+  paintOverlays();
+  document.body.dataset.half = RLhalf ? "pm" : "am"; document.body.dataset.rev = +(document.body.dataset.rev || 0) + 1;   // tests wait on this
+}
+let FRIMG = null;   // the <img> of the frame being shown (or fading in)
+function paintOverlays() {   // frame crop x ratio, drawn only where the ratio is not 1; once per data change or frame change
+  if (!FRIMG || !RL) return;
+  const sx = FRIMG.naturalWidth / W, sy = FRIMG.naturalHeight / H;
+  for (const [name, r] of Object.entries(RL.regions)) {
+    const D = RLD[name], cv = OVL[name], g = cv.getContext("2d", {willReadFrequently: true}), rt = RATIO[name];
+    g.drawImage(FRIMG, r.box[0] * sx, r.box[1] * sy, D.w * sx, D.h * sy, 0, 0, D.w, D.h);
+    const img = g.getImageData(0, 0, D.w, D.h), px = img.data;
+    for (let i = 0; i < D.w * D.h; i++) {
+      const dev = Math.max(Math.abs(rt[i * 3] - 1), Math.abs(rt[i * 3 + 1] - 1), Math.abs(rt[i * 3 + 2] - 1));
+      for (let c = 0; c < 3; c++) px[i * 4 + c] = Math.min(255, px[i * 4 + c] * rt[i * 3 + c]);
+      px[i * 4 + 3] = dev > 0.003 ? 255 : 0;
+    }
+    g.putImageData(img, 0, 0);
   }
 }
+async function refresh(reloadUrl) {   // state -> today.json shape -> overlays
+  st = readState(); if (reloadUrl && st.icsUrl) { st.icsText = await fetchIcs(st.icsUrl); lsSet("ics", st.icsText); }
+  ({today: TODAY} = buildToday(st)); relightApply();
+}
+
+// ---- One timer: pendulum, hands, frame choice, dust. Stops while the page is hidden.
+let timer = 0, lastSec = -1;
+function tick() {
+  const now = performance.now(), d = clockNow(), sec = Math.floor(d / 1000);
+  pick("pendulum", M.amp * Math.sin(now / 1000 * Math.PI));
+  if (sec !== lastSec || FAST > 1) {
+    lastSec = sec; const s = d.getSeconds() + (FAST > 1 ? d.getMilliseconds() / 1000 : 0), m = d.getMinutes() + s / 60, h = d.getHours() % 12 + m / 60;
+    pick("hour", h * 30); pick("minute", m * 6); pick("second", Math.floor(s) * 6);
+    showFrame(nearestFrame(d));
+    if (d.getHours() >= 12 !== RLhalf) refresh(true);
+    else if (FAST === 1 && TODAY.date !== dayStr(d)) refresh(true);
+  }
+  dust(now);
+  timer = setTimeout(tick, 1000 / FPS);
+}
+const FPS = Q.has("fps") ? +Q.get("fps") : 18; assert(FPS >= 15 && FPS <= 20, "fps=15..20");
+document.addEventListener("visibilitychange", () => { clearTimeout(timer); if (!document.hidden) { dustPrev = performance.now(); lastSec = -1; tick(); } });
 (async () => {
-  M = await (await fetch("sprites/meta.json")).json();
-  W = M.W; H = M.H; C.width = W; C.height = H; if (M.beam) BEAM = M.beam;
-  assert(W > 0 && H > 0 && BEAM.length >= 3, "meta");
-  base = await load("sprites/base.jpg"); assert(base.width === W, "base size");
-  for (const k of Object.keys(M.layers)) {
-    const strip = await load(`sprites/${k}.png`), n = M.layers[k].angles.length, w = strip.width / n;
-    assert(Number.isInteger(w), "strip width " + k);
-    L[k] = M.layers[k].angles.map((_, i) => ({strip, sx: i * w, w, h: strip.height}));
-  }
-  shaftC = buildMask(); buildLens(); buildNoise(); spawn(TIERS[tier].n);
-  $("tier").onchange = choose;
-  for (const id of ["dust", "shaft", "lens"]) $(id).addEventListener("change", () => { drawnOnce = false; });
-  $("mode").onchange = () => { const d = $("mode").value === "desk";   // basic: almost static, lowest power
-    for (const id of ["dust", "shaft"]) $(id).checked = d; drawnOnce = false; $("cap").value = d ? "60" : "30"; $("tier").value = d ? "auto" : "low"; choose(); };
-  requestAnimationFrame(loop);
+  M = await json(SPRITES + "meta.json"); W = M.W; H = M.H; STAGE.style.setProperty("--ar", W / H);
+  FR = await json("frames/frames.json"); assert(FR.W === W && FR.H === H || FR.W / FR.H === W / H, "frames are for another aspect ratio"); FR.dir = "frames/";
+  assert(FR.frames.length >= 1, "no frames"); for (const f of FR.frames) { f.m = mins(f.t); assert(f.sun && f.file && Array.isArray(f.beam) && f.overlays, "frame entry " + f.t); }
+  FR.frames.sort((a, b) => a.m - b.m);
+  document.documentElement.style.setProperty("--fade", (Q.has("fade") ? +Q.get("fade") : 4) + "s"); assert(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--fade")) >= 0, "fade");
+  baseImg = await load(SPRITES + "base.jpg"); assert(baseImg.width === W, "base size");
+  for (const k of Object.keys(M.layers)) sprInit(k);
+  st = readState(); if (st.icsUrl) { st.icsText = await fetchIcs(st.icsUrl); lsSet("ics", st.icsText); }
+  assert(M.relight, "sprites were packed without relight crops"); await relightLoad();
+  for (const f of FR.frames) for (const n of Object.keys(RL.regions)) assert(f.overlays[n], `frame ${f.t}: no overlay mask for ${n}`);
+  await refresh(false); await showFrame(nearestFrame(clockNow()));
+  addEventListener("storage", e => e.key && e.key.startsWith("clock.") && refresh(false));   // edit.html open in the same browser (only once loaded)
+  tick(); document.body.dataset.up = 1;
 })();
 </script></body></html>
