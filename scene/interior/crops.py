@@ -4,7 +4,8 @@ import bpy, sys, math
 from mathutils import Vector
 blend, what, out = sys.argv[1:4]; spp = int(sys.argv[4]) if len(sys.argv) > 4 else 24; W = int(sys.argv[5]) if len(sys.argv) > 5 else 1200
 bpy.ops.wm.open_mainfile(filepath=blend); sc = bpy.context.scene; room = bpy.data.objects["Room"]
-back = bpy.data.objects["BkUnder_back"]; x0 = back.location.x - 0.005; yc = back.location.y
+_bk = [o for o in bpy.data.objects if o.name.startswith("BkUnder_back")]; assert _bk
+_pts = [room.matrix_world.inverted() @ (o.matrix_world @ Vector(q)) for o in _bk for q in o.bound_box]; x0 = min(p.x for p in _pts); yc = (min(p.y for p in _pts) + max(p.y for p in _pts)) / 2
 VIEWS = {  # (camera pos, target, lens)
     "books": ((x0 + 1.05, yc - 0.15, 0.62), (x0 + 0.27, yc - 0.15, 0.36), 50),
     "books2": ((x0 + 0.62, yc + 0.35, 0.42), (x0 + 0.27, yc + 0.28, 0.17), 50),
@@ -49,5 +50,7 @@ if __import__("os").environ.get("ISOLATE"):
     keep = ("Desk_Top", "GlassTumbler", "TumblerWater", "GlassCarafe", "CarafeWater", "GlassShaft", "CropCam", "Room")
     for o_ in bpy.data.objects:
         if o_.type in ("MESH", "CURVES") and o_.name not in keep: o_.hide_render = True
+if __import__("os").environ.get("GRAZE"):   # raking light along the spines (GRAZE = +1/-1: from +y / -y), narrow and low, so debossed lettering throws shadows
+    sg_ = float(__import__("os").environ["GRAZE"]); lt.location = Vector(t) + Vector((0.05, -0.55 * sg_, 0.01)); lt.rotation_euler = (Vector(t) - lt.location).to_track_quat("-Z", "Y").to_euler(); lt.data.energy = 400; lt.data.size = 0.04; lt.data.color = (1.0, 0.9, 0.75)
 sc.camera = cam; sc.render.resolution_x = W; sc.render.resolution_y = int(W * 0.66); sc.cycles.samples = spp; sc.render.filepath = out
 bpy.ops.render.render(write_still=True)
