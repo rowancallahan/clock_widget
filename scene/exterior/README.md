@@ -11,7 +11,7 @@ Village (needs `--ext hills` first; ground is `hills.terrain_height`), cascine, 
 displaced by smooth position noise (out-of-plumb walls, wavy eaves), roof ridges sag, coppi rows are separate bumped strips.
 Roads, windows, glass and the ridge-mound ground colours are procedural (no good CC0 asset fits at 2 km).
 `EXT_QUALITY=final`: 0.4 m coppi rows, 18-segment ridges, full detail on every cascina, 4k textures + displacement maps,
-true displacement on the ridge mound with a 2x finer grid, 40 ciabot, 3x cypresses.
+a finer village knoll grid with a 2x finer grid, 40 ciabot, 3x cypresses.
 
 | Asset | Source | Licence | Used for |
 |---|---|---|---|
