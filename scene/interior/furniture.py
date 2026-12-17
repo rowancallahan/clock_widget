@@ -256,6 +256,9 @@ def shade_mats(lit):
     tl = g.n("ShaderNodeBsdfTranslucent", {"Color": (0.30, 0.28, 0.24, 1)}).outputs[0]
     gl = g.n("ShaderNodeBsdfGlossy", {"Roughness": 0.08}).outputs[0]
     em = g.n("ShaderNodeEmission", {"Color": (1.0, 0.78, 0.5, 1), "Strength": 0.12 if lit else 0.0}).outputs[0]
+    z = g.n("ShaderNodeSeparateXYZ", {0: g.n("ShaderNodeTexCoord").outputs["Object"]}).outputs["Z"]
+    scorch = g.m("MULTIPLY", g.rng(z, 0.455, 0.49, 0.0, 0.55), g.rng(g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeTexCoord").outputs["Object"], "Scale": 60.0}).outputs["Fac"], 0.3, 0.7, 0.5, 1.0))
+    df = g.n("ShaderNodeBsdfDiffuse", {"Color": g.mix(scorch, (0.86, 0.85, 0.80, 1), (0.42, 0.30, 0.16, 1))}).outputs[0]   # faint scorch above the bulb
     sh = g.n("ShaderNodeMixShader", {0: 0.45, 1: df, 2: tl}).outputs[0]
     sh = g.n("ShaderNodeMixShader", {0: g.n("ShaderNodeFresnel", {"IOR": 1.5}).outputs[0], 1: sh, 2: gl}).outputs[0]
     sh = g.n("ShaderNodeAddShader", {0: sh, 1: em}).outputs[0]
@@ -381,7 +384,7 @@ def build_clock(room, M, rnd):
     return body
 
 # ----------------------------------------------------------------------------- entry
-def apply(B_, room):
+def apply(B_, room, el=None, az=None):
     global B
     B = B_; wood.B = B_
     assert B.HEADON2, "furniture module is laid out for LAYOUT=headon2"

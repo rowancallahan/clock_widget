@@ -45,11 +45,11 @@ def rush_mat():
     uv = g.n("ShaderNodeUVMap", uv_map="UV").outputs[0]
     fib = g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeMapping", {"Vector": uv, "Scale": (25.0, 900.0, 1.0)}).outputs[0], "Scale": 1.0, "Detail": 3.0}).outputs["Fac"]
     blot = g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeNewGeometry").outputs["Position"], "Scale": 30.0, "Detail": 3.0}).outputs["Fac"]
-    ramp = g.n("ShaderNodeValToRGB"); g.link(g.m("MULTIPLY_ADD", blot, 0.3, g.m("MULTIPLY", rnd, 0.8)), ramp.inputs[0])
+    ramp = g.n("ShaderNodeValToRGB"); g.link(g.m("MULTIPLY_ADD", blot, 0.45, g.m("MULTIPLY_ADD", rnd, 0.3, 0.3)), ramp.inputs[0])
     el = ramp.color_ramp.elements
-    el[0].color = (0.13, 0.09, 0.04, 1); el[0].position = 0.1
-    el[1].color = (0.42, 0.33, 0.15, 1); el[1].position = 0.85
-    mid = el.new(0.5); mid.color = (0.27, 0.24, 0.10, 1)            # dried rush: brown, olive-straw, gold
+    el[0].color = (0.16, 0.10, 0.04, 1); el[0].position = 0.1
+    el[1].color = (0.46, 0.33, 0.14, 1); el[1].position = 0.85
+    mid = el.new(0.5); mid.color = (0.33, 0.25, 0.10, 1)            # dried rush: brown, olive-straw, gold
     col = g.mul(ramp.outputs[0], g.m("MULTIPLY_ADD", fib, 0.4, 0.8))
     col = g.mul(col, g.rng(g.n("ShaderNodeAmbientOcclusion", {"Distance": 0.006}).outputs["AO"], 0.0, 1.0, 0.35, 1.0))   # dark between cords
     col = g.mul(col, g.m("MULTIPLY_ADD", gr, -0.55, 1.0))
@@ -139,7 +139,9 @@ def rush_proxy(root, mat):
 def build_chair(room, M, rnd, old, final):
     wm, we = M["chestnut"]
     mats = [wm, we]
-    root = wood.B.new_obj("Chair_Root", None, room, old[0], old[1])
+    loc, rot = Vector(old[0]), Vector(old[1])
+    rot.z += math.radians(7)                               # left slightly askew, as if just stood up from
+    root = wood.B.new_obj("Chair_Root", None, room, tuple(loc + Vector((0.03, -0.02, 0))), tuple(rot))
     rng = np.random.default_rng(1887)
     hand = lambda X: np.clip(1.1 * np.exp(-((X[:, 2] - 0.93) / 0.07) ** 2), 0, 1)
     # front legs: turned, knob above the seat; feet grimy and rubbed

@@ -15,7 +15,7 @@ SHOTS = {  # name: (glob, dir (room-local), dist (m), centre offset (room-local)
     "frame": ("BoardFrame_*", (1.0, 0.35, 0.1), 1.2, (0, -0.5, 0.38), 50),
     "desk_detail": ("Desk_*", (1.0, 0.1, 0.35), 1.1, (0, -0.3, -0.1), 50),
     # v2 close-ups
-    "chair2": ("Chair_*", (0.95, -0.75, 0.55), 1.45, (0, 0, 0.0), 50),
+    "chair2": ("Chair_*", (0.95, -0.75, 0.5), 1.7, (0, 0, 0.0), 50),
     "chair_seat": ("Chair_Rush", (0.55, -0.35, 1.0), 0.42, (0, 0, 0.0), 50),
     "desk_grazing": ("Desk_Top*", (0.30, 1.0, 0.11), 0.30, (0.12, 0.36, 0.012), 50),
     "desk_above": ("Desk_Top*", (0.05, 0.02, 1.0), 0.6, (0.11, 0.37, 0.012), 50),
