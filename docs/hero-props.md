@@ -1,0 +1,24 @@
+# Hero props: books, rug, glass, brass (`--int books,rug,glass,brass`)
+
+`LAYOUT=headon2 INT_QUALITY=final python scene/build.py --time 20:30 --int books,rug,glass,brass`. `INT_QUALITY=preview` (default) builds coarse proxies tagged with the custom property `proxy=True` (books: 14 mm grids, 8-segment spines, 2.5k px/m masks; rug: 8 mm mesh, no fuzz; glass: 16-segment lathes, no bubbles, no MNEE). `final` builds everything. Close-ups: `scene/interior/crops.py` (views `books`, `books2`, `obj:NAME:dist:az:el`, `dial`, `lampv`, `glass2`, `ink`) -> `scene/previews/hero2_*.png`; they add an inspection fill light (`FILL`, W) because the 20:30 room is nearly dark away from the desk lamp.
+
+## Books (`interior/books.py`)
+* Italian catalogue (Manzoni, Dante, Leopardi, Verga, De Amicis, Collodi, Carducci, Pascoli, Fogazzaro, Boccaccio, Petrarca, Ariosto, Tasso, Pellico, D'Azeglio; "Il vino Barolo", "Almanacco agrario", "Manuale del viticoltore", "Trattato di viticoltura", "L'arte di far il vino"; registri / libro mastro; two dictionaries). Spine panels: author, title (1-3 lines, size fitted), volume, ornaments, plain-text imprint. No logos. Multi-volume sets share a title with VOL. I..III.
+* Type: Bodoni Moda (Didone), SIL OFL 1.1, downloaded on first use into `scene/cache/interior/` (not committed). The brief lists MIT/BSD/Apache/CC0 only; no free Didone checked has such a licence, so this is a flagged exception.
+* Geometry: structured grids (2.5 mm boards, 0.6 mm spine rows, 16-segment arc) ~40k vertices per book, deformed per book from its own RNG: swollen block (up to 5 %), bowed/twisted boards (0.2-1.6 mm), sagging leaners (2-6 mm), dented corners (0-3), wavy page-block top. Boards/pages are closed shells; spine has real raised bands.
+* Wear changes the light response, not only colour: burnished (rubbed) leather is glossier with a tighter coat; abraded edges are paler and rougher; the cracked hinge (Voronoi distance-to-edge) is darker, rougher and sunk by bump; gilt worn dull gets rougher, less metallic and browner; foxed page edges are darker and rougher.
+
+## Glass (`interior/glass.py`)
+* Tumbler (wall 2.8 mm, 10 mm base) with water to 71 mm, carafe (wall 3 mm) with water, glass inkwell + ink, dip pen, faint water ring decal, bubbles (clinging + rising, IOR 1/1.33). Glass IOR 1.5, water 1.33; the water overlaps the inner wall by 0.3 mm; meniscus 1.3 mm. Fingerprint ridges + dust specks drive roughness for camera rays only (MNEE needs smooth specular surfaces).
+* **Sun geometry finding:** at 20:30 (el 5.7 deg, az 295) the desk is completely shaded (ray test from 1500 desk points: 0 lit; the beam travels toward -y and lands on the far wall, never on the desk). The glassware therefore sits at the window end of the desk under a localised caustics-light spot `GlassShaft` (same colour and irradiance as the build's Sun, light-linked to the desk top and the glassware only, 36 deg elevation, 38 deg off the window normal, passing the window opening). Nothing else in the room is lit by it.
+* **Caustics:** Cycles shadow caustics (MNEE): `caustics_refractive`, transmission bounces 12, max bounces 12 (`build.py` honours `A["min_bounces"]`), desk top = receiver, `GlassShaft` = caustics light. MNEE cannot solve the ~6-interface path of water inside glass, and any non-caster mesh blocks its segments. So the casters are hidden solid-lens proxies (`TumblerCaustic`, `CarafeCaustic`: water out to the outer glass wall, invisible to camera and indirect rays), and the real glass/water shells are excluded from shadow rays (`visible_shadow=False`). Result: coloured (green-blue tinted) soft shadow and a caustic that is noisy and weak at low sample counts (use >= 512 spp + denoise).
+* **Window glass:** `Win_Glass`/`Win2_Glass` get seeded, horizontally streaked wavy bump (IOR 1.45 refracts camera rays); shadow rays still pass straight.
+
+## Brass (`interior/brass.py`)
+Materials only (no clock part moved): `Clock_Brass` (bob, weights), `Brass` (lamp fittings, pen cap, ferrules) and the metal-mask regions of the clock body material (dial bezel) get polish streaks (Principled anisotropy 0.75 with a radial Tangent; axis Y for the clock, Z for the lamp, approximate), fingerprints in roughness (camera rays), and tarnish from an Ambient Occlusion node (crevices) that is darker, browner and rougher.
+
+## Checks
+`LAYOUT=headon2 python scene/check_dims.py scene/out/<built>.blend`; `glass.py` asserts the glassware sits on the desk top (<= 0.8 mm) and does not overlap any other object (room-local AABBs); `rug.py` asserts the pile stays above the floor; `books.py` asserts each deformed book stays inside its bounding budget. Rug height spec is now 0.016 m (8 mm pile + dome + waves).
+
+## Credits
+Bodoni Moda (OFL 1.1); papers cited in `docs/rug-fuzz.md`; Blender/Cycles (GPL); numpy, scipy (BSD), Pillow (HPND).

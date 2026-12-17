@@ -905,7 +905,7 @@ def build_furniture(room, mats):
     hx, hy = RX / 2, RY / 2
     q = A["quality"]
     wall_w, wall_n = -hx + PAN, hy - PAN     # panelled wall surfaces (west = window wall, north = desk wall)
-    box("Rug", (-0.4, 0.0, 0.005) if HEADON2 else (-0.4, 0.3, 0.005), (RUG_W, RUG_D, 0.01), mats["rug"], room)
+    box("Rug", (-0.4, 0.0, 0.008) if HEADON2 else (-0.4, 0.3, 0.008), (RUG_W, RUG_D, 0.016), mats["rug"], room)
     # --- desk 1.40 x 0.70 x 0.75 against the north (right) wall, 0.02 gap
     seg0 = set(bpy.data.objects.keys())
     dx0 = wall_w + 0.02
@@ -1130,7 +1130,7 @@ def assert_dimensions(room):
         ("Note sheet 1", "Note_1", (0.279, 0.216), None),
         *((("Bookcase under window", "BkUnder_*", (round(WIN_Y1 - WIN_Y0, 2), 0.30), 2 * SHELF_PITCH + SHELF_T),
            *(() if HEADON2 else (("Bookcase tall", "BkTall_*", (0.75, 0.30), 6 * SHELF_PITCH + SHELF_T),))) if HEADON else (("Low shelf", "LowShelf", (1.20, 0.30), 0.55),)),
-        ("Rug", "Rug", (RUG_D, RUG_W), 0.01)]
+        ("Rug", "Rug", (RUG_D, RUG_W), 0.016)]
     for label, pats, foot, hh_ in SPEC:
         lo, hi = group(pats); d = hi - lo
         if hh_ is None:
@@ -1981,7 +1981,8 @@ def lamp_light(room, el):
     o = new_obj("DeskLampLight", ld, room, (-1.55, 1.75, 1.0))
     if "DeskLamp_Root" in bpy.data.objects:   # --int furniture lamp: the light sits at its bulb, inside the shade
         bpy.context.view_layer.update()
-        o.location = room.matrix_world.inverted() @ (bpy.data.objects["DeskLamp_Root"].matrix_world @ Vector((0, 0, 0.39)))
+        bl = bpy.data.objects["DeskLampBulb"]
+        o.location = room.matrix_world.inverted() @ (bl.matrix_world @ (sum((Vector(c) for c in bl.bound_box), Vector()) / 8))
 
 
 # ----------------------------------------------------------------------------- surface imperfection
@@ -2250,7 +2251,7 @@ def main():
     cy.device = "CPU"
     cy.samples = a.samples or (12 if q == "draft" else 512)
     cy.use_denoising = True
-    cy.max_bounces = 4 if q == "draft" else 12
+    cy.max_bounces = max(4 if q == "draft" else 12, A.get("min_bounces", 0))   # interior modules (glass: MNEE caustics) may raise it
     cy.use_adaptive_sampling = True
     sc.render.resolution_x, sc.render.resolution_y = (int(os.environ.get("RES_W", 960)), int(os.environ.get("RES_H") or _res_h(int(os.environ.get("RES_W", 960))))) if q == "draft" else (2880, _res_h(2880))
     sc.render.resolution_percentage = 100

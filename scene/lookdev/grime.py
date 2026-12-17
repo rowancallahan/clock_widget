@@ -89,7 +89,9 @@ def _wire(m, ng, strength, seed):
         t.put(b.inputs["Roughness"], t.math("ADD", src(b.inputs["Roughness"]), t.math("MULTIPLY", smudge, amt), clamp=True))
     if "glass" in name:
         glass = [b for b in bsdfs if b.inputs["Transmission Weight"].default_value > 0.5 or b.inputs["Alpha"].links or b.inputs["Alpha"].default_value < 1]   # transmissive or alpha-blended
-        assert glass, f"{m.name}: no glass Principled"
+        if not glass:   # opaque cased glass (lamp shade, furniture2): carries its own dust; smudge roughness only
+            assert m.name.startswith("ShadeGreenGlass"), f"{m.name}: no glass Principled"
+            glass = bsdfs
         for b in glass: rough_add(b, 0.08)
         return
     for b in bsdfs:

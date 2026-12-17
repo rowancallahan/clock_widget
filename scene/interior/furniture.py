@@ -7,7 +7,7 @@ import bpy, bmesh, math, os, random, sys, fnmatch
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import wood, chair, cork
+import wood, chair, cork, pencils
 from wood import block, prism, lathe, ring_moulding, rect_poly, jitter
 
 B = None
@@ -234,8 +234,10 @@ def brass_aged():
     fp = TL.instance(m.node_tree, "TL_Fingerprint", ob, Scale=45.0, RidgesPerPrint=22.0, Sparsity=0.35, Strength=1.0)
     col = g.mix(tarn, (0.80, 0.58, 0.26, 1), (0.25, 0.18, 0.08, 1))
     col = g.mix(g.m("MULTIPLY", fp.outputs["Mask"], 0.25), col, (0.55, 0.42, 0.22, 1))
+    du = dust_mask(g, 20.0, 0.35)
+    col = g.mix(du, col, (0.45, 0.41, 0.34, 1))
     g.link(col, bs.inputs["Base Color"]); bs.inputs["Metallic"].default_value = 1.0
-    rough = g.m("ADD", g.rng(brush, 0.0, 1.0, 0.18, 0.38), g.m("MULTIPLY", tarn, 0.3))
+    rough = g.m("ADD", g.m("ADD", g.rng(brush, 0.0, 1.0, 0.18, 0.38), g.m("MULTIPLY", tarn, 0.3)), g.m("MULTIPLY", du, 0.5))
     g.link(g.m("ADD", rough, g.m("MULTIPLY", fp.outputs["Roughness"], 1.5), clamp=True), bs.inputs["Roughness"])
     nrm = g.n("ShaderNodeBump", {"Height": brush, "Strength": 0.12, "Distance": 0.001}).outputs[0]
     g.link(g.n("ShaderNodeBump", {"Height": fp.outputs["Height"], "Strength": 0.2, "Distance": 0.0002, "Normal": nrm}).outputs[0], bs.inputs["Normal"])
@@ -243,21 +245,54 @@ def brass_aged():
     return m
 
 
+def dust_mask(g, scale=12.0, amount=1.0):
+    """Settled dust: up-facing (world normal Z) x low-frequency clumping noise; 0..1."""
+    up = g.rng(g.n("ShaderNodeSeparateXYZ", {0: g.n("ShaderNodeNewGeometry").outputs["Normal"]}).outputs["Z"], 0.1, 0.9)
+    cl = g.rng(g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeTexCoord").outputs["Object"], "Scale": scale, "Detail": 4.0}).outputs["Fac"], 0.35, 0.65, 0.45, 1.0)
+    return g.m("MULTIPLY", g.m("MULTIPLY", up, cl), amount, clamp=True)
+
+
 def shade_mats(lit):
-    """Cased glass: outer layer clear green glass, inner layer white opal (diffuse + translucent, faint warm glow when lit)."""
+    """Cased glass: deep bottle-green outer layer (glossy, little transmission) over a thin white opal layer that leaks ~3 % of the
+    bulb light: lit, the outside stays dark green; the glow shows at the opal rim and the bottom opening."""
     gm = bpy.data.materials.new("ShadeGreenGlass"); gm.use_nodes = True
     b = gm.node_tree.nodes["Principled BSDF"]
-    b.inputs["Base Color"].default_value = (0.003, 0.065, 0.014, 1); b.inputs["Transmission Weight"].default_value = 1.0
-    b.inputs["Roughness"].default_value = 0.03; b.inputs["IOR"].default_value = 1.52
-    gm.diffuse_color = (0.05, 0.3, 0.1, 1)
+    b.inputs["Base Color"].default_value = (0.003, 0.028, 0.008, 1); b.inputs["Transmission Weight"].default_value = 0.45
+    b.inputs["IOR"].default_value = 1.52
+    TL = wood._texlab(); g = wood.G(gm.node_tree)
+    ob = g.n("ShaderNodeTexCoord").outputs["Object"]
+    sx = g.n("ShaderNodeSeparateXYZ", {0: ob})
+    ang = g.n("ShaderNodeMath", {0: sx.outputs["Y"], 1: sx.outputs["X"]}, operation="ARCTAN2").outputs[0]
+    # dust: only within ~50 deg of up, sharp falloff band; clumped film + 1-3 mm specks and lint
+    up = g.rng(g.n("ShaderNodeSeparateXYZ", {0: g.n("ShaderNodeNewGeometry").outputs["Normal"]}).outputs["Z"], 0.60, 0.70)
+    film = g.rng(g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 60.0, "Detail": 6.0, "Roughness": 0.7}).outputs["Fac"], 0.38, 0.62, 0.35, 0.85)
+    speck = g.rng(g.n("ShaderNodeTexVoronoi", {"Vector": ob, "Scale": 450.0, "Randomness": 1.0}).outputs["Distance"], 0.10, 0.22, 1.0, 0.0)
+    lint = g.rng(g.m("ABSOLUTE", g.m("SUBTRACT", g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeMapping", {"Vector": ob, "Scale": (180.0, 15.0, 180.0)}).outputs[0], "Scale": 1.0, "Detail": 1.0}).outputs["Fac"], 0.5)), 0.0, 0.012, 1.0, 0.0)
+    lint = g.m("MULTIPLY", lint, g.rng(g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 40.0}).outputs["Fac"], 0.6, 0.7))
+    # two finger-wipe streaks from the rim upwards where the shade is adjusted
+    wipe = None
+    for a0, w0 in ((0.55, 0.06), (0.95, 0.045)):
+        st = g.m("MULTIPLY", g.rng(g.m("ABSOLUTE", g.m("SUBTRACT", ang, a0)), w0 * 0.6, w0, 1.0, 0.0), g.rng(sx.outputs["Z"], 0.395, 0.375, 0.0, 1.0))
+        wipe = st if wipe is None else g.m("MAXIMUM", wipe, st)
+    fp = TL.instance(gm.node_tree, "TL_Fingerprint", ob, Scale=55.0, RidgesPerPrint=22.0, Sparsity=0.2, Strength=1.0)
+    du = g.m("MULTIPLY", up, g.m("MAXIMUM", g.m("MAXIMUM", film, speck), lint))
+    du = g.m("MULTIPLY", du, g.m("SUBTRACT", 1.0, g.m("MAXIMUM", g.m("MULTIPLY", wipe, 0.95), g.m("MULTIPLY", fp.outputs["Mask"], 2.0))), clamp=True)
+    # glass under the dust: satin, not plastic (soft base + faint coat sheen)
+    g.link(g.rng(g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 40.0, "Detail": 3.0}).outputs["Fac"], 0.3, 0.7, 0.18, 0.26), b.inputs["Roughness"])
+    b.inputs["Coat Weight"].default_value = 0.35; b.inputs["Coat Roughness"].default_value = 0.12
+    out = [n for n in gm.node_tree.nodes if n.type == "OUTPUT_MATERIAL"][0]
+    fluff = g.n("ShaderNodeBump", {"Height": g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 2500.0, "Detail": 2.0}).outputs["Fac"], "Strength": 0.4, "Distance": 0.0002}).outputs[0]
+    dd = g.n("ShaderNodeBsdfPrincipled", {"Base Color": (0.325, 0.29, 0.235, 1), "Roughness": 0.9, "Normal": fluff}).outputs[0]   # warm grey-beige house dust #9a9285
+    g.link(g.n("ShaderNodeMixShader", {0: du, 1: b.outputs[0], 2: dd}).outputs[0], out.inputs[0])
+    gm.diffuse_color = (0.01, 0.12, 0.03, 1)
     om = bpy.data.materials.new("ShadeOpal"); om.use_nodes = True
     nt = om.node_tree; nt.nodes.clear(); g = wood.G(nt)
     df = g.n("ShaderNodeBsdfDiffuse", {"Color": (0.86, 0.85, 0.80, 1)}).outputs[0]
-    tl = g.n("ShaderNodeBsdfTranslucent", {"Color": (0.30, 0.28, 0.24, 1)}).outputs[0]
+    tl = g.n("ShaderNodeBsdfTranslucent", {"Color": (0.03, 0.028, 0.022, 1)}).outputs[0]
     gl = g.n("ShaderNodeBsdfGlossy", {"Roughness": 0.08}).outputs[0]
-    em = g.n("ShaderNodeEmission", {"Color": (1.0, 0.78, 0.5, 1), "Strength": 0.12 if lit else 0.0}).outputs[0]
+    em = g.n("ShaderNodeEmission", {"Color": (1.0, 0.78, 0.5, 1), "Strength": 0.0}).outputs[0]
     z = g.n("ShaderNodeSeparateXYZ", {0: g.n("ShaderNodeTexCoord").outputs["Object"]}).outputs["Z"]
-    scorch = g.m("MULTIPLY", g.rng(z, 0.455, 0.49, 0.0, 0.55), g.rng(g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeTexCoord").outputs["Object"], "Scale": 60.0}).outputs["Fac"], 0.3, 0.7, 0.5, 1.0))
+    scorch = g.m("MULTIPLY", g.rng(z, 0.425, 0.452, 0.0, 0.55), g.rng(g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeTexCoord").outputs["Object"], "Scale": 60.0}).outputs["Fac"], 0.3, 0.7, 0.5, 1.0))
     df = g.n("ShaderNodeBsdfDiffuse", {"Color": g.mix(scorch, (0.86, 0.85, 0.80, 1), (0.42, 0.30, 0.16, 1))}).outputs[0]   # faint scorch above the bulb
     sh = g.n("ShaderNodeMixShader", {0: 0.45, 1: df, 2: tl}).outputs[0]
     sh = g.n("ShaderNodeMixShader", {0: g.n("ShaderNodeFresnel", {"IOR": 1.5}).outputs[0], 1: sh, 2: gl}).outputs[0]
@@ -280,7 +315,7 @@ def build_lamp(room, M, rnd):
     lathe("DeskLamp_Collar", root, [(0.012, 0.325), (0.030, 0.328), (0.030, 0.338), (0.012, 0.340)], [brass, brass], seg=40)
     # shade: closed cased shell; outer faces green glass, inner faces and the cut rim opal (the white casing shows at the rim)
     gm, om = shade_mats(el < 8)
-    dome = smooth_profile([(0.0875, 0.352, True), (0.089, 0.372), (0.080, 0.415), (0.058, 0.462), (0.032, 0.490), (0.006, 0.496, True)], 6)
+    dome = smooth_profile([(0.0875, 0.352, True), (0.0895, 0.366), (0.084, 0.392), (0.068, 0.423), (0.042, 0.446), (0.006, 0.456, True)], 6)   # flatter student-lamp dome
     inner = []
     for i, (r, z) in enumerate(dome):
         a, b_ = Vector(dome[max(i - 1, 0)]), Vector(dome[min(i + 1, len(dome) - 1)])
@@ -291,10 +326,86 @@ def build_lamp(room, M, rnd):
     sh = lathe("DeskLamp_Shade", root, shell, [gm, om], seg=SEG, bevel=0, cap_bottom=False, cap_top=False)
     for f in sh.data.polygons:
         f.material_index = 0 if f.index // SEG < len(dome) - 1 else 1
-    lathe("DeskLamp_Finial", root, smooth_profile([(0.0035, 0.490, True), (0.0075, 0.496), (0.0055, 0.5), (0.0015, 0.5025, True)], 3), [brass, brass], seg=20)
+    for v in sh.data.vertices:   # hand-blown: +-0.5 % ovality and a small dent on the hand side
+        v.co.x *= 1.005; v.co.y *= 0.995
+        d = Vector((v.co.x, v.co.y, 0)).normalized() if v.co.xy.length > 1e-6 else Vector((1, 0, 0))
+        v.co -= d * 0.0012 * math.exp(-((math.atan2(v.co.y, v.co.x) - 2.3) / 0.12) ** 2 - ((v.co.z - 0.405) / 0.010) ** 2)
+    lathe("DeskLamp_Finial", root, smooth_profile([(0.0035, 0.450, True), (0.0075, 0.456), (0.0055, 0.460), (0.0015, 0.4625, True)], 3), [brass, brass], seg=20)
     bulb = B.plain("LampBulb", (1.0, 0.82, 0.5), 0.3, emit=(40.0 if el < 8 else 0.0))
     lathe("DeskLampBulb", root, smooth_profile([(0.012, 0.342, True), (0.022, 0.372), (0.027, 0.400), (0.018, 0.430), (0.003, 0.438, True)], 4), [bulb, bulb], seg=24, bevel=0)
+    lathe("DeskLamp_Gallery", root, [(0.0095, 0.322), (0.0095, 0.362), (0.012, 0.366)], [brass, brass], seg=24)   # 4 cm post: the flatter shade keeps the 0.50 m height
+    for o in root.children:
+        if o.name.startswith(("DeskLamp_Collar", "DeskLamp_Shade", "DeskLamp_Finial", "DeskLampBulb")):
+            o.location.z += 0.040
     return root
+
+
+# ----------------------------------------------------------------------------- desk magazines: period covers
+COVERS = [  # fictional 1973-74 Italian periodicals: (title, subtitle, issue, paper colour, ink, illustration colours)
+    ("RIVISTA DI LANGA", "agricoltura  vigna  cantina", "Anno XXVI - n. 7 - Luglio 1974 - L. 400", (226, 214, 184), (120, 30, 22), ((92, 120, 60), (150, 160, 80), (210, 150, 60))),
+    ("QUADERNI DEL PIEMONTE", "storia e tradizioni", "n. 12 - Inverno 1973 - L. 600", (196, 206, 196), (24, 52, 60), ((60, 90, 110), (120, 140, 130), (230, 220, 190))),
+    ("CAMPAGNA E CASA", "mensile illustrato", "Anno IX - n. 5 - Maggio 1974 - L. 350", (232, 200, 120), (40, 34, 30), ((150, 80, 40), (200, 120, 50), (120, 140, 60)))]
+
+
+def period_cover(k):
+    """1024x671 cover sheet in the decorative_book_set magazine layout: back | spine | front. Text + flat illustration only."""
+    from PIL import Image, ImageDraw, ImageFont
+    import tempfile
+    t, sub, iss, bg, ink, ill = COVERS[k]
+    W, H = 1024, 671
+    im = Image.new("RGB", (W, H), bg); d = ImageDraw.Draw(im)
+    F = lambda sz, b=True: ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSerif%s.ttf" % ("-Bold" if b else ""), sz)
+    x0, x1 = 522, W - 14                                             # front cover
+    sz = 34
+    while d.textlength(t, font=F(sz)) > x1 - x0 - 40:
+        sz -= 1
+    d.text(((x0 + x1) / 2, 40), t, font=F(sz), fill=ink, anchor="mt")
+    d.line((x0 + 20, 88, x1 - 20, 88), fill=ink, width=3)
+    d.text(((x0 + x1) / 2, 100), sub, font=F(20, False), fill=ink, anchor="mt")
+    bx = (x0 + 40, 150, x1 - 40, 560)                                # flat illustration: hills, rows, sun
+    d.rectangle(bx, fill=tuple(min(255, c + 20) for c in bg), outline=ink, width=2)
+    d.ellipse((bx[2] - 120, bx[1] + 30, bx[2] - 50, bx[1] + 100), fill=ill[2])
+    for j, (h0, c) in enumerate(((0.55, ill[1]), (0.68, ill[0]))):
+        y = bx[1] + h0 * (bx[3] - bx[1])
+        pts = [(bx[0] + i * (bx[2] - bx[0]) / 20, y - 30 * math.sin(i / 20 * math.pi * (1.5 + j) + j)) for i in range(21)]
+        d.polygon(pts + [(bx[2], bx[3]), (bx[0], bx[3])], fill=c)
+    for i in range(9):
+        y = bx[1] + 0.78 * (bx[3] - bx[1]) + i * 10
+        d.line((bx[0] + 10, y, bx[2] - 10, y - 25), fill=ink, width=1)
+    d.text(((x0 + x1) / 2, 590), iss, font=F(17, False), fill=ink, anchor="mt")
+    d.rectangle((500, 0, 522, H), fill=ink)                          # spine
+    sp = Image.new("RGB", (H, 22), ink); ImageDraw.Draw(sp).text((H / 2, 11), t, font=F(14), fill=bg, anchor="mm")
+    im.paste(sp.rotate(90, expand=True), (500, 0))
+    for i in range(14):                                              # back cover: columns of grey text lines
+        y = 80 + i * 32
+        d.line((40, y, 460 - (i * 37 % 90), y), fill=tuple(int(c * 0.55) for c in bg), width=6)
+    p = os.path.join(tempfile.gettempdir(), f"period_cover_{k}.png"); im.save(p)
+    img = bpy.data.images.load(p); img.pack()
+    return img
+
+
+def restack_magazines(room):
+    """build.py stacks the desk magazines 3 cm apart (they float): drop each onto the one below, with a few mm of shuffle."""
+    inv = room.matrix_world.inverted()
+    obs = sorted([o for o in bpy.data.objects if o.name.startswith("DeskBook_")], key=lambda o: o.matrix_world.translation.z)
+    assert len(obs) == 3, [o.name for o in obs]
+    bpy.context.view_layer.update()
+    zr = lambda o: [(inv @ (o.matrix_world @ Vector(c))).z for c in o.bound_box]
+    top = min(zr(obs[0]))
+    for k, o in enumerate(obs):
+        o.location.z += top - min(zr(o)) + 0.0002
+        o.location.x += 0.004 * k; o.rotation_euler.z += math.radians((-1.5, 2.0, -3.0)[k])
+        bpy.context.view_layer.update()
+        top = max(zr(o))
+
+
+def period_covers():
+    obs = [o for o in bpy.data.objects if o.name.startswith("DeskBook_")]
+    for k, o in enumerate(sorted(obs, key=lambda o: o.name)):
+        for m in o.data.materials:
+            ns = [n for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.image and n.image.name.startswith("magazine_01_cover")]
+            assert len(ns) == 1, (o.name, m.name)
+            ns[0].image = period_cover(k % len(COVERS))
 
 
 # ----------------------------------------------------------------------------- grandfather clock case (dial, hands, pendulum, weights, glass untouched)
@@ -419,4 +530,7 @@ def apply(B_, room, el=None, az=None):
             for k, m in enumerate(o.data.materials):
                 if m and m.name.startswith("Brass") and m.name != "BrassAged":
                     o.data.materials[k] = brass_aged()
+    period_covers()
+    restack_magazines(room)
+    pencils.build(B)
     print("furniture: hero pieces built (INT_QUALITY=%s)" % q, flush=True)

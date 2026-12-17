@@ -36,6 +36,9 @@ Human reference: the camera eye is at 1.62 m (a standing adult). The horizontal 
 | Cork board + frame, LAYOUT=headon2 | 1.20 | 0.03 | 0.90 | window wall above the desk, centre 1.60 high, bottom 0.40 above the desk top, faces the camera [layout:headon2] | CorkBoard,BoardFrame_* |
 | Wooden desk chair, LAYOUT=headon2 | 0.44 | 0.42 | 0.95 (seat 0.45) | pulled out 0.2 from the desk, turned 15 deg [layout:headon2] |  |
 | Armchair (later) | 0.80 | 0.85 | 1.00 (seat 0.45) | |  |
-| Rug (muted Persian: red field, indigo medallion, ochre) | 2.00 | 3.00 | 0.01 | | Rug |
+| Rug (muted Persian: red field, indigo medallion, ochre) | 2.00 | 3.00 | 0.016 | knotted pile body (8 mm pile, up to 8 mm waves) incl. 0.028 kilim ends; twisted fringe (RugFringe, not measured) adds 0.075 beyond each short end [--int rug] | Rug |
+| Glass tumbler of water, LAYOUT=headon2 | 0.071 | 0.071 | 0.094 | desk, window end, in the localised 20:30 shaft; wall 2.8 mm, water to 71 mm [layout:headon2] | GlassTumbler |
+| Glass carafe of water, LAYOUT=headon2 | 0.097 | 0.097 | 0.248 | desk, window end, 0.18 from the tumbler; wall 3 mm [layout:headon2] | GlassCarafe |
+| Glass inkwell with ink, LAYOUT=headon2 | 0.07 | 0.07 | 0.06 | desk, far end, dip pen (0.15 long) beside it [layout:headon2] | Inkwell |
 
 Notes (build.py): the clock asset is 0.626 wide x 2.19 tall, so at H 2.10 uniform in the dial plane W is 0.60 (squeezing W to 0.50 would make the dial oval and shear the hands); depth is squeezed to 0.28. The plant's leaves spread to 0.375 (0.20 is the pot). Floor and Ceiling are zero-thickness planes so floor..ceiling measures exactly 2.70. "Pen" stands in a cup (0.008 across, 0.14 tall); pencils and the black pen lie on the desk.

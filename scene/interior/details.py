@@ -3,10 +3,12 @@ apply(B, room, el, az): B = build.py module, room = Room empty (room-local coord
 Adds only new objects, all named Det_*; deletes nothing. Placement on surfaces is found by ray casts, so it follows the other
 agents' rebuilt furniture/walls. Textures come from details_tex/ (make them with details_tex.py). Asserts only, no try/except.
   wiring: twisted cloth flex on porcelain knobs, junction box, rotary switch   wall: ghost of a removed frame, nail + holes, filler patches,
-  hairline cracks   cobwebs (no spider) + a dusty strand from a beam   calendar (July 1962) on the old nail   santino + postcard on the board
+  hairline cracks   cobwebs (no spider) + a dusty strand from a beam + backlit threads in the window corner   calendar (July 1962) on the old nail   santino + postcard on the board
   window espagnolette (cremonese) rod + brass handle   floor wear strip   paper ball   dip pen + ink blot   matchbox + spent matches
-  reading glasses   clock winding crank   wine-glass rings   enamel thermometer"""
-import bpy, bmesh, math, os, random
+  reading glasses   clock winding crank   wine-glass rings   enamel thermometer
+  grime2.py (called last): dust on horizontal tops with clean footprints, soot plume above the lamp, hand grease round the switch,
+  chair-back dents on the N dado rail"""
+import bpy, bmesh, math, os, random, sys
 from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,7 +25,7 @@ def reg(o):
     return o
 
 
-def M(name, col, rough=0.5, metal=0.0, img=None, alpha=1.0, coat=0.0, trans=0.0, ior=1.45, patina=None, sheen=0.0):
+def M(name, col, rough=0.5, metal=0.0, img=None, alpha=1.0, coat=0.0, trans=0.0, ior=1.45, patina=None, sheen=0.0, metal_img=None, bump=0.0):
     """Principled material; img = details_tex/<img>.png on UV (its alpha x `alpha` -> coverage); patina = darker colour mixed in by noise."""
     if name in _M:
         return _M[name]
@@ -43,6 +45,15 @@ def M(name, col, rough=0.5, metal=0.0, img=None, alpha=1.0, coat=0.0, trans=0.0,
         L(t.outputs["Color"], b.inputs["Base Color"])
         mu = nt.nodes.new("ShaderNodeMath"); mu.operation = "MULTIPLY"; mu.inputs[1].default_value = alpha
         L(t.outputs["Alpha"], mu.inputs[0]); L(mu.outputs[0], b.inputs["Alpha"])
+        if bump:   # image alpha as depth: dents
+            bp = nt.nodes.new("ShaderNodeBump"); bp.invert = True; bp.inputs["Strength"].default_value = bump; bp.inputs["Distance"].default_value = 0.002
+            L(t.outputs["Alpha"], bp.inputs["Height"]); L(bp.outputs["Normal"], b.inputs["Normal"])
+    if metal_img:   # gilt: mask image -> Metallic, and lower roughness there
+        p = os.path.join(TEX, metal_img + ".png"); assert os.path.isfile(p), p
+        g = nt.nodes.new("ShaderNodeTexImage"); g.image = bpy.data.images.load(p, check_existing=True); g.image.colorspace_settings.name = "Non-Color"; g.extension = "CLIP"
+        L(nt.nodes.new("ShaderNodeUVMap").outputs["UV"], g.inputs["Vector"]); L(g.outputs["Color"], b.inputs["Metallic"])
+        rr = nt.nodes.new("ShaderNodeMapRange"); rr.inputs[3].default_value = rough; rr.inputs[4].default_value = 0.28
+        L(g.outputs["Color"], rr.inputs[0]); L(rr.outputs[0], b.inputs["Roughness"])
     if patina:
         tc = nt.nodes.new("ShaderNodeTexCoord"); nz = nt.nodes.new("ShaderNodeTexNoise")
         nz.inputs["Scale"].default_value = 180.0; nz.inputs["Detail"].default_value = 6
@@ -243,13 +254,13 @@ def cobwebs(xw, yn, ys):
         # sheet: the apex is not the attachment; the web hangs between a ring of anchors on the three faces
         hub = apex + Vector((0.06, sy * 0.06, -0.06))
         for k, a in enumerate(anchors):
-            tube(f"Det_Web{ci}_r{k}", [tuple(a), tuple((a + hub) / 2 + Vector((0, 0, -0.004))), tuple(hub)], 0.0003, silk, res=0)
+            tube(f"Det_Web{ci}_r{k}", [tuple(a), tuple((a + hub) / 2 + Vector((0, 0, -0.004))), tuple(hub)], 0.00022, silk, res=0)
         order = anchors[:4][::-1] + anchors[8:][::-1][::-1] + anchors[4:8]
         for f in (0.25, 0.45, 0.65, 0.85):
             for k, (a, b) in enumerate(zip(order, order[1:])):
                 p, q = hub + (a - hub) * f, hub + (b - hub) * f
                 m = (p + q) / 2 + Vector((0, 0, -0.006 * f))
-                tube(f"Det_Web{ci}_c{int(f * 100)}_{k}", [tuple(p), tuple(m), tuple(q)], 0.00022, silk, res=0)
+                tube(f"Det_Web{ci}_c{int(f * 100)}_{k}", [tuple(p), tuple(m), tuple(q)], 0.00016, silk, res=0)
         for k in range(2):   # long drooping threads, broken
             a = anchors[rnd.randrange(len(anchors))]; L = rnd.uniform(0.12, 0.25)
             tube(f"Det_Web{ci}_d{k}", [tuple(a), tuple(a + Vector((0.03, sy * 0.03, -L * 0.6))), tuple(a + Vector((0.05, sy * 0.02, -L)))], 0.0002, silk, res=0)
@@ -261,6 +272,21 @@ def cobwebs(xw, yn, ys):
     pts = [(bx + 0.004 * math.sin(t * 3), by + 0.006 * t, zb - 0.32 * t) for t in [i / 12 for i in range(13)]]
     tube("Det_BeamStrand", pts, 0.00025, silk, res=0)
     ball("Det_BeamStrandDust", pts[-1], 0.0025, dust, sub=2, sz=0.7)
+
+
+def window_strand(xw):
+    """Two silk threads across the top-left corner of the window opening, just inside the room face: seen against the bright sky and
+    lit from behind by the low sun, they are the one place a web should read at 2880. Sheen + some transmission so they glow when backlit."""
+    lit = M("SilkLit", (0.85, 0.83, 0.78), 0.35, trans=0.4, sheen=1.0)
+    x = xw - 0.02
+    head = cast((x, B.WIN_Y0 + 0.14, B.SILL + 0.8), (0, 0, 1))[0]
+    jamb = cast((x, B.WIN_Y0 + 0.35, B.WIN_TOP - 0.16), (0, -1, 0))[0]
+    jamb2 = cast((x, B.WIN_Y0 + 0.35, B.WIN_TOP - 0.34), (0, -1, 0))[0]
+    assert abs(head.z - B.WIN_TOP) < 0.2 and abs(jamb.y - B.WIN_Y0) < 0.1, (head, jamb)
+    for k, (a, b, sag) in enumerate(((head, jamb, 0.010), (head + Vector((0, 0.07, 0)), jamb2, 0.018))):
+        a, b = a - Vector((0, 0, 0.001)), b + Vector((0, 0.001, 0))
+        pts = [tuple(a + (b - a) * t - Vector((0, 0, sag * 4 * t * (1 - t)))) for t in [i / 16 for i in range(17)]]
+        tube(f"Det_WinStrand{k}", pts, 0.0003, lit, res=1)
 
 
 def calendar(yn):
@@ -278,10 +304,10 @@ def calendar(yn):
 
 def board_extras(xc):
     """Santino tucked behind the top-right of the cork-board frame (top hidden by the rail) and a sepia postcard on a pin."""
-    ang = math.radians(7)
-    c = Vector((xc + 0.0015, 1.635, 1.985))
-    u, v = Vector((0, math.cos(ang), math.sin(ang))) * 0.065, Vector((0, -math.sin(ang), math.cos(ang))) * 0.11
-    quad("Det_Santino", c, u, v, M("Santino", (1, 1, 1), 0.35, img="santino", coat=0.3))
+    # card curled away from the cork (lower corners lift ~4 mm, the rubbed corner most); top 2 cm hidden behind the frame rail
+    curl = lambda s, t: 0.0008 + 0.004 * (1 - t) ** 2 * (0.4 + 0.6 * s) + 0.0015 * (abs(s - 0.5) * 2) ** 2
+    grid("Det_Santino", 0.065, 0.11, 8, 12, curl, M("Santino", (1, 1, 1), 0.45, img="santino", coat=0.25, metal_img="santino_gilt"),
+         loc=(xc + 0.0008, 1.635, 2.04), rot=(0, math.radians(-7), math.pi / 2))
     ang = math.radians(-4)
     c = Vector((xc + 0.0012, 1.50, 1.30))
     u, v = Vector((0, math.cos(ang), math.sin(ang))) * 0.14, Vector((0, -math.sin(ang), math.cos(ang))) * 0.09
@@ -355,14 +381,15 @@ def desk_props(el):
     # reading glasses lying lenses-down on the notebook, temples folded across
     zn, nm = top(-1.15, 0.73)
     gl = group("Det_Glasses", (-1.15, 0.73, zn), math.radians(-14))
-    wire, glass = M("GlassesWire", (0.45, 0.42, 0.38), 0.3, 1.0, patina=(0.15, 0.12, 0.08)), M("Lens", (1, 1, 1), 0.02, trans=1.0, ior=1.5)
+    wire, glass = M("GlassesWire", (0.62, 0.58, 0.52), 0.28, 1.0, patina=(0.22, 0.17, 0.10)), M("Lens", (1, 1, 1), 0.02, trans=1.0, ior=1.5, patina=(0.97, 0.97, 0.96))
     for sx in (-1, 1):
         cx = sx * 0.025
-        tube(f"Det_Rim{sx}", [(cx + 0.021 * math.cos(t), 0.019 * math.sin(t), 0.0013) for t in [2 * math.pi * i / 40 for i in range(41)]], 0.0010, wire, gl, res=1)
-        lathe(f"Det_Lens{sx}", [(0.0, 0.0004), (0.0205, 0.0004), (0.0205, 0.0022), (0.0, 0.0026)], glass, gl, (cx, 0, 0), seg=32, sy=0.92)
+        tube(f"Det_Rim{sx}", [(cx + 0.021 * math.cos(t), 0.0193 * math.sin(t), 0.0012) for t in [2 * math.pi * i / 40 for i in range(41)]], 0.0007, wire, gl, res=1)
+        ln = lathe(f"Det_Lens{sx}", [(0.0, 0.0006), (0.0205, 0.0008), (0.0205, 0.0016), (0.0, 0.0020)], glass, gl, (cx, 0, 0), seg=32, sy=0.94)
+        ln.visible_shadow = False   # a clear lens must not shadow the cover under it (no caustics needed to see through it)
         hx = sx * 0.046
         tube(f"Det_Temple{sx}", [(hx, 0.004, 0.0015), (hx - sx * 0.006, 0.010 + 0.004 * sx, 0.004 + 0.0015 * (sx + 1)), (-hx * 0.85, 0.012 + 0.004 * sx, 0.004 + 0.0015 * (sx + 1)),
-                                 (-hx * 1.15, 0.006 + 0.004 * sx, 0.003 + 0.0015 * (sx + 1))], 0.0008, wire, gl, res=1)
+                                 (-hx * 1.15, 0.006 + 0.004 * sx, 0.003 + 0.0015 * (sx + 1))], 0.0006, wire, gl, res=1)
     tube("Det_Bridge", [(-0.004, 0.006, 0.0013), (0.0, 0.010, 0.0035), (0.004, 0.006, 0.0013)], 0.0010, wire, gl, res=1)
     zr, nm = top(-1.12, 0.53)
     assert nm.startswith("Desk"), f"expected the desk top for the ring, hit {nm}"
@@ -427,7 +454,8 @@ def apply(B_, room, el, az):
     assert nm.startswith("Cork"), f"expected the cork board, hit {nm}"
     assert -1.75 < xw < -1.6 and 1.8 < yn < 1.95 and -1.95 < ys < -1.8, (xw, yn, ys)
     # all casts first (they must not hit our own objects), then build
-    wiring(xw); wall_marks(xw, yn); cobwebs(xw, yn, ys); calendar(yn); board_extras(xc.x); espagnolette(); floor_wear(xw)
+    wiring(xw); wall_marks(xw, yn); cobwebs(xw, yn, ys); window_strand(xw); calendar(yn); board_extras(xc.x); espagnolette(); floor_wear(xw)
     desk_props(el); clock_key(); thermometer(xw); paper_ball()
+    import grime2; grime2.apply(sys.modules[__name__], ROOM)
     assert len(OBJS) > 100, len(OBJS)
     print(f"details: {len(OBJS)} objects")

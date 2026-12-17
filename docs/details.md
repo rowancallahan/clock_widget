@@ -27,11 +27,11 @@ How to read the tables:
 | 12 | Reading glasses, lenses down on the notebook, temples folded | L–M | S | D | done |
 | 13 | Clock winding crank on the bookcase top, with a faint glass ring beside it | L | S | D | done |
 | 14 | Wine-glass ring on the desk top | L | S | D | done |
-| 15 | Old cobwebs (no spider) in both upper window-wall corners and a dusty strand hanging from a beam | L (M at GPU res and in backlight) | M | D | done |
+| 15 | Old cobwebs (no spider) in both upper window-wall corners and a dusty strand hanging from a beam (kept subtle); two backlit threads across the top-left corner of the window opening, the one place a web reads | L–M | M | D | done |
 | 16 | Dulled floor strip in front of clock and bookcase: scratches, grit along the skirting, black scuffs | L (mostly hidden by the rug) | S | D | done |
 | 17 | Debossed gilt Italian lettering on spines, sun fade on the window side | H | M | →props | handoff |
 | 18 | Drawer pulls and keyhole escutcheons with patina; worn finish around them | M | M | →furniture | handoff |
-| 19 | Dust on horizontal tops (bookcase top, picture rail, beam tops, clock hood), cleaner where the crank key sat | M | S | →grime | handoff |
+| 19 | Dust on up-facing tops (bookcase, clock hood, dado/skirting caps, cornice, beams, frames) with clean footprints under the crank key and where a glass stood | M | S | D (grime2) | done |
 | 20 | Rug: traffic wear, lifted corner, uneven fringe | M | M | →props | handoff |
 
 ## Per-object inventory
@@ -46,9 +46,9 @@ How to read the tables:
 | Ghost of a removed picture: cleaner rectangle, grey dust line on its top edge | decal `ghost` | M | D |
 | Trowel sweeps 30–60 cm, value ±10 % | texlab `plaster` on PlasterUp | M | →walls |
 | Damp tide line / salts low on the outer wall | shader mask by z and distance to the outer wall | L (hidden by the dado) | →walls |
-| Smoke/soot shadow above the desk lamp (thermal staining) | shader: gaussian darkening above the lamp position | L | →grime |
+| Soot/heat plume above the desk lamp | decal `soot` | L | D (grime2) |
 | Lighter paint outline around switch and junction box (repainted round them) | decal ring | L | D (not done) |
-| Wear and grease band at hand height beside the light switch | decal, darker + glossier | L | D (not done) |
+| Hand-grease halo round the switch, darker + glossier | decal `grease` | L | D (grime2) |
 
 ### Ceiling, beams, planks, cornice
 | Detail | Build | Payoff | Owner |
@@ -58,7 +58,7 @@ How to read the tables:
 | Adze facets and checking (drying cracks along the grain) on beams | displacement + texlab `wood` | M | →walls |
 | Hand-forged nail heads where planks cross joists, rust bleed | geo discs + decal stain | L | →walls |
 | Gaps between planks with darker shadow and dust fringe | geo | M | →walls |
-| Dust on beam tops (not seen from below; shows on the cornice lip) | texlab `dust` by normal.z | L | →grime |
+| Dust on beam tops and the cornice lip | grime2 | L | D (grime2) |
 | Old whitewash splashes on the beam sides near the plaster line | decal | L | →walls |
 
 ### Floor (cotto / boards)
@@ -72,9 +72,9 @@ How to read the tables:
 ### Wainscot, skirting, dado
 | Detail | Build | Payoff | Owner |
 |---|---|---|---|
-| Chair-back dents and scuffs on the dado rail | decal + bump | L | →walls |
+| Chair-back dents and rubs on the N dado rail | decal `dents`, alpha as bump depth | L | D (grime2) |
 | Paint or wax build-up in moulding quirks | AO-driven shader | M | →walls |
-| Dust line on the skirting top and the dado cap | texlab `dust` | M | →grime |
+| Dust on the skirting and dado caps | grime2 normal-z dust layer | M | D (grime2) |
 | Visible scarf joint or nail heads on the skirting | geo | L | →object-audit |
 | Brush marks across panel grain | bump | L | →walls |
 
@@ -94,7 +94,7 @@ How to read the tables:
 | Winding crank left nearby | geo `Det_CrankKey` | L | D |
 | Dial: crazing and age-yellowing, worn paint round the winding holes | texlab crazing | M | →furniture |
 | Finger-worn spot on the hood door edge | shader | L | →furniture |
-| Hood top dust | texlab `dust` | L | →grime |
+| Hood top dust | grime2 | L | D (grime2) |
 
 ### Desk, chair, bookcase
 | Detail | Build | Payoff | Owner |
@@ -117,7 +117,7 @@ How to read the tables:
 ### Cork board, notes, pins
 | Detail | Build | Payoff | Owner |
 |---|---|---|---|
-| Santino tucked behind the frame | decal `santino` | M | D |
+| Santino: chromolitho print (faded colours, litho grain, misregistration), metallic gilt border, curled card, rubbed corner, tucked behind the frame | curled grid + `santino`/`santino_gilt` | M | D |
 | Sepia postcard on a pin | decal `postcard` + pin | M | D |
 | Old pin holes in the cork where notes were (dark dots) | exists (`PinHole`) | L | built-in |
 | Sun-faded rectangles where notes were removed | shader mask | L | →props |
@@ -127,7 +127,7 @@ How to read the tables:
 |---|---|---|---|
 | Dip pen + ink blot | geo + decal | L–M | D |
 | Matchbox, spent matches | geo + decal | L–M | D |
-| Reading glasses | geo | L–M | D |
+| Reading glasses: clear smudged lenses (IOR 1.5, no shadow), 0.7 mm tarnished wire rims | geo | L–M | D |
 | Cloth lamp flex twisted, plugged into a period socket | geo | M | →object-audit (lamp cable) |
 | Lamp shade inner scorch / dust | shader | L | →furniture |
 
@@ -156,7 +156,8 @@ How to read the tables:
 Known limits:
 - Cobweb threads are 0.2–0.3 mm. At draft resolution they are almost invisible; at the 2880 GPU final they show as glints in the window backlight.
 - The floor-wear strip is mostly under the rug at the default camera.
-- The `--int` hook signature here is `apply(B, room, el, az)`. `scene-hero-furniture` calls `apply(B, room)`. When merging, keep one hook and give `furniture.apply` an `el=None, az=None` signature (or the reverse).
+- `--int` hook: `build.py` calls `apply(B, room, el, az)`. `scene-hero-furniture` is merged into this branch, and `furniture.apply` is now `(B_, room, el=None, az=None)`. `--int furniture,details` and `--int details` both build and pass `assert_dimensions`.
+- `grime2.py` (called last by `details.apply`) copies a material before dusting it when the material is also used by an object that should stay clean (e.g. Walnut on the desk), and assigns the copy at object level.
 
 ## Handoff (for the parent to route; no messages were sent)
 
@@ -192,7 +193,4 @@ Known limits:
   - Lamp flex in twisted cloth to match `Det_Flex*`.
   - Sill pot-ring.
   - The `Det_` wiring ends at its own rotary switch on the W wall. Their S-wall switch and socket are untouched.
-- **grime:**
-  - Dust on horizontal tops (bookcase top with a clean footprint under `Det_CrankKey`, dado cap, skirting, clock hood, cornice lip).
-  - Soot shadow above the lamp.
-  - Hand-grease band beside the switches.
+- **grime:** taken over in round 2 (`scene/interior/grime2.py`): dust on tops with clean footprints, soot above the lamp, hand grease by the switch, chair-back dents. Still open for the grime owner: soot/grease for the object-audit S-wall switch, dust on book page tops.

@@ -807,13 +807,15 @@ def apply(B, room, el, az):
         o_ = m.obj("QAL", sm); o_.data.materials.append(fmat["umbel"])
         o_.data.polygons.foreach_set("material_index", [0] * ns + [1] * (len(m.f) - ns))
         qal.append(o_)
-    for nm_, pl, cnt, lo, hi, umax, clump in (("MeadowChicory", chic, 200, 0.8, 1.2, 55, 10), ("MeadowPoppy", poppy, 600, 0.8, 1.2, 40, 24), ("MeadowLace", qal, 350, 0.7, 1.1, 55, 14)):
+    for nm_, pl, cnt, lo, hi, umax, clump in (("MeadowChicory", chic, 200, 0.8, 1.2, 55, 10), ("MeadowPoppy", poppy, 120, 0.8, 1.2, 40, 12), ("MeadowLace", qal, 350, 0.7, 1.1, 55, 14)):
         cnt *= 2 if FIN else 1
         cen = sample(cnt // clump * 6, 0.5, umax, -45, 40, lambda u, v: meadow_density(u, v) * np.clip(1.2 - u / umax, 0.15, 1))[: cnt // clump]
         pts = np.concatenate([c + rng.normal(0, 2.3, (clump, 2)) for c in cen])
         pts = pts[(pts[:, 0] > 0.5) & (pts[:, 0] < umax)]
         pts = pts[rng.random(len(pts)) < meadow_density(pts[:, 0], pts[:, 1]) + 0.1]
         pos, rot, scl, idx = place(pts, len(pl), lo, hi, 1.4)
+        if nm_ == "MeadowPoppy":   # mid-July: mostly seed capsules, a few late flowers
+            idx = rng.choice(len(pl), len(idx), p=[0.45, 0.45, 0.10])
         instancer(B, room, nm_, pl, idx.astype(np.int32), pos, rot, scl)
 
     # ---- dry-stone wall (left of the track) + fence (right), merged-geometry free: all stones / posts / rails are instances

@@ -1,27 +1,30 @@
-"""Aerial perspective (valley haze layer) and exterior exposure: `--ext sky,vineyard,hills,settlements,meadow,aerial` (LAST).
+"""Aerial perspective (valley haze layer): `--ext sky,hills,vineyard,settlements,meadow,alps,coherence,aerial` (LAST).
 
 Haze: Beer-Lambert T = exp(-tau). Summer valley layer: extinction sigma(z) = SIG_F * exp(-(z_asl - Z_FLOOR) / H), anchored on the
 plain (Z_FLOOR 250 m asl, V = 12 km there), H = 400 m, so the valleys sit in a milky band, the camera ridge (500 m) is lightly
 hazed and the air above ~1200 m is nearly clear (<10 % of the floor density). Optical depth is integrated exactly along the ray:
-tau = sigma(z_cam) * d * (1 - exp(-x)) / x, x = (z_hit - z_cam) / H. Rays climbing to the Alps leave the layer; rays down into
-the valleys stay in it. Room floor = Z_ASL0 (La Morra knoll, hills.py observer).
+tau = sigma(z_cam) * d * (1 - exp(-x)) / x, x = (z_hit - z_cam) / H; rays climbing out of the layer thin out, rays down into the
+valleys stay in it. Room floor = Z_ASL0 (La Morra knoll, hills.py observer).
+  * near field untouched: tau ramps in from 0 at NEAR0 (300 m) to full at NEAR1 (1 km), so T = 1 within 300 m (asserted).
+  * breakup: tau x (1 +- BREAK) from a low-frequency world-space noise (~2.5 km features), so the valley band is not one flat stripe.
 In-scatter: L = L_surface * T + L_horizon(azimuth) * (1 - T). L_horizon is the world's camera-ray colour just above the horizon,
-baked from a 720 x 4 equirectangular render of the final world (whatever sky module built it), so the haze is exactly the
-horizon sky behind it, including the sun's glow.
-
-Exposure: exterior surfaces and the world, for camera rays and rays straight through the glass, x AERIAL_GAIN (2 = +1 stop over the
-interior); the room's lighting (indirect rays) is untouched. AgX keeps the highlight rolloff (build.py already uses it).
+baked from a 720 x 4 equirectangular render of the final world (whatever sky module built it), then desaturated away from the
+sun's azimuth (saturation 0.35 at 90 deg and beyond, 0.6 towards the sun): warm only towards the sun, greyer elsewhere; its
+brightness follows the same breakup noise (+-15 %), so the opaque valley band is not one flat sheet.
+No exposure change: the earlier +1 stop exterior gain is gone (room/exterior balance is the scene's own).
 
 Why a shader node group and not a compositor mix on Z:
   * the view is seen through the window glass (final); Z / depth / mist hold the glass (first hit), so a compositor has no
     exterior depth and would need a separate exterior render. Camera Data "View Distance" is evaluated at the exterior hit.
-  * cost on GPU Cycles: one shared group (~40 scalar nodes + one 1-D image lookup) per exterior shader, no extra rays, passes or
-    volume steps; the gain branch (Add(S, S)) is skipped by SVM for indirect rays (mix weight 0). Exterior materials get
-    emission sampling NONE (the in-scatter must not turn the terrain into mesh lights).
+  * cost on GPU Cycles: one shared group (~50 scalar nodes, one noise, one 1-D image lookup) per exterior shader, no extra rays,
+    passes or volume steps. Exterior materials get emission sampling NONE (the in-scatter must not make the terrain mesh lights).
+Classification (by room-local bounding box, objects and instances): exterior = reaches > 1 m outside the window wall; interior =
+reaches into the room; the wall zone in between (sill pots, rods: no visible haze) is left alone. A material on both sides fails.
 REPLACES: every B.hazify mix in exterior materials (stripped), sky.py's "SkyHaze*" volumes and the --atmos "AtmosHaze" volume.
-EDITS: "Alps_Range" (sky.py) vertex colours: snow above ~3300 m asl, warm-lit at low sun.
-WRAPS: B.build_sky (removes the haze volumes, bakes the horizon, world gain, sun disc gain), B.build_atmos.
-Not covered: cloud volumes get neither haze nor gain.
+ALPS: with alps.py loaded (objects "Alps_Real*"), every "Alps_*" object / alps=True is skipped (alps.py owns its haze) and sky.py's
+placeholder "Alps_Range" is deleted. Without alps.py the placeholder is hazed and gets snow above ~3300 m asl (warm at low sun).
+WRAPS: B.build_sky (removes the haze volumes, bakes the horizon), B.build_atmos.
+Not covered: cloud volumes get no haze.
 Self-test (renders the transmittance group, checks the horizon bake orientation): python scene/exterior/aerial.py
 """
 import math, os
@@ -34,29 +37,36 @@ Z_ASL0 = 500.0                                       # room floor, m asl (hills.
 Z_FLOOR = 250.0                                      # valley floor / plain, m asl
 H = float(os.environ.get("AERIAL_H", 400.0))         # haze scale height, m
 SIG_F = 3.912 / 12000.0                              # extinction at the valley floor (V = 12 km), 1/m
-GAIN = float(os.environ.get("AERIAL_GAIN", 2.0))     # exterior exposure over the interior (2 = +1 stop)
+NEAR0, NEAR1 = 300.0, 1000.0                         # haze ramps in between these distances (m)
+BREAK, BREAK_SCALE = 0.2, 1 / 2500.0                 # +-20 % density breakup, noise features ~2.5 km
+SAT_AWAY, SAT_SUN = 0.35, 0.6                        # in-scatter saturation away from / towards the sun
+GLOW_BREAK = 0.15                                    # +-15 % in-scatter brightness from the same noise (visible where T ~ 0)
 HZ_W = 720                                           # horizon bake: 0.5 deg per texel
-assert 1.0 <= GAIN <= 2.0, "gain is Mix(S, Add(S, S)), so 1..2"
 
 
 def sigma(z_asl):
     return SIG_F * math.exp(-(z_asl - Z_FLOOR) / H)
 
 
-def trans(d, dz=0.0, zc=0.0):
-    """Python mirror of the shader: transmittance over distance d (m), height change dz (m), camera at scene z zc."""
+def ramp(d):
+    t = min(1.0, max(0.0, (d - NEAR0) / (NEAR1 - NEAR0)))
+    return t * t * (3 - 2 * t)
+
+
+def trans(d, dz=0.0, zc=0.0, b=1.0):
+    """Python mirror of the shader: transmittance over distance d (m), height change dz (m), camera at scene z zc, breakup b."""
     x = dz / H if abs(dz / H) > 1e-3 else 1e-3
-    return math.exp(-sigma(zc + Z_ASL0) * d * (1 - math.exp(-x)) / x)
+    return math.exp(-sigma(zc + Z_ASL0) * d * (1 - math.exp(-x)) / x * ramp(d) * b)
 
 
 ZC = 1.4                                             # camera eye height in the room
-MONVISO = (45000.0, 3841.0)                          # sky.py Alps_Range distance; summit m asl
 _T = dict(lvl16=trans(1600, 0, ZC), lvl5=trans(5000, 0, ZC), lvl10=trans(10000, 0, ZC),
-          val5=trans(5000, Z_FLOOR - Z_ASL0 - ZC, ZC), val10=trans(10000, Z_FLOOR - Z_ASL0 - ZC, ZC),
-          monviso=trans(math.hypot(*MONVISO), MONVISO[1] - Z_ASL0 - ZC, ZC))
+          val5=trans(5000, Z_FLOOR - Z_ASL0 - ZC, ZC), val10=trans(10000, Z_FLOOR - Z_ASL0 - ZC, ZC))
 for k_, t_ in dict(lvl16=0.76, lvl5=0.42, lvl10=0.18, val5=0.30, val10=0.09).items():   # level rays at camera height / down to the plain
     assert abs(_T[k_] - t_) < 0.05, (k_, _T[k_], t_)
-assert _T["monviso"] >= 0.35, _T["monviso"]
+for d_ in range(0, 301, 10):                         # near field: T >= 0.97 and in-scatter share (1 - T) <= 2 %, any breakup / slope
+    t_ = trans(d_, -d_ * 0.3, ZC, 1 + BREAK)
+    assert t_ >= 0.97 and 1 - t_ <= 0.02, (d_, t_)
 assert sigma(1200.0) < 0.1 * SIG_F                   # nearly clear above ~1200 m
 
 
@@ -70,21 +80,25 @@ def _math(nt, op, a=None, b=None, clamp=False):
     return n.outputs[0]
 
 
-def _direct(nt, M):
-    """1 for camera rays and rays straight through the glass (not translucent leaves, not bounces)."""
-    lp = nt.nodes.new("ShaderNodeLightPath").outputs
-    through = M("MULTIPLY", lp["Is Transmission Ray"], M("LESS_THAN", M("ADD", lp["Diffuse Depth"], lp["Glossy Depth"]), 0.5))
-    return M("MAXIMUM", lp["Is Camera Ray"], through)
+def _map(nt, x, a, b, c, d, smooth=False):
+    n = nt.nodes.new("ShaderNodeMapRange"); n.clamp = True
+    if smooth:
+        n.interpolation_type = "SMOOTHSTEP"
+    for i, v in zip((1, 2, 3, 4), (a, b, c, d)):
+        n.inputs[i].default_value = v
+    nt.links.new(x, n.inputs[0])
+    return n.outputs[0]
 
 
 def t_group():
-    """Group "AerialT": T (transmittance along the view ray) and Direct."""
+    """Group "AerialT": T (transmittance along the view ray) and Direct (camera rays / rays straight through the glass)."""
     g = bpy.data.node_groups.get("AerialT")
     if g:
         return g
     g = bpy.data.node_groups.new("AerialT", "ShaderNodeTree")
     g.interface.new_socket("T", in_out="OUTPUT", socket_type="NodeSocketFloat")
     g.interface.new_socket("Direct", in_out="OUTPUT", socket_type="NodeSocketFloat")
+    g.interface.new_socket("Break", in_out="OUTPUT", socket_type="NodeSocketFloat")
     M = lambda *a, **k: _math(g, *a, **k)
     go = g.nodes.new("NodeGroupOutput")
     d = g.nodes.new("ShaderNodeCameraData").outputs["View Distance"]
@@ -97,13 +111,20 @@ def t_group():
     x = M("DIVIDE", dz, H)
     x = M("ADD", x, M("MULTIPLY", M("LESS_THAN", M("ABSOLUTE", x), 1e-3), 1e-3))     # avoid 0/0 on level rays
     f = M("DIVIDE", M("SUBTRACT", 1.0, M("EXPONENT", M("MULTIPLY", x, -1.0))), x)
-    g.links.new(M("EXPONENT", M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", d, f), sig_c), -1.0)), go.inputs["T"])
-    g.links.new(_direct(g, M), go.inputs["Direct"])
+    nz = g.nodes.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = BREAK_SCALE; nz.inputs["Detail"].default_value = 1.0
+    g.links.new(gm.outputs["Position"], nz.inputs["Vector"])
+    brk = _map(g, nz.outputs["Fac"], 0.35, 0.65, 1 - BREAK, 1 + BREAK)
+    g.links.new(brk, go.inputs["Break"])
+    tau = M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", d, f), sig_c), _map(g, d, NEAR0, NEAR1, 0.0, 1.0, smooth=True)), brk)
+    g.links.new(M("EXPONENT", M("MULTIPLY", tau, -1.0)), go.inputs["T"])
+    lp = g.nodes.new("ShaderNodeLightPath").outputs
+    through = M("MULTIPLY", lp["Is Transmission Ray"], M("LESS_THAN", M("ADD", lp["Diffuse Depth"], lp["Glossy Depth"]), 0.5))   # not translucent leaves
+    g.links.new(M("MAXIMUM", lp["Is Camera Ray"], through), go.inputs["Direct"])
     return g
 
 
-def a_group(horizon):
-    """Group "Aerial": Surface -> hazed (and gained) surface for direct views; unchanged for indirect rays."""
+def a_group(horizon, sun_dir):
+    """Group "Aerial": Surface -> hazed surface for direct views; unchanged for indirect rays."""
     g = bpy.data.node_groups.new("Aerial", "ShaderNodeTree")
     g.interface.new_socket("Surface", in_out="INPUT", socket_type="NodeSocketShader")
     g.interface.new_socket("Shader", in_out="OUTPUT", socket_type="NodeSocketShader")
@@ -112,18 +133,22 @@ def a_group(horizon):
     tg = N("ShaderNodeGroup"); tg.node_tree = t_group()
     # in-scatter: baked horizon colour at the view azimuth, u = atan2(x, y) / 2pi + 0.5 (view dir = -Incoming)
     inc = N("ShaderNodeSeparateXYZ"); L(N("ShaderNodeNewGeometry").outputs["Incoming"], inc.inputs[0])
-    u = M("ADD", M("DIVIDE", M("ARCTAN2", M("MULTIPLY", inc.outputs["X"], -1.0), M("MULTIPLY", inc.outputs["Y"], -1.0)), 2 * math.pi), 0.5)
+    vx, vy = M("MULTIPLY", inc.outputs["X"], -1.0), M("MULTIPLY", inc.outputs["Y"], -1.0)
+    u = M("ADD", M("DIVIDE", M("ARCTAN2", vx, vy), 2 * math.pi), 0.5)
     uv = N("ShaderNodeCombineXYZ"); L(u, uv.inputs[0]); uv.inputs[1].default_value = 0.5
     im = N("ShaderNodeTexImage"); im.image = horizon; im.extension = "REPEAT"; L(uv.outputs[0], im.inputs["Vector"])
-    em = N("ShaderNodeEmission"); em.inputs["Strength"].default_value = 1.0; L(im.outputs["Color"], em.inputs["Color"])
+    # saturation: 1 towards the sun's azimuth, SAT_AWAY from 90 deg off it
+    sh = Vector((sun_dir[0], sun_dir[1], 0)).normalized()
+    cosaz = M("DIVIDE", M("ADD", M("MULTIPLY", vx, sh.x), M("MULTIPLY", vy, sh.y)),
+              M("MAXIMUM", M("SQRT", M("ADD", M("MULTIPLY", vx, vx), M("MULTIPLY", vy, vy))), 1e-6))
+    hs = N("ShaderNodeHueSaturation"); L(_map(g, cosaz, 0.0, 1.0, SAT_AWAY, SAT_SUN, smooth=True), hs.inputs["Saturation"])
+    L(im.outputs["Color"], hs.inputs["Color"])
+    em = N("ShaderNodeEmission"); L(hs.outputs["Color"], em.inputs["Color"])
+    L(M("ADD", M("MULTIPLY", M("SUBTRACT", tg.outputs["Break"], 1.0), GLOW_BREAK / BREAK), 1.0), em.inputs["Strength"])
     # haze: fac = 1 - (1 - T) * Direct; Mix(fac, inscatter, surface)
     fac = M("SUBTRACT", 1.0, M("MULTIPLY", M("SUBTRACT", 1.0, tg.outputs["T"]), tg.outputs["Direct"]))
     hz = N("ShaderNodeMixShader"); L(fac, hz.inputs[0]); L(em.outputs[0], hz.inputs[1]); L(gi.outputs["Surface"], hz.inputs[2])
-    # exposure: Mix(Direct * (GAIN - 1), H, H + H)
-    ad = N("ShaderNodeAddShader"); L(hz.outputs[0], ad.inputs[0]); L(hz.outputs[0], ad.inputs[1])
-    gm = N("ShaderNodeMixShader"); L(M("MULTIPLY", tg.outputs["Direct"], GAIN - 1.0), gm.inputs[0])
-    L(hz.outputs[0], gm.inputs[1]); L(ad.outputs[0], gm.inputs[2])
-    L(gm.outputs[0], go.inputs["Shader"])
+    L(hz.outputs[0], go.inputs["Shader"])
     return g
 
 
@@ -160,15 +185,20 @@ def strip_hazify(m):
         nt.links.new(mx.inputs[1].links[0].from_socket, out.inputs["Surface"]); nt.nodes.remove(mx); n += 1
 
 
-def exterior_materials(B, room):
-    """Materials on anything (objects and geometry-node / collection instances) reaching outside the window wall."""
+def _skip(ob, alps_loaded):
+    o = ob.original
+    return o.hide_render or o.name.startswith("SkyHaze") or bool(o.get("alps")) or (alps_loaded and o.name.startswith("Alps_"))
+
+
+def exterior_materials(B, room, alps_loaded):
+    """Materials on anything (objects and geometry-node / collection instances) reaching > 1 m outside the window wall."""
     inv = np.array(room.matrix_world.inverted())
-    x_out = -(B.RX / 2 + B.WALL_T) - 1.0   # objects within 1 m outside the wall (sill pots, thermometer, rods) get no visible haze: count them as interior
+    x_out = -(B.RX / 2 + B.WALL_T) - 1.0   # within 1 m outside the wall (sill pots, thermometer, rods): no visible haze, left alone
     ext, inn, cache = set(), set(), {}
     dg = bpy.context.evaluated_depsgraph_get()
     for ins in dg.object_instances:
         ob = ins.object
-        if ob.type not in ("MESH", "CURVE") or ob.original.hide_render or ob.name.startswith("SkyHaze") or ob.name.startswith("Alps_"):   # alps.py owns its haze
+        if ob.type not in ("MESH", "CURVE") or _skip(ob, alps_loaded):
             continue
         if ob.name not in cache:
             mats = {s.material.original for s in ob.material_slots if s.material} | {m.original for m in getattr(ob.data, "materials", []) if m}
@@ -179,14 +209,13 @@ def exterior_materials(B, room):
             ext.update(mats)
         elif xs.max() > -B.RX / 2:   # reaches into the room
             inn.update(mats)
-        # else: wall zone / within 1 m outside: no visible haze, no wrap
     both = {m.name for m in ext & inn} - {"Dots Stroke"}
     assert not both, f"materials shared by exterior and interior objects: {sorted(both)}"
     return [m for m in ext if m.use_nodes and m.node_tree.get_output_node("CYCLES") and m.node_tree.get_output_node("CYCLES").inputs["Surface"].links]
 
 
 def alps_snow(el):
-    """Snow on the Alps_Range skyline above ~3300 m asl, lit warm by a low sun. Returns the peak's world (horizontal distance, z)."""
+    """Snow on sky.py's Alps_Range skyline above ~3300 m asl, lit warm by a low sun. Returns the peak's world (horizontal distance, z)."""
     o = bpy.data.objects["Alps_Range"]
     me = o.data; nv = len(me.vertices)
     co = np.empty(nv * 3, np.float32); me.vertices.foreach_get("co", co); co = co.reshape(-1, 3)
@@ -202,14 +231,19 @@ def alps_snow(el):
 
 def apply(B, room, el, az):
     assert B.A["ext"].split(",")[-1] == "aerial", "aerial must be the last --ext module"
+    alps_loaded = any(o.name.startswith("Alps_Real") for o in bpy.data.objects)
+    if alps_loaded and "Alps_Range" in bpy.data.objects:   # sky.py placeholder: one mountain range only
+        bpy.data.objects.remove(bpy.data.objects["Alps_Range"], do_unlink=True)
+    assert not (alps_loaded and "Alps_Range" in bpy.data.objects)
     horizon = bpy.data.images.new("AerialHorizon", HZ_W, 2, alpha=True, float_buffer=True)
-    g = a_group(horizon)
-    mats = exterior_materials(B, room)
+    g = a_group(horizon, tuple(B.sun_vec(max(el, -3), az)))
+    mats = exterior_materials(B, room, alps_loaded)
+    assert not (alps_loaded and any(m.name.startswith("Alps_") for m in mats)), "alps.py materials must not be hazed twice"
     nh = 0
     for m in mats:
         nh += strip_hazify(m)
         nt = m.node_tree; sock = nt.get_output_node("CYCLES").inputs["Surface"]
-        while True:   # below alpha cut-outs: a gained / hazed Transparent BSDF would compound over stacked cards
+        while True:   # below alpha cut-outs: a hazed Transparent BSDF would compound over stacked cards
             n = sock.links[0].from_node
             tp = [i for i in (1, 2) if n.type == "MIX_SHADER" and n.inputs[i].links and n.inputs[i].links[0].from_node.type == "BSDF_TRANSPARENT"]
             if not tp:
@@ -219,33 +253,21 @@ def apply(B, room, el, az):
         gn = nt.nodes.new("ShaderNodeGroup"); gn.node_tree = g; gn.name = "Aerial"
         nt.links.new(sock.links[0].from_socket, gn.inputs["Surface"]); nt.links.new(gn.outputs[0], sock)
     assert len(mats) > 3, len(mats)
-    if "Alps_Range" in bpy.data.objects:   # sky.py placeholder range (no alps module)
+    alps = "alps.py (skipped)"
+    if "Alps_Range" in bpy.data.objects:
         d_a, z_a = alps_snow(el)
         t_a = trans(math.hypot(d_a, z_a), z_a - ZC, ZC)
         assert t_a >= 0.35, f"Alps peak line of sight T={t_a:.2f}"
-    else:
-        assert any(o.name.startswith("Alps_") for o in bpy.data.objects), "no Alps at all"
-        d_a, z_a, t_a = MONVISO[0], MONVISO[1] - Z_ASL0, float("nan")
-    print(f"aerial: {len(mats)} exterior materials, {nh} hazify mixes stripped; H={H:.0f} m, V(floor)=12 km, gain={GAIN}; "
-          + ", ".join(f"T_{k}={v:.2f}" for k, v in _T.items()) + f"; Alps peak {d_a / 1000:.0f} km, {z_a + Z_ASL0:.0f} m asl: T={t_a:.2f}", flush=True)
+        alps = f"Alps_Range peak {d_a / 1000:.0f} km, {z_a + Z_ASL0:.0f} m asl: T={t_a:.2f}"
+    print(f"aerial: {len(mats)} exterior materials, {nh} hazify mixes stripped; H={H:.0f} m, V(floor)=12 km; "
+          + ", ".join(f"T_{k}={v:.2f}" for k, v in _T.items()) + f"; {alps}", flush=True)
     sky0, atm0 = B.build_sky, B.build_atmos
 
     def build_sky(el_, az_):
         sky0(el_, az_)
         for o in [o for o in bpy.data.objects if o.name.startswith("SkyHaze")]:   # sky.py's volume haze: this module is the haze
             bpy.data.objects.remove(o, do_unlink=True)
-        w = bpy.context.scene.world
-        hz = bake_horizon(w, horizon)
-        nt = w.node_tree
-        bg = nt.get_output_node("CYCLES").inputs["Surface"].links[0].from_node
-        assert bg.type == "BACKGROUND" and bg.inputs["Color"].links, bg.type
-        M = lambda *a, **k: _math(nt, *a, **k)
-        sc_ = nt.nodes.new("ShaderNodeVectorMath"); sc_.operation = "SCALE"
-        nt.links.new(bg.inputs["Color"].links[0].from_socket, sc_.inputs[0])
-        nt.links.new(M("ADD", M("MULTIPLY", _direct(nt, M), GAIN - 1.0), 1.0), sc_.inputs["Scale"])
-        nt.links.new(sc_.outputs[0], bg.inputs["Color"])
-        if "SunDisc" in bpy.data.materials:                       # build.py's disc (sky.py draws its own in the world)
-            bpy.data.materials["SunDisc"].node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value *= GAIN
+        hz = bake_horizon(bpy.context.scene.world, horizon)
         print(f"aerial: horizon baked, mean {np.round(hz.mean(0), 3).tolist()}, max {np.round(hz.max(0), 3).tolist()}", flush=True)
 
     def build_atmos(room_, el_):
@@ -256,10 +278,11 @@ def apply(B, room, el, az):
 
 
 def selftest():
-    """Render AerialT.T on planes at 1.6/5/10 km (level) and 5 km (3 deg down), compare with trans(); check the bake mapping."""
+    """Render AerialT.T on planes at 0.25 / 1.6 / 5 / 10 km (level) and 5 km (3 deg down); compare with trans() inside the breakup
+    band; check the horizon bake mapping."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene; sc.render.engine = "CYCLES"; sc.cycles.samples = 4; sc.cycles.use_denoising = False
-    sc.render.resolution_x, sc.render.resolution_y = 128, 32; sc.view_settings.view_transform = "Standard"
+    sc.render.resolution_x, sc.render.resolution_y = 160, 32; sc.view_settings.view_transform = "Standard"
     cd = bpy.data.cameras.new("C"); cd.angle = math.radians(90); cd.clip_end = 1e6
     co = bpy.data.objects.new("C", cd); sc.collection.objects.link(co); sc.camera = co
     co.rotation_euler = (math.pi / 2, 0, 0)                   # looks along +Y, camera at z = 0 (Z_ASL0 asl)
@@ -267,19 +290,22 @@ def selftest():
     tg = nt.nodes.new("ShaderNodeGroup"); tg.node_tree = t_group()
     em = nt.nodes.new("ShaderNodeEmission"); nt.links.new(tg.outputs["T"], em.inputs["Strength"])
     nt.links.new(em.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
-    cases = [(1600, 16), (5000, 16), (10000, 16), (5000, 12)]   # (plane distance, pixel row from the bottom; row 12 looks 3 deg down)
+    cases = [(250, 16), (1600, 16), (5000, 16), (10000, 16), (5000, 12)]   # (plane distance, pixel row from the bottom; row 12 looks 3 deg down)
     for i, (d, _) in enumerate(cases):
         kx = (i + 0.5) / len(cases) * 2 - 1                  # column centre, tan(angle) for 90 deg hfov
         bpy.ops.mesh.primitive_plane_add(size=d * 0.2, location=(kx * d, d, 0), rotation=(math.pi / 2, 0, 0))
         bpy.context.active_object.data.materials.append(m)
     sc.render.filepath = os.path.join(bpy.app.tempdir, "aerial_selftest.exr"); sc.render.image_settings.file_format = "OPEN_EXR"
     bpy.ops.render.render(write_still=True)
-    px = np.array(bpy.data.images.load(sc.render.filepath).pixels[:]).reshape(32, 128, 4)
+    px = np.array(bpy.data.images.load(sc.render.filepath).pixels[:]).reshape(32, 160, 4)
     for i, (d, r) in enumerate(cases):
         kx, ky = (i + 0.5) / len(cases) * 2 - 1, ((r + 0.5) / 16 - 1) * 0.25
-        got, want = px[r, int((i + 0.5) * 128 / len(cases)), 0], trans(d * math.sqrt(1 + kx * kx + ky * ky), ky * d)
-        print(f"d={d} dz={ky * d:.0f}: rendered T={got:.3f} python T={want:.3f}")
-        assert abs(got - want) < 0.01, (d, r, got, want)
+        dd = d * math.sqrt(1 + kx * kx + ky * ky)
+        got = px[r, int((i + 0.5) * 160 / len(cases)), 0]
+        lo, hi = trans(dd, ky * d, 0, 1 + BREAK), trans(dd, ky * d, 0, 1 - BREAK)
+        print(f"d={d} dz={ky * d:.0f}: rendered T={got:.3f}, python T={trans(dd, ky * d):.3f} (breakup band {lo:.3f}..{hi:.3f})")
+        assert lo - 0.01 <= got <= hi + 0.01, (d, r, got, lo, hi)
+        assert d > NEAR0 or got >= 0.97, (d, got)
     # bake mapping: a world coloured by direction must give (x, y) = (sin az, cos az) at u = az / 360 + 0.5
     w = bpy.data.worlds.new("Dir"); w.use_nodes = True; wt = w.node_tree
     wt.links.new(wt.nodes.new("ShaderNodeTexCoord").outputs["Object"], wt.nodes["Background"].inputs["Color"])
