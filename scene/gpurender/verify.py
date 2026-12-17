@@ -9,6 +9,8 @@ def size(f, lo):
 for k in KEYS:
     size(f"{O}/frames/{k}.exr", 5_000_000); size(f"{O}/frames/{k}.png", 2_000_000)
     assert Image.open(f"{O}/frames/{k}.png").size == (W, H), k
+    for part in ("plate", "interior", "interior_beauty", "matte", "beauty"):   # split-render parts (plate is W*SS wide, alpha = glass aperture)
+        size(f"{O}/parts/{k}.{part}.exr", 100_000)
 assert not [f for f in os.listdir(f"{O}/frames") if ".part" in f], "leftover .part files"
 extra = {f[:-4] for f in os.listdir(f"{O}/frames") if f.endswith(".png")} - set(KEYS)
 print("frames ok:", len(KEYS), "keys" + (f" (+{len(extra)} extra)" if extra else ""))

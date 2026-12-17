@@ -5,3 +5,5 @@ One file per component, each with `apply(B, room, el, az)`:
 - `el, az` are the sun's elevation and azimuth.
 A module may delete or replace built-in objects; say so in its docstring.
 Order matters: ground/terrain first, then vegetation, then distant features.
+
+Read `B.EXT_QUALITY` (`preview` or `final`, from env `EXT_QUALITY`): the plate render uses `final`. Objects a module creates are tagged `exterior` automatically; don't create lights there (the split asserts none are tagged).

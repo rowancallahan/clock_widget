@@ -50,6 +50,17 @@ CLOCK_Y = -1.52 if HEADON2 else -1.45            # clock centre along the window
 DOX, DOY = -(RX / 2 - 1.8), RY / 2 - 2.1   # shift of the desk-top props authored for the old 3.6 x 4.2 room
 RUG_W, RUG_D = 2.0, 3.0    # rug footprint (x, y), DIMENSIONS.md
 A = {}  # args
+EXT_QUALITY = os.environ.get("EXT_QUALITY", "preview")   # read by scene/exterior/*.py: "preview" (fast) or "final" (plate render)
+assert EXT_QUALITY in ("preview", "final"), EXT_QUALITY
+
+
+def tag_exterior(before):
+    """Mark every object created since `before` (a set of names) as exterior: the split render (gpurender/split.py) hides these from
+    camera/transmission rays in the interior pass and renders only them in the plate pass."""
+    new = [o for o in bpy.data.objects if o.name not in before]
+    for o in new:
+        o["exterior"] = 1
+    return new
 room_ref = [None]
 
 
@@ -1696,8 +1707,10 @@ def build_atmos(room, el):
     cube_obj("AtmosHaze", room, (x0 - L_ / 2, 0, 2000.0), (L_, 60000.0, 6000.0 + 600.0), vol_mat("AtmosHaze", A["haze"], 0.35, (0.5, 0.62, 0.85)))
 
 
-def build_compositor():
-    """Subtle window glare (fog glow on the HDR highlights), a gentle vignette and a very light film grain."""
+def build_compositor(src=None):
+    """Subtle window glare (fog glow on the HDR highlights), a gentle vignette and a very light film grain.
+    src: optional image socket factory `src(ng) -> socket` replacing the Render Layers input (gpurender/composite.py feeds the
+    plate + interior composite through the identical chain)."""
     sc = bpy.context.scene
     ng = bpy.data.node_groups.new("Comp", "CompositorNodeTree")
     sc.compositing_node_group = ng
@@ -1705,7 +1718,7 @@ def build_compositor():
     sc.render.use_compositing = True
     ng.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
     N_ = ng.nodes.new
-    rl = N_("CompositorNodeRLayers")
+    rl_img = src(ng) if src else N_("CompositorNodeRLayers").outputs["Image"]
     gl = N_("CompositorNodeGlare")
     gl.inputs["Type"].default_value = "Fog Glow"
     gl.inputs["Threshold"].default_value = 1.6
@@ -1732,7 +1745,7 @@ def build_compositor():
     vg = N_("ShaderNodeMix"); vg.data_type, vg.blend_type = "RGBA", "MULTIPLY"; vg.inputs[0].default_value = 1.0
     gr = N_("ShaderNodeMix"); gr.data_type, gr.blend_type = "RGBA", "MULTIPLY"; gr.inputs[0].default_value = 1.0
     go = N_("NodeGroupOutput")
-    L(rl.outputs["Image"], gl.inputs["Image"])
+    L(rl_img, gl.inputs["Image"])
     L(gl.outputs["Image"], vg.inputs[6]); L(packed("Vignette", vig), vg.inputs[7])
     L(vg.outputs[2], gr.inputs[6]); L(gm.outputs[0], gr.inputs[7])
     L(gr.outputs[2], go.inputs[0])
@@ -2063,6 +2076,7 @@ def main():
     if "furniture" in parts:
         build_furniture(room, mats)
     if "exterior" in parts:
+        _before = {o.name for o in bpy.data.objects}
         A["sun_dir"] = sun_vec(max(el, -3), az)
         build_terrain(room)
         gx0, gx1, gy = -RX / 2 - 0.1, 400.0, 400.0   # ground north/east of the house (seen only by light through the north window)
@@ -2076,13 +2090,20 @@ def main():
         for nm_ in [n for n in a.ext.split(",") if n]:
             sys.path.insert(0, os.path.join(HERE, "exterior")); __import__(nm_).apply(sys.modules[__name__], room, el, az)
             print("ext", nm_, flush=True)
+        tag_exterior(_before)
     if "clouds" in parts:
+        _before = {o.name for o in bpy.data.objects}
         build_clouds(a.clouds)
+        tag_exterior(_before)
+    _before = {o.name for o in bpy.data.objects}
     build_sky(el, az)
+    tag_exterior({n for n in _before} | {"Sun", "WindowPortal", "WindowPortal2"})   # only the visible sun disc is exterior; lamps stay lights
     cam = build_camera(room)
     if a.atmos:
         assert a.quality == "final", "--atmos is final only"
+        _before = {o.name for o in bpy.data.objects}
         build_atmos(room, el)
+        tag_exterior(_before | {"AtmosRoom", "Motes"})   # distance haze is exterior; the room volume and dust are interior
     lamp_light(room, el)
     q = a.quality
     sc.render.engine = "CYCLES"
