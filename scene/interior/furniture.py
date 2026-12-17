@@ -7,7 +7,7 @@ import bpy, bmesh, math, os, random, sys, fnmatch
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import wood, chair, cork
+import wood, chair, cork, pencils
 from wood import block, prism, lathe, ring_moulding, rect_poly, jitter
 
 B = None
@@ -262,18 +262,28 @@ def shade_mats(lit):
     TL = wood._texlab(); g = wood.G(gm.node_tree)
     ob = g.n("ShaderNodeTexCoord").outputs["Object"]
     sx = g.n("ShaderNodeSeparateXYZ", {0: ob})
-    top = g.rng(sx.outputs["Z"], 0.37, 0.45, 0.35, 1.0)                                   # builds up toward the top
     ang = g.n("ShaderNodeMath", {0: sx.outputs["Y"], 1: sx.outputs["X"]}, operation="ARCTAN2").outputs[0]
-    wipe = g.m("MULTIPLY", g.rng(g.m("ABSOLUTE", g.m("SUBTRACT", ang, 0.6)), 0.25, 0.6, 1.0, 0.0), g.rng(sx.outputs["Z"], 0.40, 0.36, 0.0, 1.0))   # hand-grab arc at the rim
+    # dust: only within ~50 deg of up, sharp falloff band; clumped film + 1-3 mm specks and lint
+    up = g.rng(g.n("ShaderNodeSeparateXYZ", {0: g.n("ShaderNodeNewGeometry").outputs["Normal"]}).outputs["Z"], 0.60, 0.70)
+    film = g.rng(g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 60.0, "Detail": 6.0, "Roughness": 0.7}).outputs["Fac"], 0.38, 0.62, 0.35, 0.85)
+    speck = g.rng(g.n("ShaderNodeTexVoronoi", {"Vector": ob, "Scale": 450.0, "Randomness": 1.0}).outputs["Distance"], 0.10, 0.22, 1.0, 0.0)
+    lint = g.rng(g.m("ABSOLUTE", g.m("SUBTRACT", g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeMapping", {"Vector": ob, "Scale": (180.0, 15.0, 180.0)}).outputs[0], "Scale": 1.0, "Detail": 1.0}).outputs["Fac"], 0.5)), 0.0, 0.012, 1.0, 0.0)
+    lint = g.m("MULTIPLY", lint, g.rng(g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 40.0}).outputs["Fac"], 0.6, 0.7))
+    # two finger-wipe streaks from the rim upwards where the shade is adjusted
+    wipe = None
+    for a0, w0 in ((0.55, 0.06), (0.95, 0.045)):
+        st = g.m("MULTIPLY", g.rng(g.m("ABSOLUTE", g.m("SUBTRACT", ang, a0)), w0 * 0.6, w0, 1.0, 0.0), g.rng(sx.outputs["Z"], 0.395, 0.375, 0.0, 1.0))
+        wipe = st if wipe is None else g.m("MAXIMUM", wipe, st)
     fp = TL.instance(gm.node_tree, "TL_Fingerprint", ob, Scale=55.0, RidgesPerPrint=22.0, Sparsity=0.2, Strength=1.0)
-    speck = g.rng(g.n("ShaderNodeTexVoronoi", {"Vector": ob, "Scale": 900.0}).outputs["Distance"], 0.05, 0.18, 1.0, 0.0)   # fine specks
-    top = g.m("ADD", g.m("MULTIPLY", top, g.m("ADD", 1.0, g.rng(sx.outputs["Z"], 0.41, 0.445))), g.m("MULTIPLY", speck, 0.5))   # 2x on the top third
-    du = g.m("MULTIPLY", g.m("MULTIPLY", dust_mask(g, 9.0, 1.0), top), g.m("SUBTRACT", 1.0, g.m("MAXIMUM", wipe, g.m("MULTIPLY", fp.outputs["Mask"], 3.0))), clamp=True)
-    rv = g.rng(g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 40.0, "Detail": 3.0}).outputs["Fac"], 0.3, 0.7, 0.12, 0.18)
-    g.link(g.m("ADD", g.m("ADD", rv, g.m("MULTIPLY", du, 0.35)), g.m("MULTIPLY", g.m("MULTIPLY", wipe, fp.outputs["Mask"]), 0.15), clamp=True), b.inputs["Roughness"])
+    du = g.m("MULTIPLY", up, g.m("MAXIMUM", g.m("MAXIMUM", film, speck), lint))
+    du = g.m("MULTIPLY", du, g.m("SUBTRACT", 1.0, g.m("MAXIMUM", g.m("MULTIPLY", wipe, 0.95), g.m("MULTIPLY", fp.outputs["Mask"], 2.0))), clamp=True)
+    # glass under the dust: satin, not plastic (soft base + faint coat sheen)
+    g.link(g.rng(g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 40.0, "Detail": 3.0}).outputs["Fac"], 0.3, 0.7, 0.18, 0.26), b.inputs["Roughness"])
+    b.inputs["Coat Weight"].default_value = 0.35; b.inputs["Coat Roughness"].default_value = 0.12
     out = [n for n in gm.node_tree.nodes if n.type == "OUTPUT_MATERIAL"][0]
-    dd = g.n("ShaderNodeBsdfDiffuse", {"Color": (0.50, 0.47, 0.40, 1)}).outputs[0]       # grey-beige dust film
-    g.link(g.n("ShaderNodeMixShader", {0: g.m("MULTIPLY", du, 0.8), 1: b.outputs[0], 2: dd}).outputs[0], out.inputs[0])
+    fluff = g.n("ShaderNodeBump", {"Height": g.n("ShaderNodeTexNoise", {"Vector": ob, "Scale": 2500.0, "Detail": 2.0}).outputs["Fac"], "Strength": 0.4, "Distance": 0.0002}).outputs[0]
+    dd = g.n("ShaderNodeBsdfPrincipled", {"Base Color": (0.325, 0.29, 0.235, 1), "Roughness": 0.9, "Normal": fluff}).outputs[0]   # warm grey-beige house dust #9a9285
+    g.link(g.n("ShaderNodeMixShader", {0: du, 1: b.outputs[0], 2: dd}).outputs[0], out.inputs[0])
     gm.diffuse_color = (0.01, 0.12, 0.03, 1)
     om = bpy.data.materials.new("ShadeOpal"); om.use_nodes = True
     nt = om.node_tree; nt.nodes.clear(); g = wood.G(nt)
@@ -316,6 +326,10 @@ def build_lamp(room, M, rnd):
     sh = lathe("DeskLamp_Shade", root, shell, [gm, om], seg=SEG, bevel=0, cap_bottom=False, cap_top=False)
     for f in sh.data.polygons:
         f.material_index = 0 if f.index // SEG < len(dome) - 1 else 1
+    for v in sh.data.vertices:   # hand-blown: +-0.5 % ovality and a small dent on the hand side
+        v.co.x *= 1.005; v.co.y *= 0.995
+        d = Vector((v.co.x, v.co.y, 0)).normalized() if v.co.xy.length > 1e-6 else Vector((1, 0, 0))
+        v.co -= d * 0.0012 * math.exp(-((math.atan2(v.co.y, v.co.x) - 2.3) / 0.12) ** 2 - ((v.co.z - 0.405) / 0.010) ** 2)
     lathe("DeskLamp_Finial", root, smooth_profile([(0.0035, 0.450, True), (0.0075, 0.456), (0.0055, 0.460), (0.0015, 0.4625, True)], 3), [brass, brass], seg=20)
     bulb = B.plain("LampBulb", (1.0, 0.82, 0.5), 0.3, emit=(40.0 if el < 8 else 0.0))
     lathe("DeskLampBulb", root, smooth_profile([(0.012, 0.342, True), (0.022, 0.372), (0.027, 0.400), (0.018, 0.430), (0.003, 0.438, True)], 4), [bulb, bulb], seg=24, bevel=0)
@@ -368,25 +382,6 @@ def period_cover(k):
     p = os.path.join(tempfile.gettempdir(), f"period_cover_{k}.png"); im.save(p)
     img = bpy.data.images.load(p); img.pack()
     return img
-
-
-def used_pencil():
-    """Pencil_2 becomes a used stub: body cut to 9 cm, eraser worn down and grubby, chewed (squashed) ferrule, blunt crooked tip."""
-    L, L2 = 0.175, 0.09
-    sh = (L - L2) / 2
-    ob = {o.name: o for o in bpy.data.objects if o.name.startswith("Pencil_2_")}
-    assert set(ob) >= {"Pencil_2_body", "Pencil_2_tip", "Pencil_2_lead", "Pencil_2_ferr", "Pencil_2_eras"}, sorted(ob)
-    ob["Pencil_2_body"].scale.z = L2 / L
-    for k in ("tip", "lead"):
-        ob[f"Pencil_2_{k}"].location.x -= sh
-    for k in ("ferr", "eras"):
-        ob[f"Pencil_2_{k}"].location.x += sh
-    ob["Pencil_2_eras"].scale.z = 0.35; ob["Pencil_2_eras"].location.x += 0.002
-    ob["Pencil_2_ferr"].scale = (0.75, 1.1, 1.0)
-    ob["Pencil_2_tip"].scale.z = 0.8; ob["Pencil_2_tip"].rotation_euler.z += math.radians(4)
-    ob["Pencil_2_lead"].scale.z = 0.4; ob["Pencil_2_lead"].location.x -= 0.0035
-    ob["Pencil_2_eras"].data = ob["Pencil_2_eras"].data.copy()
-    ob["Pencil_2_eras"].data.materials[0] = B.plain("PencilErasWorn", (0.42, 0.30, 0.28), 0.9)
 
 
 def restack_magazines(room):
@@ -537,5 +532,5 @@ def apply(B_, room, el=None, az=None):
                     o.data.materials[k] = brass_aged()
     period_covers()
     restack_magazines(room)
-    used_pencil()
+    pencils.build(B)
     print("furniture: hero pieces built (INT_QUALITY=%s)" % q, flush=True)
