@@ -29,7 +29,7 @@ for o in GLASS:
     o.pass_index = 77
 sc.view_layers[0].use_pass_object_index = True
 sc.render.use_compositing = False
-raw = os.path.splitext(os.path.abspath(out))[0] + "_raw.exr"
+raw = os.path.join(bpy.app.tempdir, "window_pull_raw.exr")
 I = sc.render.image_settings; I.media_type = "MULTI_LAYER_IMAGE"; I.file_format = "OPEN_EXR_MULTILAYER"
 sc.render.filepath = raw
 bpy.ops.render.render(write_still=True)
