@@ -145,7 +145,7 @@ def make_material(B, el):
     # strata modulate rock colour; scree lightens; S2 gets only a little extra snow, procedural gets all of it
     base = mix(math_("MULTIPLY", rockm, math_("MULTIPLY", rng(hm, 1800.0, 2200.0), 0.6)), base, mulc(base, mix(strata, (0.92, 0.92, 0.92, 1), (1.06, 1.06, 1.06, 1))))
     sn_amt = math_("MULTIPLY", snow, mixf(alb.outputs["Alpha"], 0.7, 0.12))
-    base = mix(sn_amt, base, (0.80, 0.83, 0.88, 1))
+    base = mix(sn_amt, base, (1.10, 1.12, 1.18, 1))
     rough = mixf(rng(hm, 2000.0, 3000.0), 0.97, 0.82)
     rough = mixf(sn_amt, mixf(math_("MULTIPLY", n_fine, 1.0), rough, math_("SUBTRACT", rough, 0.12)), 0.42)
     bsdf = N("ShaderNodeBsdfPrincipled")
@@ -163,20 +163,21 @@ def make_material(B, el):
     warm = (1.0, 0.45 + 0.4 * k, 0.22 + 0.5 * k, 1)                   # pink-orange at sunset, near white by day
     wem = N("ShaderNodeEmission"); wem.inputs["Strength"].default_value = 0.0
     wc = mulc(base, mix(0.0, warm, warm))
-    L(wc, wem.inputs["Color"]); L(math_("MULTIPLY", lit, 0.12 + 0.35 * k), wem.inputs["Strength"])
+    L(wc, wem.inputs["Color"]); L(math_("MULTIPLY", lit, 0.12 + 0.75 * k), wem.inputs["Strength"])
     # shadow-side radiance of the back-lit range, set by hand (the sky's ambient light is orange at sunset and would tint it warm):
     # albedo x a fixed blue-violet shade, in the same units as the airlight (camera rays see the sky x 0.18)
-    sh = N("ShaderNodeEmission"); sh.inputs["Strength"].default_value = 0.18 * AIR["gain"] * AIR["shade"]
+    sh = N("ShaderNodeEmission")
+    L(math_("MULTIPLY", mixf(lit, 1.0 - 0.45 * k, 1.0 + 0.25 * k), 0.18 * AIR["gain"] * AIR["shade"]), sh.inputs["Strength"])   # by day: lit faces brighter, shadow faces darker (faceting)
     L(mulc(base, mix(0.0, (0.42 + 0.30 * k, 0.48 + 0.34 * k, 0.85 + 0.15 * k, 1), (0.42 + 0.30 * k, 0.48 + 0.34 * k, 0.85 + 0.15 * k, 1))), sh.inputs["Color"])
     ad = N("ShaderNodeAddShader"); L(sh.outputs[0], ad.inputs[0]); L(wem.outputs[0], ad.inputs[1])
     # aerial perspective on the real slant range
-    av = N("ShaderNodeValue"); av.label = av.name = "alps_air_scale"; av.outputs[0].default_value = AIR["scale"]
+    av = N("ShaderNodeValue"); av.label = av.name = "alps_air_scale"; av.outputs[0].default_value = AIR["scale"] * (1.0 - 0.30 * min(1.0, max(0.0, el / 25.0)))   # lighter haze by day
     tau = math_("MULTIPLY", math_("MULTIPLY", dst.outputs["Fac"], AIR["sigma_per_km"]), av.outputs[0])
     f = math_("MULTIPLY", math_("SUBTRACT", 1.0, math_("EXPONENT", math_("MULTIPLY", tau, -1.0))), AIR["cap"])
     lp = N("ShaderNodeLightPath")
     cam = math_("MAXIMUM", lp.outputs["Is Camera Ray"], lp.outputs["Is Transmission Ray"])
     base_t = attr("Base").outputs["Fac"]
-    f = math_("MAXIMUM", f, math_("MULTIPLY", math_("SUBTRACT", 1.0, rng(base_t, 0.0, 0.3)), AIR["cap"]))   # base of the range dissolves into a haze band
+    f = math_("MAXIMUM", f, math_("MULTIPLY", math_("SUBTRACT", 1.0, rng(base_t, 0.0, 0.2)), AIR["cap"]))   # base of the range dissolves into a haze band
     f = math_("MULTIPLY", f, cam)
     sk = N("ShaderNodeTexSky")
     sk.sky_type = "MULTIPLE_SCATTERING" if B.A["quality"] == "final" else "SINGLE_SCATTERING"
@@ -192,11 +193,12 @@ def make_material(B, el):
     sky_c = mix(0.5, sk.outputs["Color"], hz)
     kk = min(1.0, max(0.0, el / 25.0))
     bw = N("ShaderNodeRGBToBW"); L(sky_c, bw.inputs[0])
-    tint = (0.60 + 0.40 * kk, 0.64 + 0.36 * kk, 0.95 + 0.05 * kk, 1)                 # blue-violet at sunset, neutral by day
+    tint = (0.60 + 0.06 * kk, 0.64 + 0.16 * kk, 0.95 + 0.05 * kk, 1)                 # blue-violet at sunset, neutral by day
     vio = mix(0.0, tint, tint)
-    gray = N("ShaderNodeCombineColor"); [L(math_("MULTIPLY", bw.outputs[0], 0.78), gray.inputs[i]) for i in range(3)]
+    gray = N("ShaderNodeCombineColor"); [L(math_("MULTIPLY", bw.outputs[0], 0.50 + 0.32 * kk), gray.inputs[i]) for i in range(3)]
     cool = mix(0.30 * (1 - kk), mulc(gray.outputs[0], vio), sky_c)       # luminance of the airlight in a cool hue, a little warm glow left
-    L(mix(math_("SUBTRACT", 1.0, rng(attr("Base").outputs["Fac"], 0.0, 0.3)), cool, sky_c), em.inputs["Color"])   # base band: plain sky, so it dissolves into the horizon
+    band = mix(0.9 * kk, sky_c, hz)         # base band: the horizon sky near sunset, neutral pale blue-white by day (the sky texture is orange at midday)
+    L(mix(math_("SUBTRACT", 1.0, rng(attr("Base").outputs["Fac"], 0.0, 0.2)), cool, band), em.inputs["Color"])
     ms = N("ShaderNodeMixShader")
     L(f, ms.inputs[0]); L(ad.outputs[0], ms.inputs[1]); L(em.outputs[0], ms.inputs[2])
     L(ms.outputs[0], out.inputs["Surface"])
@@ -287,6 +289,8 @@ def apply(B, room, el, az):
         bpy.data.meshes.remove(me)
         for mt in mats:
             bpy.data.materials.remove(mt)
+    if "aerial" in B.A["ext"].split(","):   # aerial.py (which skips Alps_*) shows the sky and everything else x AERIAL_GAIN: keep the range's radiance in step
+        AIR["gain"] = float(os.environ.get("AERIAL_GAIN", 2.0))
     v_, _ = B.solve_camera()
     obs = (v_[0], v_[1], v_[2] if len(v_) == 6 else B.EYE_Z)       # the camera position in room coordinates
     fine = window_span(B, obs)
