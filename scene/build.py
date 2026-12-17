@@ -23,11 +23,11 @@ ROOM_ROT = 20.0            # deg: local -X wall normal -> azimuth 250
 WALL_AZ = 250.0
 RX, RY, H = 4.5, 5.0, 3.0  # room: depth (x), width along window wall (y), height
 WALL_T = 0.3
-WIN_Y0, WIN_Y1, SILL, WIN_TOP = 0.0, 2.4, 0.8, 2.6   # window along local y (2.55 wide, 1.8 high)
+WIN_Y0, WIN_Y1, SILL, WIN_TOP = 0.15, 2.25, 0.85, 2.5   # window along local y (2.55 wide, 1.8 high)
 PAN = 0.06                 # panelling build-up from the wall surface
-CAM_POS = (1.2, 0.5, 1.5)
-CAM_YAW = 15.0             # deg clockwise from above, from straight-at-the-window-wall
-LENS = 20.0
+CAM_POS = (0.6, 0.45, 1.5)
+CAM_YAW = 8.0              # deg clockwise from above, from straight-at-the-window-wall
+LENS = 22.0
 A = {}  # args
 
 
@@ -357,8 +357,6 @@ def build_furniture(room, mats):
     q = A["quality"]
     # rug with pattern, armchair
     box("Rug", (0.0, 0.5, 0.006), (3.0, 2.0, 0.012), mats["rug"], room, rotz=math.radians(0))
-    ch = append_objs(fetch.fetch_model("ArmChair_01", q))
-    place_fit(ch, "Armchair", room, (0.15, 1.55, 0), math.radians(-70))
     # --- desk on the RIGHT (north) wall, side-on to the camera
     dx0, dx1 = -2.15, -1.0
     dy = hy - PAN - 0.37
@@ -394,17 +392,18 @@ def build_furniture(room, mats):
     vase = append_objs(fetch.fetch_model("brass_vase_01", q))
     place_fit(vase, "Vase", room, (dcx - 0.1, dy + 0.28, zt), 0.0, 0.25)
     # --- cork board with 7 post-its on the north wall above the desk
-    bx, bz = dcx, 1.68
+    bx, bz = dcx + 0.08, 1.62
     by = hy - PAN - 0.012
-    box("CorkBoard", (bx, by, bz), (0.95, 0.024, 0.62), mats["cork"], room)
-    box("BoardFrame_T", (bx, by, bz + 0.32), (1.0, 0.04, 0.03), mats["frame_dark"], room)
-    box("BoardFrame_B", (bx, by, bz - 0.32), (1.0, 0.04, 0.03), mats["frame_dark"], room)
-    box("BoardFrame_L", (bx - 0.495, by, bz), (0.03, 0.04, 0.62), mats["frame_dark"], room)
-    box("BoardFrame_R", (bx + 0.495, by, bz), (0.03, 0.04, 0.62), mats["frame_dark"], room)
+    box("CorkBoard", (bx, by, bz), (1.25, 0.024, 0.85), mats["cork"], room)
+    box("BoardFrame_T", (bx, by, bz + 0.44), (1.3, 0.04, 0.03), mats["frame_dark"], room)
+    box("BoardFrame_B", (bx, by, bz - 0.44), (1.3, 0.04, 0.03), mats["frame_dark"], room)
+    box("BoardFrame_L", (bx - 0.645, by, bz), (0.03, 0.04, 0.85), mats["frame_dark"], room)
+    box("BoardFrame_R", (bx + 0.645, by, bz), (0.03, 0.04, 0.85), mats["frame_dark"], room)
     cols = [(1.0, 0.92, 0.35), (0.98, 0.6, 0.7), (0.5, 0.85, 0.95), (0.7, 0.95, 0.55), (1.0, 0.75, 0.3), (1.0, 0.92, 0.35), (0.98, 0.6, 0.7)]
-    spots = [(-0.32, 0.14), (-0.1, 0.16), (0.12, 0.13), (0.33, 0.15), (-0.2, -0.12), (0.03, -0.14), (0.26, -0.11)]
+    spots = [(-0.45 + 0.3 * (i % 4) + rnd.uniform(-0.03, 0.03), 0.25 - 0.25 * (i // 4) + rnd.uniform(-0.03, 0.03)) for i in range(12)]
+    cols = cols * 2
     for i, ((dxx, dz), c) in enumerate(zip(spots, cols)):
-        s = 0.11
+        s = 0.15
         v = [(-s / 2, 0, -s / 2), (s / 2, 0, -s / 2), (s / 2, 0, s / 2), (-s / 2, 0, s / 2)]   # faces -Y (into the room)
         o = new_obj(f"Note_{i}", mesh_from(f"Note_{i}", v, [(0, 1, 2, 3)]), room,
                     (bx + dxx, by - 0.0135, bz + dz), (0, 0, math.radians(rnd.uniform(-8, 8))))
@@ -414,16 +413,22 @@ def build_furniture(room, mats):
     enc = append_objs(fetch.fetch_model("book_encyclopedia_set_01", q), lambda n: "book" in n)
     books = enc * 1 + bs_t * 2        # weight to the decorative (varied, colourful) set
     tops = [0.11, 0.39, 0.67, 0.96, 1.28, 1.66]
-    cases = [("Bookcase_A", (-hx + PAN + 0.29, -1.72, 0), math.radians(90)),
-             ("Bookcase_B", (0.05, hy - PAN - 0.29, 0), 0.0)]
+    cases = []   # no bookcases: panelled walls only
     for nm, loc, rz in cases:
         e = new_obj(nm, None, room, loc, (0, 0, rz))
         fill_bookcase(e, shelf_blend, books, rnd, tops)
     for o in enc + bs_t:
         o.hide_render = o.hide_viewport = True
     # brass vase + oil lamp on top of case B
-    ol = append_objs(fetch.fetch_model("vintage_oil_lamp", q))
-    place_fit(ol, "OilLamp", room, (-0.35, hy - PAN - 0.29, 2.06), 0.0, 0.3)
+    # low shelf of small books under the window
+    sx = -hx + PAN + 0.17
+    box("LowShelf", (sx, (WIN_Y0 + WIN_Y1) / 2, 0.25), (0.32, WIN_Y1 - WIN_Y0 - 0.2, 0.5), mats["desk"], room)
+    bcol = [(0.3, 0.05, 0.04), (0.06, 0.15, 0.08), (0.06, 0.08, 0.2), (0.35, 0.22, 0.08), (0.45, 0.38, 0.25)]
+    yy = WIN_Y0 + 0.2
+    while yy < WIN_Y1 - 0.25:
+        w, hb = rnd.uniform(0.03, 0.06), rnd.uniform(0.14, 0.22)
+        box("SmallBook", (sx + 0.02, yy + w / 2, 0.5 + hb / 2), (0.18, w, hb), plain("Book", rnd.choice(bcol), 0.5), room)
+        yy += w + 0.004
     # --- grandfather clock flat against the west wall, left of the window, facing +X
     clk = A['clock']
     with bpy.data.libraries.load(clk) as (src, dst):
@@ -432,7 +437,7 @@ def build_furniture(room, mats):
     for o in co:
         bpy.context.scene.collection.objects.link(o)
         o.parent = None
-    place_fit_clock = new_obj("Clock", None, room, (-hx + PAN + 0.19 + 0.01, -0.62, 0), (0, 0, math.radians(90)))
+    place_fit_clock = new_obj("Clock", None, room, (-hx + PAN + 0.32, -0.55, 0), (0, 0, math.radians(90 + 28)))
     tex_dir = os.path.join(os.path.dirname(fetch.fetch_model('vintage_grandfather_clock_01', q)), 'textures')
     for im in bpy.data.images:
         if 'vintage_grandfather_clock' in im.filepath:
