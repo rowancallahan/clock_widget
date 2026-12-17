@@ -51,3 +51,23 @@ A lightweight real-time version of the same scene (glTF exported from Blender, s
 - **Photoreal needs real assets:** books, wood, plants, hay and the tree. Modelling everything procedurally will look good but not photoreal. CC0 libraries (for example Poly Haven) would close most of that gap but need network access when the assets are made.
 - **Where to render:** Cycles on this Linux box runs on CPU only and is slow. The Mac's GPU, through Metal, is faster.
 - **Matching the clock:** the live layers have to match the pre-rendered case exactly in perspective and lighting. Rendering the hands and pendulum as their own Blender passes at a few angles and rotating them live is the safe way.
+
+## Decisions (Dec 2026)
+
+- **Place and day:** the Langhe hills, Piedmont, northern Italy (44.65° N, 8.02° E, 400 m), 15 July.
+  - Sunrise 05:56, solar noon 13:33, sunset 21:10 (CEST). The sun peaks at 66.8°.
+  - `docs/sun_langhe_2026-07-15.csv` gives elevation and azimuth every 10 minutes (pvlib, SPA algorithm).
+  - That makes 91 keyframes with the sun up, and about 102 including twilight. Night is a few lamp-lit frames.
+- **Window faces west-southwest (azimuth about 250°):** morning light is soft and indirect, and in the afternoon and evening sun crosses the floor and the clock.
+- **View:**
+  - The window takes only part of the frame and the landscape is far away, so plants need no close-up detail.
+  - A field sloping down to the left, with one lone broadleaf tree on the slope.
+  - The tree's base sits below the crest, so the trunk never meets the ground in view.
+- **No photo backplates (HDRIs) for the view:** a photo's sun is fixed and can't follow the day.
+  - The sky is Blender's physical sky model, driven by the sun table above.
+  - Terrain, the tree and one or two volumetric clouds are real 3D.
+- **Clouds:** one or two volumetric clouds. Their positions come from a formula of the time of day, so each frame is reproducible with no simulation. They drift a few degrees over the whole day. No wind, no rain, no hail.
+- **Rendering:** at Retina size, about 100 frames.
+  - On a cloud GPU (NVIDIA, Cycles with OptiX), each frame takes minutes; the whole set is a few hours.
+  - On this session's 4 CPUs, each frame takes an hour or more.
+  - The render script downloads the CC0 assets by ID itself, so the machine needs no hand-copied files.
