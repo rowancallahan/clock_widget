@@ -1,7 +1,7 @@
 // node test.js : serves this folder, loads the page in Chromium, asserts no console errors, writes shot_*.png
 const { chromium } = require("playwright");
 const http = require("http"), fs = require("fs"), path = require("path");
-const types = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".glb": "model/gltf-binary" };
+const types = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".glb": "model/gltf-binary", ".jpg": "image/jpeg" };
 const srv = http.createServer((q, r) => {
   const f = path.join(__dirname, q.url.split("?")[0] === "/" ? "index.html" : q.url.split("?")[0]);
   r.setHeader("Content-Type", types[path.extname(f)] || "application/octet-stream"); r.end(fs.readFileSync(f));
@@ -17,11 +17,17 @@ const srv = http.createServer((q, r) => {
   await p.waitForFunction(() => window.__walk && window.__walk.frames > 0, null, { timeout: 40000 });
   const st = () => p.evaluate(() => ({ ...window.__walk.S, frames: window.__walk.frames }));
   const s0 = await st(); console.log("reset", s0);
+  await p.waitForTimeout(500);
   await p.screenshot({ path: path.join(__dirname, "shot_reset.png") });
   await p.waitForTimeout(500);
   const idle = (await st()).frames; await p.waitForTimeout(1000);
   if ((await st()).frames !== idle) throw new Error("idle but still drawing");
-  await p.keyboard.down("KeyW"); await p.waitForTimeout(1000); await p.keyboard.up("KeyW");
+  await p.mouse.move(640, 400); await p.mouse.down(); await p.mouse.move(540, 380, { steps: 8 }); await p.mouse.up(); await p.waitForTimeout(300);
+  const sd = await st(); console.log("after drag", sd);
+  if (Math.abs(sd.yaw - s0.yaw) < 5) throw new Error("drag did not turn");
+  await p.screenshot({ path: path.join(__dirname, "shot_after_drag.png") });
+  await p.keyboard.press("KeyR"); await p.waitForTimeout(200);
+  await p.keyboard.down("ArrowUp"); await p.waitForTimeout(1000); await p.keyboard.up("ArrowUp");
   await p.waitForTimeout(300);
   const s1 = await st(); console.log("after W", s1);
   await p.screenshot({ path: path.join(__dirname, "shot_after_w.png") });
