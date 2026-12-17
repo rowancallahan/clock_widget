@@ -161,6 +161,12 @@ def ceiling(B, room):
             k += 1
     me = bpy.data.meshes.new("CeilNails"); nails.to_mesh(me); nails.free()
     no = B.new_obj("CeilNails", me, room); no.data.materials.append(B.plain("NailIron", (0.10, 0.065, 0.045), 0.6, metal=0.45))
+    zs_ = H - PLANK_T - BEAM_D   # beam soffit
+    for i_, pts in enumerate(([(0.32, BEAM_Y[1], zs_ + 0.01), (0.32, BEAM_Y[1], zs_ - 0.055), (0.345, BEAM_Y[1], zs_ - 0.065), (0.36, BEAM_Y[1], zs_ - 0.045)],   # forged S-hook (for a lamp or herbs)
+                              [(-0.55, BEAM_Y[2] - BEAM_W / 2 + 0.01, zs_ + 0.07), (-0.55, BEAM_Y[2] - BEAM_W / 2 - 0.025, zs_ + 0.075), (-0.55, BEAM_Y[2] - BEAM_W / 2 - 0.032, zs_ + 0.088)],   # bent old nails
+                              [(0.95, BEAM_Y[0] + BEAM_W / 2 - 0.01, zs_ + 0.12), (0.95, BEAM_Y[0] + BEAM_W / 2 + 0.03, zs_ + 0.118)])):
+        for j_, (a_, b_) in enumerate(zip(pts, pts[1:])):
+            B.rod(f"HW_BeamIron{i_}{j_}", a_, b_, 0.004 if i_ == 0 else 0.0022, _iron(B), room, seg=8)
     assert k >= 12 and len(me.polygons) > 100, (k, len(me.polygons))
     print(f"farm ceiling: {len(BEAM_Y)} beams, {k} planks, {len(me.polygons) // 8} nails")
 
@@ -364,6 +370,17 @@ def paint_wainscot(B):
 
 
 # ----------------------------------------------------------------------------- cylinder glass
+def rag_wipes(m):
+    """Old cleaning marks: broken, curved rag arcs (bands of distance to ~25 cm random centres, chopped by noise), roughness <= 0.024,
+    weighted to grazing view (Layer Weight facing) so they only show where the glass reflects the low sun at an angle."""
+    t = T(m); p = t.room_pos()
+    vo = t.n("ShaderNodeTexVoronoi", {"Vector": p, "Scale": 4.0, "Randomness": 1.0}, voronoi_dimensions="3D").outputs["Distance"]
+    arcs = t.rng(t.n("ShaderNodeMath", {0: t.m_("MULTIPLY", vo, 70.0)}, operation="SINE").outputs[0], 0.55, 1.0)
+    broken = t.rng(t.noise(p, 9.0, 3.0), 0.5, 0.62)
+    graze = t.rng(t.n("ShaderNodeLayerWeight", {"Blend": 0.5}).outputs["Facing"], 0.55, 0.9)
+    t.link(t.m_("MULTIPLY", t.m_("MULTIPLY", arcs, broken), t.m_("MULTIPLY", graze, 0.024)), "Roughness")
+
+
 B_LOW = (1.05, 1.5)   # glass height band (room z) over which the outside grime fades out
 
 
@@ -376,6 +393,7 @@ def glass_mats():
         b.inputs["Transmission Weight"].default_value = 1.0; b.inputs["IOR"].default_value = 1.52
         return m
     inner, outer = clear("GlassCyl_In"), clear("GlassCyl_Out")
+    for m in (inner, outer): rag_wipes(m)
     ti = T(inner); pi = ti.room_pos()   # paint slop: the glazier's brush crossed 0-3 mm past the bead in patches
     reach = ti.m_("ADD", 0.0112, ti.m_("MULTIPLY", ti.rng(ti.noise(pi, 9.0, 3.0), 0.45, 0.75), 0.003))
     slop = ti.rng(ti.m_("SUBTRACT", reach, ti.attr("edged")), 0.0, 0.0003)
@@ -428,11 +446,16 @@ def glass_panes(B, room, w, lights, dmid, prefix, seed):
         edge = [(0, i) for i in range(nu + 1)] + [(j, nu) for j in range(1, nv + 1)] + [(nv, i) for i in range(nu - 1, -1, -1)] + [(j, 0) for j in range(nv - 1, 0, -1)]
         for k in range(len(edge)):   # polished-ish cut edge, 4 mm
             (j0, i0), (j1, i1) = edge[k], edge[(k + 1) % len(edge)]
-            bm.faces.new((go[j0][i0], go[j1][i1], gi[j1][i1], gi[j0][i0])).material_index = 0
+            bm.faces.new((go[j0][i0], go[j1][i1], gi[j1][i1], gi[j0][i0])).material_index = 2   # cut edge: own material (dark green, ground)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)   # closed slab per pane -> outward normals
     me = bpy.data.meshes.new(f"{prefix}_Glass"); bm.to_mesh(me); bm.free()
     at = me.attributes.new("edged", "FLOAT", "POINT"); at.data.foreach_set("value", ed)
-    o = B.new_obj(f"{prefix}_Glass", me, room); o.data.materials.append(gin); o.data.materials.append(gout)
+    ge = bpy.data.materials.get("GlassCyl_Edge")
+    if ge is None:   # seen edge-on, 4 mm of soda glass reads dark green and ground, not as a bright refracting line
+        ge = bpy.data.materials.new("GlassCyl_Edge"); ge.use_nodes = True; bb = ge.node_tree.nodes["Principled BSDF"]
+        bb.inputs["Base Color"].default_value = (0.16, 0.26, 0.20, 1); bb.inputs["Roughness"].default_value = 0.45
+        bb.inputs["Transmission Weight"].default_value = 0.6; bb.inputs["IOR"].default_value = 1.52
+    o = B.new_obj(f"{prefix}_Glass", me, room); o.data.materials.append(gin); o.data.materials.append(gout); o.data.materials.append(ge)
     o.visible_shadow = o.visible_diffuse = False     # sun and sky reach the room unfiltered (glazing bars still cast); camera/glossy/transmission see real refraction
     assert all(0.0005 <= a <= 0.0015 and 0.05 <= l <= 0.15 for a, l in amps)
     return o

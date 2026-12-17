@@ -62,7 +62,39 @@ def hewn_beam(o, seed, amp=1.0):
         depth = max(0.0, (crack - 0.90)) * 0.35 * max(0.0, n1((g * 1.0, u * 3.0, w * 3.0), 1.0, ph) + 0.1)
         return (bow + sq + cs - nrm * (depth) + nrm * (0.0075 * facet + 0.0025 * grain)) * amp
     process(o, EDGE_BEAM, fn)
+    if amp == 1.0: arris_chips(o, seed)
     b = o.modifiers.new("worn", "BEVEL"); b.width = 0.018; b.segments = 4; b.limit_method = "ANGLE"
+
+
+def arris_chips(o, seed):
+    """Local micro-geometry where the eye lands (bottom arrises, wall ends), no global remesh: subdivide only the faces within 4 cm of
+    the two bottom arrises to ~1 cm, then knock out chips and splinters there, and open a drying split in the soffit near each wall end."""
+    long_ax = 0 if o.dimensions.x > o.dimensions.y else 1; ua = 1 - long_ax
+    me = o.data; bm = bmesh.new(); bm.from_mesh(me)
+    zs = [v.co.z for v in bm.verts]; us = [v.co[ua] for v in bm.verts]
+    zb, hu, L0 = min(zs), max(abs(u) for u in us), o.dimensions[long_ax]
+    near = lambda v: v.co.z < zb + 0.04 and abs(v.co[ua]) > hu - 0.04
+    for _ in range(3):
+        es = [e for e in bm.edges if all(near(v) for v in e.verts) and e.calc_length() > 0.012]
+        if not es: break
+        bmesh.ops.subdivide_edges(bm, edges=es, cuts=1, use_grid_fill=True)
+    ph = seed * 3.7
+    for v in bm.verts:
+        g, u, z = v.co[long_ax], v.co[ua], v.co.z
+        du, dz = hu - abs(u), z - zb                      # distance from the nearest bottom arris (in the section)
+        d = math.hypot(max(du, 0.0), max(dz, 0.0))
+        if d < 0.035:
+            sd = 1.0 if u > 0 else -1.0
+            n = n1((g * 22.0 + ph, sd * 3.0, 0.0), 1.0)                                # chips: ~4 cm, sparse
+            sp = n1((g * 4.0 + ph, sd * 7.0, 1.0), 1.0)                                # splinters: long and narrow
+            dep = 0.013 * max(0.0, (n - 0.25) / 0.75) * max(0.0, 1 - d / 0.035) + 0.006 * max(0.0, (sp - 0.45) / 0.55) * max(0.0, 1 - d / 0.012)
+            inward = Vector((0, 0, 0)); inward[ua] = -sd; inward.z = 1.0
+            v.co += inward.normalized() * dep
+        end = max(0.0, (abs(g) - (L0 / 2 - 0.35)) / 0.35)  # last 35 cm before the wall
+        if end > 0 and dz < 0.002 and abs(u) < 0.012:
+            v.co.z += 0.016 * end * (1 - abs(u) / 0.012)  # split opening in the soffit toward the wall
+    bm.to_mesh(me); bm.free(); me.update()
+    for p in me.polygons: p.use_smooth = True
 
 
 EDGE_BEAM = 0.03

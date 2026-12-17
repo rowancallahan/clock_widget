@@ -87,6 +87,8 @@ def _wire(m, ng, strength, seed):
         return sock.links[0].from_socket if sock.links else tuple(sock.default_value) if sock.type == "RGBA" else sock.default_value
     def rough_add(b, amt):   # roughness += smudge * amt
         t.put(b.inputs["Roughness"], t.math("ADD", src(b.inputs["Roughness"]), t.math("MULTIPLY", smudge, amt), clamp=True))
+    if name.startswith("glasscyl"):   # lookdev/farm.py window glass carries its own (weak, arc-shaped, grazing-only) wipe marks
+        return
     if "glass" in name:
         glass = [b for b in bsdfs if b.inputs["Transmission Weight"].default_value > 0.5 or b.inputs["Alpha"].links or b.inputs["Alpha"].default_value < 1]   # transmissive or alpha-blended
         if not glass:   # opaque cased glass (lamp shade, furniture2): carries its own dust; smudge roughness only
