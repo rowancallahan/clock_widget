@@ -71,3 +71,19 @@ A lightweight real-time version of the same scene (glTF exported from Blender, s
   - On a cloud GPU (NVIDIA, Cycles with OptiX), each frame takes minutes; the whole set is a few hours.
   - On this session's 4 CPUs, each frame takes an hour or more.
   - The render script downloads the CC0 assets by ID itself, so the machine needs no hand-copied files.
+
+## Live notes and clock events without re-rendering
+
+The camera never moves, so every note and the clock dial sit at the same pixels in all ~100 keyframes.
+Per keyframe we render, besides the beauty image:
+
+- **Blank beauty**: notes and dial rendered with plain white paper / plain dial (no text).
+- **Light map**: for note and dial pixels only, `beauty_white / albedo_white` = how much light lands there
+  (sun patch, shadow, lamp). Stored as a small greyscale PNG.
+- Once, for the whole scene: **`overlay.json`** with each note's 4 screen-space corners (`Note_0..11`)
+  and the dial centre + ellipse, plus an occlusion mask for anything in front of them.
+
+At runtime the app draws the to-do text (handwriting font) into each note's quad and the event arcs
+onto the dial ellipse with a perspective warp, multiplies by that keyframe's light map, and composites
+under the occlusion mask. Cross-fading keyframes cross-fades the light maps too, so text darkens
+with the evening light. Editing a to-do or getting a new event costs one 2D composite, never a render.
