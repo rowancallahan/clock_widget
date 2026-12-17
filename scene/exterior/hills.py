@@ -266,7 +266,7 @@ def apply(B, room, el, az):
     lin = 0.55 * lin / (1.0 + 4.0 * lin)                                 # TCI is contrast-stretched: compress highlights to real albedo
     cell = np.floor(E / 170.0).astype(np.int64) * 7919 + np.floor(N / 170.0).astype(np.int64) * 104729   # Langhe patchwork beyond 3 km: per-parcel tone
     rnd = ((cell * 2654435761) & 0xFFFF) / 65535.0
-    mosaic = 1.0 + (rnd - 0.5) * 0.6 * st(D, 3000.0, 6000.0)
+    mosaic = 1.0 + (rnd - 0.5) * 1.0 * st(D, 1500.0, 3500.0)
     lin = lin * mosaic[..., None]
     Y = (0.3 * lin[..., 0] + 0.59 * lin[..., 1] + 0.11 * lin[..., 2])[..., None]
     lin = lin * (1 - 0.7 * fld_img[..., None]) + 0.7 * fld_img[..., None] * Y * np.array([1.25, 1.0, 0.55])   # stubble/hay: warm straw, not the pink of the stretched TCI
@@ -433,13 +433,13 @@ def apply(B, room, el, az):
     fld = mth("MULTIPLY", gsep.outputs["Blue"], sfade.outputs["Result"])
     fmod = mth("SUBTRACT", 1.0, mth("MULTIPLY", fld, mth("ADD", mth("MULTIPLY", mth("SUBTRACT", 1.0, stub), 0.14), mth("MULTIPLY", track, 0.22))))
     pe = noise(0.011, 0.0)                                                                  # parcel field ~90 m: edges where it crosses 0.5
-    edge = mth("SUBTRACT", 1.0, mth("MULTIPLY", mth("ABSOLUTE", mth("SUBTRACT", pe, 0.5)), 1.0 / 0.012 * 1.0))
+    edge = mth("SUBTRACT", 1.0, mth("MULTIPLY", mth("ABSOLUTE", mth("SUBTRACT", pe, 0.5)), 1.0 / 0.02))
     edge = mth("MAXIMUM", edge, 0.0)
-    hfade = N_("ShaderNodeMapRange"); hfade.inputs["From Min"].default_value, hfade.inputs["From Max"].default_value = 200.0, 3500.0
+    hfade = N_("ShaderNodeMapRange"); hfade.inputs["From Min"].default_value, hfade.inputs["From Max"].default_value = 200.0, 6000.0
     hfade.inputs["To Min"].default_value, hfade.inputs["To Max"].default_value = 1.0, 0.0
     nt.links.new(cam.outputs["View Distance"], hfade.inputs["Value"])
     hedge = mth("SUBTRACT", 1.0, mth("MULTIPLY", mth("MULTIPLY", edge, hfade.outputs["Result"]), mth("SUBTRACT", 1.0, gsep.outputs["Red"])))   # not inside woods
-    hedge = mth("MULTIPLY_ADD", hedge, 0.55, 0.45)
+    hedge = mth("MULTIPLY_ADD", hedge, 0.8, 0.2)
     detail = mth("MULTIPLY", mth("MULTIPLY", patch, fmod), hedge)
     allm2 = mth("MULTIPLY", allm.outputs[0], detail)
     fin = N_("ShaderNodeMix"); fin.data_type = "RGBA"; fin.blend_type = "MULTIPLY"; fin.inputs["Factor"].default_value = 1.0
