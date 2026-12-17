@@ -58,9 +58,9 @@ def blend_table(keys):
     return out
 
 
-def plan(hours=5.0, sec=None, option="B", kind="L4", tiles=6):
+def plan(hours=5.0, sec=None, option="B", kind="L4", tiles=6, strict=False):
     fr = frames(option); ik = interior_keys(fr)
-    return {"option": option, "frames": len(fr), "interior_keys": len(ik), **budget.plan(sec or budget.ASSUMED_L4_SEC_PER_SPP, hours, len(fr), len(ik), kind, tiles)}
+    return {"option": option, "frames": len(fr), "interior_keys": len(ik), **budget.plan(sec or budget.ASSUMED_L4_SEC_PER_SPP, hours, len(fr), len(ik), kind, tiles, strict=strict)}
 
 
 def sizes(n_frames, W=2880, H=1864):

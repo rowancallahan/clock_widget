@@ -1,5 +1,5 @@
-# Checks before spending GPU time: GPU visible, scene builds, sizes pass, quality gate, small timed renders of the three parts -> spp per frame and $ for L4 / 4090.
-# usage: python preflight.py   (env LAYOUT, SS=2, BUDGET_H=5 GPU-hours for the whole one-time render, SCHED=B|A|keys, TILES=3x2, EXT, GPU_KIND=L4|4090 (else from nvidia-smi), SPEED_4090=3.0)
+# Checks before spending GPU time: GPU visible, scene builds, sizes pass, quality gate, small timed renders of the three parts -> spp per frame and $ for L4 / 4090 / L40S.
+# usage: python preflight.py   (env LAYOUT, SS=2, BUDGET_H=5 GPU-hours for the whole one-time render, SCHED=B|A|keys, TILES=3x2, EXT, GPU_KIND=L4|4090|L40S (else from nvidia-smi), SPEED_4090=3.0)
 import subprocess, sys, os, time, json
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from gpurender import budget, schedule
@@ -15,8 +15,21 @@ run(f"{R}/build.py", "--time", "15:00", "--quality", "final", "--clouds", "1", "
 assert os.path.getsize(f"{O}/t.blend") > 1_000_000
 run(f"{R}/check_dims.py", f"{O}/t.blend")
 run(f"{R}/gpurender/gate.py", f"{O}/t.blend")   # quality gate (no-op until gpurender/quality_gate.py exists), before any timing
-def t(part, n):   # wall time of one half-size render
+peak = [0.0]
+# instancing check: exterior meshes must share data (collection instances / linked duplicates / geometry nodes), not be realised copies
+import bpy
+bpy.ops.wm.open_mainfile(filepath=f"{O}/t.blend")
+ext = [o for o in bpy.data.objects if o.get("exterior") and o.type == "MESH"]
+total = sum(len(o.data.polygons) for o in ext); uniq = sum(len(m.polygons) for m in {o.data for o in ext})
+print(f"exterior: {len(ext)} objects, {total / 1e6:.1f} M polys, {uniq / 1e6:.1f} M unique mesh data (instancing ratio {total / max(uniq, 1):.1f}x)")
+assert uniq <= float(os.environ.get("MAX_UNIQUE_EXT_MPOLY", 60)) * 1e6, f"{uniq / 1e6:.0f} M unique exterior polys: scatter must be instanced; lower the module density (meadow K, vineyard LOD) or raise MAX_UNIQUE_EXT_MPOLY"
+def t(part, n):   # wall time of one half-size render; for the plate also the peak GPU memory (nvidia-smi polled once a second)
     t0 = time.time(); os.environ["PASSES"] = "0"
+    if part == "plate" and os.environ["GPU"] == "1":
+        pr = subprocess.Popen([PY, f"{R}/gpurender/split.py", part, f"{O}/t.blend", f"{O}/{part}.exr", str(n), str(PW), str(PH), str(SS)], stdout=subprocess.DEVNULL)
+        while pr.poll() is None:
+            peak[0] = max(peak[0], float(subprocess.check_output(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"], text=True).split()[0]) / 1024); time.sleep(1)
+        assert pr.returncode == 0; return time.time() - t0
     run(f"{R}/gpurender/split.py", part, f"{O}/t.blend", f"{O}/{part}.exr", str(n), str(PW), str(PH), *([str(SS)] if part == "plate" else [])); return time.time() - t0
 sec = {}
 for part in ("plate", "interior", "matte"):   # slope between 16 and 48 spp removes the scene-load / BVH overhead
@@ -25,18 +38,21 @@ for part in ("plate", "interior", "matte"):   # slope between 16 and 48 spp remo
 print(json.dumps({"sec_per_spp_full_size": {k: round(v, 4) for k, v in sec.items()}}), flush=True)
 if os.environ["GPU"] == "1":
     name = subprocess.check_output(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], text=True).splitlines()[0]
-    kind = os.environ.get("GPU_KIND") or next((k for k in budget.PRICE if k in name), None); assert kind, f"unknown GPU '{name}': set GPU_KIND=L4|4090"
+    kind = os.environ.get("GPU_KIND") or next((k for k in budget.PRICE if k in name), None); assert kind, f"unknown GPU '{name}': set GPU_KIND=L4|4090|L40S"
+    vram = float(subprocess.check_output(["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"], text=True).split()[0]) / 1024
+    print(f"plate peak GPU memory {peak[0]:.1f} of {vram:.0f} GB (half-size test; the final run is the same scene, plate memory scales with the window box only)")
+    assert peak[0] < 0.85 * vram, f"plate needs {peak[0]:.1f} GB of {vram:.0f}: use a bigger GPU (L40S 48 GB / A6000) or lower exterior module density"
     speed = {"4090": float(os.environ["SPEED_4090"])} if "SPEED_4090" in os.environ else None
     plans = {}
     for opt in ("B", "A"):
         fr = schedule.frames(opt); ni = len(schedule.interior_keys(fr))
         for k in budget.PRICE:
-            plans[(opt, k)] = budget.plan(sec, BUDGET_H, len(fr), ni, k, ntiles, kind, speed)
-    print(f"measured on {name}; the other GPU is scaled by SPEED (4090 = {budget.SPEED['4090']}x L4, an ASSUMPTION unless SPEED_4090 is set)")
+            plans[(opt, k)] = budget.plan(sec, BUDGET_H, len(fr), ni, k, ntiles, kind, speed, strict=False)
+    print(f"measured on {name}; the other GPU is scaled by SPEED (4090 = {budget.SPEED["4090"]}x, L40S = {budget.SPEED["L40S"]}x L4: ASSUMPTIONS)")
     budget.show_plans(plans, BUDGET_H, schedule.sizes)
     if SCHED == "keys":   # old 8-key-frame flow (run.sh keys/all): the whole budget over 8 frames
         plans[("keys", kind)] = budget.plan(sec, BUDGET_H, 8, 8, kind, 1, kind, speed); print("keys:", plans[("keys", kind)])
-    e = plans[(SCHED, kind)]; json.dump({"NP": e["plate_spp"], "NI": e["interior_spp"], "MS": e["matte_spp"], "SS": SS, "TILES": TILES, "SCHED": SCHED, "BUDGET_H": BUDGET_H}, open(f"{R}/out/budget.json", "w"))
+    e = plans[(SCHED, kind)]; assert not e["too_few_spp"], "the chosen GPU is too slow for this budget"; json.dump({"NP": e["plate_spp"], "NI": e["interior_spp"], "MS": e["matte_spp"], "SS": SS, "TILES": TILES, "SCHED": SCHED, "BUDGET_H": BUDGET_H}, open(f"{R}/out/budget.json", "w"))
 else:
     print("CPU dry run: seconds above are CPU seconds; no $ estimate (needs a GPU measurement)")
 print("preflight ok: look at", f"{O}/plate.exr and {O}/interior.exr")
