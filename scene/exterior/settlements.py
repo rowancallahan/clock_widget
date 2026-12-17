@@ -91,8 +91,9 @@ def gable(m, t, w, d, z1, rh, rc, wc, ov=0.5, a0=0.0, b0=0.0):
     sag = lambda x: -0.012 * (x1 - x0) * math.sin(math.pi * (x - x0) / (x1 - x0))
     rr = np.random.default_rng(int(abs(a0 * 7 + b0 * 13 + z1 * 31)) % 9973)
     for i in range(n):
-        k = 1.0 + 0.12 * (rr.random() - 0.5) * 2 + (0.06 if i % 2 else -0.06)
-        c = tuple(np.array(rc) * k); bp = 0.05 * (i % 2)
+        k = 1.0 + 0.3 * (rr.random() - 0.5) * 2 + (0.06 if i % 2 else -0.06)
+        c = tuple(np.array(rc) * k * ((0.75, 0.9, 0.7) if rr.random() < 0.12 else (1, 1, 1)))   # some rows grey-green with lichen
+        bp = 0.05 * (i % 2)
         for fr, ya, sgn in ((0, y0, 1), (1, y1, -1)):
             p = [(xs[i], ya, z1 + bp), (xs[i + 1], ya, z1 + bp), (xs[i + 1], b0, z1 + rh + sag(xs[i + 1]) + bp), (xs[i], b0, z1 + rh + sag(xs[i]) + bp)]
             if fr:
@@ -153,6 +154,10 @@ def house(m, t, w, d, fl, wc, rc, rnd, hi, lit, fh=3.1, a0=0.0, b0=0.0, door=Tru
         for k in range(int(w / 0.55)):             # rafter ends under the front eave
             xa = a0 - w / 2 + 0.3 + k * 0.55
             block(m, t, 0.1, 0.35, h - 0.12, h + 0.05, (0.12, 0.07, 0.04), top=True, a0=xa, b0=b0 - d / 2 - 0.2)
+        Q(m, t, [(a0 - w / 2, b0 - d / 2 - 0.03, 0.0), (a0 + w / 2, b0 - d / 2 - 0.03, 0.0), (a0 + w / 2, b0 - d / 2 - 0.03, 1.3), (a0 - w / 2, b0 - d / 2 - 0.03, 1.2)], tuple(np.array(wc) * 0.55))   # dirt at the base
+        for k in range(int(w / 3.0)):               # streaks under the eave
+            xs = a0 - w / 2 + 1.0 + k * 3.0 + rnd.uniform(-0.5, 0.5)
+            Q(m, t, [(xs - 0.15, b0 - d / 2 - 0.03, h - 2.0 * rnd.random() - 0.5), (xs + 0.15, b0 - d / 2 - 0.03, h - 2.0 * rnd.random() - 0.5), (xs + 0.15, b0 - d / 2 - 0.03, h), (xs - 0.15, b0 - d / 2 - 0.03, h)], tuple(np.array(wc) * 0.6))
         gx = a0 + rnd.choice((-1, 1)) * (w / 2 + 0.06)   # drainpipe at a corner
         block(m, t, 0.12, 0.12, -0.5, h, iron, top=True, a0=gx, b0=b0 - d / 2 - 0.06)
         if rnd.random() < 0.5:                      # lower annex: irregular footprint
@@ -194,6 +199,27 @@ def arch(m, t, ac, z0, w, h, col=(0.02, 0.02, 0.025), yy=0.0):
     r = w / 2
     pts = [(ac - r, yy, z0), (ac + r, yy, z0)] + [(ac + r * math.cos(k * math.pi / 6), yy, z0 + h + r * math.sin(k * math.pi / 6)) for k in range(0, 7)]
     m.face([t(*p) for p in pts], col, 1)
+
+
+def broadleaf(rnd, kind):
+    """Low-poly broadleaf: 0 hazelnut bush, 1 walnut/oak with trunk and 3 crown lobes, 2 poplar (tall narrow). Foliage colour, material slot 5 (no texture)."""
+    m = M(); trunk = (0.1, 0.07, 0.05)
+    cols = [(0.1, 0.15, 0.04), (0.09, 0.14, 0.04), (0.14, 0.2, 0.06)][kind]
+    lobes = [[(0, 0, 1.6, 2.2)], [(0, 0, 6.5, 4.5), (2.5, 1.0, 5.5, 3.2), (-2.2, -1.2, 5.8, 3.0)], [(0, 0, 8.0, 1.8), (0, 0, 12.0, 1.5), (0, 0, 15.5, 1.1)]][kind]
+    if kind:
+        block(m, T(0, 0, 0, 0), 0.5, 0.5, 0, 4.5 if kind == 1 else 3.0, trunk, top=True)
+    for (cx, cy, cz, r) in lobes:
+        rz = r * (2.2 if kind == 2 else 0.85)
+        for i in range(4):
+            for k in range(8):
+                a0, a1 = k * math.pi / 4, (k + 1) * math.pi / 4
+                z0, z1 = cz + rz * math.cos(i * math.pi / 4), cz + rz * math.cos((i + 1) * math.pi / 4)
+                r0, r1 = r * math.sin(i * math.pi / 4), r * math.sin((i + 1) * math.pi / 4)
+                jt = 1 + 0.12 * math.sin(k * 2.3 + i * 1.7 + cz)
+                p = [(cx + r0 * math.cos(a0) * jt, cy + r0 * math.sin(a0) * jt, z0), (cx + r0 * math.cos(a1) * jt, cy + r0 * math.sin(a1) * jt, z0),
+                     (cx + r1 * math.cos(a1) * jt, cy + r1 * math.sin(a1) * jt, z1), (cx + r1 * math.cos(a0) * jt, cy + r1 * math.sin(a0) * jt, z1)]
+                m.face(p, tuple(np.array(cols) * (0.8 + 0.4 * ((i + k) % 3) / 2)), 5)
+    return m
 
 
 def cypress(rnd, hgt=13.0):
@@ -242,7 +268,7 @@ def village_hill(room):
     pal = np.array([(0.16, 0.15, 0.04), (0.34, 0.26, 0.08), (0.09, 0.1, 0.03), (0.05, 0.065, 0.025), (0.22, 0.14, 0.07), (0.15, 0.16, 0.04), (0.3, 0.25, 0.1)])
     cid = (np.floor(U / 40 + 0.4 * np.sin(V / 90)).astype(int) * 7919 + np.floor(V / 32).astype(int) * 104729) % len(pal)
     col = pal[cid] * (1 + 0.12 * np.random.default_rng(5).standard_normal(U.shape)[..., None])
-    col = np.concatenate([col, 1.0 - np.isin(cid, (0, 5))[..., None]], -1)   # alpha = 1 - vineyard mask (stripes in the shader)
+    col = np.concatenate([col, 1.0 - np.isin(cid, (0, 5, 2))[..., None]], -1)   # alpha = 1 - vineyard mask (stripes in the shader)
     verts = np.stack([X, V, Z], -1).reshape(-1, 3)
     W = len(vs)
     idx = np.arange(len(us) * W).reshape(len(us), W)
@@ -444,36 +470,48 @@ def church(m, t, rnd):
 
 
 def castle(m, t, rnd):
-    st = (0.4, 0.3, 0.19); w, d, h = 36.0, 26.0, 21.0
-    block(m, t, w, d, -10.0, h, st)
-    for (a0, b0, ww, dd, along) in [(0, -d / 2, w, 0, 0), (0, d / 2, w, 0, 0), (-w / 2, 0, 0, d, 1), (w / 2, 0, 0, d, 1)]:
-        ln = w if along == 0 else d
-        n = int(ln / 3.4)
-        for k in range(n):
-            s_ = -ln / 2 + (k + 0.5) * ln / n
-            if along == 0:
-                block(m, t, 1.8, 1.0, h, h + 1.6, st, top=True, a0=s_, b0=b0)
-            else:
-                block(m, t, 1.0, 1.8, h, h + 1.6, st, top=True, a0=a0, b0=s_)
-    for sx in (-1, 1):   # two round corner towers with conical coppi caps
-        cx, cy, r, ht = sx * (w / 2 - 1.0), -d / 2 + 1.0, 5.2, 29.0
-        N = 12
+    """Castle: a lower brick-and-stone mass with machicolation corbels and merlons, curtain wall with a gate, a taller keep and two round towers."""
+    st = (0.42, 0.35, 0.25); bk = (0.38, 0.2, 0.12); w, d, h = 34.0, 24.0, 14.0
+    block(m, t, w, d, -10.0, h, bk, mat=4)
+    block(m, t, w + 0.3, d + 0.3, 5.0, 5.6, st, top=True)                                   # stone string course
+    for dy in (-d / 2, d / 2):   # corbel row (machicolation) and merlons on the long sides
+        for k in range(int(w / 1.3)):
+            block(m, t, 0.6, 0.7, h - 1.3, h, st, top=True, a0=-w / 2 + 0.7 + k * 1.3, b0=dy + (-0.35 if dy < 0 else 0.35))
+        for k in range(int(w / 3.4)):
+            block(m, t, 1.8, 1.0, h, h + 1.6, st, top=True, a0=-w / 2 + 1.7 + k * 3.4, b0=dy)
+    for dx in (-w / 2, w / 2):
+        for k in range(int(d / 3.4)):
+            block(m, t, 1.0, 1.8, h, h + 1.6, st, top=True, a0=dx, b0=-d / 2 + 1.7 + k * 3.4)
+    for sx in (-1, 1):   # round corner towers: stone shafts, corbels, conical coppi caps
+        cx, cy, r, ht = sx * (w / 2 - 0.5), -d / 2 + 0.5, 4.6, 22.0
+        N = 14
         for k in range(N):
             a0_, a1_ = 2 * math.pi * k / N, 2 * math.pi * (k + 1) / N
-            m.face([t(cx + r * math.cos(a0_), cy + r * math.sin(a0_), -10), t(cx + r * math.cos(a1_), cy + r * math.sin(a1_), -10), t(cx + r * math.cos(a1_), cy + r * math.sin(a1_), ht), t(cx + r * math.cos(a0_), cy + r * math.sin(a0_), ht)], st)
-            m.face([t(cx + (r + 0.6) * math.cos(a0_), cy + (r + 0.6) * math.sin(a0_), ht), t(cx + (r + 0.6) * math.cos(a1_), cy + (r + 0.6) * math.sin(a1_), ht), t(cx, cy, ht + 8.0)], (0.28, 0.09, 0.05), 3)
-    for k in range(3):
-        for ac in (-9, -3, 3, 9):
-            Q(m, t, [(ac - 0.5, -d / 2 - 0.08, 5 + k * 5), (ac + 0.5, -d / 2 - 0.08, 5 + k * 5), (ac + 0.5, -d / 2 - 0.08, 7 + k * 5), (ac - 0.5, -d / 2 - 0.08, 7 + k * 5)], (0.02, 0.02, 0.025), 1)
-    block(m, t, 9.0, 9.0, h, h + 7.0, st, top=False, a0=8.0, b0=3.0)
-    gable(m, t, 9.0, 9.0, h + 7.0, 3.0, (0.3, 0.1, 0.06), st, a0=8.0, b0=3.0)
+            P = lambda a, rr, z: t(cx + rr * math.cos(a), cy + rr * math.sin(a), z)
+            m.face([P(a0_, r, -10), P(a1_, r, -10), P(a1_, r, ht), P(a0_, r, ht)], st, 0)
+            m.face([P(a0_, r + 0.7, ht - 1.2), P(a1_, r + 0.7, ht - 1.2), P(a1_, r + 0.7, ht + 0.3), P(a0_, r + 0.7, ht + 0.3)], st)
+            m.face([P(a0_, r + 0.8, ht + 0.3), P(a1_, r + 0.8, ht + 0.3), (cx, cy, 0) and t(cx, cy, ht + 8.0)], (0.26, 0.11, 0.07), 3)
+    kx, ky = -w / 4, d / 4                                                                 # the keep: taller, square, brick, with its own battlement
+    block(m, t, 10.0, 10.0, h - 1.0, h + 11.0, bk, mat=4, a0=kx, b0=ky)
+    for k in range(5):
+        for sgn in (-1, 1):
+            block(m, t, 1.4, 1.0, h + 11.0, h + 12.6, st, top=True, a0=kx - 4.0 + k * 2.0, b0=ky + sgn * 5.0)
+            block(m, t, 1.0, 1.4, h + 11.0, h + 12.6, st, top=True, a0=kx + sgn * 5.0, b0=ky - 4.0 + k * 2.0)
+    gable(m, t, 9.0, 9.0, h + 11.0, 2.5, (0.26, 0.11, 0.07), st, ov=0.2, a0=kx, b0=ky)
+    block(m, t, 16.0, 1.2, -10.0, 8.0, st, top=True, a0=w / 2 + 8.0, b0=-d / 2 + 2.0)       # curtain wall to the right with a gate arch and merlons
+    for k in range(5):
+        block(m, t, 1.6, 1.0, 8.0, 9.4, st, top=True, a0=w / 2 + 1.5 + k * 3.2, b0=-d / 2 + 2.0)
+    arch(m, t, w / 2 + 8.0, 0.0, 3.6, 3.0, yy=-d / 2 + 1.35)
+    for k in range(2):   # arched windows in rows on the front
+        for ac in (-12, -7, -2, 3, 8, 12):
+            arch(m, t, ac, 3.0 + k * 4.5, 1.2, 1.7, yy=-d / 2 - 0.1)
 
 
 def village(room, rnd):
     """Hilltop village: church + campanile on the crest, castle at the right end, houses stepping down the slope in 7 rows."""
     B = C["B"]
     m = M(); lit = C["lit"]
-    pal = [(0.42, 0.25, 0.09), (0.5, 0.4, 0.25), (0.4, 0.22, 0.17), (0.46, 0.35, 0.15), (0.52, 0.45, 0.32), (0.37, 0.23, 0.15)]   # ochre, cream, faded pink...
+    pal = [(0.40, 0.28, 0.12), (0.52, 0.45, 0.32), (0.55, 0.53, 0.47), (0.33, 0.29, 0.23), (0.45, 0.32, 0.22), (0.34, 0.17, 0.11), (0.5, 0.4, 0.2), (0.52, 0.45, 0.32), (0.55, 0.53, 0.47)]   # ochre, beige, grey-white, raw stone, faded rust, brick, yellow wash
     CH, TW, CA = -34.0, -12.0, 175.0
     # (row offset t from the crest line, half length of the row, minimum storeys, maximum storeys): lowest rows are shorter and lower
     rows = [(30.0, 200, 3, 4), (14.0, 220, 3, 4), (-4.0, 235, 3, 4), (-20.0, 215, 3, 4), (-36.0, 180, 2, 4), (-52.0, 140, 2, 3), (-68.0, 90, 2, 3)]
@@ -486,19 +524,21 @@ def village(room, rnd):
             res = tr > -30 and (abs(sc - CH) < 17 + w / 2 + (0 if tr < 10 else 5) or abs(sc - TW) < 9 + w / 2 or abs(sc - CA) < 22 + w / 2)
             if res and (tr == -4.0 or abs(tr + 4) < 20):
                 s_ += 3.0; continue
-            if rnd.random() < 0.05 + 0.45 * (abs(sc) / half) ** 3:   # gap: a small garden with fruit trees / a cypress
-                C["cyp_pts"].append((UC(VC + sc) + tr, VC + sc))
+            if rnd.random() < 0.1 + 0.45 * (abs(sc) / half) ** 3:   # gap: a small garden with hazelnut / walnut trees (rarely a cypress)
+                C["tree_pts"].append((UC(VC + sc) + tr, VC + sc, rnd.choice((0, 1, 1))))
+                if rnd.random() < 0.2:
+                    C["cyp_pts"].append((UC(VC + sc) + tr + 3, VC + sc))
                 s_ += w; continue
             v = VC + sc; uc = float(UC(v)) + tr + rnd.uniform(-1.5, 1.5)
             th = math.atan(float(UC(v + 1) - UC(v - 1)) / 2.0)
             hh = min(ground(uc + dy, v + dx) for dx in (-w / 2, w / 2) for dy in (-d / 2, d / 2))
-            fl = rnd.randint(f0, f1)
+            fl = rnd.randint(max(1, f0 - 1), f1 + 1)
             if abs(sc) > 150: fl = min(fl, 3)
-            wc = jit(pal[rnd.randrange(6)], rnd, 0.08)
-            t = T(v, uc, hh, th + (math.pi / 2 if rnd.random() < 0.1 else 0.0))
+            wc = jit(pal[rnd.randrange(len(pal))], rnd, 0.14)
+            t = T(v, uc, hh, th + (math.pi / 2 if rnd.random() < 0.1 else 0.0) + rnd.uniform(-0.07, 0.07))
             lau = (not laundry_done) and tr == -20.0 and abs(sc - 40) < 25 and fl >= 2
             laundry_done = laundry_done or lau
-            house(m, t, w, d, fl, wc, jit((0.33, 0.11, 0.06), rnd, 0.18), rnd, True, lit, laundry=lau)
+            house(m, t, w, d, fl, wc, rnd.choice([(0.30, 0.12, 0.07), (0.24, 0.14, 0.1), (0.2, 0.17, 0.14), (0.27, 0.17, 0.1)]), rnd, True, lit, laundry=lau)
             s_ += w + rnd.uniform(0.0, 1.2)
     def at(sc, tr=-4.0):
         v = VC + sc; uc = float(UC(v)) + tr
@@ -507,8 +547,8 @@ def village(room, rnd):
     tower(m, at(TW, -2.0), 38.0, rnd)
     castle(m, at(CA, 0.0), rnd)
     # walled terrace below the crest row and a cypress row up the cemetery lane
-    for k in range(9):
-        C["cyp_pts"].append((UC(VC + CH + 30) - 30 + k * 0.0, VC + CH + 22 + k * 5.0))
+    for k in range(5):
+        C["cyp_pts"].append((UC(VC + CH + 30) - 30, VC + CH + 22 + k * 8.0))
     B.new_obj("Settle_Village", m.mesh("Settle_Village", C["x0"]), room)
     print("village faces", len(m.f))
 
@@ -525,7 +565,7 @@ def mats_(B):
     tcx = nt.nodes.new("ShaderNodeTexCoord"); nt.links.new(tcx.outputs["Object"], wv.inputs["Vector"])
     one = nt.nodes.new("ShaderNodeMath"); one.operation = "SUBTRACT"; one.inputs[0].default_value = 1.0; nt.links.new(at.outputs["Alpha"], one.inputs[1])
     g = nt.nodes.new("ShaderNodeMath"); g.operation = "MULTIPLY"; nt.links.new(one.outputs[0], g.inputs[0]); nt.links.new(wv.outputs["Fac"], g.inputs[1])
-    g2 = nt.nodes.new("ShaderNodeMath"); g2.operation = "MULTIPLY_ADD"; g2.inputs[1].default_value = -0.55; g2.inputs[2].default_value = 1.0; nt.links.new(g.outputs[0], g2.inputs[0])
+    g2 = nt.nodes.new("ShaderNodeMath"); g2.operation = "MULTIPLY_ADD"; g2.inputs[1].default_value = -0.7; g2.inputs[2].default_value = 1.0; nt.links.new(g.outputs[0], g2.inputs[0])
     rr = nt.nodes.new("ShaderNodeMath"); rr.operation = "MULTIPLY"; nt.links.new(g2.outputs[0], rr.inputs[1])
     mx = nt.nodes.new("ShaderNodeMix"); mx.data_type, mx.blend_type = "RGBA", "MULTIPLY"; mx.inputs[0].default_value = 1.0
     nt.links.new(oi.outputs["Random"], mr.inputs[0]); nt.links.new(mr.outputs[0], rr.inputs[0])
@@ -550,7 +590,8 @@ def mats_(B):
         mx = N_("ShaderNodeMix"); mx.data_type, mx.blend_type = "RGBA", "MULTIPLY"; mx.inputs[0].default_value = 1.0
         n_.links.new(old, mx.inputs[6]); n_.links.new(d.outputs["Color"], mx.inputs[7])
         gm = N_("ShaderNodeVectorMath"); gm.operation = "SCALE"; gm.inputs["Scale"].default_value = gain
-        n_.links.new(mx.outputs[2], gm.inputs[0]); n_.links.new(gm.outputs[0], b_.inputs["Base Color"])
+        hs = N_("ShaderNodeHueSaturation"); hs.inputs["Saturation"].default_value = 0.7   # aerial perspective: -40 % chroma
+        n_.links.new(mx.outputs[2], gm.inputs[0]); n_.links.new(gm.outputs[0], hs.inputs["Color"]); n_.links.new(hs.outputs[0], b_.inputs["Base Color"])
         r = img(mp["Rough"], True); n_.links.new(r.outputs["Color"], b_.inputs["Roughness"])
         nm = N_("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value = 1.0
         n_.links.new(img(mp["nor_gl"], True).outputs["Color"], nm.inputs["Color"]); n_.links.new(nm.outputs[0], b_.inputs["Normal"])
@@ -563,20 +604,20 @@ def mats_(B):
     verge = B.plain("Settle_Verge", (0.3, 0.27, 0.2), 0.95); C["edge"] = verge
     ro = B.plain("Settle_Gravel", (0.22, 0.18, 0.12), 0.95)
     asp = B.plain("Settle_Asphalt", (0.045, 0.045, 0.05), 0.85)
-    B.hazify(mound, 60000.0)
+    B.hazify(mound, 14000.0)
     C["mound"] = mound
     for mt in (main, mound, dark, litm, ro, asp, roof, brick, verge):   # no Fresnel sheen at grazing view angles (the built-in terrain does the same)
         mt.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.0
-    for mt, L in ((main, 10000.0), (roof, 10000.0), (brick, 10000.0), (dark, 10000.0), (litm, 12000.0), (ro, 8000.0), (asp, 8000.0), (verge, 8000.0)):
+    for mt, L in ((main, 6500.0), (roof, 6500.0), (brick, 6500.0), (dark, 6500.0), (litm, 6000.0), (ro, 8000.0), (asp, 8000.0), (verge, 8000.0)):
         B.hazify(mt, L)
-    return [main, dark, litm, roof, brick], ro, asp
+    return [main, dark, litm, roof, brick, mound], ro, asp
 
 
 def apply(B, room, el, az):
     import hills
     assert hasattr(hills, "terrain_height"), "run --ext hills before settlements"
     rnd = __import__("random").Random(7)
-    C.update(B=B, hills=hills, x0=-B.RX / 2 - B.WALL_T, lit=0.02 if el < 9 else 0.0, lit_left=3, walls=M(), cyp_pts=[])
+    C.update(B=B, hills=hills, x0=-B.RX / 2 - B.WALL_T, lit=0.02 if el < 9 else 0.0, lit_left=3, walls=M(), cyp_pts=[], tree_pts=[])
     B.EXTERIOR_OBJS = tuple(B.EXTERIOR_OBJS) + ("Settle",)   # keep the --quality final grunge pass off these
     mats, gravel, asphalt = mats_(B)
     C["mats"] = mats
@@ -614,13 +655,20 @@ def apply(B, room, el, az):
         rz = rnd.uniform(-0.6, 0.6); z = ground(u, v)
         print(f"cascina{k} u={u:.0f} v={v:.0f} bearing={math.degrees(math.atan2(v, u)):.1f} elev={math.degrees(math.atan2(z - 1.4, math.hypot(u, v))):.2f}")
         B.new_obj(f"Settle_Cascina{k}", me, room, (C["x0"] - u, v, z), (0, 0, rz))
-        for sgn in (-1, 1):
-            C["cyp_pts"].append((u - 22.0, v + sgn * 4.5 + 14.0 * math.sin(rz)))
+        C["cyp_pts"].append((u - 22.0, v + 4.5 + 14.0 * math.sin(rz)) if k % 2 == 0 else (u - 22.0, v - 4.5))   # one cypress at most farms; the Langhe have few
+        for q_ in range(3):
+            C["tree_pts"].append((u + rnd.uniform(-40, 40), v + rnd.uniform(-40, 40), 1))
     # road-side cypress rows on the last stretch to the village
-    for (u, v) in ra[(ra[:, 0] > 1150)][::2]:
-        C["cyp_pts"].append((u + 4.0, v + 5.0))
+    for i_, (u, v) in enumerate(ra[(ra[:, 0] > 700)][::3]):   # poplars and broadleaf clumps along the road
+        C["tree_pts"].append((u + 5.0, v + 5.0, 2 if i_ % 3 == 0 else 1))
+        if i_ % 4 == 0:
+            C["tree_pts"].append((u - 6.0, v - 5.0, 1))
     for (u, v) in C["cyp_pts"]:
         B.new_obj("Settle_Cypress", cyp, room, (C["x0"] - u, v, ground(u, v)), (0, 0, 0)).scale = (1.0, 1.0, rnd.uniform(0.85, 1.15))
+    protos = [broadleaf(rnd, k).mesh(f"Settle_TreeProto{k}") for k in (0, 1, 2)]   # hazelnut bush, walnut/oak, poplar
+    for (u, v, k) in C["tree_pts"]:
+        o = B.new_obj("Settle_Tree", protos[k], room, (C["x0"] - u, v, ground(u, v)), (0, 0, rnd.uniform(0, 6.28)))
+        o.scale = (1, 1, 1) if k == 2 else (rnd.uniform(0.8, 1.3),) * 3
     cb = ciabot(rnd).mesh("Settle_CiabotProto"); nc = 0
     while nc < (40 if FINAL else 14):
         R = rnd.uniform(300, 1400); thd = rnd.uniform(-25, 28); u, v = R * math.cos(math.radians(thd)), R * math.sin(math.radians(thd))
