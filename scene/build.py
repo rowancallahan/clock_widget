@@ -24,13 +24,16 @@ WALL_AZ = 285.0   # main window facing; --facing overrides (ROOM_ROT = WALL_AZ -
 RX, RY, H = 3.6, 4.2, 2.7  # room (DIMENSIONS.md): depth (x), width along the window wall (y), ceiling height
 WALL_T = 0.3
 WIN_Y0, WIN_Y1, SILL, WIN_TOP = -0.85, 0.65, 0.85, 2.35   # main window along local y: 1.5 wide x 1.5 high, sill top 0.85
-WIN2_X0, WIN2_X1 = -0.9, 0.6   # second window on the left (south) wall, behind/left of the camera
+WIN2_X0, WIN2_X1 = 0.1, 1.6   # second window on the left (south) wall, behind/left of the camera
 PAN = 0.03                 # panelling build-up from the wall surface (furniture stands off this surface)
-CAM_POS = (1.37, -1.67, 1.62)   # eye height 1.62 m, 0.43 m from both walls of the SE corner (0.61 m on the diagonal)
-CAM_YAW = 26.0             # deg from -X (window wall direction) towards +Y
-CAM_PITCH = 6.0           # deg looking down
-HFOV = 82.0                # horizontal field of view, deg
-LENS = 18.0 / math.tan(math.radians(HFOV / 2))
+CAM_BASE_INSET = 0.43      # base standing spot: this far from both walls of the SE corner (m)
+CAM_FWD = 1.4              # wanted walk toward the clock from the base spot (about 2 steps); reduced if the framing needs it
+CAM_YAW0, CAM_PITCH0 = 26.0, 6.0   # deg: base look (yaw from -X towards +Y, pitch down)
+EYE_Z = 1.62               # standing adult eye height (DIMENSIONS.md)
+HFOV_MIN, HFOV_MAX, PITCH_MAX = 65.0, 80.0, 8.0   # horizontal field of view limits (deg), max look-down (deg)
+CLOCK_Y = -1.45            # clock centre along the window wall (left of the window)
+DOX, DOY = -(RX / 2 - 1.8), RY / 2 - 2.1   # shift of the desk-top props authored for the old 3.6 x 4.2 room
+RUG_W, RUG_D = 2.0, 3.0    # rug footprint (x, y), DIMENSIONS.md
 A = {}  # args
 
 
@@ -348,7 +351,8 @@ def bev(o, w=0.008, seg=2):
 
 
 def rug_mat():
-    """Patterned rug: concentric border bands + fine check, procedural (object coords)."""
+    """Muted Persian/Oriental rug, procedural in object coords (x +-RUG_W/2, y +-RUG_D/2): deep red field, indigo central
+    medallion with ochre outlines, indigo corner spandrels, guarded border with an alternating check, fringe, woven bump."""
     m = bpy.data.materials.new("Rug")
     m.use_nodes = True
     nt = m.node_tree
@@ -357,34 +361,60 @@ def rug_mat():
     tc = nt.nodes.new("ShaderNodeTexCoord")
     sp = nt.nodes.new("ShaderNodeSeparateXYZ")
     nt.links.new(tc.outputs["Object"], sp.inputs[0])
-    ax = nt.nodes.new("ShaderNodeMath"); ax.operation = "ABSOLUTE"
-    ay = nt.nodes.new("ShaderNodeMath"); ay.operation = "ABSOLUTE"
-    sx = nt.nodes.new("ShaderNodeMath"); sx.operation = "DIVIDE"; sx.inputs[1].default_value = 1.0
-    sy = nt.nodes.new("ShaderNodeMath"); sy.operation = "DIVIDE"; sy.inputs[1].default_value = 1.5
-    mx = nt.nodes.new("ShaderNodeMath"); mx.operation = "MAXIMUM"
-    nt.links.new(sp.outputs[0], ax.inputs[0]); nt.links.new(sp.outputs[1], ay.inputs[0])
-    nt.links.new(ax.outputs[0], sx.inputs[0]); nt.links.new(ay.outputs[0], sy.inputs[0])
-    nt.links.new(sx.outputs[0], mx.inputs[0]); nt.links.new(sy.outputs[0], mx.inputs[1])
-    ramp = nt.nodes.new("ShaderNodeValToRGB")
-    ramp.color_ramp.interpolation = "CONSTANT"
-    cols = [(0.0, (0.40, 0.07, 0.06)), (0.55, (0.85, 0.75, 0.55)), (0.62, (0.08, 0.12, 0.25)), (0.78, (0.85, 0.75, 0.55)),
-            (0.83, (0.40, 0.07, 0.06)), (0.93, (0.08, 0.12, 0.25))]
-    ramp.color_ramp.elements[0].position = 0.0
-    ramp.color_ramp.elements[0].color = (*cols[0][1], 1)
-    for p, c in cols[1:]:
-        e = ramp.color_ramp.elements.new(p); e.color = (*c, 1)
-    nt.links.new(mx.outputs[0], ramp.inputs[0])
-    ck = nt.nodes.new("ShaderNodeTexChecker"); ck.inputs["Scale"].default_value = 90
-    ck.inputs["Color1"].default_value = (1, 1, 1, 1); ck.inputs["Color2"].default_value = (0.93, 0.93, 0.93, 1)
+    def M(op, a, bb=None, clamp=False):
+        n = nt.nodes.new("ShaderNodeMath"); n.operation = op; n.use_clamp = clamp
+        for k, v in enumerate((a, bb)):
+            if v is None: continue
+            if isinstance(v, (int, float)): n.inputs[k].default_value = v
+            else: nt.links.new(v, n.inputs[k])
+        return n.outputs[0]
+    a = M("DIVIDE", M("ABSOLUTE", sp.outputs[0]), RUG_W / 2)     # 0..1 across the width
+    c = M("DIVIDE", M("ABSOLUTE", sp.outputs[1]), RUG_D / 2)     # 0..1 along the length
+    rect = M("MAXIMUM", a, c)
+    dia = M("ADD", M("DIVIDE", a, 0.62), M("DIVIDE", c, 0.62))     # diamond metric inside the field (1.0 at the medallion tips of a 0.62 field)
+    def ramp(inp, stops):
+        r = nt.nodes.new("ShaderNodeValToRGB"); r.color_ramp.interpolation = "CONSTANT"
+        r.color_ramp.elements[0].position = stops[0][0]; r.color_ramp.elements[0].color = (*stops[0][1], 1)
+        for p, col in stops[1:]:
+            e = r.color_ramp.elements.new(p); e.color = (*col, 1)
+        nt.links.new(inp, r.inputs[0])
+        return r.outputs[0]
+    RED, RED2 = (0.105, 0.024, 0.02), (0.085, 0.02, 0.02)
+    IND, IND2 = (0.014, 0.016, 0.03), (0.024, 0.026, 0.04)
+    OCH, CRM = (0.20, 0.125, 0.045), (0.24, 0.20, 0.13)
+    field = ramp(dia, [(0.0, IND), (0.22, IND2), (0.32, IND), (0.40, OCH), (0.43, RED), (0.50, CRM), (0.53, RED), (0.78, IND2), (0.82, OCH),
+                       (0.86, RED), (1.30, OCH), (1.36, IND), (2.2, IND)])
+    # border: guard stripes, main band, guard stripes, fringe
+    ck = nt.nodes.new("ShaderNodeTexChecker"); ck.inputs["Scale"].default_value = 16.0
+    ck.inputs["Color1"].default_value = (1, 1, 1, 1); ck.inputs["Color2"].default_value = (0, 0, 0, 1)
     nt.links.new(tc.outputs["Object"], ck.inputs["Vector"])
+    bord_main = nt.nodes.new("ShaderNodeMix"); bord_main.data_type = "RGBA"; bord_main.inputs[0].default_value = 0.0
+    nt.links.new(ck.outputs["Fac"], bord_main.inputs[0])
+    bord_main.inputs[6].default_value = (*RED2, 1); bord_main.inputs[7].default_value = (0.05, 0.032, 0.05, 1)
+    stripes = ramp(rect, [(0.0, RED), (0.58, OCH), (0.60, IND), (0.64, CRM), (0.66, RED), (0.67, RED), (0.9, RED), (0.91, OCH), (0.935, IND),
+                          (0.955, OCH), (0.97, CRM), (1.1, CRM)])
+    inband = M("MULTIPLY", M("GREATER_THAN", rect, 0.67), M("LESS_THAN", rect, 0.90))
+    bord = nt.nodes.new("ShaderNodeMix"); bord.data_type = "RGBA"
+    nt.links.new(inband, bord.inputs[0]); nt.links.new(stripes, bord.inputs[6]); nt.links.new(bord_main.outputs[2], bord.inputs[7])
+    inborder = M("GREATER_THAN", rect, 0.58)
+    fin = nt.nodes.new("ShaderNodeMix"); fin.data_type = "RGBA"
+    nt.links.new(inborder, fin.inputs[0]); nt.links.new(field, fin.inputs[6]); nt.links.new(bord.outputs[2], fin.inputs[7])
+    # woven look: fine weave checker + wool noise modulate brightness
+    wv = nt.nodes.new("ShaderNodeTexChecker"); wv.inputs["Scale"].default_value = 160
+    wv.inputs["Color1"].default_value = (1, 1, 1, 1); wv.inputs["Color2"].default_value = (0.82, 0.82, 0.82, 1)
+    nt.links.new(tc.outputs["Object"], wv.inputs["Vector"])
+    nz = nt.nodes.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 6.0; nz.inputs["Detail"].default_value = 4
+    nt.links.new(tc.outputs["Object"], nz.inputs["Vector"])
     mu = nt.nodes.new("ShaderNodeMix"); mu.data_type, mu.blend_type = "RGBA", "MULTIPLY"; mu.inputs[0].default_value = 1
-    nt.links.new(ramp.outputs[0], mu.inputs[6]); nt.links.new(ck.outputs["Color"], mu.inputs[7])
-    nt.links.new(mu.outputs[2], b.inputs["Base Color"])
+    nt.links.new(fin.outputs[2], mu.inputs[6]); nt.links.new(wv.outputs["Color"], mu.inputs[7])
+    mu2 = nt.nodes.new("ShaderNodeMix"); mu2.data_type, mu2.blend_type = "RGBA", "MULTIPLY"; mu2.inputs[0].default_value = 0.6   # worn patches
+    nt.links.new(mu.outputs[2], mu2.inputs[6]); nt.links.new(nz.outputs["Color"], mu2.inputs[7])
+    nt.links.new(mu2.outputs[2], b.inputs["Base Color"])
     fz = nt.nodes.new("ShaderNodeTexNoise"); fz.inputs["Scale"].default_value = 300.0; fz.inputs["Detail"].default_value = 2
     nt.links.new(tc.outputs["Object"], fz.inputs["Vector"])
     fb = nt.nodes.new("ShaderNodeBump"); fb.inputs["Strength"].default_value = 0.5; fb.inputs["Distance"].default_value = 0.003
     nt.links.new(fz.outputs["Fac"], fb.inputs["Height"]); nt.links.new(fb.outputs[0], b.inputs["Normal"])
-    m.diffuse_color = (0.4, 0.07, 0.06, 1)
+    m.diffuse_color = (0.17, 0.035, 0.03, 1)
     return m
 
 
@@ -455,9 +485,9 @@ def build_room(room, mats):
         pl_ = new_obj(nm_, mesh_from(nm_, [(-hx, -hy, zz), (hx, -hy, zz), (hx, hy, zz), (-hx, hy, zz)], [(0, 1, 2, 3)]), room)
         pl_.data.materials.append(mats["floor"] if nm_ == "Floor" else mats["ceiling"])
     # coffered ceiling: crossing beams
-    for i, x in enumerate((-1.2, 0.0, 1.2)):
+    for i, x in enumerate((-RX / 3, 0.0, RX / 3)):
         box(f"Beam_x{i}", (x, 0, H - 0.06), (0.16, RY, 0.12), mats["rail"], room)
-    for i, y in enumerate((-1.4, 0.0, 1.4)):
+    for i, y in enumerate((-RY / 3, 0.0, RY / 3)):
         box(f"Beam_y{i}", (0, y, H - 0.06), (RX, 0.16, 0.12), mats["rail"], room)
     # plaster shell (window opening in the west wall)
     win = (WIN_Y0, WIN_Y1, SILL, WIN_TOP)
@@ -508,6 +538,7 @@ def build_room(room, mats):
                     bev(w.box(f"PanBead_{k}{j}_{zi}{nm_}", t0, t1, a, b, 0, 0.02 + dj, mats["rail"], room), 0.004, 2)
         # cornice (stepped)
         for ci, (z0, z1, dep) in enumerate(((2.5, 2.58, 0.06), (2.58, 2.65, 0.10), (2.65, 2.7, 0.14))):
+            z0, z1 = z0 + H - 2.7, z1 + H - 2.7   # cornice hangs from the ceiling
             w.box(f"Cornice_{k}{ci}", -w.half, w.half, z0, z1, 0, dep, mats["rail"], room)
     # window frame + mullions (no glass in draft)
     f, wm = 0.07, mats["frame"]
@@ -604,20 +635,20 @@ def desk_props(room, zt):
         cyl(name + "_lead", (L / 2 + 0.0165, 0, 0), 0.0006, 0.003, lead, e, rot=(0, math.radians(90), 0), seg=6)
         cyl(name + "_ferr", (-L / 2 - 0.002, 0, 0), 0.0042, 0.006, ferr, e, rot=(0, math.radians(90), 0), seg=8)
         cyl(name + "_eras", (-L / 2 - 0.007, 0, 0), 0.0038, 0.006, eras, e, rot=(0, math.radians(90), 0), seg=8)
-    pencil("Pencil_0", -0.90, 1.44, 10)
-    pencil("Pencil_1", -0.89, 1.47, 22, plain("PencilBlue", (0.1, 0.25, 0.5), 0.4))
-    pencil("Pencil_2", -0.91, 1.41, -6, plain("PencilRed", (0.6, 0.1, 0.08), 0.4))
+    pencil("Pencil_0", DOX - 0.90, DOY + 1.44, 10)
+    pencil("Pencil_1", DOX - 0.89, DOY + 1.47, 22, plain("PencilBlue", (0.1, 0.25, 0.5), 0.4))
+    pencil("Pencil_2", DOX - 0.91, DOY + 1.41, -6, plain("PencilRed", (0.6, 0.1, 0.08), 0.4))
     pen = plain("PenBlack", (0.02, 0.02, 0.03), 0.25)
-    e = new_obj("PenBlack", None, room, (-0.60, 1.43, zt + 0.0045), (0, 0, math.radians(-20)))
+    e = new_obj("PenBlack", None, room, (DOX - 0.60, DOY + 1.43, zt + 0.0045), (0, 0, math.radians(-20)))
     cyl("PenBlack_body", (0, 0, 0), 0.0045, 0.14, pen, e, rot=(0, math.radians(90), 0), seg=16)
     cyl("PenBlack_cap", (0.045, 0, 0), 0.0049, 0.05, brass_mat(), e, rot=(0, math.radians(90), 0), seg=16)
     # pen standing in a small cup: "Pen" is 0.008 across and 0.14 tall
-    cyl("PenCup", (-1.06, 1.93, zt + 0.045), 0.04, 0.09, plain("PenCupGlaze", (0.15, 0.2, 0.3), 0.3), room, seg=24)
-    cyl("Pen", (-1.06, 1.93, zt + 0.07), 0.004, 0.14, plain("PenGoldBody", (0.7, 0.55, 0.15), 0.3, metal=1.0), room, seg=16)
+    cyl("PenCup", (DOX - 1.06, DOY + 1.93, zt + 0.045), 0.04, 0.09, plain("PenCupGlaze", (0.15, 0.2, 0.3), 0.3), room, seg=24)
+    cyl("Pen", (DOX - 1.06, DOY + 1.93, zt + 0.07), 0.004, 0.14, plain("PenGoldBody", (0.7, 0.55, 0.15), 0.3, metal=1.0), room, seg=16)
     # A5 notebook 0.148 x 0.21 x 0.015
     cov = pbr("NotebookCover", "brown_leather", 1.5, (0.20, 0.60, 0.42), gain=4.0, rough=0.55)
     pag = plain("NotebookPages", (0.85, 0.8, 0.65), 0.9)
-    nb = new_obj("Notebook", None, room, (-1.45, 1.55, zt), (0, 0, 0))
+    nb = new_obj("Notebook", None, room, (DOX - 1.45, DOY + 1.55, zt), (0, 0, 0))
     box("Notebook_bottom", (0, 0, 0.0015), (0.148, 0.21, 0.003), cov, nb)
     box("Notebook_top", (0, 0, 0.0135), (0.148, 0.21, 0.003), cov, nb)
     box("Notebook_spine", (-0.071, 0, 0.0075), (0.006, 0.21, 0.015), cov, nb)
@@ -631,7 +662,7 @@ def build_furniture(room, mats):
     hx, hy = RX / 2, RY / 2
     q = A["quality"]
     wall_w, wall_n = -hx + PAN, hy - PAN     # panelled wall surfaces (west = window wall, north = desk wall)
-    box("Rug", (0.1, 0.2, 0.005), (2.0, 3.0, 0.01), mats["rug"], room)
+    box("Rug", (-0.4, 0.3, 0.005), (RUG_W, RUG_D, 0.01), mats["rug"], room)
     # --- desk 1.40 x 0.70 x 0.75 against the north (right) wall, 0.02 gap
     dx0 = wall_w + 0.02
     dx1 = dx0 + 1.40
@@ -645,7 +676,7 @@ def build_furniture(room, mats):
     paper = plain("Paper", (0.9, 0.88, 0.8), 0.9)
     for i in range(5):   # US Letter 0.216 x 0.279; Paper_0 square to the desk
         rr_ = rnd.uniform(-30, 30); ox_, oy_ = rnd.uniform(-0.2, 0.2), rnd.uniform(-0.15, 0.1)
-        box(f"Paper_{i}", (-1.20 + (0.012 * i if i else 0), 1.62 + (0.01 * i if i else 0), zt + 0.0015 * i + 0.0005), (0.216, 0.279, 0.001), paper, room,
+        box(f"Paper_{i}", (DOX - 1.20 + (0.012 * i if i else 0), DOY + 1.62 + (0.01 * i if i else 0), zt + 0.0015 * i + 0.0005), (0.216, 0.279, 0.001), paper, room,
             rotz=0.0 if i == 0 else math.radians(rr_ / 6))
     desk_lamp(room, (dx0 + 0.15, dy + 0.15, zt), 0.0, sun_at(A["time"])[0])
     bs = append_objs(fetch.fetch_model("decorative_book_set_01", q), lambda n: "cover" in n)
@@ -657,7 +688,7 @@ def build_furniture(room, mats):
         M = Matrix.LocRotScale(s_.location, o.rotation_euler, s_.scale)
         pts = [M @ Vector(c) for c in s_.bound_box]
         mn = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
-        o.location = s_.location + Vector((-1.02 - mn.x, 1.60 - mn.y, zt + 0.03 * i - mn.z))
+        o.location = s_.location + Vector((DOX - 1.02 - mn.x, DOY + 1.60 - mn.y, zt + 0.03 * i - mn.z))
         o.parent = room
         o.name = f"DeskBook_{i}"
     bs_t = bs
@@ -665,9 +696,9 @@ def build_furniture(room, mats):
     pe = place_fit(pl, "DeskPlant", room, (dx1 - 0.2, dy + 0.15, zt), 0.0, 0.45)
     for k_, o in enumerate(pl):
         o.name = f"DeskPlant_{k_}"
-    cyl("Inkwell", (-0.86, 1.93, zt + 0.03), 0.035, 0.06, plain("Ink", (0.02, 0.02, 0.05), 0.2, metal=0.4), room)
+    cyl("Inkwell", (DOX - 0.86, DOY + 1.93, zt + 0.03), 0.035, 0.06, plain("Ink", (0.02, 0.02, 0.05), 0.2, metal=0.4), room)
     vase = append_objs(fetch.fetch_model("brass_vase_01", q))
-    ve = place_fit(vase, "Vase", room, (-1.32, 1.93, zt), 0.0, 0.25)
+    ve = place_fit(vase, "Vase", room, (DOX - 1.32, DOY + 1.93, zt), 0.0, 0.25)
     ve.scale = (ve.scale[0] * 0.10 / 0.082 * 1.0, ve.scale[1] * 0.10 / 0.082 * 1.0, ve.scale[2])   # 0.10 wide x 0.25 tall
     for k_, o in enumerate(vase):
         o.name = f"Vase_{k_}"
@@ -745,7 +776,7 @@ def build_furniture(room, mats):
         o.parent = None
     sc_ = 2.10 / 2.191
     sy_ = 0.28 / 0.426
-    place_fit_clock = new_obj("Clock", None, room, (wall_w + 0.015 + 0.188 * sy_, -1.45, 0), (0, 0, math.radians(90)))
+    place_fit_clock = new_obj("Clock", None, room, (wall_w + 0.015 + 0.188 * sy_, CLOCK_Y, 0), (0, 0, math.radians(90)))
     place_fit_clock.scale = (sc_, sy_, sc_)
     tex_dir = os.path.join(os.path.dirname(fetch.fetch_model('vintage_grandfather_clock_01', q)), 'textures')
     for im in bpy.data.images:
@@ -754,7 +785,7 @@ def build_furniture(room, mats):
     for o in co:
         o.parent = place_fit_clock
     # soft room light: big diffuse warm-white ceiling panel (daylight normally drowns it; keeps the walls/clock readable)
-    ld = bpy.data.lights.new("CeilingLight", "AREA"); ld.shape = "SQUARE"; ld.energy, ld.size = 15.0, 3.0
+    ld = bpy.data.lights.new("CeilingLight", "AREA"); ld.shape = "SQUARE"; ld.energy, ld.size = 15.0 * RX * RY / 15.12, 3.0 * RX / 3.6
     ld.color = (1.0, 0.78, 0.55)   # ~3500 K
     ld.spread = math.radians(180)
     new_obj("CeilingLight", ld, room, (0.0, 0.0, H - 0.14))   # points down (default -Z)
@@ -799,13 +830,13 @@ def assert_dimensions(room):
     def close(a, b):
         return abs(a - b) <= 0.02 * b + 0.003
     SPEC = [  # label, patterns, footprint (sorted, largest first), height (None = two largest sides compared)
-        ("Room", "Floor,Ceiling", (RY, RX), 2.70), ("Window sill board", "Win_Sill", (1.60, 0.22), 0.03),
+        ("Room", "Floor,Ceiling", (RY, RX), H), ("Window sill board", "Win_Sill", (1.60, 0.22), 0.03),
         ("Grandfather clock", "Clock_Body", (0.60, 0.28), 2.10), ("Desk", "Desk_*", (1.40, 0.70), 0.75),
         ("Desk lamp", "DeskLamp*", (0.18,), 0.50), ("Pen", "Pen", (0.008,), 0.14), ("Notebook A5", "Notebook_*", (0.21, 0.148), 0.015),
         ("Paper Letter", "Paper_0", (0.279, 0.216), None), ("Vase", "Vase_*", (0.10,), 0.25),
         ("Cork board + frame", "CorkBoard,BoardFrame_*", (1.20, 0.03), 0.90), ("Note sheet 0", "Note_0", (0.279, 0.216), None),
         ("Note sheet 1", "Note_1", (0.279, 0.216), None), ("Note sheet 2", "Note_2", (0.279, 0.216), None), ("Note sheet 3", "Note_3", (0.279, 0.216), None),
-        ("Low shelf", "LowShelf", (1.20, 0.30), 0.55), ("Rug", "Rug", (3.0, 2.0), 0.01)]
+        ("Low shelf", "LowShelf", (1.20, 0.30), 0.55), ("Rug", "Rug", (RUG_D, RUG_W), 0.01)]
     for label, pats, foot, hh_ in SPEC:
         lo, hi = group(pats); d = hi - lo
         if hh_ is None:
@@ -1390,14 +1421,78 @@ def build_compositor():
     L(gr.outputs[2], go.inputs[0])
 
 
+def camera_targets():
+    """Room-space corner points that must be fully in frame (clock, window, cork board with sheets) and points that must stay out
+    (the south window), all derived from the room constants."""
+    hx, hy = RX / 2, RY / 2
+    def bx(x0, x1, y0, y1, z0, z1):
+        return np.array([(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)])
+    clock = bx(-hx + PAN + 0.015, -hx + PAN + 0.015 + 0.28, CLOCK_Y - 0.30, CLOCK_Y + 0.30, 0.0, 2.10)
+    dcx = -hx + PAN + 0.02 + 0.70        # desk and board centre along x
+    board = bx(dcx - 0.55, dcx + 0.55, hy - PAN - 0.03, hy - PAN, 1.60 - 0.22, 1.60 + 0.22)   # the 4 note sheets (the frame may crop)
+    win = bx(-hx - 0.1, -hx, WIN_Y0, WIN_Y1, SILL, WIN_TOP)
+    w2 = np.array([(x, -hy, z) for x in np.linspace(WIN2_X0 - 0.1, WIN2_X1 + 0.1, 17) for z in np.linspace(SILL - 0.1, WIN_TOP + 0.1, 9)])
+    sill = np.array([(x, y, SILL - 0.03) for x in np.linspace(WIN2_X0 - 0.2, WIN2_X1 + 0.2, 17) for y in (-hy + 0.01, -hy + 0.23)])   # sill board
+    return clock, board, win, np.vstack([w2, sill])
+
+
+def _cam_basis(yaw, pit):
+    y, p = math.radians(yaw), math.radians(pit)
+    f = np.array([-math.cos(y) * math.cos(p), math.sin(y) * math.cos(p), -math.sin(p)])   # -X (window wall), turned towards +Y, looking down
+    r = np.cross(f, [0, 0, 1.0]); r /= np.linalg.norm(r)
+    return f, r, np.cross(r, f)
+
+
+def solve_camera(aspect=1.6):
+    """Camera function of the room constants: start at the SE-corner standing spot, walk CAM_FWD along the view direction toward the
+    clock (shortened in 5 cm steps until it fits), keep the look as close to CAM_YAW0/CAM_PITCH0 as possible, hfov as large as allowed.
+    Requires the clock, the 4 note sheets on the cork board and the main window fully in frame (4 % margin) and the south window out of frame."""
+    hx, hy = RX / 2, RY / 2
+    clock, board, win, w2 = camera_targets()
+    def proj(P, v):
+        cx, cy, yaw, pit, hf = v
+        f, r, u = _cam_basis(yaw, pit)
+        d = P - np.array([cx, cy, EYE_Z]); z = d @ f; t = math.tan(math.radians(hf / 2))
+        return (d @ r) / z / t, (d @ u) / z / t * aspect, z
+    def ok(v):
+        for P in (clock, board, win):
+            x, y, z = proj(P, v)
+            if (z < 0.2).any() or abs(x).max() > 0.97 or abs(y).max() > 0.97:
+                return False
+        x, y, z = proj(w2, v)
+        return not ((z > 0.05) & (abs(x) < 1.02) & (abs(y) < 1.02)).any()
+    bx0, by0 = hx - CAM_BASE_INSET, -hy + CAM_BASE_INSET
+    if os.environ.get("CAM_MATCH_LIVE"):   # preview: live_base.blend framing (2.05 m from the window wall, yaw 26, 3 deg up, hfov 98)
+        return [-hx + 2.05, -0.05, 26.0, -3.0, 98.0], 0.0
+    if os.environ.get("CAM_FORCE_FWD"):   # preview only: walk exactly this far with the base look, framing not enforced
+        fw = float(os.environ["CAM_FORCE_FWD"]); y_ = math.radians(CAM_YAW0)
+        return [bx0 - fw * math.cos(y_), by0 + fw * math.sin(y_), CAM_YAW0, CAM_PITCH0, HFOV_MAX], fw
+    fwd = CAM_FWD
+    while fwd >= 0.0:
+        for dy_ in sorted(range(-20, 21), key=abs):          # yaw offsets, smallest first
+            for dp in (0, 1, -1, 2, -2):
+                yaw, pit = CAM_YAW0 + dy_, CAM_PITCH0 + dp
+                f, _, _ = _cam_basis(yaw, pit)
+                cx, cy = bx0 + fwd * (-math.cos(math.radians(yaw))), by0 + fwd * math.sin(math.radians(yaw))
+                if not (-hx + 0.5 < cx < hx - 0.35 and -hy + 0.35 < cy < hy - 0.5):
+                    continue
+                for hf in np.arange(HFOV_MAX, HFOV_MIN - 0.01, -1.0):
+                    v = [cx, cy, yaw, pit, float(hf)]
+                    if 0 <= pit <= PITCH_MAX and ok(v):
+                        return v, fwd
+        fwd -= 0.05
+    raise AssertionError("no camera satisfies the framing constraints")
+
+
 def build_camera(room):
+    (cx, cy, yaw, pit, hf), fwd_ = solve_camera()
+    print(f"CAMERA pos ({cx:.3f}, {cy:.3f}, {EYE_Z}) yaw {yaw:.2f} pitch {pit:.2f} hfov {hf:.2f} walked {fwd_:.2f} m")
+    assert HFOV_MIN <= hf <= HFOV_MAX or os.environ.get("CAM_MATCH_LIVE")
     cd = bpy.data.cameras.new("Cam")
-    cd.lens, cd.sensor_width, cd.clip_end = LENS, 36, 300000
-    co = new_obj("Camera", cd, room, CAM_POS)
-    yaw = math.radians(CAM_YAW)
-    pit = math.radians(CAM_PITCH)
-    d = Vector((-math.cos(yaw) * math.cos(pit), math.sin(yaw) * math.cos(pit), -math.sin(pit)))   # -X (window wall), turned towards +Y, looking down
-    co.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
+    cd.lens, cd.sensor_width, cd.clip_end = 18.0 / math.tan(math.radians(hf / 2)), 36, 300000
+    co = new_obj("Camera", cd, room, (cx, cy, EYE_Z))
+    f, _, _ = _cam_basis(yaw, pit)
+    co.rotation_euler = Vector(f).to_track_quat("-Z", "Y").to_euler()
     bpy.context.scene.camera = co
     return co
 

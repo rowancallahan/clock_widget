@@ -1,6 +1,6 @@
 # Study: exact real-world dimensions (metres). build.py must assert these (±2 %).
 
-Human reference: the camera eye is at 1.62 m (a standing adult). The horizontal view is at most 85° (wider looks stretched and shrinks everything).
+Human reference: the camera eye is at 1.62 m (a standing adult). The horizontal view is 65-80° (wider looks stretched and shrinks everything); the camera is computed from the room constants (solve_camera in build.py) so the clock, window and cork board with all 4 sheets are in frame and the south window is not.
 
 | Item | W | D | H | Placement | Blender objects |
 |---|---|---|---|---|---|
@@ -20,6 +20,6 @@ Human reference: the camera eye is at 1.62 m (a standing adult). The horizontal 
 | Note sheets (US Letter) | 0.216 | — | 0.279 | 4 sheets, portrait, pinned at the top | Note_0 |
 | Low book shelf (under window) | 1.20 | 0.30 | 0.55 | books 0.20–0.28 tall, 0.02–0.05 thick | LowShelf |
 | Armchair (later) | 0.80 | 0.85 | 1.00 (seat 0.45) | |  |
-| Rug | 2.00 | 3.00 | 0.01 | | Rug |
+| Rug (muted Persian: red field, indigo medallion, ochre) | 2.00 | 3.00 | 0.01 | | Rug |
 
 Notes (build.py): the clock asset is 0.626 wide x 2.19 tall, so at H 2.10 uniform in the dial plane W is 0.60 (squeezing W to 0.50 would make the dial oval and shear the hands); depth is squeezed to 0.28. The plant's leaves spread to 0.375 (0.20 is the pot). Floor and Ceiling are zero-thickness planes so floor..ceiling measures exactly 2.70. "Pen" stands in a cup (0.008 across, 0.14 tall); pencils and the black pen lie on the desk.
