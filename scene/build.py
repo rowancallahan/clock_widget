@@ -540,13 +540,13 @@ def build_room(room, mats):
     rj = random.Random(3)
     hx, hy = RX / 2, RY / 2
     for nm_, zz in (("Floor", 0.0), ("Ceiling", H)):   # zero-thickness planes so floor..ceiling measures exactly H
-        pl_ = new_obj(nm_, mesh_from(nm_, [(-hx, -hy, zz), (hx, -hy, zz), (hx, hy, zz), (-hx, hy, zz)], [(0, 1, 2, 3)]), room)
+        pl_ = new_obj(nm_, mesh_from(nm_, [(-hx, -hy, zz), (hx, -hy, zz), (hx, hy, zz), (-hx, hy, zz)], [(0, 1, 2, 3) if nm_ == "Floor" else (0, 3, 2, 1)]), room)   # ceiling normal points down into the room
         pl_.data.materials.append(mats["floor"] if nm_ == "Floor" else mats["ceiling"])
     # coffered ceiling: crossing beams
     for i, x in enumerate((-RX / 3, 0.0, RX / 3)):
         box(f"Beam_x{i}", (x, 0, H - 0.06), (0.16, RY, 0.12), mats["rail"], room)
     for i, y in enumerate((-RY / 3, 0.0, RY / 3)):
-        box(f"Beam_y{i}", (0, y, H - 0.06), (RX, 0.16, 0.12), mats["rail"], room)
+        box(f"Beam_y{i}", (0, y, H - 0.05), (RX, 0.16, 0.10), mats["rail"], room)   # joists sit 2 cm higher than the girders: crossing soffits were coplanar (z-fight = black/white coffer squares)
     # plaster shell (window opening in the west wall)
     win = (WIN_Y0, WIN_Y1, SILL, WIN_TOP)
     xw = -hx - WALL_T / 2
@@ -2099,6 +2099,7 @@ def main():
     }
     if "room" in parts:
         build_room(room, mats)
+        sys.path.insert(0, os.path.join(HERE, "lookdev")); import hifi; hifi.apply(room, a.quality)
     if "furniture" in parts:
         build_furniture(room, mats)
     if "exterior" in parts:
