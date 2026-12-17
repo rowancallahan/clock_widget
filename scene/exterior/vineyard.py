@@ -247,6 +247,26 @@ def leaves(C, nrm, size, rng, col, cup=0.35):
     return V.reshape(-1, 3), [F], colr
 
 
+ACG = {"grass": "Grass004", "soil": "Ground109"}   # ambientCG, CC0
+RES_TEX = "8K" if FINAL else "2K"
+
+
+def fetch_acg(asset):
+    """ambientCG zip -> scene/cache/acg/<asset>_<res>/ ; returns dict of map name -> path."""
+    import urllib.request, zipfile
+    d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cache", "acg", f"{asset}_{RES_TEX}")
+    if not os.path.isdir(d):
+        os.makedirs(d)
+        zp = d + ".zip"
+        with urllib.request.urlopen(urllib.request.Request(f"https://ambientcg.com/get?file={asset}_{RES_TEX}-JPG.zip", headers={"User-Agent": "scene-layout/1"}), timeout=600) as r, open(zp, "wb") as f:
+            f.write(r.read())
+        zipfile.ZipFile(zp).extractall(d)
+        os.remove(zp)
+    out = {k: os.path.join(d, f"{asset}_{RES_TEX}-JPG_{k}.jpg") for k in ("Color", "NormalGL", "Roughness")}
+    assert all(os.path.exists(v) for v in out.values()), out
+    return out
+
+
 # ---------------------------------------------------------------------------------------------- materials
 def node_mat(name):
     m = bpy.data.materials.new(name); m.use_nodes = True
@@ -403,16 +423,35 @@ def ground_mat(B):
     grass = mix((0.075, 0.105, 0.016), (0.25, 0.18, 0.045), math_("MULTIPLY", math_("SUBTRACT", patch, 0.25), 2.0, clamp=True))   # green with dry-straw patches
     fv = math_("ADD", 0.7, math_("MULTIPLY", fine, 0.6))
     gv = N_("ShaderNodeMix"); gv.data_type, gv.blend_type = "RGBA", "MULTIPLY"; gv.inputs[0].default_value = 1.0
-    nt.links.new(grass.outputs[2], gv.inputs[6])
     gc = N_("ShaderNodeCombineColor")
     for ch in ("Red", "Green", "Blue"):
         nt.links.new(fv, gc.inputs[ch])
     nt.links.new(gc.outputs[0], gv.inputs[7])
     soil = mix((0.17, 0.105, 0.05), (0.26, 0.17, 0.08), fine)
+    # scanned (ambientCG CC0) clay soil with stones for the under-vine strip and the wheel tracks, scanned lawn for the alleys
+    tg, ts = fetch_acg(ACG["grass"]), fetch_acg(ACG["soil"])
+    mp = N_("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (0.5, 0.5, 0.5); nt.links.new(tc.outputs["Object"], mp.inputs[0])
+    def tex(path, noncolor=False):
+        n_ = B.img_node(nt, path, noncolor); n_.projection = "FLAT"; nt.links.new(mp.outputs[0], n_.inputs[0]); return n_
+    g_col, s_col = tex(tg["Color"]), tex(ts["Color"])
+    cam0 = N_("ShaderNodeCameraData")
+    fd = math_("DIVIDE", math_("SUBTRACT", cam0.outputs["View Distance"], 70.0), 300.0, clamp=True)   # texture detail fades to its mean colour before it can alias
+    def to_mean(col_sock, mean):
+        n_ = N_("ShaderNodeMix"); n_.data_type = "RGBA"; n_.inputs[7].default_value = (*mean, 1)
+        nt.links.new(fd, n_.inputs[0]); nt.links.new(col_sock, n_.inputs[6]); return n_.outputs[2]
+    dry = mix((1.0, 1.0, 1.0), (3.0, 2.0, 0.6), math_("MULTIPLY", math_("SUBTRACT", patch, 0.3), 2.5, clamp=True))   # sun-dried straw patches
+    gm = N_("ShaderNodeMix"); gm.data_type, gm.blend_type = "RGBA", "MULTIPLY"; gm.inputs[0].default_value = 1.0
+    nt.links.new(g_col.outputs["Color"], gm.inputs[6]); nt.links.new(dry.outputs[2], gm.inputs[7])
+    grass_tex = to_mean(gm.outputs[2], (0.07, 0.10, 0.025))
+    soil_tex = to_mean(s_col.outputs["Color"], (0.20, 0.13, 0.06))
+    g_nrm, s_nrm = N_("ShaderNodeNormalMap"), N_("ShaderNodeNormalMap")
+    nt.links.new(tex(tg["NormalGL"], True).outputs["Color"], g_nrm.inputs["Color"]); nt.links.new(tex(ts["NormalGL"], True).outputs["Color"], s_nrm.inputs["Color"])
+    g_nrm.inputs["Strength"].default_value = s_nrm.inputs["Strength"].default_value = 0.8
+    nt.links.new(grass_tex, gv.inputs[6])
     c_tr = N_("ShaderNodeMix"); c_tr.data_type = "RGBA"
-    nt.links.new(track, c_tr.inputs[0]); nt.links.new(gv.outputs[2], c_tr.inputs[6]); nt.links.new(soil.outputs[2], c_tr.inputs[7])
+    nt.links.new(track, c_tr.inputs[0]); nt.links.new(gv.outputs[2], c_tr.inputs[6]); nt.links.new(soil_tex, c_tr.inputs[7])
     c_un = N_("ShaderNodeMix"); c_un.data_type = "RGBA"
-    nt.links.new(under, c_un.inputs[0]); nt.links.new(c_tr.outputs[2], c_un.inputs[6]); nt.links.new(soil.outputs[2], c_un.inputs[7])
+    nt.links.new(under, c_un.inputs[0]); nt.links.new(c_tr.outputs[2], c_un.inputs[6]); nt.links.new(soil_tex, c_un.inputs[7])
     # far LOD: canopy stripe painted on the ground, then fade to the mean colour
     band = math_("MULTIPLY", Bf, math_("SUBTRACT", 1.0, sstep(d, 0.20, 0.34)))
     c_bd = mix((0, 0, 0), (0.028, 0.06, 0.011), band); nt.links.new(c_un.outputs[2], c_bd.inputs[6])
@@ -426,7 +465,9 @@ def ground_mat(B):
     nt.links.new(ve.outputs["Fac"], mxa.inputs[0]); nt.links.new(b.outputs[0], mxa.inputs[1]); nt.links.new(tp.outputs[0], mxa.inputs[2])
     nt.links.new(mxa.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
     bp = N_("ShaderNodeBump"); bp.inputs["Strength"].default_value = 0.4; bp.inputs["Distance"].default_value = 0.04
-    nt.links.new(fine, bp.inputs["Height"]); nt.links.new(bp.outputs["Normal"], b.inputs["Normal"])
+    nm = N_("ShaderNodeMix"); nm.data_type = "VECTOR"   # soil normals where the soil shows, lawn normals elsewhere
+    nt.links.new(math_("MAXIMUM", under, track, clamp=True), nm.inputs[0]); nt.links.new(g_nrm.outputs[0], nm.inputs[4]); nt.links.new(s_nrm.outputs[0], nm.inputs[5])
+    nt.links.new(nm.outputs[1], b.inputs["Normal"])
     B.hazify(m, HAZE_L)
     return m
 
