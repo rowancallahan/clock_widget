@@ -11,7 +11,7 @@ Village (needs `--ext hills` first; ground is `hills.terrain_height`), cascine, 
 displaced by smooth position noise (out-of-plumb walls, wavy eaves), roof ridges sag, coppi rows are separate bumped strips.
 Roads, windows, glass and the ridge-mound ground colours are procedural (no good CC0 asset fits at 2 km).
 `EXT_QUALITY=final`: 0.4 m coppi rows, 18-segment ridges, full detail on every cascina, 4k textures + displacement maps,
-true displacement on the ridge mound with a 2x finer grid, 40 ciabot, 3x cypresses.
+a finer village knoll grid with a 2x finer grid, 40 ciabot, 3x cypresses.
 
 | Asset | Source | Licence | Used for |
 |---|---|---|---|
@@ -26,6 +26,7 @@ Assets: DEM from AWS Terrain Tiles (public dataset, mixed open sources incl. SRT
 - Land cover: Sentinel-2 L2A true colour (TCI, 10 m), 29 Jul 2024, clouds/shadows masked with SCL and filled from 9 Jul 2024, tiles 32TLQ + 32TMQ, from the public `sentinel-cogs` S3 bucket (ESA Copernicus, free and open licence, attribution "Contains modified Copernicus Sentinel data 2024"). Fetched once into `scene/cache/s2/` (needs `pip install rasterio pyproj`). Draped over 80 m to 19 km; woods are taken from the dark pixels, fields from the red-over-green pixels, vineyards from slope/aspect minus those. Procedural vineyard stripes (2.2 m pitch along the contours) and a Voronoi canopy bump/displacement ride on top.
 - `scene/fetch.py`: `fetch_texture(..., cap="8k")` (default unchanged); hills.py uses 8k scans in final.
 - Not verified: `EXT_QUALITY=final` has not been rendered.
+
 
 
 ## sky.py (`--ext sky`)
@@ -59,6 +60,7 @@ Aerial perspective and exterior exposure for everything outside the window wall 
 
 ### hills.py: orthophoto (update)
 - 0.25-6 km of the view cone is textured from the Regione Piemonte colour orthophoto 2010 (CSI Piemonte), WMS `https://geomap.reteunitaria.piemonte.it/mapproxy/service`, layer `rp_ortofoto_2010`, fetched at 1.2 m/px in 1200x800 tiles (<= 2 req/s, retried, cached in `scene/cache/hills/ortho`, not committed). Colour-graded (low-frequency shading removed, highlights compressed, albedo matched to the palette), mixed 70% over the art-directed cover colour. Licence: GetCapabilities says AccessConstraints none / Fees None; the open-data licence (believed CC-BY 4.0, attribution "Regione Piemonte") is UNVERIFIED here, so confirm before publishing the renders.
+
 
 - Update: procedural sky clouds are off by default (`SKY_CLOUDS=1` re-enables; the cloud agents own clouds). Sun disc is a real 0.53 deg disc (radiance 60) that clips white with an orange aureole. `SunExt` ~2500 K, `SkyFillExt` (blue, exterior-only) fills shade, haze has its own unshadowed sun copy (`SunFog`). A faint vertical band near x=210 in the 20:30 close-up is not yet explained.
 
