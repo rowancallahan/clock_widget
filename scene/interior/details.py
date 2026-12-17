@@ -3,8 +3,9 @@ apply(B, room, el, az): B = build.py module, room = Room empty (room-local coord
 Adds only new objects, all named Det_*; deletes nothing. Placement on surfaces is found by ray casts, so it follows the other
 agents' rebuilt furniture/walls. Textures come from details_tex/ (make them with details_tex.py). Asserts only, no try/except.
   wiring: twisted cloth flex on porcelain knobs, junction box, rotary switch   wall: ghost of a removed frame, nail + holes, filler patches,
-  hairline cracks   cobwebs (no spider) + a dusty strand from a beam + backlit threads in the window corner   calendar (July 1962) on the old nail   santino + postcard on the board
-  window espagnolette (cremonese) rod + brass handle   floor wear strip   paper ball   dip pen + ink blot   matchbox + spent matches
+  hairline cracks   cobwebs (no spider) + a dusty strand from a beam + backlit threads in the window corner   calendar (July 1974) on the old nail   santino + postcard on the board
+  window espagnolette (cremonese) rod + brass handle   floor wear strip   dip pen + ink blot   matchbox + spent matches
+  fruit.py: glazed bowl of white table grapes + an apple on the bookcase top, a cut apple and slice beside it
   reading glasses   clock winding crank   wine-glass rings   enamel thermometer
   grime2.py (called last): dust on horizontal tops with clean footprints, soot plume above the lamp, hand grease round the switch,
   chair-back dents on the N dado rail"""
@@ -290,7 +291,7 @@ def window_strand(xw):
 
 
 def calendar(yn):
-    """Shop calendar, July 1962, hung by its tin strip on the old picture nail; torn stubs of Jan-June under the strip,
+    """Stationer's calendar, July 1974, hung by its tin strip on the old picture nail; torn stubs of Jan-June under the strip,
     sheet bowed off the wall with curled lower corners."""
     gx, ztop = -1.10, 2.0 - 0.012
     w, h = 0.30, 0.46
@@ -427,21 +428,7 @@ def thermometer(xw):
         ball(f"Det_ThermoScrew{k}", (0.0034, 0, k * 0.102), 0.0028, screw, g, sub=1, sz=0.5)
 
 
-def paper_ball():
-    """A crumpled letter thrown at the bin and missed: faceted displaced sphere on the floor/rug in front of the bookcase."""
-    x, y = -1.22, 0.22
-    z, _ = top(x, y, 0.5)
-    rnd = random.Random(5)
-    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=3, radius=0.032)
-    for v in bm.verts:
-        v.co *= 1 + rnd.uniform(-0.18, 0.12)
-        v.co.z *= 0.85
-    me = bpy.data.meshes.new("Det_PaperBall"); bm.to_mesh(me); bm.free()
-    o = reg(B.new_obj("Det_PaperBall", me, ROOM, (x, y, z + 0.026), (0.3, 0.5, 0.2)))
-    o.data.materials.append(M("CrumplePaper", (0.80, 0.77, 0.70), 0.8, sheen=0.3))
-
-
-def apply(B_, room, el, az):
+def apply(B_, room, el=None, az=None):
     global B, ROOM
     B, ROOM = B_, room
     assert B.HEADON2, "details.py is laid out for LAYOUT=headon2"
@@ -455,7 +442,8 @@ def apply(B_, room, el, az):
     assert -1.75 < xw < -1.6 and 1.8 < yn < 1.95 and -1.95 < ys < -1.8, (xw, yn, ys)
     # all casts first (they must not hit our own objects), then build
     wiring(xw); wall_marks(xw, yn); cobwebs(xw, yn, ys); window_strand(xw); calendar(yn); board_extras(xc.x); espagnolette(); floor_wear(xw)
-    desk_props(el); clock_key(); thermometer(xw); paper_ball()
+    desk_props(el); clock_key(); thermometer(xw)
+    import fruit; fruit.apply(sys.modules[__name__])
     import grime2; grime2.apply(sys.modules[__name__], ROOM)
     assert len(OBJS) > 100, len(OBJS)
     print(f"details: {len(OBJS)} objects")

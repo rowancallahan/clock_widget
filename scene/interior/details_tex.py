@@ -138,9 +138,12 @@ def ring():
 
 
 def calendar():
-    """Shop calendar, July 1962 (1 July 1962 was a Sunday): litho vineyard print, Italian days, saints' line, red Sundays,
-    the 15th circled in red pencil, a pencilled farm note; foxed, sun-faded paper."""
-    W, H = 1200, 1840; rnd = random.Random(62)
+    """Stationer's calendar, July 1974 (scene-coherence: Monday 15 July 1974): litho print of hills and vine rows, Monday-first grid,
+    saints' line, red Sundays, today circled in red pencil; foxed, sun-faded paper. No farm-supply header, no spraying note."""
+    import datetime
+    YEAR, MONTH, DAY = 1974, 7, 15
+    assert datetime.date(YEAR, MONTH, DAY).weekday() == 0
+    W, H = 1200, 1840; rnd = random.Random(74)
     paper = np.ones((H, W, 3)) * np.array([236, 226, 200]) * (0.93 + 0.07 * noise(W, H, 8, rnd))[..., None]
     for _ in range(30):   # foxing
         x, y, r = rnd.uniform(0, W), rnd.uniform(0, H), rnd.uniform(3, 14)
@@ -163,8 +166,8 @@ def calendar():
     im.paste(ill, (ix0 + 2, iy0 - 1))
     d.rectangle((ix0, iy0, ix1, iy1), outline=(60, 50, 40), width=3)
     f = lambda p, s: ImageFont.truetype(p, s)
-    d.text((W / 2, 70), "DITTA G. RAVERA  ·  SEMENTI · CONCIMI · ANTICRITTOGAMICI  ·  ALBA", fill=(120, 30, 25), font=f(SERIFB, 26), anchor="mm")
-    d.text((W / 2, 950), "LUGLIO  1962", fill=(25, 22, 20), font=f(SERIFB, 110), anchor="mm")
+    d.text((W / 2, 70), "CARTOLERIA  ·  LIBRERIA  ·  ARTICOLI DA REGALO  ·  ALBA", fill=(120, 30, 25), font=f(SERIFB, 26), anchor="mm")
+    d.text((W / 2, 950), f"LUGLIO  {YEAR}", fill=(25, 22, 20), font=f(SERIFB, 110), anchor="mm")
     days = "LMMGVSD"; gx0, gy0, cw, ch = 95, 1060, (W - 190) / 7, 125
     for i, c in enumerate(days):
         d.text((gx0 + cw * (i + 0.5), gy0), c, fill=(150, 30, 25) if c == "D" and i == 6 else (40, 35, 30), font=f(SERIFB, 44), anchor="mm")
@@ -172,16 +175,16 @@ def calendar():
               "Benedetto", "Fortunato", "Enrico", "Camillo", "Bonaventura", "B.V. Carmelo", "Alessio", "Federico", "Vincenzo", "Elia",
               "Lorenzo", "M. Maddalena", "Brigida", "Cristina", "Giacomo", "Anna", "Pantaleone", "Nazario", "Marta", "Pietro C.", "Ignazio"]
     for dnum in range(1, 32):
-        k = dnum + 5   # 1 July 1962 = Sunday -> column 6
+        k = dnum - 1 + datetime.date(YEAR, MONTH, 1).weekday()   # 0 = Monday column
+        assert datetime.date(YEAR, MONTH, dnum).weekday() == k % 7
         col, row = k % 7, k // 7
         cx, cy = gx0 + cw * (col + 0.5), gy0 + 90 + row * ch
         d.text((cx, cy), str(dnum), fill=(160, 30, 25) if col == 6 else (30, 26, 22), font=f(SERIFB, 62), anchor="mm")
         d.text((cx, cy + 45), saints[dnum - 1], fill=(90, 80, 70), font=f(SERIF, 18), anchor="mm")
-        if dnum == 15:   # red pencil circle (wobbly, two passes)
+        if dnum == DAY:   # red pencil circle (wobbly, two passes)
             for p in range(2):
                 pts = [(cx + (58 + 5 * p + rnd.uniform(-3, 3)) * math.cos(t), cy + 8 + (48 + 4 * p + rnd.uniform(-3, 3)) * math.sin(t)) for t in np.linspace(0.3, 6.6, 40)]
                 d.line(pts, fill=(185, 40, 35, 210), width=5)
-    d.text((gx0 + cw * 1.0, gy0 + 90 + 1 * ch + 72), "rame + zolfo", fill=(70, 70, 75, 230), font=f(HAND, 40), anchor="mm")
     d.text((W / 2, H - 70), "Corso Torino 14  ·  Telefono 23-17", fill=(80, 70, 60), font=f(SERIF, 30), anchor="mm")
     a = np.asarray(im, float)
     vy = np.linspace(0, 1, H)[:, None, None]; a[..., :3] *= 1 - 0.10 * vy   # lower part a touch darker (handled)
@@ -325,7 +328,7 @@ def matchlabel():
     pts = [(W / 2 + 60 * math.cos(t) * (1 if k % 2 == 0 else 0.42), 130 + 60 * math.sin(t) * (1 if k % 2 == 0 else 0.42)) for k, t in enumerate(np.linspace(-math.pi / 2, 1.5 * math.pi, 11)[:-1])]
     d.polygon(pts, fill=(240, 230, 200))
     d.text((W / 2, 245), "FIAMMIFERI DI SICUREZZA", fill=(30, 25, 20), font=ImageFont.truetype(SERIFB, 34), anchor="mm")
-    d.text((W / 2, 295), "Monopolio di Stato  ·  L. 20", fill=(30, 25, 20), font=ImageFont.truetype(SERIF, 28), anchor="mm")
+    d.text((W / 2, 295), "Monopolio di Stato", fill=(30, 25, 20), font=ImageFont.truetype(SERIF, 28), anchor="mm")
     save(im, "matchlabel")
 
 
@@ -341,7 +344,6 @@ def thermo():
         d.line((W / 2 - 22, y, W / 2 - 22 - (34 if big else 18), y), fill=(30, 30, 30), width=3 if big else 2)
         if big: d.text((W / 2 + 62, y), str(t), fill=(30, 30, 30), font=ImageFont.truetype(SANSB, 26), anchor="lm")
     d.text((W / 2, 95), "°C", fill=(40, 60, 110), font=ImageFont.truetype(SANSB, 48), anchor="mm")
-    d.text((W / 2, 1020), "RAVERA", fill=(40, 60, 110), font=ImageFont.truetype(SANSB, 30), anchor="mm")
     save(im, "thermo")
 
 
