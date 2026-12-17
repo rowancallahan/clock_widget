@@ -48,10 +48,10 @@ def fetch_model(asset_id, quality="draft"):
     return out
 
 
-def fetch_texture(asset_id, quality="draft"):
+def fetch_texture(asset_id, quality="draft", cap=None):
     """{'Diffuse','Rough','nor_gl'[,'Displacement' final]} -> file paths."""
     d = os.path.join(CACHE, "textures", asset_id)
-    res = "1k" if quality == "draft" else "4k"
+    res = "1k" if quality == "draft" else (cap or "4k")   # cap: e.g. "8k" for hero ground scans in final
     if _seeded("textures", asset_id, quality):
         os.makedirs(d, exist_ok=True)
         for f in os.listdir(os.path.join(SEED, "textures", asset_id)):
