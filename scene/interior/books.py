@@ -517,11 +517,11 @@ def open_book(name, rnd, shared, cover_spec, k=1.0):
     """An open book lying face-up: wedge-shaped block (thicker on the read side), S-curved pages rising from the gutter, fanned fore-edges, a lifted corner, typeset text pages
     (justified 10 pt Bodoni, margins, running head, folio). Local frame: u (x) across the spread, v (y) along the height, z up from the desk.
     Returns (object, None, (half-width u, half-height v), gutter height)."""
-    pwid, H, T = 0.125 * k, 0.19 * k, 0.011 * (0.6 + 0.4 * k); du = 0.002 if FINE else 0.012; dv = du
+    pwid, H, T = 0.125 * k, 0.19 * k, 0.016 * (0.6 + 0.4 * k); du = 0.002 if FINE else 0.012; dv = du
     U = np.linspace(-pwid, pwid, int(2 * pwid / du) + 1); V = np.linspace(-H / 2, H / 2, int(H / dv) + 1); au = np.abs(U)
     ss = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
-    Ts = T * np.where(U > 0, 1.3, 0.72); hg = 0.0045
-    prof = 0.0025 + hg + (Ts - hg) * ss(au / 0.07) - 0.0014 * np.clip((au - 0.07) / max(pwid - 0.07, 1e-3), 0, 1) ** 2
+    Ts = T * np.where(U > 0, 1.0, 0.78); hg = 0.0035
+    prof = 0.0025 + hg + (Ts - hg) * ss(au / (0.055 * k + 0.01)) - 0.0075 * k * np.clip((au - 0.055 * k) / max(pwid - 0.055 * k, 1e-3), 0, 1) ** 1.6      # two humps (8-15 mm above the sunk gutter) falling to the fore-edges
     rl = np.random.default_rng(int(rnd.random() * 1e9)); wav = 0.0003 * lf(rnd, 3, 55.0)(U[:, None], V[None, :])
     Uc, Vc = np.meshgrid(U, V, indexing="ij"); lift = 0.008 * k * ss((Uc - (pwid - 0.04 * k)) / (0.04 * k)) * ss((Vc - (H / 2 - 0.04 * k)) / (0.04 * k))     # one page corner lifted
     Zt = prof[:, None] + wav + lift
