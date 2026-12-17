@@ -195,7 +195,7 @@ def make_material(B, el):
     bw = N("ShaderNodeRGBToBW"); L(sky_c, bw.inputs[0])
     tint = (0.60 + 0.06 * kk, 0.64 + 0.16 * kk, 0.95 + 0.05 * kk, 1)                 # blue-violet at sunset, neutral by day
     vio = mix(0.0, tint, tint)
-    gray = N("ShaderNodeCombineColor"); [L(math_("MULTIPLY", bw.outputs[0], 0.62 + 0.20 * kk), gray.inputs[i]) for i in range(3)]
+    gray = N("ShaderNodeCombineColor"); [L(math_("MULTIPLY", bw.outputs[0], 0.50 + 0.32 * kk), gray.inputs[i]) for i in range(3)]
     cool = mix(0.30 * (1 - kk), mulc(gray.outputs[0], vio), sky_c)       # luminance of the airlight in a cool hue, a little warm glow left
     band = mix(0.9 * kk, sky_c, hz)         # base band: the horizon sky near sunset, neutral pale blue-white by day (the sky texture is orange at midday)
     L(mix(math_("SUBTRACT", 1.0, rng(attr("Base").outputs["Fac"], 0.0, 0.2)), cool, band), em.inputs["Color"])
@@ -289,6 +289,8 @@ def apply(B, room, el, az):
         bpy.data.meshes.remove(me)
         for mt in mats:
             bpy.data.materials.remove(mt)
+    if "aerial" in B.A["ext"].split(","):   # aerial.py (which skips Alps_*) shows the sky and everything else x AERIAL_GAIN: keep the range's radiance in step
+        AIR["gain"] = float(os.environ.get("AERIAL_GAIN", 2.0))
     v_, _ = B.solve_camera()
     obs = (v_[0], v_[1], v_[2] if len(v_) == 6 else B.EYE_Z)       # the camera position in room coordinates
     fine = window_span(B, obs)
