@@ -22,6 +22,7 @@ import numpy as np
 QUALITY = os.environ.get("EXT_QUALITY", "preview")   # "final": 2.4x leaf density, near LOD to 120 m, 10-sided posts, 6-sided wires, finest hedge/ground sampling
 assert QUALITY in ("preview", "final")
 FINAL = QUALITY == "final"
+HAZE_L = 12000.0   # the built-in 4000 m washes dark foliage out to cream at the low sun
 MEADOW_U = 19.0                 # no vines nearer than this (house meadow)
 CAM = np.array([-3.15, 0.45])   # camera in plan (u, v); LOD distances
 WEDGE = 27.0                    # deg: only the part of the terrain the window can see is built
@@ -272,7 +273,7 @@ def bump(nt, b, scale, strength, dist_=0.05, voronoi=False):
 
 def leaf_mat(B, name, col, trans, rough=0.45, bump_scale=30.0):
     m, nt, b = node_mat(name)
-    b.inputs["Roughness"].default_value = rough; b.inputs["Specular IOR Level"].default_value = 0.35
+    b.inputs["Roughness"].default_value = max(rough, 0.7); b.inputs["Specular IOR Level"].default_value = 0.03   # grazing-angle specular turns distant foliage into cream sky mirrors
     N_ = nt.nodes.new
     vor = N_("ShaderNodeTexVoronoi"); vor.inputs["Scale"].default_value = bump_scale * 1.3
     nt.links.new(N_("ShaderNodeTexCoord").outputs["Object"], vor.inputs["Vector"])
@@ -291,7 +292,7 @@ def leaf_mat(B, name, col, trans, rough=0.45, bump_scale=30.0):
     mx = nt.nodes.new("ShaderNodeMixShader"); mx.inputs[0].default_value = 0.4
     nt.links.new(b.outputs[0], mx.inputs[1]); nt.links.new(tr.outputs[0], mx.inputs[2])
     nt.links.new(mx.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
-    B.hazify(m, 4000.0)
+    B.hazify(m, HAZE_L)
     return m
 
 
@@ -302,7 +303,7 @@ def simple_mat(B, name, col, rough, var=0.25, scale=6.0, metal=0.0, shade=True, 
     nt.links.new(tint(nt, col, var, scale, shade), b.inputs["Base Color"])
     if bump_s:
         bump(nt, b, *bump_s)
-    B.hazify(m, 4000.0)
+    B.hazify(m, HAZE_L)
     return m
 
 
@@ -319,7 +320,7 @@ def wood_mat(B):
     nt.links.new(nz.outputs["Fac"], cr.inputs[0]); nt.links.new(cr.outputs[0], b.inputs["Base Color"])
     bp = N_("ShaderNodeBump"); bp.inputs["Strength"].default_value = 0.6; bp.inputs["Distance"].default_value = 0.01
     nt.links.new(nz.outputs["Fac"], bp.inputs["Height"]); nt.links.new(bp.outputs["Normal"], b.inputs["Normal"])
-    B.hazify(m, 4000.0)
+    B.hazify(m, HAZE_L)
     return m
 
 
@@ -381,7 +382,7 @@ def ground_mat(B):
     nt.links.new(c_ed.outputs[2], b.inputs["Base Color"])
     bp = N_("ShaderNodeBump"); bp.inputs["Strength"].default_value = 0.4; bp.inputs["Distance"].default_value = 0.04
     nt.links.new(fine, bp.inputs["Height"]); nt.links.new(bp.outputs["Normal"], b.inputs["Normal"])
-    B.hazify(m, 4000.0)
+    B.hazify(m, HAZE_L)
     return m
 
 
