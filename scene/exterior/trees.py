@@ -490,26 +490,26 @@ def apply(B, room, el, az):
 
     # hazelnut orchards: 5 x 5 m grids on gentle, non-wooded, not-south-facing ground
     orch = []; fail = {}
-    tries = 0
-    while len(orch) < 9 and tries < 12000:
-        tries += 1
-        r = rng.uniform(230, 1300); th = math.radians(rng.uniform(G.wb[0] - 14, G.wb[1] + 14))
-        u0, v0 = r * math.cos(th) + G.cam[0], r * math.sin(th) + G.cam[1]
-        rot = rng.uniform(-0.6, 0.6); nu_, nv_ = int(rng.integers(10, 26)), int(rng.integers(8, 20))
-        ca, sa = math.cos(rot), math.sin(rot)
-        ii, jj = np.meshgrid(np.arange(nu_), np.arange(nv_), indexing="ij")
-        U = u0 + ii.ravel() * 5.0 * ca - jj.ravel() * 5.0 * sa; V = v0 + ii.ravel() * 5.0 * sa + jj.ravel() * 5.0 * ca
-        bl = blocked(U, V, B)
-        why = "hidden" if G.visible(U, V, 4.0, 0.2).mean() < 0.5 else "blocked" if bl.mean() > 0.15 else "wood" if G.wood(U, V).mean() > 0.3 else "slope" if np.percentile(G.slope(U, V)[0], 90) > 0.22 else "south" if G.south(U, V).mean() > 0.6 else None
-        fail[why] = fail.get(why, 0) + 1
-        if why:
-            continue
-        if any(np.hypot(u0 - o[0], v0 - o[1]) < 100 for o in orch):
-            continue
-        if any(np.min(np.hypot(sp_[:, 0] - u0, sp_[:, 1] - v0)) < 40 for sp_ in sps):
-            continue
-        orch.append((u0, v0, U[~bl], V[~bl]))
-    assert len(orch) >= 2, f"only {len(orch)} orchard sites {fail}"
+    for stage in range(5):                                                      # strict first; widen the bearing / radius band and relax visibility and stream distance until >= 3 sites exist
+        tries = 0
+        marg, rmax, hid, sdist, sep = 14 + 12 * stage, 1300 + 500 * stage, 0.5 - 0.08 * stage, 40 - 8 * stage, 100 - 12 * stage
+        while len(orch) < 9 and tries < 6000:
+            tries += 1
+            r = rng.uniform(230 - 20 * stage, rmax); th = math.radians(rng.uniform(G.wb[0] - marg, G.wb[1] + marg))
+            u0, v0 = r * math.cos(th) + G.cam[0], r * math.sin(th) + G.cam[1]
+            rot = rng.uniform(-0.6, 0.6); nu_, nv_ = int(rng.integers(10, 26)), int(rng.integers(8, 20))
+            ca, sa = math.cos(rot), math.sin(rot)
+            ii, jj = np.meshgrid(np.arange(nu_), np.arange(nv_), indexing="ij")
+            U = u0 + ii.ravel() * 5.0 * ca - jj.ravel() * 5.0 * sa; V = v0 + ii.ravel() * 5.0 * sa + jj.ravel() * 5.0 * ca
+            bl = blocked(U, V, B)
+            why = "hidden" if G.visible(U, V, 4.0, 0.2).mean() < hid else "blocked" if bl.mean() > 0.15 else "wood" if G.wood(U, V).mean() > 0.3 else "slope" if np.percentile(G.slope(U, V)[0], 90) > 0.22 else "south" if G.south(U, V).mean() > 0.6 else None
+            fail[why] = fail.get(why, 0) + 1
+            if why or any(np.hypot(u0 - o[0], v0 - o[1]) < sep for o in orch) or any(np.min(np.hypot(sp_[:, 0] - u0, sp_[:, 1] - v0)) < sdist for sp_ in sps):
+                continue
+            orch.append((u0, v0, U[~bl], V[~bl]))
+        if len(orch) >= 3:
+            break
+    assert len(orch) >= 3, f"only {len(orch)} orchard sites {fail}"
     for (_, _, U, V) in orch:
         vm = G.visible(U, V, 4.0, 0.2)
         for u, v in zip(U[vm], V[vm]):
