@@ -105,7 +105,7 @@ def load_img(img):
 
 
 
-def surface_mat(name, col, kind, mask=None, gilt=(212, 170, 80), metallic_gilt=True, label=None, wear=0.6, seed=0, spine=False, crack=0.0, read=0.5, fade=0.0, dust=0.2, fray=0.5, fb=0.0, tone=0):
+def surface_mat(name, col, kind, mask=None, gilt=(212, 170, 80), metallic_gilt=True, label=None, wear=0.6, seed=0, spine=False, crack=0.0, read=0.5, fade=0.0, dust=0.2, fray=0.5, fb=0.0, tone=0, vivid=False, fv=0.0, creases=()):
     """Leather / cloth / vellum. mask: packed image, R = gilt tooling / print, G = glued label panel (UV 0..1).
     Wear drives the light response: burnished (glossier) rubbed leather, abraded (rougher, paler) edges, cracked hinge (rough, dark, sunk), worn dull gilt."""
     m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree
@@ -120,7 +120,7 @@ def surface_mat(name, col, kind, mask=None, gilt=(212, 170, 80), metallic_gilt=T
     edge = M(nt, "MULTIPLY", mr(nt, dot.outputs["Value"], 0.985, 0.80, 0.0, 1.0), mr(nt, noise(nt, P, 220, 5), 0.30, 0.55, 0.25, 1.0), clamp=True)
     edge = M(nt, "MULTIPLY", edge, wear * 3.4, clamp=True)          # abrasion: leather torn down to the fibre / board
     mott = noise(nt, P, 18, 6); fine = noise(nt, P, 500, 3)
-    lum0 = 0.3 * col[0] + 0.5 * col[1] + 0.2 * col[2]; ag = 0.22 if kind in ("leather", "cloth") else 0.0
+    lum0 = 0.3 * col[0] + 0.5 * col[1] + 0.2 * col[2]; ag = 0.0 if vivid else (0.22 if kind in ("leather", "cloth") else (0.3 if kind == "paper" else 0.0))
     col = tuple(int(c * (1 - ag) + lum0 * ag) for c in col)                      # decades of sun: dyes less saturated
     base = tuple(lin(col)); wornc = tuple(min(1.0, c * 1.5 + 0.05) for c in base)
     if mask:
@@ -139,13 +139,13 @@ def surface_mat(name, col, kind, mask=None, gilt=(212, 170, 80), metallic_gilt=T
         uvy = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(tc.outputs["UV"], uvy.inputs[0]); vv = uvy.outputs["Y"]
         ends = mr(nt, M(nt, "MINIMUM", vv, M(nt, "SUBTRACT", 1.0, vv)), 0.09, 0.0, 0.0, 1.0)            # head and tail: scuffed, rubbed through
         edge = M(nt, "MAXIMUM", edge, M(nt, "MULTIPLY", ends, M(nt, "MULTIPLY", mr(nt, noise(nt, P, 160, 4), 0.3, 0.6, 0.35, 1.0), fray)), clamp=True)
-        fgrad = mr(nt, vv, 0.2, 1.0, 0.45, 1.0); ux = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(tc.outputs["UV"], ux.inputs[0]); fgrad = M(nt, "MULTIPLY", fgrad, mr(nt, ux.outputs["X"], fb - 0.02, fb + 0.02, 0.35, 1.0) if fb else 1.0)   # sharp boundary where a neighbour shaded the spine
+        fgrad = mr(nt, vv, fv - 0.02, fv + 0.02, 0.35, 1.0) if fv else mr(nt, vv, 0.2, 1.0, 0.45, 1.0); ux = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(tc.outputs["UV"], ux.inputs[0]); fgrad = M(nt, "MULTIPLY", fgrad, mr(nt, ux.outputs["X"], fb - 0.02, fb + 0.02, 0.35, 1.0) if fb else 1.0)   # sharp boundary where a neighbour shaded the spine
     else: fgrad = 1.0
     if fade: c = mixc(nt, M(nt, "MULTIPLY", M(nt, "MULTIPLY", mr(nt, noise(nt, P, 6, 2), 0.25, 0.65, 0.7, 1.0), fade), fgrad), c, ((lum * 1.0 + 0.10, lum * 0.93 + 0.08, lum * 0.80 + 0.06) if tone == 0 else (lum * 0.92 + 0.07, lum * 0.88 + 0.06, lum * 1.0 + 0.09)))   # sun-faded toward tan (or grey-violet), most at the head
     if kind in ("vellum", "cloth") and base[0] > 0.3: c = mixc(nt, M(nt, "MULTIPLY", mr(nt, noise(nt, P, 650, 3), 0.42, 0.62, 0.0, 0.55), 0.5 + 0.5 * read), c, (0.18, 0.12, 0.06))   # dirt in the grain of pale cloth / vellum
     c = mixc(nt, edge, c, wornc)
     crk = 0.0
-    if kind in ("leather", "paper") and crack > 0:                                # craquelure along the hinge (spine UV u near 0/1) or patchy on boards
+    if kind in ("leather", "paper") and (crack > 0 or creases):                                # craquelure along the hinge (spine UV u near 0/1) or patchy on boards
         vc = nt.nodes.new("ShaderNodeTexVoronoi"); vc.feature = "DISTANCE_TO_EDGE"; vc.inputs["Scale"].default_value = 170; nt.links.new(P, vc.inputs["Vector"])
         warp = M(nt, "ADD", vc.outputs["Distance"], M(nt, "MULTIPLY", noise(nt, P, 400, 2), 0.02))
         lines = mr(nt, warp, 0.0, 0.09, 1.0, 0.0)
@@ -155,6 +155,9 @@ def surface_mat(name, col, kind, mask=None, gilt=(212, 170, 80), metallic_gilt=T
         else: zone = mr(nt, noise(nt, P, 7, 3), 0.62, 0.75, 0.0, 1.0)
         crk = M(nt, "MULTIPLY", M(nt, "MULTIPLY", lines, zone), mr(nt, noise(nt, P, 21, 3), 0.35, 0.55, 0.3, 1.0) if spine else 1.0)
         crk = M(nt, "MULTIPLY", crk, crack, clamp=True)
+        if kind == "paper" and spine and creases:                          # reading creases: thin vertical white lines, broken up
+            uxx = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(tc.outputs["UV"], uxx.inputs[0])
+            for u_ in creases: crk = M(nt, "MAXIMUM", crk, M(nt, "MULTIPLY", mr(nt, M(nt, "ABSOLUTE", M(nt, "SUBTRACT", uxx.outputs["X"], u_)), 0.0, 0.010, 1.0, 0.0), M(nt, "MULTIPLY", mr(nt, noise(nt, P, 45, 3), 0.3, 0.55, 0.15, 1.0), min(1.0, 0.4 + read))))
         c = mixc(nt, M(nt, "MULTIPLY", crk, 0.75), c, tuple(x * 0.35 for x in base) if kind == "leather" else (0.80, 0.77, 0.68))   # leather cracks go dark, paper creases go white
     gilt_c = mixc(nt, M(nt, "MULTIPLY", dull, 0.95), lin(gilt), tuple(x * 0.35 + 0.015 for x in lin(gilt)))
     c = mixc(nt, g_, c, gilt_c)
@@ -383,6 +386,7 @@ def build_book(name, w, h, dep, spec, mats, rnd, sag=0.0, read=0.5, mask=None):
         f = amp[k] * (np.clip(x_ / xc, 0, 1.1)) ** 1.4 * (0.3 + np.sin(np.pi * np.clip(z_ / h, 0, 1))) + 0.0005 * fb[k](x_, z_) * (0.3 + read) + tw[k] * (x_ / xc) * (z_ / h - 0.5)
         y_ = np.where(sel, y_ + s * f, y_)
         nd = int(round(read * 3.2 * rnd.uniform(0.6, 1.3))) if (k == 0 or rnd.random() < 0.6) else 0
+        if paper: nd = max(nd, 2 + int(read * 2))                                   # soft, rounded paperback corners
         for _ in range(nd):                                                    # rubbed / dented corners
             cx, cz = rnd.choice((0, xb)), rnd.choice((0, h)); sg = 0.0025 + 0.0030 * read; dd = np.hypot(x_ - cx, z_ - cz); gs = np.exp(-(dd / sg) ** 2) * (dd < 3 * sg)
             sdent = sel & (gs > 0); y_ = np.where(sdent, y_ - s * (0.0004 + 0.0008 * read) * rnd.uniform(0.6, 1.4) * gs, y_)
@@ -440,7 +444,7 @@ def new_spec(rnd, entry):
     return dict(col=PAL[nm][0], kind=kind, bands=bands, name=nm)
 
 
-def make_book(name, w, h, dep, spec, entry, vol, rnd, shared, seed, sag=0.0, ribbon_on=False, sun=1.0, bleach=False):
+def make_book(name, w, h, dep, spec, entry, vol, rnd, shared, seed, sag=0.0, ribbon_on=False, sun=1.0, bleach=False, vivid=False, top=False):
     if bleach: spec = dict(spec, col=tuple(int(c * 0.3 + 228 * 0.7) for c in spec["col"]))                 # faded almost white
     kind = spec["kind"]; paper = kind == "paper"; read = read_amount(entry, rnd); tb = 0.0009 if paper else TB
     style = "paper" if paper else (("label" if rnd.random() < 0.6 else "tooled") if kind == "leather" else ("label" if kind == "vellum" else "direct"))
@@ -456,9 +460,9 @@ def make_book(name, w, h, dep, spec, entry, vol, rnd, shared, seed, sag=0.0, rib
     if paper: gilt, metal = ((24, 22, 20) if lum > 110 else (238, 230, 208)), False
     if blind: gilt, metal = tuple(int(c * 0.72) for c in spec["col"]), False
     sm = spine_mask(L, h, bz, entry, vol, style); SANS[0] = False
-    cr = min(1.0, rnd.uniform(0.3, 1.0) * read * 1.5) if kind != "paper" else 0.2 + 0.8 * read; fade = min(1.0, rnd.uniform(0.5, 0.9) * (0.5 + 0.5 * read) * sun * (1.7 if bleach else 1.0)); dust = 0.08 + 0.45 * (1 - read) ** 1.5; wear = 0.12 + 0.88 * read
+    cr = min(1.0, rnd.uniform(0.3, 1.0) * read * 1.5) if kind != "paper" else 0.2 + 0.8 * read; fade = min(1.0, rnd.uniform(0.5, 0.9) * (0.5 + 0.5 * read) * sun * (1.7 if bleach else 1.0)) * (1.45 if paper else 1.0) * (0.06 if vivid else 1.0); dust = 0.08 + 0.45 * (1 - read) ** 1.5; wear = 0.12 + 0.88 * read
     lab = (rnd.choice([(96, 24, 26), (30, 60, 44), (20, 20, 22)]) if style == "label" and kind != "vellum" else ((226, 214, 184) if style == "label" else None)) if not paper else ((234, 226, 204) if lum < 140 else (40, 40, 44))
-    spine = surface_mat("Book_spine", spec["col"], kind, load_img(sm), gilt, metal, label=lab, wear=wear, seed=seed, spine=True, crack=cr, read=read, fade=fade, dust=dust, fray=1.5 if rnd.random() < 0.4 else 0.45, fb=rnd.choice((0.0, 0.0, rnd.uniform(0.25, 0.75))), tone=rnd.choice((0, 0, 1)))
+    spine = surface_mat("Book_spine", spec["col"], kind, load_img(sm), gilt, metal, label=lab, wear=wear, seed=seed, spine=True, crack=cr, read=read, fade=fade, dust=dust, fray=1.5 if rnd.random() < 0.4 else 0.45, fb=rnd.choice((0.0, 0.0, rnd.uniform(0.25, 0.75))), tone=rnd.choice((0, 0, 1)), vivid=vivid, fv=rnd.uniform(0.35, 0.6) if top else 0.0, creases=tuple(rnd.uniform(0.15, 0.85) for _ in range(3)) if paper else ())
     bmk = board_mask(dep - rx, h, rnd.choice(("double", "single"))) if (kind == "leather" and rnd.random() < 0.55 and not blind) else None
     cover = surface_mat("Book_cover", spec["col"], kind, load_img(bmk) if bmk else None, gilt, metal, wear=wear, seed=seed + 7, crack=cr * 0.5, read=read, fade=fade * 0.5, dust=dust)
     t_ = rnd.uniform(0.9, 1.08); tint = tuple(min(1.0, c * t_) for c in rnd.choice(shared["tints"]))
@@ -619,7 +623,7 @@ def apply(B, room, el=None, az=None):
     def nxt():
         if not deck: deck.extend(rnd.sample(CAT, len(CAT)))
         return deck.pop()
-    n_books = 0; GAP = 0.0032; rib = set(rnd.sample(range(4, 52), 2)); bleach = set(rnd.sample(range(3, 56), 8))     # two books get a ribbon marker
+    n_books = 0; GAP = 0.0032; rib = set(rnd.sample(range(4, 52), 2)); bleach = set(rnd.sample(range(3, 56), 8)); vivid = set(rnd.sample(range(1, 26), 3))     # two books get a ribbon marker
     for k in range(2):
         zs = k * PITCH + T; zmax = zs + (PITCH - T) - 0.004
         yy = y0 + T + 0.008; yend = y1 - T - 0.008
@@ -631,12 +635,12 @@ def apply(B, room, el=None, az=None):
             for v in range(n_set):
                 hh = min(zmax - zs, h + rnd.uniform(-0.004, 0.004)); ww = w if (n_set > 1 or ent[3] == "paper") else rnd.uniform(0.022, 0.05); dep = hh * rnd.uniform(0.62, 0.7)
                 if yy + ww > stand_end: break
-                o, co, L, bz, xc = make_book(f"BkUnder_book{k}_{i}", ww, hh, dep, sp, ent, ROM[v] if n_set > 1 else None, rnd, shared, n_books, ribbon_on=n_books in rib, sun=0.85 + 0.4 * k + 0.45 * (1 - abs(yy + ww / 2 - (y0 + y1) / 2) / ((y1 - y0) / 2)), bleach=n_books in bleach and sp["kind"] in ("cloth", "vellum"))
+                o, co, L, bz, xc = make_book(f"BkUnder_book{k}_{i}", ww, hh, dep, sp, ent, ROM[v] if n_set > 1 else None, rnd, shared, n_books, ribbon_on=n_books in rib, sun=0.85 + 0.4 * k + 0.45 * (1 - abs(yy + ww / 2 - (y0 + y1) / 2) / ((y1 - y0) / 2)), bleach=n_books in bleach and sp["kind"] in ("cloth", "vellum"), vivid=k == 0 and n_books in vivid, top=k == 1)
                 xs = x0 + 0.012 + dep + rnd.uniform(0.0, 0.05)
                 ck = rnd.random() < 0.3                                           # a few spines slightly cocked
                 place(o, co, (xs - dep, yy + ww / 2, zs), rnd.uniform(-0.03, 0.03) if ck else 0.0, rnd.uniform(-0.02, 0.02) if ck else 0.0); o.parent = room; yy += ww + GAP; i += 1; n_books += 1; last = (yy, hh)
             else:
-                if rnd.random() < 0.07: yy += rnd.uniform(0.03, 0.07)      # a gap on the shelf
+                if rnd.random() < 0.07 and yy + 0.07 < stand_end - 0.08: yy += rnd.uniform(0.03, 0.07)      # a gap on the shelf (never eating the leaner space)
                 continue
             break
         if k == 1:
@@ -644,6 +648,7 @@ def apply(B, room, el=None, az=None):
                 h = rnd.uniform(0.17, 0.24); w = rnd.uniform(0.025, 0.04); dep = h * 0.66; ent = nxt()
                 if lean == 0: yn = yy - GAP
                 a = math.radians(rnd.uniform(10, 17)); sp = new_spec(rnd, ent)
+                if yn + min(last[1] if lean == 0 else h, h * 0.95) * math.tan(a) + w / math.cos(a) + 0.001 > yend: break      # the leaner must fit inside the case
                 o, co, L, bz, xc = make_book(f"BkUnder_book{k}_{i}", w, h, dep, sp, ent, None, rnd, shared, n_books, sag=rnd.uniform(0.002, 0.006), sun=1.3)   # sagging leaner
                 hn = last[1] if lean == 0 else h; xs = x0 + 0.012 + dep + 0.03
                 y_piv = yn + min(hn, h * 0.95) * math.tan(a); Rm = np.array(Matrix.Rotation(a, 4, "X"))[:3, :3]; wl = (Rm @ co.T).T
@@ -681,4 +686,8 @@ def apply(B, room, el=None, az=None):
     if fs is not None and "sag" in fs.S:
         for o in objs:
             if o.name.startswith("BkUnder_book1_") and o.parent == room: o.matrix_basis = Matrix.Translation((0, 0, -fs.S["sag"](o.matrix_basis.translation.y))) @ o.matrix_basis
+    Ri2 = room.matrix_world.inverted()
+    for o in objs:
+        if o.name.startswith(("BkUnder_book", "DeskBook")) and o.parent == room:
+            q = [Ri2 @ (o.matrix_world @ Vector(c)) for c in o.bound_box]; assert y0 - 0.002 <= min(p.y for p in q) and max(p.y for p in q) <= y1 + 0.002 or o.name.startswith("DeskBook"), (o.name, min(p.y for p in q), max(p.y for p in q), y0, y1)
     print("books:", n_books, "bookcase + 3 desk; quality", "final" if FINE else "preview (proxy)")
