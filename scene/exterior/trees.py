@@ -29,13 +29,14 @@ Q = dict(
     cedar_card=0.45 if FIN else 0.65, cedar_dens=1.6 if FIN else 1.7, NV=5 if FIN else 3, far=3600.0 if FIN else 2600.0,
     lod=(160.0, 600.0) if FIN else (110.0, 450.0), dens=1.4 if FIN else 1.0)
 # Poly Haven (CC0) bark scans: species -> (asset id, tile size m, tint multiplier)
-BARK = {"oak": ("bark_brown_02", 1.6, (0.34, 0.31, 0.27)), "hornbeam": ("bark_willow_02", 1.4, (0.38, 0.38, 0.37)), "poplar": ("bark_willow", 1.6, (0.55, 0.53, 0.50)),
+BARK = {"oak": ("bark_brown_02", 1.6, (0.34, 0.31, 0.27)), "hornbeam": ("bark_willow_02", 1.4, (0.38, 0.38, 0.37)), "poplar": ("bark_willow", 1.6, (0.30, 0.29, 0.27)),
         "hazel": ("sakura_bark", 1.0, (0.45, 0.40, 0.36)), "walnut": ("bark_brown_01", 1.6, (0.30, 0.26, 0.20)), "hedge": ("sakura_bark", 1.0, (0.42, 0.38, 0.33)),
-        "cedar": ("pine_bark", 1.3, (0.22, 0.20, 0.19))}
+        "cedar": ("pine_bark", 1.3, (0.12, 0.11, 0.10))}
 VINE_PARCELS = [(58, -8, 85, 30, -14), (150, 20, 80, 42, -40), (215, -75, 120, 55, 12), (330, 60, 130, 70, -30), (470, -150, 170, 90, 25),
                 (520, 50, 170, 100, -5), (700, 160, 220, 120, 35), (760, -90, 230, 120, 70), (960, 40, 300, 160, -20)]   # vineyard.py footprints (cu, cv, half len, half width, heading)
 VILLAGE = (2100.0, -240.0, 160.0)     # settlements.py ridge village: keep woods off it
 CEDAR_D, CEDAR_FRAC = 125.0, 0.62      # hero cedar: distance from the camera (m) and position across the window (0 = left edge, 1 = right edge)
+CEDAR_MAX_ABOVE = 0.06                # the hero cedar may cover at most 6 % of the aperture above the horizon (of the 8 % budget for all trees)
 CEDAR_UV = (94.0, 63.0)               # hero cedar position (u out from the window wall, v lateral): ground there is ~30 m below the eye
 KNOLL = (22.0, 40.0)  # (nominal height, sigma); the height is recomputed per camera so the cedar's base clears the skyline                  # cedar knoll: height (m) and gaussian radius (m). The hills ground drops ~38 m below the sill beyond 80 m and the meadow brow
                                       # hides everything below -10.8 deg, so a 25 m tree standing on the valley slope would show only its top; the knoll lifts it into view
@@ -352,6 +353,35 @@ def stream_paths(G, rng, n=3):
     return paths
 
 
+# ------------------------------------------------------------------ window aperture coverage
+def apertures(B, x0, cam_pose):
+    """Window aperture as seen from (x, y, z) room-local cameras: bearing range (deg from the window normal) and elevation range (deg), plus the camera's (u, v)."""
+    out = []
+    for (cx, cy, cz) in cam_pose:
+        du = cx - x0
+        out.append(dict(cam=(x0 - cx, cy), eye=cz, b=(math.degrees(math.atan2(B.WIN_Y0 - cy, du)), math.degrees(math.atan2(B.WIN_Y1 - cy, du))),
+                        e=(math.degrees(math.atan2(B.SILL - cz, du)), math.degrees(math.atan2(B.WIN_TOP - cz, du)))))
+    return out
+
+
+def cover(ap, u, v, zb, h, w, above=False):
+    """Fraction of the window aperture (angular rectangle) covered by the crown rectangle of trees at (u, v), base z zb, height h, crown width w
+    (crown from 0.25 h up). above=True counts only the part above the horizon (elevation > 0)."""
+    u, v, zb, h, w = (np.asarray(a, float) for a in (u, v, zb, h, w))
+    d = np.hypot(u - ap["cam"][0], v - ap["cam"][1]); b = np.degrees(np.arctan2(v - ap["cam"][1], u - ap["cam"][0]))
+    hb = np.degrees(np.arctan2(w / 2, d))
+    lo = np.degrees(np.arctan2(zb + 0.25 * h - ap["eye"], d)); hi = np.degrees(np.arctan2(zb + h - ap["eye"], d))
+    if above:
+        lo = np.maximum(lo, 0.0)
+    wb = np.clip(np.minimum(b + hb, ap["b"][1]) - np.maximum(b - hb, ap["b"][0]), 0, None)
+    we = np.clip(np.minimum(hi, ap["e"][1]) - np.maximum(lo, ap["e"][0]), 0, None)
+    return wb * we / ((ap["b"][1] - ap["b"][0]) * (ap["e"][1] - ap["e"][0]))
+
+
+WALK = (1.7, -0.1, 1.4)                # walk-volume centre (room-local x, y, z) that must also see the vista
+MAX_ONE, MAX_ABOVE = 0.02, 0.08        # one tree <= 2 % of the aperture; all trees above the horizon <= 8 %
+
+
 # ------------------------------------------------------------------ apply
 def apply(B, room, el, az):
     import time as _t
@@ -364,9 +394,16 @@ def apply(B, room, el, az):
     G.build_brow()
     if os.environ.get("CEDAR_UV"):
         cu0, cv0 = (float(t_) for t_ in os.environ["CEDAR_UV"].split(","))
-    else:                                                                       # right of the window centre, CEDAR_D m out
-        bc = G.wb[0] + CEDAR_FRAC * (G.wb[1] - G.wb[0])
-        cu0, cv0 = G.cam[0] + CEDAR_D * math.cos(math.radians(bc)), G.cam[1] + CEDAR_D * math.sin(math.radians(bc))
+    else:                                                                       # window-edge placement: the vista stays clear (see CEDAR_MAX_ABOVE)
+        cp = [float(t_) for t_ in os.environ["CAM_POSE"].split(",")] if os.environ.get("CAM_POSE") else list(B.CAM_POSE_DEFAULT)
+        aps = apertures(B, x0, [(cp[0], cp[1], cp[2]), WALK])
+        for frac in np.arange(0.5, -1.01, -0.04):
+            bc = G.wb[0] + frac * (G.wb[1] - G.wb[0])
+            cu0, cv0 = G.cam[0] + CEDAR_D * math.cos(math.radians(bc)), G.cam[1] + CEDAR_D * math.sin(math.radians(bc))
+            zc = float(G.z(cu0, cv0)) + 3.0                                     # + knoll (<= ~3 m on the stack terrain)
+            if max(float(cover(ap, cu0, cv0, zc, 25.0, 16.0, above=True)) for ap in aps) <= CEDAR_MAX_ABOVE:
+                break
+        print(f"trees: cedar window fraction {frac:.2f}, above-horizon cover {[round(float(cover(ap, cu0, cv0, zc, 25.0, 16.0, above=True)), 3) for ap in aps]}", flush=True)
     _KN[:] = [cu0, cv0]
     d_c = math.hypot(cu0 - G.cam[0], cv0 - G.cam[1]); b_c = math.degrees(math.atan2(cv0 - G.cam[1], cu0 - G.cam[0]))
     brow = G.brow[int(round((b_c - G.bmin) / G.db)), int(np.searchsorted(G.ds, d_c)) - 1]
@@ -503,6 +540,28 @@ def apply(B, room, el, az):
         hedge_line(a, (0.0, 1.0), b[1] - a[1], 0.0, 6.0, 10 ** 6)
     n_hedge = len(items) - n_h0
     assert len(items) > 1500, len(items)
+
+    # ---- keep the vista clear: drop trees whose crown covers > 2 % of the aperture from either camera, near trees over the central part of the view above the horizon, then thin until <= 8 % above the horizon
+    aps = apertures(B, x0, [(x0 - G.cam[0], G.cam[1], G.eye), WALK])
+    IT = np.array([(u, v) for (_, u, v, _) in items]); ZB = G.z(IT[:, 0], IT[:, 1])
+    HH = np.array([TG.SP[k]["H"] * sc for (k, _, _, sc) in items]); WW = np.array([TG.SP[k]["H"] * TG.SP[k]["W"] * sc for (k, _, _, sc) in items])
+    keep_i = np.ones(len(items), bool)
+    for ap in aps:
+        keep_i &= cover(ap, IT[:, 0], IT[:, 1], ZB, HH, WW) <= MAX_ONE
+        d_ = np.hypot(IT[:, 0] - ap["cam"][0], IT[:, 1] - ap["cam"][1]); b_ = np.degrees(np.arctan2(IT[:, 1] - ap["cam"][1], IT[:, 0] - ap["cam"][0]))
+        third = (ap["b"][1] - ap["b"][0]) / 3
+        central = (b_ > ap["b"][0] + third) & (b_ < ap["b"][1] - third)
+        keep_i &= ~((d_ < 400.0) & central & (np.degrees(np.arctan2(ZB + HH - ap["eye"], d_)) > 0.0))
+    for _ in range(100000):
+        tot = [cover(ap, IT[keep_i, 0], IT[keep_i, 1], ZB[keep_i], HH[keep_i], WW[keep_i], above=True).sum() for ap in aps]
+        if max(tot) <= MAX_ABOVE - CEDAR_MAX_ABOVE:
+            break
+        idx = np.where(keep_i)[0]
+        worst = max(range(len(aps)), key=lambda i: tot[i])
+        keep_i[idx[int(np.argmax(cover(aps[worst], IT[idx, 0], IT[idx, 1], ZB[idx], HH[idx], WW[idx], above=True)))]] = False
+    assert max(tot) <= MAX_ABOVE, tot
+    print(f"trees: view-cone filter kept {keep_i.sum()} of {len(items)}; above-horizon aperture coverage {tot[0] * 100:.1f} % (camera) {tot[1] * 100:.1f} % (walk centre) + cedar", flush=True)
+    items = [it for it, k_ in zip(items, keep_i) if k_]
 
     # ---- instances: one geometry-nodes "instance on points" object per (species, LOD)
     cam_u, cam_v = G.cam
