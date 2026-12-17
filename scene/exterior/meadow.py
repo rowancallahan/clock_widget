@@ -601,7 +601,7 @@ def apply(B, room, el, az):
     stexs = [tex_seed("g_seed_" + st, 256, 512, i, st) for i, st in enumerate(("rye", "brome", "dactylis", "avena"))]
     gm_card = foliage(B, "GrassCard", None, trans=0.4, rim=0.3, tint=0.9)
     mats_card = [foliage(B, f"GrassCard{i}", t, trans=0.08, rim=0.0, tint=0.0, mul=(0.55, 0.7, 0.45)) for i, t in enumerate(gtex)]
-    mat_seeds = [foliage(B, "SeedCard" + str(i), t, trans=0.65, rim=0.55, tint=0.7) for i, t in enumerate(stexs)]
+    mat_seeds = [foliage(B, "SeedCard" + str(i), t, trans=0.25, rim=0.15, tint=0.2, mul=(0.6, 0.58, 0.45)) for i, t in enumerate(stexs)]
     mat_blade = foliage(B, "GrassBlade", None, c0=(0.07, 0.09, 0.025), c1=(0.38, 0.32, 0.12), trans=0.4, rim=0.3, tint=0.9)
     mat_seedg = foliage(B, "SeedGeo", None, c0=(0.3, 0.24, 0.1), c1=(0.55, 0.42, 0.2), trans=0.65, rim=0.55, tint=0.3)
 
@@ -682,8 +682,8 @@ def apply(B, room, el, az):
     fr = sample(4000, 0.5, 12, -22, 18, lambda u, v: 1.0 * ((np.maximum.reduce([B_yard(u + a_, v + b_) for a_, b_ in ((0.8, 0), (-0.8, 0), (0, 0.8), (0, -0.8))]) > 0.5) & (np.minimum.reduce([B_yard(u + a_, v + b_) for a_, b_ in ((0.8, 0), (-0.8, 0), (0, 0.8), (0, -0.8))]) < 0.5)))   # weeds along the yard fringe
     wd = [i for i in n_gre if i >= len(scan_g) - 2 + len(scan_d)]
     n_near = grass_set("MeadowNear", near, sample(int(1500 * K * UN / 9), 0.3, UN, -26, 20, meadow_density), 0.8, 1.35, 0.0, 0.0, n_gre, n_gre, [len(near) - 1], nbase * 0.35)   # green scans only: the straw fraction comes from the lawn tufts
-    n_mid = grass_set("MeadowMid", mid, sample(int(26000 * K * (UM - UN) / 17), UN, UM, -34, 34, meadow_density), 0.8, 1.4, 0.0, 0.03, [0, 1], [2], [3, 4, 5, 6])
-    n_far = grass_set("MeadowFar", far, sample(int(52000 * K * (76 - UM) / 36), UM, 76.0, -58, 58, meadow_density), 0.9, 1.5, 0.5, 0.03, [0, 1], [2], [3, 4, 5, 6])
+    n_mid = grass_set("MeadowMid", mid, sample(int(26000 * K * (UM - UN) / 17), UN, UM, -34, 34, meadow_density), 0.8, 1.4, 0.0, 0.012, [0, 1], [2], [3, 4, 5, 6])
+    n_far = grass_set("MeadowFar", far, sample(int(52000 * K * (76 - UM) / 36), UM, 76.0, -58, 58, meadow_density), 0.9, 1.5, 0.5, 0.01, [0, 1], [2], [3, 4, 5, 6])
     # ---- mown lawn carpet: instanced tufts of real blades (not cards), dense near the window, 8-20 cm
     mat_lawn = foliage(B, "LawnBlade", None, c0=(0.04, 0.07, 0.012), c1=(0.13, 0.19, 0.03), trans=0.35, rim=0.25, tint=0.5)
     lawn = [_blade_clump(rng, nb_, hr_, mat_lawn, f"Lawn{i}", w=0.0032, r0max=0.05) for i, (nb_, hr_) in enumerate(((34 if FIN else 22, (0.07, 0.18)), (30 if FIN else 20, (0.05, 0.14)), (36 if FIN else 24, (0.09, 0.21))))]
