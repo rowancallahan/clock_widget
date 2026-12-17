@@ -26,7 +26,8 @@ LAYOUT=headon2 WAINSCOT=b python scene/interactive/export_lod.py --blend scene/o
 
 `export_lod.py --inspect` prints the classification and tri counts only; `--fast` runs the whole chain at a quarter of the
 texture size and 8 samples (a smoke test, about 10 min; its output is not for shipping); `--reuse` keeps the panoramas and
-near strip already in the raw folder. A full run takes about 40 min on 4 CPU cores, nearly all of it Cycles bakes.
+near strip already in the raw folder; `--resume` also skips parts already exported (`state.json` in the raw
+folder is written after hero, shell and props), so a container restart costs one part rather than the whole run. A full run takes about 40 min on 4 CPU cores, nearly all of it Cycles bakes.
 
 ### What export_lod.py does
 

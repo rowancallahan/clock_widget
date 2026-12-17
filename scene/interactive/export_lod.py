@@ -27,10 +27,12 @@ ap.add_argument("--assets", default=os.path.join(HERE, "viewer", "assets"))
 ap.add_argument("--times", default="20:30,17:00,12:00", help="panorama times; the first must be the build time (lightmaps are baked for it)")
 ap.add_argument("--samples", type=int, default=24, help="lightmap bake samples (a masked Gaussian cleans the rest)")
 ap.add_argument("--reuse", action="store_true", help="keep panoramas and the near strip already in --raw (they do not depend on the bakes)")
+ap.add_argument("--resume", action="store_true", help="skip parts already exported to --raw (state.json); implies --reuse")
 ap.add_argument("--inspect", action="store_true", help="print the classification and tri counts, export nothing")
 ap.add_argument("--fast", action="store_true", help="quarter-size bakes, 8 samples: pipeline smoke test only")
 a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])
 os.makedirs(a.raw, exist_ok=True)
+a.reuse = a.reuse or a.resume
 T0 = time.time()
 log = lambda *s: print(f"[{time.time() - T0:6.0f}s]", *s, flush=True)
 
@@ -640,39 +642,52 @@ def prune_far(r=40.0):
 
 prune_far()
 
-clock_meta = {}
-# hero: one albedo + lightmap atlas per object group, no normal maps (barely decimated); clock animation nodes stay separate
-hero_all = [o for g in ("clock", "desk", "chair", "lamp", "cork") for o in G[g]]
-anim = [o for o in hero_all if o.name.startswith(CLOCK_NODES)]
-fit([o for o in hero_all if o not in anim], HERO_TRIS - sum(tri_count(o) for o in anim), keep_hi=False)
-hero_objs = []
-for g, size in (("clock", 2048), ("desk", 2048), ("chair", 2048), ("lamp", 1024), ("cork", 2048)):
-    objs = G[g]
-    ang0 = {o.name: o.rotation_euler.y for o in objs}   # build pose of the hands, read before detach rewrites the transforms
-    keep = [o for o in objs if o.name.startswith(CLOCK_NODES)]
-    if keep:   # clock: hands, pendulum and dial stay separate nodes (5 extra bake syncs), the rest is one body
-        body, mats = joined([o for o in objs if o not in keep], g, "Clock_Body")
-        mats += make_group_unique(keep, g + "_anim"); prep_join(keep, mats); detach(keep)
-        objs = keep + [body]
-        for o in keep:   # hands and pendulum turn about their Blender local +Y (build.py) = glTF node-local -Z, around their origins
-            clock_meta[o.name] = dict(axis=GL((0, 1, 0)), angle_build=ang0[o.name])
-    else:
-        one, mats = joined(objs, g, g.capitalize())
-        objs = [one]
-    fa, fl, em = bake_group(g, objs, mats, size, size // 2)
-    finish(objs, g, fa, fl, em)
-    hero_objs += objs
-hero_tris = sum(tri_count(o) for o in hero_objs)
-log("hero tris", hero_tris)
-assert hero_tris <= HERO_TRIS * 1.15, f"hero {hero_tris} tris"
-
-shell = bake_joined("shell", G["shell"], SHELL_TRIS, 4096, 2048, 2048)
-lo = bake_joined("lod1", G["lod1"], LOD1_TRIS, 4096, 1024, 2048)   # props: 1k lightmap (small, low-frequency light), 4k albedo
+# each part is exported as soon as it is baked; state.json lets --resume skip finished parts (a restart costs one part, not the run).
+# Skipped parts stay in the scene unbaked, which lights the remaining bakes the same way.
+STATE = os.path.join(a.raw, "state.json")
+state = json.load(open(STATE)) if a.resume and os.path.exists(STATE) else dict(done=[], lightmap={}, cutout=[], clock={})
 
 
-export(hero_objs, "hero")
-export([shell], "shell")
-export([lo], "lod1")
+def done(part):
+    state["done"].append(part); state["lightmap"] = {**state["lightmap"], **LMAX}; state["cutout"] = sorted(set(state["cutout"] + CUTOUT))
+    json.dump(state, open(STATE, "w"), indent=1)
+    log("part done", part)
+
+
+if "hero" not in state["done"]:
+    # hero: one albedo + lightmap atlas per object group, no normal maps (barely decimated); clock animation nodes stay separate
+    hero_all = [o for g in ("clock", "desk", "chair", "lamp", "cork") for o in G[g]]
+    anim = [o for o in hero_all if o.name.startswith(CLOCK_NODES)]
+    fit([o for o in hero_all if o not in anim], HERO_TRIS - sum(tri_count(o) for o in anim), keep_hi=False)
+    hero_objs = []
+    for g, size in (("clock", 2048), ("desk", 2048), ("chair", 2048), ("lamp", 1024), ("cork", 2048)):
+        objs = G[g]
+        ang0 = {o.name: o.rotation_euler.y for o in objs}   # build pose of the hands, read before detach rewrites the transforms
+        keep = [o for o in objs if o.name.startswith(CLOCK_NODES)]
+        if keep:   # clock: hands, pendulum and dial stay separate nodes (5 extra bake syncs), the rest is one body
+            body, mats = joined([o for o in objs if o not in keep], g, "Clock_Body")
+            mats += make_group_unique(keep, g + "_anim"); prep_join(keep, mats); detach(keep)
+            objs = keep + [body]
+            for o in keep:   # hands and pendulum turn about their Blender local +Y (build.py) = glTF node-local -Z, around their origins
+                state["clock"][o.name] = dict(axis=GL((0, 1, 0)), angle_build=ang0[o.name])
+        else:
+            one, mats = joined(objs, g, g.capitalize())
+            objs = [one]
+        fa, fl, em = bake_group(g, objs, mats, size, size // 2)
+        finish(objs, g, fa, fl, em)
+        hero_objs += objs
+    hero_tris = sum(tri_count(o) for o in hero_objs)
+    log("hero tris", hero_tris)
+    assert hero_tris <= HERO_TRIS * 1.15, f"hero {hero_tris} tris"
+    export(hero_objs, "hero")
+    done("hero")
+if "shell" not in state["done"]:
+    export([bake_joined("shell", G["shell"], SHELL_TRIS, 4096, 2048, 2048)], "shell")
+    done("shell")
+if "lod1" not in state["done"]:
+    export([bake_joined("lod1", G["lod1"], LOD1_TRIS, 4096, 1024, 2048)], "lod1")   # props: 1k lightmap (small, low-frequency light), 4k albedo
+    done("lod1")
+clock_meta, LMAX, CUTOUT = state["clock"], state["lightmap"], state["cutout"]
 
 M = cam.matrix_world
 fwd = M.to_3x3() @ Vector((0, 0, -1))
