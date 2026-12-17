@@ -22,13 +22,14 @@ from mathutils import Vector
 
 QUALITY = os.environ.get("EXT_QUALITY", "preview")   # "final": 16-24k HDRI, 8 haze layers, fine volume steps
 assert QUALITY in ("preview", "final"), QUALITY
-SKY_MODE = os.environ.get("SKY_MODE", "hdri")        # "hdri" (Poly Haven CC0 photo sky) or "proc" (Nishita + procedural clouds)
+SKY_MODE = os.environ.get("SKY_MODE", "proc")        # "proc" (Nishita + procedural gradient, default) or "hdri" (Poly Haven CC0 photo sky, optional)
 assert SKY_MODE in ("hdri", "proc"), SKY_MODE
 HDRI = {"sunset": ("kloppenheim_06", 0, 0), "day": ("cloud_layers", 20, 8192)}   # name, final-res label (k), width; preview uses 8k
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKY = {}     # interface for other ext modules (clouds, alps), filled by build_sky: sun_dir, sun_color, horizon_rgb, sky_world, mode
 SUN_R = math.radians(0.2665)      # solar angular radius
-SIGMA0 = 6.5e-5                   # extinction at the surface (1/m), summed over the nested layers
+SIGMA0 = 8.5e-5
+NEAR_CLEAR = 2500.0               # haze starts this far out: the 0-2.5 km foreground is clear                   # extinction at the surface (1/m), summed over the nested layers
 LAYERS = ((6000.0, 0.15), (2200.0, 0.30), (900.0, 0.55))   # (top height m, fraction of SIGMA0)
 
 
@@ -315,7 +316,7 @@ LAYERS_FINAL = ((6000.0, 0.06), (4200.0, 0.08), (3000.0, 0.10), (2200.0, 0.14), 
 def _volume_layers(B, room, el, az):
     """Nested homogeneous boxes beyond the window wall (room-local -X is out). Camera/transmission-visible only."""
     k = _ss(el / 25.0); low = 1.0 - _ss((el + 2) / 22.0)
-    x0 = -B.RX / 2 - B.WALL_T - 0.3
+    x0 = -B.RX / 2 - B.WALL_T - NEAR_CLEAR
     L = 140000.0
     sig = SIGMA0 * (1.0 + 0.0 * k)
     names = []
@@ -370,6 +371,50 @@ def _backdrops(B, room, el):
     B._backdrop("Alps_Range", 45000.0, -50, 100, alp, (0.20, 0.26, 0.36), 0.0, el, base=-500.0, strength=0.40 + 0.25 * kk, nth=1400, snow_from=None)
 
 
+EXT_PREFIX = ("terrain", "vine", "tree", "alps", "ground", "cedar", "cloud", "meadow", "hill", "village", "settle", "grass", "skyhaze", "house", "pot")
+
+
+def _exterior(B, room):
+    """Objects that belong to the outside world: by name, or whose bounding-box centre lies beyond the window wall."""
+    out = []
+    xw = -B.RX / 2 - 0.05
+    for o in bpy.data.objects:
+        if o.type not in ("MESH", "CURVE", "EMPTY", "POINTCLOUD", "CURVES") or o.name in ("Room",):
+            continue
+        if o.name.startswith("SkyHaze"):
+            continue      # the haze stays on the weak interior sun: it was tuned with it, and the strong one casts hard hill shadows into it
+        if o.name.lower().startswith(EXT_PREFIX):
+            out.append(o); continue
+        if o.type == "MESH" and o.bound_box:
+            c = sum((Vector(v) for v in o.bound_box), Vector()) / 8
+            if (room.matrix_world.inverted() @ o.matrix_world @ c).x < xw:
+                out.append(o)
+    return out
+
+
+def _golden_sun(B, room, el, az):
+    """Keep the approved interior lamp, but light the outside with a second, much stronger warm sun (transmittance at the
+    low elevation: airmass ~9 -> T = 0.16/0.06/0.012 in R/G/B), linked so each sun only lights its own side."""
+    old = bpy.data.objects["Sun"]
+    ext = _exterior(B, room)
+    ce, ci = bpy.data.collections.new("ExtLit"), bpy.data.collections.new("IntLit")
+    ext_set = set(ext)
+    for o in bpy.data.objects:
+        if o.type == "LIGHT":
+            continue
+        (ce if o in ext_set else ci).objects.link(o)
+    low = 1.0 - _ss((el + 2) / 22.0)
+    ld = bpy.data.lights.new("SunExt", "SUN"); ld.angle = math.radians(0.53)
+    ld.energy = (6.0 + 14.0 * low) * float(os.environ.get("SUN_EXT", 2.5)) if el > 0 else 0.0
+    ld.color = _lerp((1.0, 0.36, 0.08), (1.0, 0.95, 0.88), 1 - low)
+    so = bpy.data.objects.new("SunExt", ld); bpy.context.scene.collection.objects.link(so)
+    so.rotation_euler = old.rotation_euler
+    so.light_linking.receiver_collection = ce
+    old.light_linking.receiver_collection = ci
+    SKY["ext_sun"] = so.name
+    return len(ext)
+
+
 def apply(B, room, el, az):
     _backdrops(B, room, el)
     orig_sky, orig_cl, orig_hz = B.build_sky, B.build_clouds, B.hazify
@@ -384,5 +429,6 @@ def apply(B, room, el, az):
         _world(B, el_, az_)
         n = _strip_hazify(bpy.data.materials)
         names = _volume_layers(B, room, el_, az_)
-        print(f"sky: world rebuilt, {n} hazify mixes removed, haze {names}", flush=True)
+        nl = _golden_sun(B, room, el_, az_)
+        print(f"sky: {nl} exterior objects lit by SunExt; world rebuilt, {n} hazify mixes removed, haze {names}", flush=True)
     B.build_sky = build_sky
