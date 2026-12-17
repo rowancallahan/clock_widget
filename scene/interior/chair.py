@@ -56,7 +56,7 @@ def rush_mat():
     col = g.mul(col, g.m("MULTIPLY_ADD", fib, 0.3, 0.85))
     ao = g.n("ShaderNodeAmbientOcclusion", {"Distance": 0.006}).outputs["AO"]
     col = g.mix(g.rng(ao, 0.9, 0.4, 0.0, 0.7), col, (0.10, 0.08, 0.06, 1))                # dust and grime packed in the grooves
-    col = g.n("ShaderNodeHueSaturation", {"Color": col, "Hue": g.m("MULTIPLY_ADD", g.m("FRACT", g.m("MULTIPLY", rnd, 3.7)), 0.05, 0.475)}).outputs[0]   # per-strand hue drift
+    col = g.n("ShaderNodeHueSaturation", {"Color": col, "Hue": g.m("MULTIPLY_ADD", g.m("FRACT", g.m("MULTIPLY", rnd, 3.7)), 0.035, 0.5)}).outputs[0]   # per-strand hue drift
     col = g.mix(g.m("MULTIPLY", gr, 0.35), g.mul(col, g.m("MULTIPLY_ADD", gr, -0.25, 1.0)), (0.10, 0.065, 0.03, 1))   # sat-in / leg wear: -25 % value, oily
     g.link(col, bs.inputs["Base Color"])
     g.link(g.m("MULTIPLY_ADD", gr, -0.2, g.m("MULTIPLY_ADD", fib, 0.2, 0.55)), bs.inputs["Roughness"])

@@ -107,7 +107,7 @@ def wood_mats(name, tint, tile=0.5, coat=0.0, bare=(1.0, 0.8, 0.62), grain_gain=
     rough = g.rng(rt.outputs["Color"], 0.0, 1.0, 0.52, 0.66)
     rough = g.m("MULTIPLY_ADD", pores.outputs["Roughness"], 0.4, rough)
     rough = g.m("MULTIPLY_ADD", Wr, -0.16, rough); rough = g.m("MULTIPLY_ADD", Gr, -0.1, rough); rough = g.m("MULTIPLY_ADD", E, -0.04, rough)
-    nrm = g.n("ShaderNodeNormalMap", {"Color": nm.outputs["Color"], "Strength": 0.18}).outputs[0]
+    nrm = g.n("ShaderNodeNormalMap", {"Color": nm.outputs["Color"], "Strength": 0.11}).outputs[0]
     nrm = g.n("ShaderNodeBump", {"Height": pores.outputs["Height"], "Strength": 0.06, "Distance": 0.0005, "Normal": nrm}).outputs[0]
     if top:   # desk top: glass rings and scratches in Desk_Root-local coords (Object), all raise roughness
         ob = g.n("ShaderNodeTexCoord").outputs["Object"]

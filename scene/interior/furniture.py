@@ -384,6 +384,36 @@ def period_cover(k):
     return img
 
 
+def thin_magazines(room):
+    """Poly Haven magazine_01 copies are ~10 mm: make them 4 mm (~40 pages), matte cream page block, no sheen, soft corner curl."""
+    for o in [o for o in bpy.data.objects if o.name.startswith("DeskBook_")]:
+        me = o.data.copy(); o.data = me
+        co = [v.co.copy() for v in me.vertices]
+        lo = Vector([min(c[i] for c in co) for i in range(3)]); hi = Vector([max(c[i] for c in co) for i in range(3)])
+        ext = hi - lo; t = min(range(3), key=lambda i: ext[i]); a, b = [i for i in range(3) if i != t]
+        f = 0.0032 / ext[t]
+        for md in o.modifiers:
+            if md.type == "DISPLACE":
+                md.strength *= 0.35      # the asset's page-waviness displacement adds ~3.5 mm
+        for v in me.vertices:
+            v.co[t] = lo[t] + (v.co[t] - lo[t]) * f
+            ca = max(0.0, (abs(v.co[a] - (lo[a] + hi[a]) / 2) / (ext[a] / 2) - 0.75) / 0.25)
+            cb = max(0.0, (abs(v.co[b] - (lo[b] + hi[b]) / 2) / (ext[b] / 2) - 0.75) / 0.25)
+            v.co[t] += 0.0012 * (ca * cb) ** 1.5            # corners curl up
+        m = me.materials[0].copy(); me.materials[0] = m
+        nt = m.node_tree; g = wood.G(nt); bs = nt.nodes["Principled BSDF"]
+        bc = nt.nodes["Base Color"]; grp = nt.nodes["Book Cover Tear"]
+        g.link(g.mul(bc.outputs["Color"], (0.93, 0.86, 0.70, 1)), grp.inputs["input_base_diffuse"])     # cream page block
+        rl = bs.inputs["Roughness"].links[0].from_socket
+        g.link(g.m("MAXIMUM", rl, 0.6), bs.inputs["Roughness"])
+        bs.inputs["Metallic"].default_value = 0.0; bs.inputs["Specular IOR Level"].default_value = 0.35; bs.inputs["Coat Weight"].default_value = 0.0
+    bpy.context.view_layer.update()
+    inv = room.matrix_world.inverted()
+    for o in [o for o in bpy.data.objects if o.name.startswith("DeskBook_")]:
+        zs = [(inv @ (o.matrix_world @ Vector(c))).z for c in o.bound_box]
+        assert max(zs) - min(zs) < 0.006, (o.name, max(zs) - min(zs))
+
+
 def restack_magazines(room):
     """build.py stacks the desk magazines 3 cm apart (they float): drop each onto the one below, with a few mm of shuffle."""
     inv = room.matrix_world.inverted()
@@ -531,6 +561,7 @@ def apply(B_, room, el=None, az=None):
                 if m and m.name.startswith("Brass") and m.name != "BrassAged":
                     o.data.materials[k] = brass_aged()
     period_covers()
+    thin_magazines(room)
     restack_magazines(room)
     pencils.build(B)
     print("furniture: hero pieces built (INT_QUALITY=%s)" % q, flush=True)
