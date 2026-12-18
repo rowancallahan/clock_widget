@@ -1,0 +1,259 @@
+{
+ "tier": "low",
+ "files": [
+  "hero.glb",
+  "lod1.glb",
+  "shell.glb",
+  "near.glb",
+  "pano_2030.ktx2"
+ ],
+ "tris": {
+  "hero": 48099,
+  "lod1": 57630,
+  "shell": 33670,
+  "near": 2304
+ },
+ "mb": 7.039345741271973,
+ "panos": [
+  {
+   "time": "20:30",
+   "file": "pano_2030.ktx2",
+   "w": 2048,
+   "h": 1024,
+   "sun_el": 5.7,
+   "exposure": 0.8
+  }
+ ],
+ "total_tris": 141703,
+ "build_time": "20:30",
+ "cutout": [
+  "clock",
+  "lod1"
+ ],
+ "lightmap": {
+  "clock": 0.15330326557159424,
+  "desk": 3.800335168838501,
+  "chair": 0.3901626765727997,
+  "lamp": 68.77835083007812,
+  "cork": 0.3075125813484192,
+  "shell": 0.9411826729774475,
+  "lod1": 0.3491327166557312
+ },
+ "camera": {
+  "pos": [
+   1.4353902339935303,
+   1.399999976158142,
+   0.9022497534751892
+  ],
+  "target": [
+   -0.4317706823348999,
+   1.4000000953674316,
+   0.18551397323608398
+  ],
+  "hfov": 82.00000000512816,
+  "vfov": 58.699824787198125,
+  "room": {
+   "center": [
+    0,
+    0,
+    0
+   ],
+   "rot_deg": -15.000000417413029,
+   "rx": 3.4,
+   "ry": 3.8,
+   "h": 3.1
+  }
+ },
+ "clock": {
+  "Clock_Dial": {
+   "axis": [
+    0,
+    0,
+    -1
+   ],
+   "angle_build": 0
+  },
+  "Clock_HourHand": {
+   "axis": [
+    0,
+    0,
+    -1
+   ],
+   "angle_build": 0.4921828508377075
+  },
+  "Clock_MinuteHand": {
+   "axis": [
+    0,
+    0,
+    -1
+   ],
+   "angle_build": 3.1415927410125732
+  },
+  "Clock_Pendulum": {
+   "axis": [
+    0,
+    0,
+    -1
+   ],
+   "angle_build": 0
+  },
+  "Clock_SecondHand": {
+   "axis": [
+    0,
+    0,
+    -1
+   ],
+   "angle_build": 0
+  }
+ },
+ "exposure": 0.800000011920929,
+ "near": {
+  "radius": 14,
+  "clip": 30,
+  "el0": -50.09765625,
+  "el1": -0.52734375,
+  "scale": 2.28517746925354,
+  "tex": [
+   4096,
+   1024
+  ]
+ },
+ "textures": [
+  {
+   "tier": "low",
+   "name": "chair_light",
+   "w": 1024,
+   "h": 1024,
+   "slot": "textures+occlusionTexture",
+   "kb": 172
+  },
+  {
+   "tier": "low",
+   "name": "chair_albedo",
+   "w": 1024,
+   "h": 1024,
+   "slot": "textures+baseColorTexture",
+   "kb": 148
+  },
+  {
+   "tier": "low",
+   "name": "clock_light",
+   "w": 1024,
+   "h": 1024,
+   "slot": "textures+occlusionTexture",
+   "kb": 169
+  },
+  {
+   "tier": "low",
+   "name": "clock_albedo",
+   "w": 1024,
+   "h": 1024,
+   "slot": "textures+baseColorTexture",
+   "kb": 281
+  },
+  {
+   "tier": "low",
+   "name": "cork_light",
+   "w": 1024,
+   "h": 1024,
+   "slot": "textures+occlusionTexture",
+   "kb": 88
+  },
+  {
+   "tier": "low",
+   "name": "cork_albedo",
+   "w": 1024,
+   "h": 1024,
+   "slot": "textures+baseColorTexture",
+   "kb": 130
+  },
+  {
+   "tier": "low",
+   "name": "desk_light",
+   "w": 1024,
+   "h": 1024,
+   "slot": "textures+occlusionTexture",
+   "kb": 135
+  },
+  {
+   "tier": "low",
+   "name": "desk_albedo",
+   "w": 1024,
+   "h": 1024,
+   "slot": "textures+baseColorTexture",
+   "kb": 188
+  },
+  {
+   "tier": "low",
+   "name": "lamp_light",
+   "w": 512,
+   "h": 512,
+   "slot": "textures+occlusionTexture",
+   "kb": 46
+  },
+  {
+   "tier": "low",
+   "name": "lamp_albedo",
+   "w": 1024,
+   "h": 1024,
+   "slot": "textures+baseColorTexture",
+   "kb": 73
+  },
+  {
+   "tier": "low",
+   "name": "lod1_normal",
+   "w": 1024,
+   "h": 1024,
+   "slot": "textures+normalTexture",
+   "kb": 993
+  },
+  {
+   "tier": "low",
+   "name": "lod1_light",
+   "w": 1024,
+   "h": 1024,
+   "slot": "textures+occlusionTexture",
+   "kb": 212
+  },
+  {
+   "tier": "low",
+   "name": "lod1_albedo",
+   "w": 1024,
+   "h": 1024,
+   "slot": "textures+baseColorTexture",
+   "kb": 348
+  },
+  {
+   "tier": "low",
+   "name": "shell_normal",
+   "w": 1024,
+   "h": 1024,
+   "slot": "textures+normalTexture",
+   "kb": 924
+  },
+  {
+   "tier": "low",
+   "name": "shell_light",
+   "w": 1024,
+   "h": 1024,
+   "slot": "textures+occlusionTexture",
+   "kb": 155
+  },
+  {
+   "tier": "low",
+   "name": "shell_albedo",
+   "w": 1024,
+   "h": 1024,
+   "slot": "textures+baseColorTexture",
+   "kb": 164
+  },
+  {
+   "tier": "low",
+   "name": "near",
+   "w": 1024,
+   "h": 256,
+   "slot": "textures+baseColorTexture",
+   "kb": 42
+  }
+ ]
+}
