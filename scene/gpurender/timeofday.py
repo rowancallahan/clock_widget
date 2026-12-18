@@ -25,8 +25,8 @@ def lamp_on(el):
 
 
 def exposure(el):
-    """build.py's steps (1.8 night, 0.8 day, 1.0 high sun) as a continuous curve (EV)."""
-    return float(np.interp(el, [-3, 0, 3, 20, 24], [1.8, 1.8, 0.8, 0.8, 1.0]))
+    """One curve for build.py and the movie: nightsky.exposure."""
+    return nightsky.exposure(el)
 
 
 def sun_power(el):
