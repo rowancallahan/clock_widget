@@ -615,8 +615,12 @@ def lintel_mat(axis):
     broad shallow adze facets (~35 x 9 cm) and lengthwise checks; no fine scoop/crackle pattern."""
     nm = f"LintelWood_{axis}"
     if nm in bpy.data.materials: return bpy.data.materials[nm]
-    m, t, p = wood_mat(nm, (0.36, 0.27, 0.19), axis, ring=30.0, rough=0.8)
-    col = t.mix(t.rng(t.noise(p, 2.5, 4.0), 0.3, 0.65, 0.25, 0.6), t.src("Base Color"), (0.40, 0.37, 0.33, 1))   # silvering
+    m, t, p = wood_mat(nm, (0.25, 0.185, 0.13), axis, ring=30.0, rough=0.8)   # warm grey-brown chestnut, 1 stop under the driftwood v2
+    geo = t.n("ShaderNodeNewGeometry")
+    front = t.rng(t.m_("ABSOLUTE", t.n("ShaderNodeSeparateXYZ", {0: geo.outputs["Normal"]}).outputs["X" if axis == "Y" else "Y"]), 0.6, 0.95)   # room-facing face
+    arris = t.rng(geo.outputs["Pointiness"], 0.52, 0.6)
+    silver = t.m_("MULTIPLY", t.m_("MAXIMUM", t.m_("MULTIPLY", front, 0.35), arris), t.rng(t.noise(p, 2.5, 4.0), 0.3, 0.65, 0.4, 1.0))
+    col = t.mix(silver, t.src("Base Color"), (0.36, 0.33, 0.29, 1))   # silvering only on the exposed face and arrises
     ax = tuple(1.0 if a_ == axis else 0.0 for a_ in "XYZ")
     cr = TL.instance(t.nt, "TL_MicroScratches", p, Scale=11.0, Density=0.55, Width=0.035, Direction=ax, Spread=0.03, Strength=1.4)   # lengthwise checks
     col = t.mix(t.m_("MULTIPLY", cr.outputs["Mask"], 0.85), col, (0.05, 0.035, 0.025, 1))
@@ -658,3 +662,49 @@ def luserna_sill():
         o = bpy.data.objects[nm]   # KeyError = meadow renamed its sill: fail loudly
         o.data.materials.clear(); o.data.materials.append(m); n += 1
     assert n == 3
+
+
+AGE_MATS = ("Plaster", "PlasterUp", "Limewash", "PaintGreen", "PaintGreenSlab", "FramePaint", "LintelWood_X", "LintelWood_Y", "ScuroWood")
+
+
+def age_pass():
+    """Use-driven wear x curvature and two-radius accessibility dirt on walls and joinery (run once, after every material exists).
+    dirt: 1 - AO at 1 cm (crevices, joints, bead lines) and at 8 cm (inside corners, under rails, behind furniture), broken by noise;
+    wear: convex curvature (Pointiness) x use zones (hand height 0.7-1.25 m, kick zone < 0.15 m) -> slightly lighter, smoother arrises."""
+    n = 0
+    for nm in AGE_MATS:
+        m = bpy.data.materials.get(nm)
+        if m is None: continue
+        t = T(m); p = t.room_pos()
+        ao1 = t.n("ShaderNodeAmbientOcclusion", {"Distance": 0.01}, samples=8, only_local=False).outputs["AO"]
+        ao8 = t.n("ShaderNodeAmbientOcclusion", {"Distance": 0.08}, samples=8, only_local=False).outputs["AO"]
+        acc = t.m_("ADD", t.m_("MULTIPLY", t.rng(ao1, 0.85, 0.35), 0.6), t.m_("MULTIPLY", t.rng(ao8, 0.9, 0.45), 0.4))
+        dirt = t.m_("MULTIPLY", acc, t.rng(t.noise(p, 11.0, 5.0, 0.6), 0.3, 0.7, 0.45, 1.0))
+        z = t.n("ShaderNodeSeparateXYZ", {0: p}).outputs["Z"]
+        use = t.m_("MAXIMUM", t.m_("MULTIPLY", t.rng(z, 0.6, 0.75), t.rng(z, 1.35, 1.2)), t.rng(z, 0.18, 0.05))
+        flat = nm in ("Plaster", "PlasterUp", "Limewash", "PaintGreenSlab")   # coarse boxes: Pointiness is high over whole faces -> no curvature wear
+        curv = 0.0 if flat else t.rng(t.n("ShaderNodeNewGeometry").outputs["Pointiness"], 0.53, 0.62)
+        wear = t.m_("MULTIPLY", curv, t.m_("ADD", 0.25, t.m_("MULTIPLY", use, 0.75)))
+        col = t.mix(t.m_("MULTIPLY", dirt, 0.55), t.src("Base Color"), (0.16, 0.135, 0.11, 1))
+        col = t.mix(t.m_("MULTIPLY", wear, 0.5), col, t.mix(1.0, col, (1.15, 1.13, 1.1, 1), "MULTIPLY"))
+        t.link(col, "Base Color")
+        t.link(t.m_("ADD", t.m_("SUBTRACT", t.src("Roughness"), t.m_("MULTIPLY", wear, 0.15)), t.m_("MULTIPLY", dirt, 0.1)), "Roughness")
+        n += 1
+    assert n >= 5, n
+    print(f"farm age_pass: {n} materials")
+
+
+DECALS = ("Det_Crack", "Det_Patch", "Det_Hole", "Det_Ghost", "Det_FloorWear")
+
+
+def flat_decals():
+    """Flat alpha decals 0.5-1 mm in front of plaster/floor (interior/details.py): camera-visible only. Seen by shadow, diffuse and AO rays
+    they darkened the surface behind them over the whole quad, alpha 0 included (measured: crack quad 56 vs 67 without it, 68.7 camera-only),
+    which read as pasted grey rectangles above the window and clock."""
+    def is_decal(o):   # a single quad whose material takes its coverage from an image alpha
+        return len(o.data.vertices) == 4 and any(sl.material and sl.material.use_nodes and any(n.type == "BSDF_PRINCIPLED" and n.inputs["Alpha"].links for n in sl.material.node_tree.nodes) for sl in o.material_slots)
+    ds = [o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("Det_") and (o.name.startswith(DECALS) or is_decal(o))]
+    assert any(o.name.startswith("Det_Crack") for o in ds), "details.py crack decals not found"
+    for o in ds:
+        o.visible_diffuse = o.visible_glossy = o.visible_shadow = o.visible_transmission = o.visible_volume_scatter = False
+    print(f"farm flat_decals: {len(ds)} camera-only")

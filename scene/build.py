@@ -1080,7 +1080,10 @@ def build_furniture(room, mats):
     ld = bpy.data.lights.new("CeilingLight", "AREA"); ld.shape = "SQUARE"; ld.energy, ld.size = 15.0 * RX * RY / 15.12, 3.0 * RX / 3.6
     ld.color = (1.0, 0.78, 0.55)   # ~3500 K
     ld.spread = math.radians(180)
-    new_obj("CeilingLight", ld, room, (0.0, 0.0, H - (0.27 if HEADON2 else 0.14)))   # headon2: below the beams   # points down (default -Z)
+    if HEADON2:   # a one-sided area sheet under the beams left the wall above its plane unlit: a hard-edged dark band ("pasted rectangles")
+        bpy.data.lights.remove(ld); ld = bpy.data.lights.new("CeilingLight", "POINT"); ld.energy, ld.shadow_soft_size = 15.0 * RX * RY / 15.12 * 1.6, 0.6
+        ld.color = (1.0, 0.78, 0.55)
+    new_obj("CeilingLight", ld, room, (0.0, 0.0, H - (0.8 if HEADON2 else 0.14)))   # headon2: soft omni fill in the room volume, no plane boundary   # points down (default -Z)
     hh, mh, sh_ = [bpy.data.objects.get(n) for n in ("Clock_HourHand", "Clock_MinuteHand", "Clock_SecondHand")]
     h, mi = int(A["time"][:2]) % 12, int(A["time"][3:])
     t = h * 3600 + mi * 60
@@ -2217,12 +2220,14 @@ def main():
         build_room(room, mats)
         import hifi; hifi.apply(room, a.quality)
         if HEADON2 and WAINSCOT == "b": farm.paint_wainscot(sys.modules[__name__])
+        if HEADON2: farm.age_pass()   # wear x curvature + 1 cm / 8 cm accessibility dirt on walls and joinery
     if "furniture" in parts:
         build_furniture(room, mats)
         # Interior swarm: each --int name is scene/interior/<name>.py with apply(B, room, el, az); B is this module.
         for nm_ in [n for n in a.int.split(",") if n]:
             sys.path.insert(0, os.path.join(HERE, "interior")); __import__(nm_).apply(sys.modules[__name__], room, el, az)
             print("int", nm_, flush=True)
+        if HEADON2 and "details" in a.int.split(","): farm.flat_decals()   # wall/floor decals camera-only (they grey the plaster behind them)
     if "exterior" in parts:
         A["sun_dir"] = sun_vec(max(el, -3), az)
         build_terrain(room)
