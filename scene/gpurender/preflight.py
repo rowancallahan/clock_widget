@@ -1,5 +1,5 @@
 # Checks before spending GPU time: GPU visible, scene builds, sizes pass, quality gate, small timed renders of the three parts -> spp per frame and $ for L4 / 4090 / L40S.
-# usage: python preflight.py   (env LAYOUT, SS=2, BUDGET_H=5 GPU-hours for the whole one-time render, SCHED=B|A|keys, TILES=3x2, EXT, GPU_KIND=L4|4090|L40S (else from nvidia-smi), SPEED_4090=3.0)
+# usage: python preflight.py   (env REUSE=1 keeps out/preflight/t.blend, LAYOUT, SS=2, BUDGET_H=5 GPU-hours for the whole one-time render, SCHED=B|A|keys, TILES=3x2, EXT, GPU_KIND=L4|4090|L40S (else from nvidia-smi), SPEED_4090=3.0)
 import subprocess, sys, os, time, json
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from gpurender import budget, schedule
@@ -11,7 +11,8 @@ os.environ["EXT_QUALITY"] = "final"; os.environ.setdefault("GPU", "1")
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); PY = sys.executable; O = f"{R}/out/preflight"
 os.makedirs(O, exist_ok=True)
 run = lambda *a: subprocess.run([PY, *a], check=True, stdout=subprocess.DEVNULL if a[0].endswith("split.py") else None)
-run(f"{R}/build.py", "--time", "15:00", "--quality", "final", "--clouds", "1", "--no-render", "--approved", "--out", f"{O}/t.png")
+if not (os.environ.get("REUSE") == "1" and os.path.exists(f"{O}/t.blend")):   # REUSE=1: keep the last test build (same code only)
+    run(f"{R}/build.py", "--time", "15:00", "--quality", "final", "--clouds", "1", "--no-render", "--approved", "--out", f"{O}/t.png")
 assert os.path.getsize(f"{O}/t.blend") > 1_000_000
 run(f"{R}/check_dims.py", f"{O}/t.blend")
 run(f"{R}/gpurender/txcache.py", f"{O}/t.blend")   # split.py streams textures from the .tx cache
@@ -24,33 +25,39 @@ ext = [o for o in bpy.data.objects if o.get("exterior") and o.type == "MESH"]
 total = sum(len(o.data.polygons) for o in ext); uniq = sum(len(m.polygons) for m in {o.data for o in ext})
 print(f"exterior: {len(ext)} objects, {total / 1e6:.1f} M polys, {uniq / 1e6:.1f} M unique mesh data (instancing ratio {total / max(uniq, 1):.1f}x)")
 assert uniq <= float(os.environ.get("MAX_UNIQUE_EXT_MPOLY", 60)) * 1e6, f"{uniq / 1e6:.0f} M unique exterior polys: scatter must be instanced; lower the module density (meadow K, vineyard LOD) or raise MAX_UNIQUE_EXT_MPOLY"
-def t(part, n):   # wall time of one half-size render; for the plate also the peak GPU memory (nvidia-smi polled once a second)
+if os.environ["GPU"] == "1":   # OSL (polish_ext hills_fp) must match the CPU on OptiX before any GPU time is spent
+    if subprocess.run([PY, f"{R}/gpurender/osl_parity.py", "gpu"]).returncode != 0:
+        sys.exit("FATAL: OSL on OptiX does not match the CPU (osl_parity.py gpu). Fallback: rebuild with POLISH_OSL=0 (node-based hill detail, no OSL), "
+                 "i.e. POLISH_OSL=0 bash scene/gpurender/run.sh preflight")
+def t(part, n):   # wall time of one half-size render; on the GPU also the peak VRAM (nvidia-smi polled once a second)
     t0 = time.time(); os.environ["PASSES"] = "0"
-    if os.environ["GPU"] == "1":
-        pr = subprocess.Popen([PY, f"{R}/gpurender/split.py", part, f"{O}/t.blend", f"{O}/{part}.exr", str(n), str(PW), str(PH), str(SS)], stdout=subprocess.DEVNULL)
-        while pr.poll() is None:
-            peak[part] = max(peak.get(part, 0), float(subprocess.check_output(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"], text=True).split()[0]) / 1024); time.sleep(1)
-        assert pr.returncode == 0; return time.time() - t0
-    run(f"{R}/gpurender/split.py", part, f"{O}/t.blend", f"{O}/{part}.exr", str(n), str(PW), str(PH), *([str(SS)] if part == "plate" else [])); return time.time() - t0
-sec = {}
+    a = [PY, f"{R}/gpurender/split.py", part, f"{O}/t.blend", f"{O}/{part}.exr", str(n), str(PW), str(PH), *([str(SS)] if part == "plate" else [])]
+    pr = subprocess.Popen(a, stdout=subprocess.DEVNULL)
+    while pr.poll() is None:
+        if os.environ["GPU"] == "1": peak[part] = max(peak.get(part, 0), gpu_used())
+        time.sleep(1)
+    assert pr.returncode == 0, f"{part} test render failed ({pr.returncode}; 3 = VRAM full, see the FATAL line)"; return time.time() - t0
+gpu_used = lambda: float(subprocess.check_output(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"], text=True).split()[0]) / 1024
+sec, wall = {}, {}
 for part in ("plate", "interior", "matte"):   # slope between 16 and 48 spp removes the scene-load / BVH overhead
     a, b = t(part, 16), t(part, 48); assert b > 0.9 * a, (part, a, b)   # the matte is so cheap that load time dominates and the slope can be ~0
-    sec[part] = max(b - a, 0.032) / 32 * 4   # half-size -> full size (x4 pixels); the plate test already ran at SS
+    sec[part] = max(b - a, 0.032) / 32 * 4; wall[part] = a + b   # half-size -> full size (x4 pixels); the plate test already ran at SS
 print(json.dumps({"sec_per_spp_full_size": {k: round(v, 4) for k, v in sec.items()}}), flush=True)
+print(f"test renders: plate {wall['plate'] / sum(wall.values()):.0%} of the wall time ({', '.join(f'{k} {v:.0f} s' for k, v in wall.items())})")
+rss = {q: float(open(f"{O}/{q}.rss").read()) for q in ("plate", "interior", "matte")}
+ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 2**30
+print(f"host RAM: peak RSS {max(rss.values()):.1f} GB ({', '.join(f'{k} {v:.1f}' for k, v in rss.items())}) of {ram:.0f} GB = {max(rss.values()) / ram:.0%} (limit 85 %)")
+assert max(rss.values()) < 0.85 * ram, f"peak RSS {max(rss.values()):.1f} GB is over 85 % of the {ram:.0f} GB RAM: use a bigger box"
 if os.environ["GPU"] == "1":
     name = subprocess.check_output(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], text=True).splitlines()[0]
-    kind = os.environ.get("GPU_KIND") or next((k for k in budget.PRICE if k in name), None); assert kind, f"unknown GPU '{name}': set GPU_KIND=L4|4090|L40S"
     vram = float(subprocess.check_output(["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"], text=True).split()[0]) / 1024
-    px_extra = (W * H - PW * PH) * 200 / 1e9   # ESTIMATE: full-size framebuffer + denoiser buffers ~200 B/px more than the half-size test (plate: SS^2, window box only, same order)
-    rss = {q: float(open(f"{O}/{q}.rss").read()) for q in ("plate", "interior", "matte")}
-    ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 2**30
-    extra = float(os.environ.get("EXT_EXTRA_GB", 3.0)); ram_stack = float(os.environ.get("STACK_RAM_GB", 50.0))   # trees add ~3 GB VRAM (other agent's figure); full exterior stack 30-50 GB RAM (their estimate): plan for the top
-    print(f"memory budget (VRAM measured at half size + {px_extra:.1f} GB framebuffer estimate; RAM = peak RSS of the process):")
-    for q in ("plate", "interior", "matte"):
-        v = extra + peak[q] + px_extra * (SS * SS if q == "plate" else 1) * (0.5 if q == "plate" else 1)
-        print(f"  {q:8s} VRAM {peak[q]:.1f} measured + {extra:.0f} trees -> ~{v:.1f} GB at full size | RAM {rss[q]:.1f} GB | fits: " + ", ".join(f"{g} GB {'yes' if v < 0.85 * g and rss[q] < 0.85 * ram else 'NO'}" for g in (24, 48, 80)))
-    print(f"full exterior stack: plan for {ram_stack:.0f} GB RAM (machine has {ram:.0f}); VRAM target 48 GB (L40S)")
-    assert extra + max(peak.values()) + px_extra * SS * SS / 2 < 0.85 * vram and max(rss.values()) + extra < 0.85 * ram and ram >= min(ram_stack, 64), f"does not fit this machine ({vram:.0f} GB VRAM, {ram:.0f} GB RAM): use a bigger GPU (L40S 48 GB / A6000) or lower exterior module density"
+    kind = os.environ.get("GPU_KIND") or budget.kind_of(name, vram); assert kind, f"unknown GPU '{name}': set GPU_KIND=" + "|".join(budget.PRICE)
+    px_extra = (W * H - PW * PH) * 200 / 1e9   # ESTIMATE: full-size framebuffer + denoiser buffers ~200 B/px more than the half-size test
+    full = {q: peak[q] + px_extra * (SS * SS / 2 if q == "plate" else 1) for q in peak}
+    print(f"VRAM ({name}, {vram:.0f} GB): measured at half size " + ", ".join(f"{q} {peak[q]:.1f}" for q in peak) +
+          f" GB; at full size ~{max(full.values()):.1f} GB (+{px_extra:.1f} GB framebuffer estimate) = {max(full.values()) / vram:.0%} (limit 85 %)")
+    if vram < 48: print(f"WARNING: {vram:.0f} GB VRAM is under the 48 GB target (L40S / RTX 6000 Ada / A6000); measured peak ~{max(full.values()):.1f} GB")
+    assert max(full.values()) < 0.85 * vram, f"VRAM peak ~{max(full.values()):.1f} GB is over 85 % of {vram:.0f} GB: Cycles would spill to host memory; use a bigger GPU"
     speed = {"4090": float(os.environ["SPEED_4090"])} if "SPEED_4090" in os.environ else None
     plans = {}
     for opt in ("B", "A"):
@@ -62,6 +69,11 @@ if os.environ["GPU"] == "1":
     if SCHED == "keys":   # old 8-key-frame flow (run.sh keys/all): the whole budget over 8 frames
         plans[("keys", kind)] = budget.plan(sec, BUDGET_H, 8, 8, kind, 1, kind, speed); print("keys:", plans[("keys", kind)])
     e = plans[(SCHED, kind)]; assert not e["too_few_spp"], "the chosen GPU is too slow for this budget"; json.dump({"NP": e["plate_spp"], "NI": e["interior_spp"], "MS": e["matte_spp"], "SS": SS, "TILES": TILES, "SCHED": SCHED, "BUDGET_H": BUDGET_H}, open(f"{R}/out/budget.json", "w"))
+    print(f"this GPU ({kind}, measured), schedule {SCHED}: plate {e['plate_s_per_frame']:.0f} s/frame x {e['n_plate']} + interior {e['interior_s_per_key']:.0f} s/key x {e['n_int']} "
+          f"-> whole plan {e['plate_h'] + e['interior_h']:.2f} GPU-h (plates {e['plate_share']:.0%}; sprites/relight extra)")
 else:
     print("CPU dry run: seconds above are CPU seconds; no $ estimate (needs a GPU measurement)")
+du = lambda d: sum(os.path.getsize(os.path.join(a, f)) for a, _, fs in os.walk(d) for f in fs) / 1e9 if os.path.isdir(d) else 0.0
+print("caches (keep this disk across a pause, or download them first): " + ", ".join(f"{d} {du(d):.1f} GB" for d in
+      (f"{R}/cache", f"{R}/terrain/cache", os.environ.get("O", f"{R}/out"))) + f"; budget {R}/out/budget.json")
 print("preflight ok: look at", f"{O}/plate.exr and {O}/interior.exr")
