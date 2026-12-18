@@ -11,17 +11,54 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CRESTS = tuple(r[1] for r in ast.literal_eval(re.search(r"^RIDGES = (\(.*?\))\s*#", open(os.path.join(HERE, "hills.py")).read(), re.M).group(1)))
 
 
-PANE = (413 / 932, 487 / 932)            # the window's middle pane rows (fractions of the image height) at the main camera; crests under the rail are not measurable
+def camera():
+    """(x, y, z, yaw, pitch, hfov) of the main camera: the headon2 default parsed from build.py (it changes when the framing does)."""
+    m = re.search(r"CAM_POSE_DEFAULT = \(([^)]*)\) if HEADON2", open(os.path.join(HERE, "..", "build.py")).read())
+    return tuple(float(v) for v in m.group(1).split(","))
 
 
-def measure(path, x0=None, x1=None):
-    """-> (crest rows, band luminances, sky-above luminances) for the crests inside the pane, near -> far, medians over the same columns."""
+def pane(cam):
+    """The window's middle pane in room coordinates: between the glazing bars Win_Sash0CoreBar0/1 (read from the scene when bpy is loaded, else the
+    asset values z 1.30-1.64, y -0.24..0.18 at the wall plane x -2.2); its rows and columns in the image come from projecting that rectangle through the camera."""
+    z0, z1, y0, y1, xw = 1.30, 1.64, -0.24, 0.18, -2.2
+    bpy = sys.modules.get("bpy")
+    if bpy is not None and "Win_Sash0CoreBar0" in bpy.data.objects:
+        import numpy as _np
+        def bb(name):
+            o = bpy.data.objects[name]; M = _np.array(o.matrix_world); v = _np.array([list(c) for c in o.bound_box])
+            wv = (M[:3, :3] @ v.T).T + M[:3, 3]
+            return wv.min(0), wv.max(0)
+        lo0, hi0 = bb("Win_Sash0CoreBar0"); lo1, hi1 = bb("Win_Sash0CoreBar1")
+        z0, z1 = float(hi0[2]), float(lo1[2])
+        y0, y1 = float(bb("Win_Sash0CoreL")[1][1]), float(bb("Win_Sash0CoreR")[0][1])
+        xw = float(0.5 * (lo0[0] + hi0[0]))
+    return z0, z1, y0, y1, xw
+
+
+def project(cam, w, h, x, y, z):
+    cx, cy, cz, yaw, pitch, hfov = cam
+    assert abs(pitch) < 1e-6, "pitch 0 only"
+    f = (w / 2) / math.tan(math.radians(hfov / 2))
+    yr = math.radians(yaw)
+    fwd, rgt = (-math.cos(yr), math.sin(yr)), (math.sin(yr), math.cos(yr))
+    d = (x - cx, y - cy, z - cz)
+    dist = d[0] * fwd[0] + d[1] * fwd[1]
+    return w / 2 + f * (d[0] * rgt[0] + d[1] * rgt[1]) / dist, h / 2 - f * d[2] / dist
+
+
+def measure(path, x0=None, x1=None, cam=None):
+    """-> (crest rows, band luminances, sky-above luminances) for the crests inside the middle pane, near -> far, medians over the pane columns."""
+    cam = cam or camera()
     im = np.asarray(Image.open(path).convert("RGB"), float) / 255
     h, w = im.shape[:2]
-    x0, x1 = (x0, x1) if x0 is not None else (int(w * 0.40), int(w * 0.53))
-    f = (w / 2) / math.tan(math.radians(41.0))
-    ys = [h / 2 - f * math.tan(math.radians(a)) for a in CRESTS]
-    top, bot = PANE[0] * h + 3, PANE[1] * h - 3
+    z0, z1, py0, py1, xw = pane(cam)
+    (xa, ya_), (xb, yb_) = project(cam, w, h, xw, py0, z1), project(cam, w, h, xw, py1, z0)
+    top, bot = ya_ + 3, yb_ - 3
+    if x0 is None:
+        x0, x1 = int(xa + 0.08 * (xb - xa)), int(xb - 0.08 * (xb - xa))
+    f = (w / 2) / math.tan(math.radians(cam[5] / 2))
+    cosd = math.cos(math.atan(((x0 + x1) / 2 - w / 2) / f))
+    ys = [h / 2 - f * math.tan(math.radians(a)) / cosd for a in CRESTS]
     Y = (lambda l: 0.2126 * l[..., 0] + 0.7152 * l[..., 1] + 0.0722 * l[..., 2])(im ** 2.2)
     rows, band, above = [], [], []
     for k in range(len(CRESTS)):
@@ -35,9 +72,9 @@ def measure(path, x0=None, x1=None):
     return rows, band, above
 
 
-def check(path, x0=None, x1=None):
+def check(path, x0=None, x1=None, cam=None):
     """Contrast form: C_i = 1 - L_ridge_i / L_sky(just above crest i). C_i must fall strictly with distance; the far crest C in 0.08-0.18."""
-    ys, band, above = measure(path, x0, x1)
+    ys, band, above = measure(path, x0, x1, cam)
     C = [1 - b / a for b, a in zip(band, above)]
     print("ladder crest rows:", [round(y) for y in ys])
     print("ladder band L:", [round(b, 4) for b in band], " L above crest:", [round(a, 4) for a in above])
