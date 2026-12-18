@@ -38,7 +38,11 @@ from mathutils import Vector
 Z_ASL0 = 500.0                                       # room floor, m asl (hills.py observer)
 Z_FLOOR = 250.0                                      # valley floor / plain, m asl
 H = float(os.environ.get("AERIAL_H", 400.0))         # haze scale height, m
-V_DAY, V_EVE = 30000.0, 25000.0                     # visibility on the plain (m): 15:00 / 20:30 (Monviso must keep crest contrast)
+V_DAY, V_EVE = 45000.0, 40000.0                     # visibility on the plain (m): 15:00 / 20:30 (the 2-60 km band must keep its detail)
+AIRLIGHT_K = 0.9                                     # airlight source = 0.9 x the 2-5 deg sky (the sky also holds the upper air)
+ALPS_TAU, ALPS_K = 1.6, 0.6                          # AerialExplicit (Alps): extra optical depth for the long free-air path, darker airlight
+                                                     # (room-view targets: Alps keep 15-25 % contrast and stay darker than the sky above)
+OFF = os.environ.get("AERIAL_OFF", "0") == "1"       # A/B: no haze at all (T = 1); groups still exist for alps.py
 SIG_F = 3.912 / V_EVE                                # extinction at the valley floor (1/m); set per build by set_sun(el)
 NEAR0, NEAR1 = 300.0, 1000.0                         # haze ramps in between these distances (m)
 BREAK, BREAK_SCALE = 0.2, 1 / 2500.0                 # +-20 % density breakup, noise features ~2.5 km
@@ -48,6 +52,7 @@ RIDGE_BANDS = os.environ.get("AERIAL_RIDGE_BANDS", "0") == "1"   # matte-paintin
 RIDGES = (2600.0, 4100.0, 5900.0, 8200.0)            # hills.py height_enu ladder crests (m); band k = (crest k-1, crest k], first from 2000 m
 STEP, BAND_W = 0.12, 60.0                            # band k is hazed as if at crest_k * (1 + STEP * k); soft band edges +-BAND_W m
 HZ_W = 720                                           # horizon bake: 0.5 deg per texel
+HZ_EL, HZ_AZ = (2.0, 5.0), 20.0                      # airlight = sky at 2-5 deg elevation, averaged over the view azimuth +-20 deg
 
 
 def visibility(el):
@@ -58,7 +63,7 @@ def visibility(el):
 def set_sun(el):
     """Visibility for this sun elevation (call before building any group)."""
     global SIG_F
-    SIG_F = 3.912 / visibility(el)
+    SIG_F = 0.0 if OFF else 3.912 / visibility(el)
 
 
 def sigma(z_asl):
@@ -83,17 +88,18 @@ def table(el):
     set_sun(el)
     return dict(lvl16=trans(1600, 0, ZC), lvl5=trans(5000, 0, ZC), lvl10=trans(10000, 0, ZC),
                 val5=trans(5000, Z_FLOOR - Z_ASL0 - ZC, ZC), val10=trans(10000, Z_FLOOR - Z_ASL0 - ZC, ZC),
+                val15=trans(15000, Z_FLOOR - Z_ASL0 - ZC, ZC),
                 monviso=trans(66800, 3841 - Z_ASL0 - ZC, ZC), alps_base=trans(60000, 1000 - Z_ASL0 - ZC, ZC))
 
 
 for el_ in (30.0, 5.0):                              # 15:00 (V 30 km) and 20:30 (V 25 km)
     t_ = table(el_)
-    assert 0.2 <= t_["val10"] <= 0.4, t_            # T(10 km) down to the plain
+    assert OFF or (t_["val5"] >= 0.55 and t_["val15"] >= 0.3), t_   # down to the plain: the 2-15 km band keeps its detail
     assert t_["monviso"] >= 0.35 and t_["alps_base"] > 0.0, t_
     for d_ in range(0, 301, 10):                     # near field: T >= 0.97 and in-scatter share (1 - T) <= 2 %, any breakup / slope
         tn = trans(d_, -d_ * 0.3, ZC, 1 + BREAK)
         assert tn >= 0.97 and 1 - tn <= 0.02, (d_, tn)
-    assert sigma(1200.0) < 0.1 * SIG_F               # nearly clear above ~1200 m
+    assert sigma(1200.0) <= 0.1 * SIG_F              # nearly clear above ~1200 m
 _T = table(5.0)
 
 
@@ -161,6 +167,8 @@ def t_group(explicit=False):
             box = M("SUBTRACT", _map(g, d, a - BAND_W, a + BAND_W, 0.0, 1.0, smooth=True), _map(g, d, b - BAND_W, b + BAND_W, 0.0, 1.0, smooth=True))
             dh = M("ADD", dh, M("MULTIPLY", box, M("SUBTRACT", b * (1 + STEP * k), d)))
     tau = M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", dh, f), sig_c), _map(g, d, NEAR0, NEAR1, 0.0, 1.0, smooth=True)), brk)
+    if explicit:
+        tau = M("MULTIPLY", tau, ALPS_TAU)
     g.links.new(M("EXPONENT", M("MULTIPLY", tau, -1.0)), go.inputs["T"])
     lp = g.nodes.new("ShaderNodeLightPath").outputs
     through = M("MULTIPLY", lp["Is Transmission Ray"], M("LESS_THAN", M("ADD", lp["Diffuse Depth"], lp["Glossy Depth"]), 0.5))   # not translucent leaves
@@ -205,7 +213,7 @@ def a_group(horizon, sun_dir, explicit=False):
     hs = N("ShaderNodeHueSaturation"); L(_map(g, cosaz, 0.0, 1.0, SAT_AWAY, SAT_SUN, smooth=True), hs.inputs["Saturation"])
     L(im.outputs["Color"], hs.inputs["Color"])
     em = N("ShaderNodeEmission"); L(hs.outputs["Color"], em.inputs["Color"])
-    L(M("ADD", M("MULTIPLY", M("SUBTRACT", tg.outputs["Break"], 1.0), GLOW_BREAK / BREAK), 1.0), em.inputs["Strength"])
+    L(M("MULTIPLY", M("ADD", M("MULTIPLY", M("SUBTRACT", tg.outputs["Break"], 1.0), GLOW_BREAK / BREAK), 1.0), ALPS_K if explicit else AIRLIGHT_K), em.inputs["Strength"])
     # haze: fac = 1 - (1 - T) * Direct; Mix(fac, inscatter, surface)
     fac = M("SUBTRACT", 1.0, M("MULTIPLY", M("SUBTRACT", 1.0, tg.outputs["T"]), direct))
     hz = N("ShaderNodeMixShader"); L(fac, hz.inputs[0]); L(em.outputs[0], hz.inputs[1]); L(gi.outputs["Surface"], hz.inputs[2])
@@ -222,13 +230,14 @@ def explicit_group(B, el, az):
 
 
 def bake_horizon(world, im, samples=32):
-    """Camera-ray colour of `world` from 0 to 0.6 deg elevation, all azimuths (u = azimuth / 360 + 0.5), into image `im`."""
+    """Camera-ray colour of `world` at HZ_EL elevation, all azimuths (u = azimuth / 360 + 0.5), averaged over +-HZ_AZ (circular),
+    into image `im`. Not the 0 deg horizon: that band is the warm, sun-side full-atmosphere path, too bright and too warm."""
     sc = bpy.data.scenes.new("AerialHorizon"); sc.world = world
     sc.render.engine = "CYCLES"; sc.cycles.device = "CPU"; sc.cycles.samples = samples; sc.cycles.use_denoising = False
     sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = HZ_W, 4, 100
     sc.view_settings.view_transform = "Standard"; sc.view_settings.exposure = 0.0
     cd = bpy.data.cameras.new("AerialHorizon"); cd.type = "PANO"; cd.panorama_type = "EQUIRECTANGULAR"
-    cd.latitude_min, cd.latitude_max, cd.longitude_min, cd.longitude_max = 0.0, math.radians(0.6), -math.pi, math.pi
+    cd.latitude_min, cd.latitude_max, cd.longitude_min, cd.longitude_max = math.radians(HZ_EL[0]), math.radians(HZ_EL[1]), -math.pi, math.pi
     co = bpy.data.objects.new("AerialHorizon", cd); sc.collection.objects.link(co); sc.camera = co
     co.rotation_euler = (math.pi / 2, 0, 0)        # centre column looks north (+Y), columns run clockwise (east to the right)
     sc.render.filepath = os.path.join(bpy.app.tempdir, "aerial_horizon.exr"); sc.render.image_settings.file_format = "OPEN_EXR"
@@ -236,8 +245,17 @@ def bake_horizon(world, im, samples=32):
         bpy.ops.render.render(write_still=True, scene=sc.name)
     r = bpy.data.images.load(sc.render.filepath)
     assert tuple(r.size) == (HZ_W, 4), tuple(r.size)
-    px = np.array(r.pixels[:], np.float32).reshape(4, HZ_W, 4).mean(0)
+    px = np.array(r.pixels[:], np.float32).reshape(4, HZ_W, 4)
+    lum_ = np.maximum(np.abs(px[..., :3]).max(-1, keepdims=True), 1e-9)
+    cap = 3.0 * np.median(lum_)                                              # the sun disc (inside 2-5 deg at sunset) is not airlight
+    px[..., :3] *= np.minimum(1.0, cap / lum_)
+    px = px.mean(0)
     assert np.isfinite(px).all() and px[:, :3].max() > 0, "horizon bake is black"
+    n = int(HZ_AZ / (360.0 / HZ_W)); raw_ = px.copy()
+    px = sum(np.roll(raw_, k, 0) for k in range(-n, n + 1)) / (2 * n + 1)          # +-HZ_AZ moving average, wraps around
+    hue = lambda c: np.degrees(np.arctan2(np.sqrt(3) * (c[..., 1] - c[..., 2]), 2 * c[..., 0] - c[..., 1] - c[..., 2]))
+    dh = (hue(px[:, :3]) - hue(np.stack([raw_[(np.arange(HZ_W) + k) % HZ_W, :3] for k in range(-n, n + 1)]).mean(0)) + 180) % 360 - 180
+    assert np.abs(dh).max() < 15.0, f"airlight hue off the +-{HZ_AZ} deg sky sample by {np.abs(dh).max():.1f} deg"
     im.pixels.foreach_set(np.tile(px, (2, 1)).flatten()); im.pack()
     bpy.data.images.remove(r); bpy.data.objects.remove(co); bpy.data.cameras.remove(cd); bpy.data.scenes.remove(sc)
     return px[:, :3]
@@ -389,7 +407,7 @@ def selftest():
     bpy.context.active_object.data.materials.append(me)
     bpy.ops.render.render(write_still=True)
     got = np.array(bpy.data.images.load(sc.render.filepath, check_existing=False).pixels[:]).reshape(32, 160, 4)[16, 80, 0]
-    lo, hi = trans(66800, 3841 - Z_ASL0, 0, 1 + BREAK), trans(66800, 3841 - Z_ASL0, 0, 1 - BREAK)
+    lo, hi = trans(66800, 3841 - Z_ASL0, 0, (1 + BREAK) * ALPS_TAU), trans(66800, 3841 - Z_ASL0, 0, (1 - BREAK) * ALPS_TAU)
     print(f"explicit Monviso: rendered T={got:.3f} (band {lo:.3f}..{hi:.3f})")
     assert lo - 0.01 <= got <= hi + 0.01, (got, lo, hi)
     # bake mapping: a world coloured by direction must give (x, y) = (sin az, cos az) at u = az / 360 + 0.5
@@ -397,7 +415,8 @@ def selftest():
     wt.links.new(wt.nodes.new("ShaderNodeTexCoord").outputs["Object"], wt.nodes["Background"].inputs["Color"])
     hz = bake_horizon(w, bpy.data.images.new("H", HZ_W, 2, alpha=True, float_buffer=True), samples=1)
     az = np.radians((np.arange(HZ_W) + 0.5) / HZ_W * 360 - 180)
-    assert np.abs(hz[:, 0] - np.sin(az)).max() < 0.02 and np.abs(hz[:, 1] - np.cos(az)).max() < 0.02, "horizon bake orientation"
+    err = (np.degrees(np.arctan2(hz[:, 0], hz[:, 1]) - az) + 180) % 360 - 180   # azimuth of the (averaged) baked direction
+    assert np.abs(err).max() < 1.0, f"horizon bake orientation off by {np.abs(err).max():.2f} deg"
     print("T " + ", ".join(f"{k}={v:.2f}" for k, v in _T.items()))
     print("aerial selftest ok")
 

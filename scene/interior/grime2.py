@@ -8,9 +8,9 @@ Asserts only."""
 import bpy, fnmatch, math
 from mathutils import Vector
 
-DUST = [("BkUnder_*", 0.9), ("Clock_Body", 0.7), ("Rail_*", 0.7), ("Cornice_*", 0.8), ("Beam_*", 0.8), ("BoardFrame_*", 0.7), ("Win_*", 0.5)]
+DUST = [("BkUnder_*", 0.6), ("Clock_Body", 0.7), ("Rail_*", 0.7), ("Cornice_*", 0.8), ("Beam_*", 0.8), ("BoardFrame_*", 0.7), ("Win_*", 0.5)]
 SKIP = ["*book*", "*hole*", "*pin*", "*Glass*", "Det_*"]
-DUST_COL = (0.46, 0.41, 0.34)   # warm grey-beige felted dust (reads blue if too neutral under the 2700 K lamp)
+DUST_COL = (0.53, 0.48, 0.39)   # warm grey-beige felted dust (reads blue if too neutral under the 2700 K lamp)
 
 
 def _match(o, pat):
@@ -53,12 +53,12 @@ def _dust(m, strength, cleans):
             ax, ay = N("ShaderNodeMath"), N("ShaderNodeMath"); ax.operation = ay.operation = "ABSOLUTE"
             L(sp.outputs["X"], ax.inputs[0]); L(sp.outputs["Y"], ay.inputs[0])
             keep = N("ShaderNodeMath"); keep.operation = "MAXIMUM"
-            L(mr(ax.outputs[0], size[0], size[0] + 0.012), keep.inputs[0]); L(mr(ay.outputs[0], size[1], size[1] + 0.012), keep.inputs[1])
+            L(mr(ax.outputs[0], size[0], size[0] + 0.02, 0.4, 1.0), keep.inputs[0]); L(mr(ay.outputs[0], size[1], size[1] + 0.02, 0.4, 1.0), keep.inputs[1])
             keep = keep.outputs[0]
         else:
             ln = N("ShaderNodeVectorMath"); ln.operation = "LENGTH"
             cxy = N("ShaderNodeCombineXYZ"); L(sp.outputs["X"], cxy.inputs[0]); L(sp.outputs["Y"], cxy.inputs[1]); L(cxy.outputs[0], ln.inputs[0])
-            keep = mr(ln.outputs["Value"], size - 0.004, size + 0.008, 0.25, 1.0)   # a glass was lifted recently: a lighter, not spotless, disc
+            keep = mr(ln.outputs["Value"], size - 0.006, size + 0.012, 0.6, 1.0)   # a glass was lifted recently: a lighter, not spotless, disc
         cov = mul(cov, keep)
     mc = N("ShaderNodeMix"); mc.data_type = "RGBA"; mc.clamp_factor = True
     L(cov, mc.inputs[0]); L(src("Base Color"), mc.inputs[6]); mc.inputs[7].default_value = (*DUST_COL, 1)

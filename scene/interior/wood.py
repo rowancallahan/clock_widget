@@ -94,7 +94,8 @@ def wood_mats(name, tint, tile=0.5, coat=0.0, bare=(1.0, 0.8, 0.62), grain_gain=
     col = g.mul(col, pores.outputs["Color"])
     fig = g.n("ShaderNodeTexWave", {"Vector": g.n("ShaderNodeMapping", {"Vector": uvr, "Scale": (2.5, 14.0, 1.0)}).outputs[0], "Scale": 1.0, "Distortion": 9.0, "Detail": 3.0, "Detail Scale": 1.5},
                 wave_type="BANDS", bands_direction="Y", wave_profile="SIN").outputs["Fac"]   # broad cathedral / flame figure
-    col = g.mul(col, g.m("MULTIPLY_ADD", fig, 0.24, 0.88))
+    flat = g.rng(g.m("ABSOLUTE", g.n("ShaderNodeSeparateXYZ", {0: g.n("ShaderNodeNewGeometry").outputs["Normal"]}).outputs["Z"]), 0.75, 0.95)
+    col = g.mul(col, g.m("ADD", 1.0, g.m("MULTIPLY", g.m("MULTIPLY_ADD", fig, 0.24, -0.12), flat)))   # figure only on broad flat faces: narrow edges fold it into chevrons
     ao = g.n("ShaderNodeAmbientOcclusion", {"Distance": 0.05}).outputs["AO"]
     col = g.mul(col, g.rng(ao, 0.0, 1.0, 0.45, 1.0))                                        # darker in corners / under rails
     patch = g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeMapping", {"Vector": uvr, "Scale": (60.0, 60.0, 1.0)}).outputs[0], "Scale": 1.0, "Detail": 4.0}).outputs["Fac"]
@@ -125,7 +126,8 @@ def wood_mats(name, tint, tile=0.5, coat=0.0, bare=(1.0, 0.8, 0.62), grain_gain=
         sc2 = TL.instance(nt, "TL_MicroScratches", ob, Scale=300.0, Density=0.12, Width=0.03, Direction=(0.3, 0.95, 0.0), Spread=1.9, Strength=1.0)
         osx = g.n("ShaderNodeSeparateXYZ", {0: ob})
         zone = g.m("MULTIPLY", g.rng(osx.outputs["Y"], -0.02, -0.18), g.rng(g.m("ABSOLUTE", osx.outputs["X"]), 0.45, 0.25))   # use zone in front of the chair
-        scr = g.m("MULTIPLY", g.m("MAXIMUM", sc1.outputs["Mask"], sc2.outputs["Mask"]), zone)
+        topf = g.rng(g.n("ShaderNodeSeparateXYZ", {0: g.n("ShaderNodeNewGeometry").outputs["Normal"]}).outputs["Z"], 0.8, 0.95)   # writing surface only, not the edge
+        scr = g.m("MULTIPLY", g.m("MULTIPLY", g.m("MAXIMUM", sc1.outputs["Mask"], sc2.outputs["Mask"]), zone), topf)
         col = g.mix(g.m("MULTIPLY", ring, 0.2), col, (0.50, 0.42, 0.33, 1))                  # whitish water rings under the wax
         col = g.mix(g.m("MULTIPLY", scr, 0.35), col, light)
         rough = g.m("MULTIPLY_ADD", halos, 0.14, g.m("MULTIPLY_ADD", ring, 0.3, rough)); rough = g.m("MULTIPLY_ADD", scr, 0.25, rough)
