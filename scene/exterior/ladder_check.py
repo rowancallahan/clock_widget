@@ -98,5 +98,33 @@ def check(path, x0=None, x1=None, cam=None):
     print("ladder check OK")
 
 
+def vine_check(path, bpy, cam=None):
+    """Lower panes (55 deg pose): >=40% of sample rays hit VineRows_* objects (ray-cast, nearest hit), and the horizontal luminance profile (row-band median) across the pane shows >=6 periodic minima."""
+    import mathutils
+    cam = cam or camera()
+    sc = bpy.context.scene; dg = bpy.context.evaluated_depsgraph_get(); R = bpy.data.objects["Room"].matrix_world
+    im = np.asarray(Image.open(path).convert("RGB"), float) / 255
+    h, w = im.shape[:2]
+    z0, z1, py0, py1, xw = pane(cam)
+    (xa, ya), (xb, yb) = project(cam, w, h, xw, py0, z1), project(cam, w, h, xw, py1, z0)
+    x0, x1 = int(xa + 0.08 * (xb - xa)), int(xb - 0.08 * (xb - xa))
+    r0, r1 = int(h / 2 + (yb - h / 2) * 0.35), int(yb - 4)          # lower pane rows
+    f = (w / 2) / math.tan(math.radians(cam[5] / 2)); yr = math.radians(cam[3])
+    o = mathutils.Vector(cam[:3]); fw = mathutils.Vector((-math.cos(yr), math.sin(yr), 0)); rg = mathutils.Vector((math.sin(yr), math.cos(yr), 0))
+    n = hit = 0
+    for py in range(r0, r1, 3):
+        for px in range(x0, x1, 5):
+            d = (fw + rg * ((px - w / 2) / f) + mathutils.Vector((0, 0, -(py - h / 2) / f))).normalized()
+            org = o + d * ((o.x - xw) / -d.x)
+            ok, loc, nn, i, ob, mt = sc.ray_cast(dg, R @ org, R.to_3x3() @ d); n += 1
+            hit += bool(ok and ob.name.startswith("VineRows"))
+    Y = (lambda l: 0.2126 * l[..., 0] + 0.7152 * l[..., 1] + 0.0722 * l[..., 2])(im ** 2.2)
+    prof = np.median(Y[r0:r1, x0:x1], axis=0); sm = np.convolve(prof, np.ones(15) / 15, "same")
+    m = sum(1 for i in range(8, len(prof) - 8) if prof[i] == prof[i - 7:i + 8].min() and sm[i] - prof[i] > 0.03 * sm[i])
+    print(f"vineyard lower panes: {hit / n:.0%} of rays hit vine objects; {m} horizontal luminance minima", flush=True)
+    assert hit / n >= 0.40, hit / n
+    assert m >= 6, m
+
+
 if __name__ == "__main__":
     check(sys.argv[1], *(int(v) for v in sys.argv[2:4]))
