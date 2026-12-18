@@ -137,6 +137,42 @@ def hills(sun, fwd):
     return n
 
 
+def remove_geranium():
+    """The sill pot hid the village and castle (the most readable things outside). Removes the pot and everything standing in it."""
+    pot = bpy.data.objects["MeadowPot"]
+    at = pot.location.copy()
+    gone = [o for o in bpy.data.objects if o.name.startswith("Meadow") and (o.location - at).length < 0.3 and max(o.dimensions) < 1.0]
+    names = sorted(o.name for o in gone)
+    assert {"MeadowPot", "MeadowGeraniumLeaves", "MeadowGeraniumFlowers"} <= set(names) and len(names) <= 8, names
+    for o in gone:
+        bpy.data.objects.remove(o)
+    print("polish_ext: geranium removed", names)
+
+
+TOP_DEG = float(os.environ.get("PX_VINE_TOP", -5.6))      # near vine canopy is topped at this elevation angle from the eye
+THIN = float(os.environ.get("PX_VINE_THIN", 0.35))         # fraction of the remaining near leaf faces removed
+
+
+def top_vines(eye):
+    """Cimatura: the near rows (25-60 m) are topped flat and thinned, so they stop walling off the lower panes and the posts, wires and
+    shoots read. Faces whose centre rises above TOP_DEG from the eye (world position) are cut; THIN of the rest go at random."""
+    import bmesh
+    rng = np.random.default_rng(11)
+    eye = np.asarray(eye, float)
+    for name, thin in (("VineRows_Leaves", THIN), ("VineRows_LeavesYellow", THIN), ("VineRows_Shoots", 0.0)):
+        o = bpy.data.objects[name]; me = o.data
+        c = np.empty(len(me.polygons) * 3, np.float32); me.polygons.foreach_get("center", c)
+        w = c.reshape(-1, 3) @ np.array(o.matrix_world.to_3x3()).T + np.array(o.matrix_world.translation)
+        d = w - eye
+        el = np.degrees(np.arctan2(d[:, 2], np.hypot(d[:, 0], d[:, 1])))
+        kill = (el > TOP_DEG) | (rng.random(len(el)) < thin)
+        assert kill.any() and kill.mean() < 0.9, (name, kill.mean())
+        bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[bm.faces[i] for i in np.nonzero(kill)[0]], context="FACES")
+        bm.to_mesh(me); bm.free()
+        print(f"polish_ext: {name} topped at {TOP_DEG} deg, {kill.mean():.0%} of faces removed")
+
+
 def apply(B, room, el, az):
     ext = B.A["ext"].split(",")
     assert "hills" in ext and ext.index("hills") < ext.index("polish_ext") < ext.index("aerial"), ext
@@ -144,8 +180,12 @@ def apply(B, room, el, az):
     yw = math.radians(cp[3])
     fwd = room.matrix_world.to_3x3() @ Vector((-math.cos(yw), math.sin(yw), 0.0))      # same convention as view.py
     hills(B.A["sun_dir"], fwd)
+    remove_geranium()
+    top_vines(room.matrix_world @ Vector(cp[:3]))
 
 
 def dev(sun):
     cam = bpy.context.scene.camera
     hills(sun, cam.matrix_world.to_3x3() @ Vector((0.0, 0.0, -1.0)))
+    remove_geranium()
+    top_vines(cam.matrix_world.translation)
