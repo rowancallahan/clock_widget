@@ -1,0 +1,82 @@
+# Frame schedule of the movie (15 July 2026, local clock time CEST) and the GPU-time plan. Pure python (no bpy).
+#   python schedule.py [BUDGET_H=5]      prints option B (default) vs option A, spp / hours / cost for L4 and 4090, file-size estimates
+# Option B (default): every minute while the sun is low (05:50-08:00, 19:00-21:15), every 10 min otherwise, 2 lamp-lit night frames
+#   (22:00, 00:00). Minutes in between are made by the player: crossfade (frames.json "blend": frame a, frame b, weight).
+# Option A: every minute 06:00-21:30 (reference only).
+import os, sys, json
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from gpurender import sun, budget
+
+LOW_SUN = ((5 * 60 + 50, 8 * 60), (19 * 60, 21 * 60 + 15))
+DAY_END = 21 * 60 + 15
+NIGHT = (22 * 60, 0)
+
+
+def name(m):
+    return f"{m // 60 % 24:02d}{m % 60:02d}"
+
+
+def hhmm(m):
+    return f"{m // 60 % 24:02d}:{m % 60:02d}"
+
+
+def frames(option="B"):
+    """sorted minutes-of-day (0..1439) that get a rendered plate."""
+    if option == "A":
+        return list(range(6 * 60, 21 * 60 + 31))
+    assert option == "B", option
+    s = set(range(8 * 60 + 10, 19 * 60, 10)) | set(NIGHT)
+    for a, b in LOW_SUN:
+        s |= set(range(a, b + 1))
+    return sorted(s)
+
+
+def interior_keys(fr):
+    """The interior (lighting of the room, 5 % of the budget) is rendered on a coarser grid: every 10 min, the last daylight frame, the night frames."""
+    k = {m for m in fr if m % 10 == 0 or m == DAY_END}
+    assert fr[0] % 10 == 0 and DAY_END in k, "the first frame must be on the 10-min grid (no extrapolation)"
+    return sorted(k)
+
+
+def bracket(keys, m):
+    """(a, b, minute_a, minute_b) with a <= m <= b among `keys`, wrapping past midnight."""
+    lo = [k for k in keys if k <= m]; hi = [k for k in keys if k >= m]
+    a = lo[-1] if lo else keys[-1] - 1440
+    b = hi[0] if hi else keys[0] + 1440
+    return a, b
+
+
+def blend_table(keys):
+    """minute -> (key_a, key_b, w): value = (1-w) * a + w * b in linear light. Exact frames have w = 0."""
+    from gpurender import timeofday
+    el = lambda m: sun.at(hhmm(m % 1440))["el"]
+    out = {}
+    for m in range(1440):
+        a, b = bracket(keys, m)
+        w = 0.0 if a == m else timeofday.blend_weight(el(m), el(a % 1440), el(b % 1440), m, a, b)
+        out[m] = (a % 1440, b % 1440, round(w, 5))
+    return out
+
+
+def plan(hours=5.0, sec=None, option="B", kind="L4", tiles=6, strict=False):
+    fr = frames(option); ik = interior_keys(fr)
+    return {"option": option, "frames": len(fr), "interior_keys": len(ik), **budget.plan(sec or budget.ASSUMED_L4_SEC_PER_SPP, hours, len(fr), len(ik), kind, tiles, strict=strict)}
+
+
+def sizes(n_frames, W=2880, H=1864):
+    """File-size ESTIMATES (bytes). Assumptions, not measurements: half-float RGB EXR with ZIP ~ 55 % of raw for a denoised render (no grain in the linear EXR);
+    the window region is where the frame changes. Video: 10-bit, GOP 12 so any minute is decodable quickly; HEVC main10 ~0.060 bits/pixel/frame
+    at CRF 16-18 for a static scene with a slowly changing window, AV1 (SVT-AV1) ~0.7 of that; the static film grain adds ~30 %."""
+    px = W * H
+    exr = px * 3 * 2 * 0.55
+    hevc = px * 0.060 * 1.3 / 8; av1 = hevc * 0.7
+    return {"exr_MB_per_frame": exr / 1e6, "exr_GB_total": exr * n_frames / 1e9, "hevc10_MB_total": hevc * n_frames / 1e6, "av1_10_MB_total": av1 * n_frames / 1e6,
+            "png16_GB_total": px * 3 * 2 * 0.6 * n_frames / 1e9}
+
+
+if __name__ == "__main__":
+    H = float(sys.argv[1]) if len(sys.argv) > 1 else float(os.environ.get("BUDGET_H", 5))
+    fr = frames("B"); print(f"sunrise/sunset (upper limb) {sun.rise_set()}; option B frames: {len(fr)} = "
+                            f"{sum(a <= m <= b for m in fr for a, b in LOW_SUN[:1])} (05:50-08:00 per minute) + {sum(a <= m <= b for m in fr for a, b in LOW_SUN[1:])} (19:00-21:15 per minute) "
+                            f"+ {sum(8 * 60 + 10 <= m < 19 * 60 for m in fr)} (every 10 min) + {len(NIGHT)} night; interior keys {len(interior_keys(fr))}")
+    budget.show_plans({(o, k): plan(H, option=o, kind=k) for o in ("B", "A") for k in budget.PRICE}, H, sizes)
