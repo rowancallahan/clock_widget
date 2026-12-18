@@ -103,7 +103,7 @@ async function shot(page, name, extra) {   // after any background rebuild (movi
     await page.clock.runFor(1000); await shot(page, `walk_${hm.replace(":", "")}`, {kind: "walk", local: hm}); await ctx.close(); }
   // 6b) movie background (when the build has one): the room alone at frame times and between two frames, and the whole app there
   if (!/window\.MOVIE=null/.test(fs.readFileSync(path.join(web, "sprites/movie.js"), "utf8"))) {
-    for (const hm of ["06:00", "09:00", "12:00", "20:30", "23:30"]) {
+    for (const hm of ["06:00", "09:00", "12:00", "20:30", "22:00", "23:30"]) {
       for (const [q, kind] of [["only=none&sectors=0&notes=0", "movie"], ["", "movie_app"]]) {
         const {ctx, page} = await open(browser, q, {time: Date.parse(`2026-07-15T${hm}:07+02:00`)});
         await shot(page, `${kind}_${hm.replace(":", "")}`, {kind, local: hm}); await ctx.close(); }
