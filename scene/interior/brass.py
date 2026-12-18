@@ -50,6 +50,13 @@ def apply(B, room, el=None, az=None):
     for nm, axis, seed in (("Clock_Brass", "Y", 1), ("Brass", "Z", 2)):
         if nm not in mats: continue                                      # furniture2 replaces the lamp brass with its own BrassAged
         m = mats[nm]; assert m.use_nodes; polish(m, axis, None, seed=seed)
-    cb = mats["vintage_grandfather_clock_01"]; nt = cb.node_tree; metal = next(l.from_socket for l in next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED").inputs["Metallic"].links)
-    polish(cb, "Y", mr(nt, metal, 0.4, 0.6, 0.0, 1.0), seed=3)                      # dial bezel / hardware: only where the clock's metal map says brass
+    cb = mats["vintage_grandfather_clock_01"]; nt = cb.node_tree; bs = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    metal = next(l.from_socket for l in bs.inputs["Metallic"].links); dif = next(l.from_socket for l in bs.inputs["Base Color"].links)
+    # the metal map covers the whole dial: gold-saturated diffuse = brass (spandrels, boss, bezel); white/black = silvered chapter ring + numerals
+    hsv = nt.nodes.new("ShaderNodeSeparateColor"); hsv.mode = "HSV"; nt.links.new(dif, hsv.inputs[0])
+    gold = mr(nt, hsv.outputs[1], 0.22, 0.38, 0.0, 1.0); mtl = mr(nt, metal, 0.4, 0.6, 0.0, 1.0)
+    polish(cb, "Y", M(nt, "MULTIPLY", mtl, gold), seed=3)                                    # brass polish only on the gold parts
+    silver = M(nt, "MULTIPLY", mtl, M(nt, "SUBTRACT", 1.0, gold))
+    nt.links.new(M(nt, "MULTIPLY", metal, gold), bs.inputs["Metallic"])                       # silvered ring: frosted white paint, not a mirror
+    nt.links.new(mixc_val(nt, silver, bs.inputs["Roughness"].links[0].from_socket, 0.45), bs.inputs["Roughness"])
     print("brass: polished Clock_Brass, Brass (lamp, pen cap, ferrules), clock-body metal regions")
