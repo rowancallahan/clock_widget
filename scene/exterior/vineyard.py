@@ -544,6 +544,13 @@ def _H(u, v, dip=True):
 
 def apply(B, room, el, az):
     rng = np.random.default_rng(15)
+    ext = [e for e in (sys.argv[sys.argv.index("--ext") + 1].split(",") if "--ext" in sys.argv else [])]
+    if "hills" in ext and ext.index("hills") > ext.index("vineyard") and not hasattr(sys.modules.get("hills"), "terrain_height"):
+        # `--ext ...,vineyard,hills,...`: the rows need hills' ground, so apply hills now and turn its later call into a no-op
+        import hills
+        hills.apply(B, room, el, az)
+        hills.apply = lambda *a_, **k_: print("hills: already applied by vineyard.py", flush=True)
+        print("ext hills (applied by vineyard)", flush=True)
     _STATE.update(B=B, x0=-B.RX / 2 - B.WALL_T, hills=sys.modules.get("hills") if hasattr(sys.modules.get("hills"), "terrain_height") else None)
     B.VINE_U0 = MEADOW_U   # build.in_vine() / the meadow's vine-edge fade follow the real first row
     print("vineyard ground:", "hills.terrain_height" if _STATE["hills"] else "built-in terrain_h", flush=True)
@@ -580,8 +587,8 @@ def apply(B, room, el, az):
         PP = p["PP"]; p["Z"] = _H(PP[..., 0], PP[..., 1])
         p["R"] = dist(PP)
     mats = dict(
-        leaf=leaf_mat(B, "VineLeaf", (0.03, 0.088, 0.016), (0.09, 0.30, 0.045), veins=True),   # in-image canopy was yellow-olive (0.16,0.19,0.02): greener albedo, translucency carries the warmth only on lit edges
-        hedge=leaf_mat(B, "VineHedge", (0.016, 0.05, 0.011), (0.03, 0.10, 0.02), rough=0.55, bump_scale=50.0),
+        leaf=leaf_mat(B, "VineLeaf", (0.018, 0.062, 0.016), (0.05, 0.20, 0.04), veins=True),   # in-image canopy was yellow-olive (0.16,0.19,0.02): greener albedo, translucency carries the warmth only on lit edges
+        hedge=leaf_mat(B, "VineHedge", (0.012, 0.04, 0.01), (0.02, 0.07, 0.015), rough=0.55, bump_scale=50.0),
         grape=grape_mat(B),
         wood=wood_mat(B),
         wire=simple_mat(B, "VineWire", (0.14, 0.125, 0.115), 0.7, 0.2, 3.0, metal=0.0, shade=False, spec=0.0),   # no sky mirror: wires read as dark aged iron

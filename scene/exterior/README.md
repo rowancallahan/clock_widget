@@ -58,7 +58,7 @@ environment for the whole session, so no reference URLs can be listed and no sid
 - Update: procedural sky clouds are off by default (`SKY_CLOUDS=1` re-enables; the cloud agents own clouds). Sun disc is a real 0.53 deg disc (radiance 60) that clips white with an orange aureole. `SunExt` ~2500 K, `SkyFillExt` (blue, exterior-only) fills shade, haze has its own unshadowed sun copy (`SunFog`). A faint vertical band near x=210 in the 20:30 close-up is not yet explained.
 
 ## Merged stack (scene-layout)
-Order matters: `--ext sky,vineyard,hills,settlements,meadow` (sky first; vineyard before hills). Needs pyproj + rasterio for the hills Sentinel drape.
+Order matters: `--ext sky,hills,vineyard,settlements,meadow` or `sky,vineyard,hills,...` (both work: vineyard.py applies hills first when it is listed later; the vineyard reads hills.terrain_height, sets B.VINE_U0 for the meadow, and hills points B.terrain_h at its ground; `HILLS_NEAR_SLOPE`, default 0.09, is the belvedere near profile). Needs pyproj + rasterio for the hills Sentinel drape.
 
 ### trees: LOD bands, camera, memory (update)
 Placement now derives from the real camera (`CAM_POSE` / `B.CAM_POSE_DEFAULT`, so the approved `LAYOUT=headon2` pose) and the window's bearing range: the hero cedar stands 125 m out at 62 % across the window; its knoll height is computed so the base clears the skyline (3 m on the merged stack's terrain).
