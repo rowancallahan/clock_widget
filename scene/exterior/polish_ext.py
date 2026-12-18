@@ -19,7 +19,7 @@ from mathutils import Vector
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, "..", "cache", "polish_ext")
 NEAR0, NEAR1 = float(os.environ.get("PX_NEAR0", 500.0)), float(os.environ.get("PX_NEAR1", 1800.0))
-GAIN = float(os.environ.get("PX_GAIN", 1.0))
+GAIN = float(os.environ.get("PX_GAIN", 1.6))                  # tuned on the grime-free albedo (merge15): 1.0 barely reads, 2.2 is blotchy
 STRETCH = float(os.environ.get("PX_STRETCH", 7.0))            # canopy space: depth compressed by this (typical 1 / sin(grazing angle))
 
 OSL = r"""
@@ -87,7 +87,7 @@ shader hills_fp(color Base = 0.2, color Cover = 0, float Dist = 0, vector Sun = 
     m = 1.0 + (m - 1.0) * (1.0 + 0.8 * far);
     float fade = smoothstep(Near0, Near1, Dist) * Gain;
     Mul = mix(1.0, max(m, 0.15), fade);
-    Out = Base * Mul * mix(color(1.0), tint, fade);
+    Out = Base * Mul * mix(color(1.0), tint, min(fade, 1.0));
 }
 """
 
@@ -150,7 +150,7 @@ def remove_geranium():
 
 
 TOP_DEG = float(os.environ.get("PX_VINE_TOP", -5.6))      # near vine canopy is topped at this elevation angle from the eye
-THIN = float(os.environ.get("PX_VINE_THIN", 0.35))         # fraction of the remaining near leaf faces removed
+THIN = float(os.environ.get("PX_VINE_THIN", 0.2))         # fraction of the remaining near leaf faces removed
 
 
 def top_vines(eye):
@@ -173,6 +173,28 @@ def top_vines(eye):
         print(f"polish_ext: {name} topped at {TOP_DEG} deg, {kill.mean():.0%} of faces removed")
 
 
+def clear_vine_strip():
+    """Meadow grass / seed-head instance points that stand inside the near vine block (they showed as orange straw spikes in the
+    topped rows) are removed: the alleys keep the vineyard module's own grass."""
+    import bmesh
+    v = bpy.data.objects["VineRows_Leaves"]
+    bb = np.array([v.matrix_world @ Vector(c) for c in v.bound_box])
+    lo, hi = bb.min(0)[:2] - 0.5, bb.max(0)[:2] + 0.5
+    tot = 0
+    for o in [o for o in bpy.data.objects if o.name.startswith("Meadow") and not o.name.startswith(("MeadowWall", "MeadowPosts", "MeadowRails")) and o.type == "MESH" and "idx" in o.data.attributes and not o.data.polygons]:   # plants only: the wall and fence stay
+        me = o.data
+        c = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get("co", c)
+        w = c.reshape(-1, 3) @ np.array(o.matrix_world.to_3x3()).T + np.array(o.matrix_world.translation)
+        kill = ((w[:, :2] > lo) & (w[:, :2] < hi)).all(1)
+        if kill.any():
+            bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table()
+            bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.nonzero(kill)[0]], context="VERTS")
+            bm.to_mesh(me); bm.free()
+            tot += int(kill.sum())
+            print(f"polish_ext: {o.name}: {int(kill.sum())} of {len(kill)} meadow points inside the vine block removed")
+    assert tot > 0, "no meadow points inside the vine block (meadow or vineyard layout changed)"
+
+
 def apply(B, room, el, az):
     ext = B.A["ext"].split(",")
     assert "hills" in ext and ext.index("hills") < ext.index("polish_ext") < ext.index("aerial"), ext
@@ -182,6 +204,7 @@ def apply(B, room, el, az):
     hills(B.A["sun_dir"], fwd)
     remove_geranium()
     top_vines(room.matrix_world @ Vector(cp[:3]))
+    clear_vine_strip()
 
 
 def dev(sun):

@@ -23,3 +23,11 @@
    blue-grey value; only crest lines catch the sun. A weak warm sky-glow fill from the sun azimuth would add form.
 5. **OSL**: polish_ext sets `scene.cycles.shading_system = True` (CPU only). If the final render moves to GPU, the Script node needs OptiX OSL
    or a node-graph port (canopy-space coordinates + 6 noise octaves gated by a footprint computed from the camera distance and pixel angle).
+
+6. **Pale blob in the top-left pane = room reflection in Win_Glass** (interior: glass / shutter / south wall, not exterior). Evidence on
+   scene-layout 061ee23: hidden glass -> no blob; Alps hidden -> blob stays; glass reduced to its clear Principled layer (wipe film off)
+   -> blob stays. Mirror rays from the camera off the pane land on `Shell_S` / `PlasterUp_S3` (bright plaster by window 2) inside the
+   blob and on `Scuro_01` (dark shutter leaf) outside it; the wavy edge is the cylinder-glass distortion of the shutter's silhouette.
+   The reflection is about as bright as the sky, which is too much for ~8 % glass reflectance against a sunset sky, so the plaster by
+   window 2 is probably over-lit at 20:30. Options: check that wall's radiance (sun patch / lamp), swing `Scuro_01` so the pane
+   reflects the shutter evenly, or cap the glass reflection of interior rays.
