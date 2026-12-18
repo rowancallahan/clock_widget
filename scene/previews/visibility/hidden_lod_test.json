@@ -1,0 +1,38 @@
+{
+ "objects_decimated": 2,
+ "polys_before": 998,
+ "polys_after": 457,
+ "ratio": 0.25,
+ "results": [
+  {
+   "pose": "default",
+   "mean_pct": 0.0033,
+   "p99_pct": 0.034
+  },
+  {
+   "pose": "held-out 1",
+   "mean_pct": 0.0015,
+   "p99_pct": 0.025
+  },
+  {
+   "pose": "held-out 2",
+   "mean_pct": 0.0007,
+   "p99_pct": 0.012
+  },
+  {
+   "pose": "held-out 3",
+   "mean_pct": 0.001,
+   "p99_pct": 0.005
+  },
+  {
+   "pose": "held-out 4",
+   "mean_pct": 0.0013,
+   "p99_pct": 0.004
+  },
+  {
+   "pose": "held-out 5",
+   "mean_pct": 0.0041,
+   "p99_pct": 0.046
+  }
+ ]
+}

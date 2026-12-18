@@ -1,0 +1,25 @@
+201 poses (default at 720px + 200 at 96x60), 307s. objects 545, never hit 104; tris 64.0 M, hidden tris (never-hit objects + unhit faces of small meshes; big partly-seen meshes count 0) 37.1 M (58%); memory if never-hit objects are dropped (shared mesh data / images counted once): unique tris 0.4 of 4.1 M, textures 268 of 19932 MB (the per-object tex column below is not additive)
+
+top 10 hidden heavy objects (never hit from any pose, sorted by tris):
+  Tree_2_TreeProto_jacaranda_tree_LOD1 1,845,603 tris   223.1 MB tex  direct poses 0 reflection poses 0  (exterior)
+  Tree_6_TreeProto_jacaranda_tree_LOD1 1,845,603 tris   223.1 MB tex  direct poses 0 reflection poses 0  (exterior)
+  Tree_17_TreeProto_jacaranda_tree_LOD1 1,845,603 tris   223.1 MB tex  direct poses 0 reflection poses 0  (exterior)
+  Tree_18_TreeProto_jacaranda_tree_LOD1 1,845,603 tris   223.1 MB tex  direct poses 0 reflection poses 0  (exterior)
+  Tree_21_TreeProto_jacaranda_tree_LOD1 1,845,603 tris   223.1 MB tex  direct poses 0 reflection poses 0  (exterior)
+  Tree_23_TreeProto_jacaranda_tree_LOD1 1,845,603 tris   223.1 MB tex  direct poses 0 reflection poses 0  (exterior)
+  Tree_31_TreeProto_jacaranda_tree_LOD1 1,845,603 tris   223.1 MB tex  direct poses 0 reflection poses 0  (exterior)
+  Tree_36_TreeProto_jacaranda_tree_LOD1 1,845,603 tris   223.1 MB tex  direct poses 0 reflection poses 0  (exterior)
+  Tree_37_TreeProto_jacaranda_tree_LOD1 1,845,603 tris   223.1 MB tex  direct poses 0 reflection poses 0  (exterior)
+  Tree_39_TreeProto_jacaranda_tree_LOD1 1,845,603 tris   223.1 MB tex  direct poses 0 reflection poses 0  (exterior)
+
+most hidden faces in partly visible small meshes (<= 20,000 polys):
+  Tree_14_TreeProto_jacaranda_tree_trunk_LOD1    28,742 of 28,744 tris hidden (100%)
+  Tree_53_TreeProto_jacaranda_tree_trunk_LOD1    28,742 of 28,744 tris hidden (100%)
+  Tree_10_TreeProto_jacaranda_tree_trunk_LOD1    28,736 of 28,744 tris hidden (100%)
+  Tree_27_TreeProto_jacaranda_tree_trunk_LOD1    28,736 of 28,744 tris hidden (100%)
+  Tree_51_TreeProto_jacaranda_tree_trunk_LOD1    28,736 of 28,744 tris hidden (100%)
+  Tree_56_TreeProto_jacaranda_tree_trunk_LOD1    28,736 of 28,744 tris hidden (100%)
+  Tree_25_TreeProto_jacaranda_tree_trunk_LOD1    28,722 of 28,744 tris hidden (100%)
+  Vase_0                                  20,153 of 21,440 tris hidden (94%)
+  DeskPlant_1                              7,930 of 10,692 tris hidden (74%)
+  Clock_Body                               5,825 of 8,396 tris hidden (69%)
