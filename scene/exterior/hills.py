@@ -479,6 +479,8 @@ def apply(B, room, el, az):
         lin = 0.5 * lin + 0.5 * Yb * np.array([0.85, 1.12, 0.55])                 # pull towards July vegetation green
         lin = lin * (np.array([0.066, 0.078, 0.040]).sum() / lin[okm].mean(0).sum())
         lin = 0.62 * lin / (1.0 + 3.5 * lin)
+        loc = _box_blur(lin, 24)                                           # about 30 m neighbourhood
+        lin = np.minimum(lin, loc * 1.10 + 0.004)                          # no bright smears: value capped at the local field mean +10%
         lin = np.minimum(lin, 0.14)
         out[..., :3] = np.clip((lin ** (1 / 2.2)) * 255, 0, 255).astype(np.uint8)
         Image.fromarray(out, "RGBA").save(f_ortho)
@@ -704,14 +706,14 @@ def apply(B, room, el, az):
     nt.links.new(vsum.outputs[0], vgain.inputs[1])                                  # 1 - 0.55*alley*vineyard: darker alleys... vines greener below
     vor = N_("ShaderNodeTexVoronoi"); vor.feature = "F1"; vor.inputs["Scale"].default_value = 0.16
     nt.links.new(tc.outputs["Object"], vor.inputs["Vector"])
-    cfade = N_("ShaderNodeMapRange"); cfade.inputs["From Min"].default_value, cfade.inputs["From Max"].default_value = 120.0, 900.0
+    cfade = N_("ShaderNodeMapRange"); cfade.inputs["From Min"].default_value, cfade.inputs["From Max"].default_value = 80.0, 450.0
     cfade.inputs["To Min"].default_value, cfade.inputs["To Max"].default_value = 1.0, 0.0
     nt.links.new(cam.outputs["View Distance"], cfade.inputs["Value"])
     camt = N_("ShaderNodeMath"); camt.operation = "MULTIPLY"
     nt.links.new(gsep.outputs["Red"], camt.inputs[0]); nt.links.new(cfade.outputs["Result"], camt.inputs[1])
     vor2 = N_("ShaderNodeTexVoronoi"); vor2.feature = "F1"; vor2.inputs["Scale"].default_value = 0.045      # 20 m clumps for the mid-field woods
     nt.links.new(tc.outputs["Object"], vor2.inputs["Vector"])
-    mfade = N_("ShaderNodeMapRange"); mfade.inputs["From Min"].default_value, mfade.inputs["From Max"].default_value = 150.0, 4000.0
+    mfade = N_("ShaderNodeMapRange"); mfade.inputs["From Min"].default_value, mfade.inputs["From Max"].default_value = 150.0, 1200.0
     mfade.inputs["To Min"].default_value, mfade.inputs["To Max"].default_value = 1.0, 0.0
     nt.links.new(cam.outputs["View Distance"], mfade.inputs["Value"])
     cdark = N_("ShaderNodeMath"); cdark.operation = "MULTIPLY_ADD"; cdark.inputs[1].default_value, cdark.inputs[2].default_value = 0.0, 0.0
@@ -721,7 +723,7 @@ def apply(B, room, el, az):
     nt.links.new(camt.outputs[0], cmix.inputs["Factor"]); nt.links.new(cv.outputs[0], cmix.inputs["B"])
     allm = N_("ShaderNodeMath"); allm.operation = "MULTIPLY"
     nt.links.new(vgain.outputs[0], allm.inputs[0]); nt.links.new(cmix.outputs["Result"], allm.inputs[1])
-    cv2 = N_("ShaderNodeMath"); cv2.operation = "MULTIPLY_ADD"; cv2.inputs[1].default_value, cv2.inputs[2].default_value = -1.1, 1.45
+    cv2 = N_("ShaderNodeMath"); cv2.operation = "MULTIPLY_ADD"; cv2.inputs[1].default_value, cv2.inputs[2].default_value = -0.45, 1.12
     nt.links.new(vor2.outputs["Distance"], cv2.inputs[0])
     cw2 = N_("ShaderNodeMath"); cw2.operation = "MULTIPLY"; nt.links.new(gsep.outputs["Red"], cw2.inputs[0]); nt.links.new(mfade.outputs["Result"], cw2.inputs[1])
     cmix2 = N_("ShaderNodeMix"); cmix2.data_type = "FLOAT"; cmix2.inputs["A"].default_value = 1.0
@@ -802,7 +804,7 @@ def apply(B, room, el, az):
     nm = N_("ShaderNodeNormalMap")
     nt.links.new(tfade.outputs["Result"], nm.inputs["Strength"])          # scan normals fade out with distance (they alias into sparkle)
     nt.links.new(nmix.outputs["Result"], nm.inputs["Color"])
-    cb = N_("ShaderNodeBump"); cb.inputs["Strength"].default_value, cb.inputs["Distance"].default_value = 0.5, 1.0
+    cb = N_("ShaderNodeBump"); cb.inputs["Strength"].default_value, cb.inputs["Distance"].default_value = 0.3, 0.5
     ch = N_("ShaderNodeMath"); ch.operation = "MULTIPLY"
     nt.links.new(vor.outputs["Distance"], ch.inputs[0]); nt.links.new(camt.outputs[0], ch.inputs[1])
     nt.links.new(ch.outputs[0], cb.inputs["Height"]); nt.links.new(nm.outputs["Normal"], cb.inputs["Normal"]); nt.links.new(cb.outputs["Normal"], bs.inputs["Normal"])
