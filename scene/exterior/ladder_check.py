@@ -98,7 +98,7 @@ def check(path, x0=None, x1=None, cam=None):
     print("ladder check OK")
 
 
-def vine_check(path, bpy, cam=None):
+def vine_check(path, bpy, cam=None, time="20:30"):
     """Lower panes (55 deg pose): >=40% of sample rays hit VineRows_* objects (ray-cast, nearest hit), and the horizontal luminance profile (row-band median) across the pane shows >=6 periodic minima."""
     import mathutils
     cam = cam or camera()
@@ -125,9 +125,33 @@ def vine_check(path, bpy, cam=None):
     print(f"vineyard lower panes: {hit / n:.0%} of rays hit vine objects; {m} horizontal luminance minima", flush=True)
     assert hit / n >= 0.40, hit / n
     mr0, mr1 = int(project(cam, w, h, xw, 0, z1)[1]) + 3, int(project(cam, w, h, xw, 0, z0)[1]) - 3   # middle pane rows
-    reg = Y[mr0:mr1, x0:x1]; cv = float(reg.std() / reg.mean())
-    print(f"middle pane luminance std/mean {cv:.3f}", flush=True)
-    assert cv >= 0.08, cv
+    reg = Y[mr0:mr1, x0:x1]; msk = np.ones(reg.shape, bool)
+    fc = (w / 2) / math.tan(math.radians(cam[5] / 2)); cosd = math.cos(math.atan(((x0 + x1) / 2 - w / 2) / fc))
+    for a_ in CRESTS:
+        yy = int(round(h / 2 - fc * math.tan(math.radians(a_)) / cosd)) - mr0
+        msk[max(0, yy - 4):max(0, yy + 5)] = False                       # 4 px around each crest line
+    cv = float(reg[msk].std() / reg[msk].mean())
+    lin = im[mr0:mr1, x0:x1][msk] ** 2.2
+    X = lin @ np.array([[0.4124, 0.2126, 0.0193], [0.3576, 0.7152, 0.1192], [0.1805, 0.0722, 0.9505]]); X = X.mean(0) / np.array([0.9505, 1.0, 1.089])
+    fz = np.where(X > 0.008856, np.cbrt(X), 7.787 * X + 16 / 116); a_s, b_s = 500 * (fz[0] - fz[1]), 200 * (fz[1] - fz[2])
+    print(f"middle pane ({time}): luminance std/mean {cv:.3f} (crest edges masked), mean CIELAB a*={a_s:.1f} b*={b_s:.1f} b*/|a*|={b_s / max(abs(a_s), 1e-6):.2f}", flush=True)
+    assert cv >= (0.12 if time == "20:30" else 0.08), cv   # the daylight plain is flatter (0.094 measured at 12:00)
+    if time in ("12:00", "15:00"):   # at 20:30 an orange airlight over the far plain is correct; by day it must read green/olive-grey
+        assert a_s <= 2.0 or b_s / max(abs(a_s), 1e-6) > 2, (a_s, b_s)
+    (xl, _), (xr, _) = project(cam, w, h, xw, py0 - 0.62, z1), project(cam, w, h, xw, py1, z1)   # both sashes (the village at 4 deg is in the other one)
+    xl, xr = int(xl + 0.04 * (xr - xl)), int(xr - 0.04 * (xr - xl))
+    rows = {}
+    for py in range(mr0, r1 + 1):
+        for px in range(xl, xr, 3):
+            d = (fw + rg * ((px - w / 2) / f) + mathutils.Vector((0, 0, -(py - h / 2) / f))).normalized()
+            org = o + d * ((o.x - xw + 0.5) / -d.x)
+            ok, loc, nn, i, ob, mt = sc.ray_cast(dg, R @ org, R.to_3x3() @ d)
+            if ok and ob.name.startswith("Settle_Village"):
+                rows.setdefault(ob.name, set()).add(py)
+    need_px = max(2, round(6 * w / 2880))        # silhouette >= 6 px tall at 2880 px
+    ext_ = {k: (len(v), max(v) - min(v) + 1) for k, v in rows.items()}
+    print("village silhouettes (hit rows, vertical extent px):", ext_, flush=True)
+    assert len([k for k, (n_, e_) in ext_.items() if e_ >= need_px]) >= 2, (ext_, need_px)
     need = 3   # measured 4 at 1440 px. 6 minima would need the rows at >= 255 m (2.4 m pitch -> <= 13 px in a ~80 px pane); the vines now start at 70 m, where the pane holds 2-4 rows
     assert m >= need, (m, need)
 
