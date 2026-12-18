@@ -552,6 +552,23 @@ def retime_all(B, S, el, az, sun_energy):
     return nv
 
 
+def horizon_rgb(B, sun_el, sun_az, view_az=None):
+    """Airlight colour at the horizon for a given Sun (what the aerial haze in-scatters): the camera-ray colour of the world sky, averaged over HZ_EL, per view azimuth.
+    Returns the linear RGB array (HZ_W x 3, u = view azimuth / 360 + 0.5) or, with view_az (deg, clockwise from north), the colour in that direction.
+    Builds the world for (sun_el, sun_az) in a temporary datablock and bakes it with aerial.bake_horizon; the scene's own world, SKY dict and AerialHorizon image are untouched.
+    After a build or a movie retime the same numbers are in the image "AerialHorizon" (aerial.apply / aerial.retime bake it)."""
+    import aerial
+    S = bpy.context.scene; keep_w, keep_sky = S.world, dict(SKY)
+    _world(B, sun_el, sun_az); w = S.world
+    im = bpy.data.images.new("HorizonTmp", aerial.HZ_W, 2, alpha=True, float_buffer=True)
+    px = aerial.bake_horizon(w, im)
+    S.world = keep_w; SKY.clear(); SKY.update(keep_sky); bpy.data.worlds.remove(w); bpy.data.images.remove(im)
+    if view_az is None:
+        return px
+    u = ((view_az / 360.0 + 0.5) % 1.0) * len(px); i0 = int(u) % len(px)
+    return px[i0] * (1 - (u - int(u))) + px[(i0 + 1) % len(px)] * (u - int(u))
+
+
 def _light_params(el, az):
     """Energies / colour of the exterior lights at sun elevation el (one source for the build and gpurender/timeofday.apply)."""
     low = 1.0 - _ss((el + 2) / 22.0); hi = _ss(el / 35.0); wl = 1.0 - _ss(el / 45.0)
