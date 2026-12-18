@@ -8,6 +8,7 @@ from mathutils import Matrix, Vector, noise as N
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "texlab"))
 import nodes as TL  # noqa: E402
 
+BEAM_END, POCKET, FILLET, BED_GAP = 0.015, 0.03, 0.019, 0.007   # beam end: in front of the wall plane; pocket margin round the section; fillet clearance to the beam
 PLANK_T = 0.03                       # plank (asse) thickness; planks rest on the beams
 BEAM_W, BEAM_D = 0.18, 0.22          # main chestnut beams (trave), DIMENSIONS.md
 BEAM_Y = (-1.38, -0.46, 0.46, 1.38)  # 4 beams spanning the 3.4 m depth, ~0.92 m centres
@@ -126,7 +127,7 @@ def ceiling(B, room):
     bm_, pm_ = beam_mat(B), plank_mat(B)
     zb = H - PLANK_T - BEAM_D / 2
     for i, y in enumerate(BEAM_Y):   # ends bury 0.08 in the walls; hifi.hewn_beam (Beam_*) adds bow, twist, adze facets, checks
-        B.box(f"Beam_{i}", (0, y, zb), (B.RX + 0.16, BEAM_W, BEAM_D), bm_, room)
+        B.box(f"Beam_{i}", (0, y, zb), (B.RX - 2 * BEAM_END, BEAM_W, BEAM_D), bm_, room)   # ends sit in plaster pockets, BEAM_END in front of the wall plane
     rnd = random.Random(11)
     # planks run along y (perpendicular to the beams, which run along x); widths vary along x instead
     x, rows = -hx - 0.03, []
@@ -411,7 +412,15 @@ def glass_mats():
     marks = t.n("ShaderNodeTexNoise", {"Vector": p, "Scale": 55.0, "Detail": 8.0, "Roughness": 0.62, "Distortion": 1.6}, noise_dimensions="3D").outputs["Fac"]
     marks = t.rng(marks, 0.66, 0.76, 0.0, 1.0)                                      # irregular dried water marks, soft edges, no rims
     film = t.rng(t.noise(p, 9.0, 5.0), 0.35, 0.75, 0.0, 0.05)
-    fac = t.m_("MULTIPLY", t.m_("ADD", t.m_("MULTIPLY", marks, 0.16), film), low, clamp=True)   # ~30 % of the previous spot strength
+    vo = t.n("ShaderNodeTexVoronoi", {"Vector": p, "Scale": 300.0, "Randomness": 1.0}, voronoi_dimensions="3D")   # one candidate drop per ~3 mm cell
+    rgb = t.n("ShaderNodeSeparateColor", {0: vo.outputs["Color"]}).outputs
+    rad = t.m_("ADD", 0.09, t.m_("MULTIPLY", t.m_("POWER", rgb[0], 3.0), 0.51))       # radius 0.3-2 mm (x300 cell units), skewed small: log-normal-like
+    edge = t.rng(t.attr("edged"), 0.05, 0.0)                                           # clustered toward the pane edges ...
+    corner = t.m_("MULTIPLY", edge, t.rng(z, B_LOW[0] - 0.25, B_LOW[0] - 0.55, 0.0, 1.0))   # ... and the lower corners
+    dens = t.m_("ADD", 0.05, t.m_("ADD", t.m_("MULTIPLY", edge, 0.22), t.m_("MULTIPLY", corner, 0.25)))
+    keep = t.rng(rgb[1], t.m_("SUBTRACT", 1.0, dens), t.m_("SUBTRACT", 1.005, dens))
+    drop = t.m_("MULTIPLY", t.rng(vo.outputs["Distance"], rad, t.m_("MULTIPLY", rad, 0.55)), keep)   # soft disc, no rim
+    fac = t.m_("ADD", t.m_("MULTIPLY", t.m_("ADD", t.m_("MULTIPLY", marks, 0.10), film), low), t.m_("MULTIPLY", drop, 0.22), clamp=True)
     dust = t.n("ShaderNodeBsdfPrincipled", {"Base Color": (0.55, 0.50, 0.42, 1), "Roughness": 0.8})
     mx = t.n("ShaderNodeMixShader", {0: fac, 1: t.b.outputs[0], 2: dust.outputs[0]})
     nt.links.new(mx.outputs[0], out.inputs["Surface"])
@@ -708,3 +717,24 @@ def flat_decals():
     for o in ds:
         o.visible_diffuse = o.visible_glossy = o.visible_shadow = o.visible_transmission = o.visible_volume_scatter = False
     print(f"farm flat_decals: {len(ds)} camera-only")
+
+
+def beam_pockets():
+    """Plaster pockets (t0, t1, z0, z1 in wall coords) round each beam end on the W and E walls: the beam section + POCKET, up to the ceiling."""
+    import build as B
+    zs = B.H - PLANK_T - BEAM_D
+    return [(y - BEAM_W / 2 - POCKET, y + BEAM_W / 2 + POCKET, zs - POCKET, B.H) for y in BEAM_Y]
+
+
+def beam_bearings(B, room):
+    """Lime-mortar fillet in each beam pocket: a frame from the pocket edge to FILLET clear of the beam (hewn relief stays <= 10 mm),
+    from the wall plane to 4 mm behind the plaster face, so the beam end reads as bedded in the wall without any mesh crossing another."""
+    m = bpy.data.materials.get("BeamMortar") or B.plain("BeamMortar", (0.50, 0.45, 0.37), 0.92)
+    zs = B.H - PLANK_T - BEAM_D; n = 0
+    for k, w in (("W", B.Wall("x", -B.RX / 2, +1, B.RY / 2)), ("E", B.Wall("x", B.RX / 2, -1, B.RY / 2))):
+        for i, (t0, t1, z0, z1) in enumerate(beam_pockets()):
+            y = BEAM_Y[i]; it0, it1, iz0 = y - BEAM_W / 2 - FILLET, y + BEAM_W / 2 + FILLET, zs - FILLET
+            t0, t1, z0 = t0 + BED_GAP, t1 - BED_GAP, z0 + BED_GAP   # shadow line to the wavy plaster edge
+            for j, (a0, a1, b0, b1) in enumerate(((t0, it0, z0, z1), (it1, t1, z0, z1), (it0, it1, z0, iz0))):   # sides + under; planks above
+                o = w.box(f"BeamBed_{k}{i}{j}", a0, a1, b0, b1 - 0.045 if j < 2 else b1, 0.001, B.PAN - 0.008, m, room); n += 1   # clear of plank sag
+    assert n == 24, n
