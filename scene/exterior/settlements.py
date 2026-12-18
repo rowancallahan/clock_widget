@@ -255,7 +255,7 @@ def ground(u, v):
 
 def visible(u, v, z):
     """Roof-height point (z + 12) seen from both the default camera and the window close-up camera (line of sight over the ground)."""
-    for c in ((1.62, -0.5, 1.4), (-1.45, -0.33, 1.3)):
+    for c in (tuple(C["B"].CAM_POSE_DEFAULT[:3]) if "B" in C else (1.62, -0.5, 1.4), (-1.45, -0.33, 1.3)):
         p0, p1 = np.array(c), np.array([C["x0"] - u, v, z + 12.0])
         f = np.linspace(0.02, 0.97, 80)[:, None]
         P = p0 + (p1 - p0) * f
