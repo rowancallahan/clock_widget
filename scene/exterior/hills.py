@@ -29,6 +29,8 @@ GROUND_TEX = {"grass": "aerial_grass_rock", "wood": "forest_floor"}   # Poly Hav
 EXAG, BASE = 1.15, 200.0
 RMAX = float(os.environ.get('HILLS_RMAX', 60000.0))   # mesh ends here (real DEM: Langhe, Roero, the Cuneo plain); the Alps skyline above it belongs to the alps module
 NEAR_SLOPE = float(os.environ.get("HILLS_NEAR_SLOPE", 0.09))   # >0: designed near profile (rise/run) instead of the DROP bench below
+BAND_ALB = tuple(float(v) for v in os.environ.get("HILLS_BAND_ALB", "1,1,1,1,1,1,1").split(","))   # per-ridge-band albedo multiplier (same band edges as aerial RIDGE_BANDS), art direction for the value ladder
+BAND_W = 60.0
 DROP, DROP_SLOPE = float(os.environ.get("HILLS_DROP", 14.0)), float(os.environ.get("HILLS_DROP_SLOPE", 0.14))                             # m the near ground is lowered at slope 0.45 from 8 m (a bench at 40 m) from the house (ridge-crest cascina)                 # Langhe relief stretch about BASE m a.s.l.
 RIDGES = ((2600.0, -2.0, 450.0), (4500.0, -1.2, 600.0), (9000.0, -0.4, 1000.0), (14000.0, 0.4, 1500.0), (21000.0, 1.2, 2200.0), (30000.0, 1.8, 3500.0), (40000.0, 2.4, 4500.0))   # (distance m, crest elevation angle deg from the window, half width m): seven stepped crests 0.6-0.8 deg apart, the last two pre-Alpine foothills; lifted above the geometric horizon on purpose (art-directed)
 
@@ -907,6 +909,22 @@ def apply(B, room, el, az):
     rimm = mth("SUBTRACT", 1.0, mth("MULTIPLY", rfade.outputs["Result"], mth("MULTIPLY", mth("SUBTRACT", 1.0, mth("POWER", rimv, 0.5)), 0.55)))
     allm_c = mth("MULTIPLY", allm_c, rimm)
     allm2 = mth("MULTIPLY", allm_c, detail)
+    # per-band albedo multiplier: bands (crest k-1, crest k] with soft edges, exactly like aerial RIDGE_BANDS; the Value nodes "BandAlb<k>" are the tuning knobs
+    lo_b = (2000.0,) + tuple(r[0] for r in RIDGES[:-1])
+    acc_ = None
+    for k_, (a_, b_) in enumerate(zip(lo_b, tuple(r[0] for r in RIDGES))):
+        def sm_(edge):
+            mr_ = N_("ShaderNodeMapRange"); mr_.interpolation_type = "SMOOTHSTEP"; mr_.clamp = True
+            mr_.inputs["From Min"].default_value, mr_.inputs["From Max"].default_value = edge - BAND_W, edge + BAND_W
+            mr_.inputs["To Min"].default_value, mr_.inputs["To Max"].default_value = 0.0, 1.0
+            nt.links.new(cam.outputs["View Distance"], mr_.inputs["Value"])
+            return mr_.outputs["Result"]
+        box_ = mth("SUBTRACT", sm_(a_), sm_(b_))
+        gv_ = N_("ShaderNodeValue"); gv_.name = f"BandAlb{k_ + 1}"; gv_.outputs[0].default_value = BAND_ALB[k_]
+        term_ = mth("MULTIPLY", box_, mth("SUBTRACT", gv_.outputs[0], 1.0))
+        acc_ = term_ if acc_ is None else mth("ADD", acc_, term_)
+    band_alb = mth("ADD", acc_, 1.0)
+    allm2 = mth("MULTIPLY", allm2, band_alb)
     fin = N_("ShaderNodeMix"); fin.data_type = "RGBA"; fin.blend_type = "MULTIPLY"; fin.inputs["Factor"].default_value = 1.0
     nt.links.new(tcol2.outputs["Result"], fin.inputs["A"]); nt.links.new(allm2, fin.inputs["B"])
     nt.links.new(fin.outputs["Result"], bs.inputs["Base Color"])
