@@ -3,7 +3,7 @@
 #   plate    exterior only, from the final camera, glass and interior invisible to the camera but still casting shadows
 #   interior everything, but exterior surfaces / sky / haze are black for camera and transmission rays (they still light the room)
 #   matte    T: transmittance of glass dirt + room volume towards the exterior (white where the exterior is seen, black elsewhere)
-import bpy, numpy as np
+import bpy, os, numpy as np
 from mathutils import Vector
 from bpy_extras.object_utils import world_to_camera_view
 from PIL import Image, ImageDraw
@@ -184,3 +184,18 @@ def write_exr(S, arr, path, depth="16"):
     im.pixels.foreach_set(np.ascontiguousarray(arr[::-1], np.float32).ravel()); im.update()
     I = S.render.image_settings; I.media_type = "IMAGE"; I.file_format = "OPEN_EXR"; I.color_mode = "RGBA"; I.color_depth = depth; I.exr_codec = "ZIP"
     im.save_render(path, scene=S); bpy.data.images.remove(im)
+
+
+TX_DIR = os.environ.get("TXCACHE", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cache", "tx"))
+
+
+def tx_setup(S, need=True):
+    """Cycles texture cache: mip-mapped tiled .tx files (txcache.py), loaded per tile at the resolution a ray footprint needs.
+    Without them Cycles loads every texture whole (final build: 29 GB of 8K/4K maps). need=True asserts every file image has one."""
+    bpy.context.preferences.filepaths.texture_cache_directory = TX_DIR
+    S.render.use_texture_cache = True; S.render.use_auto_generate_texture_cache = False
+    if need:
+        have = {f.split(".")[0] for f in os.listdir(TX_DIR) if f.endswith(".tx")} if os.path.isdir(TX_DIR) else set()
+        miss = sorted({os.path.basename(i.filepath) for i in bpy.data.images if i.source == "FILE" and i.filepath and i.users and not i.packed_file   # packed: small, loaded whole
+                       and os.path.basename(i.filepath).split(".")[0] not in have})
+        assert not miss, f"{len(miss)} textures without a .tx in {TX_DIR} (run scene/gpurender/txcache.py on the blend): {miss[:4]}"

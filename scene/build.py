@@ -884,6 +884,9 @@ def add_note_text(m, i, col):
     """Handwritten to-do text (Caveat) on the paper colour, plugged into the NoteInk Base Color."""
     from PIL import Image, ImageDraw, ImageFont
     import tempfile
+    if os.environ.get("NOTE_TEXT", "1") == "0":   # app deliverables: blank paper, the app draws the live to-dos on the Note_* quads (frames.json)
+        print(f"note {i}: blank (NOTE_TEXT=0)", flush=True)
+        return
     W_, H_ = 432, 558
     im = Image.new("RGB", (W_, H_), tuple(int(c * 255) for c in col)); d = ImageDraw.Draw(im)
     f_ = ImageFont.truetype(os.path.join(HERE, "overlay", "Caveat.ttf"), 156)   # widest line ~70 % of the sheet width, centred
@@ -1564,6 +1567,9 @@ def _proto(asset, names, quality="draft"):
     objs = dst.objects
     for o in objs:
         bpy.context.scene.collection.objects.link(o)
+        if o.modifiers:   # bake (Weighted Normal on the trunks) into the shared mesh: a modifier on every copy defeats instancing
+            dg = bpy.context.evaluated_depsgraph_get()
+            o.data = bpy.data.meshes.new_from_object(o.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg); o.modifiers.clear()
         o.hide_render = True; o.hide_viewport = True
         o.name = "TreeProto_" + o.name
         for ms in o.material_slots:
@@ -2291,6 +2297,8 @@ def main():
     build_sky(el, az)
     tag_exterior({n for n in _before} | {"Sun", "WindowPortal", "WindowPortal2"})   # only the visible sun disc is exterior; lamps stay lights
     cam = build_camera(room)
+    if "exterior" in parts and EXT_QUALITY == "final" and os.environ.get("MEMCUT", "1") != "0":   # render memory: thin/cull what the window cone cannot see (scene/memcut.py); MEMCUT=0 = A/B reference
+        import memcut; memcut.apply(bpy.context.scene)
     if a.atmos:
         assert a.quality == "final", "--atmos is final only"
         _before = {o.name for o in bpy.data.objects}

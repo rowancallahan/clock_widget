@@ -827,5 +827,5 @@ def bounce_fills(room, dial_w=6.0, spine_w=8.0):
         o = bpy.data.objects.new(nm, ld); bpy.context.scene.collection.objects.link(o); o.parent = room
         o.location = frm; o.rotation_euler = (tgt - frm).to_track_quat("-Z", "Y").to_euler()
         o.visible_camera = o.visible_transmission = False
-        o.visible_glossy = nm == "BounceDial"   # the dial is part metal: in reality it mirrors the bright window/sill, so it may reflect this
+        o.visible_glossy = False   # a fill, not a source: on the dial it drew a specular sheet over the chapter ring
     print(f"farm bounce_fills: dial {dial_w} W, shelf {spine_w} W")
