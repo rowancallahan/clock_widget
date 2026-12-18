@@ -751,3 +751,58 @@ def shadow_transmit(m, t=0.958):
     mx = nt.nodes.new("ShaderNodeMixShader"); mx.name = "ShadowTransmit"
     nt.links.new(lp.outputs["Is Shadow Ray"], mx.inputs[0]); nt.links.new(src, mx.inputs[1]); nt.links.new(tr.outputs[0], mx.inputs[2])
     nt.links.new(mx.outputs[0], out.inputs["Surface"])
+
+
+def _local_chips(o, near, push, sub=0.009, seed=0.0, depth=0.010, scale=26.0, thresh=0.3):
+    """Subdivide only the faces whose verts are all `near(co)` down to `sub`, then move those verts by push(co) * chip depth
+    (noise-thresholded, so chips are patchy). Object coords must be room-local (identity transform under Room)."""
+    me = o.data; bm = bmesh.new(); bm.from_mesh(me)
+    for _ in range(6):
+        es = [e for e in bm.edges if all(near(v.co) for v in e.verts) and e.calc_length() > sub]
+        if not es: break
+        bmesh.ops.subdivide_edges(bm, edges=es, cuts=1, use_grid_fill=True)
+    moved = 0
+    for v in bm.verts:
+        if not near(v.co): continue
+        p = v.co
+        n = n3(p.x * scale + seed, p.y * scale, p.z * scale)
+        fine = n3(p.x * scale * 3.1, p.y * scale * 3.1 + seed, p.z * scale * 3.1)
+        dep = depth * max(0.0, (n - thresh) / (1 - thresh)) + 0.0015 * max(0.0, fine)
+        if dep > 0:
+            v.co += push(p) * dep; moved += 1
+    bm.to_mesh(me); bm.free(); me.update()
+    return moved
+
+
+def reveal_chips(B):
+    """Backlit silhouettes of the deep reveals: knocked plaster along the room-face arris of each opening (jambs + head, 5-12 mm,
+    within 3 cm of the face) and a worn, chipped front-top arris on each stone sill (ears included)."""
+    hx, hy, R = B.RX / 2, B.RY / 2, B.REVEAL_R
+    rep = 0
+    for shell, ax, face, op in (("Shell_W", 0, -hx + B.PAN, (B.WIN_Y0, B.WIN_Y1, B.SILL, B.WIN_TOP)), ("Shell_S", 1, -hy + B.PAN, (B.WIN2_X0, B.WIN2_X1, B.SILL, B.WIN2_TOP))):
+        o = bpy.data.objects[shell]; ta = 1 - ax
+        def near(c, ax=ax, ta=ta, face=face, op=op):
+            return face - 0.032 <= c[ax] <= face + 0.002 and op[0] - R - 0.012 <= c[ta] <= op[1] + R + 0.012 and op[2] + 0.02 <= c.z <= op[3] + R + 0.012 \
+                and not (op[0] + 0.01 < c[ta] < op[1] - 0.01 and c.z < op[3] - 0.01)   # the ring round the opening, not the wall far from it
+        def push(c, ax=ax, ta=ta, op=op):   # into the wall and away from the opening: plaster knocked off the arris
+            d = Vector((0, 0, 0)); d[ax] = -1.0
+            tc = (op[0] + op[1]) / 2
+            d[ta] = -1.0 if c[ta] < tc and c.z < op[3] else (1.0 if c.z < op[3] else 0.0)
+            if c.z >= op[3]: d.z = 1.0
+            return d.normalized()
+        rep += _local_chips(o, near, push, seed=3.0 if ax == 0 else 9.0, depth=0.016, scale=34.0, thresh=0.12)
+    sil = 0
+    for nm, ax in (("Win_Sill", 0), ("Win2_Sill", 1)):
+        o = bpy.data.objects[nm]
+        cs = [v.co for v in o.data.vertices]; fr = max(c[ax] for c in cs); tp = max(c.z for c in cs)
+        def near(c, ax=ax, fr=fr, tp=tp):
+            return c[ax] > fr - 0.03 and c.z > tp - 0.03
+        def push(c, ax=ax):
+            d = Vector((0, 0, -1.0)); d[ax] = -1.0
+            return d.normalized()
+        sil += _local_chips(o, near, push, seed=5.0 if ax == 0 else 11.0, depth=0.012, scale=40.0, thresh=0.15)
+        for p in o.data.polygons: p.use_smooth = True
+        if not any(m.type == "EDGE_SPLIT" for m in o.modifiers):
+            es = o.modifiers.new("es", "EDGE_SPLIT"); es.split_angle = math.radians(40)
+    assert rep > 100 and sil > 50, (rep, sil)
+    print(f"farm reveal_chips: {rep} plaster verts, {sil} sill verts chipped")

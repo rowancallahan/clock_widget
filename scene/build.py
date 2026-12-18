@@ -2228,6 +2228,7 @@ def main():
     if "room" in parts:
         build_room(room, mats)
         import hifi; hifi.apply(room, a.quality)
+        if HEADON2: farm.reveal_chips(sys.modules[__name__])   # silhouette micro-geometry on the reveal arris + stone sills
         if HEADON2 and WAINSCOT == "b": farm.paint_wainscot(sys.modules[__name__])
         if HEADON2: farm.age_pass()   # wear x curvature + 1 cm / 8 cm accessibility dirt on walls and joinery
     if "furniture" in parts:
