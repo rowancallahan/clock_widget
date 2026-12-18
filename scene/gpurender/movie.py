@@ -39,6 +39,7 @@ def open_scene(part):
     if E.get("GPU") == "1":
         from gpurender import gpu; gpu.enable(S)
     R, cy = S.render, S.cycles
+    R.compositor_device = "GPU" if E.get("GPU") == "1" else "CPU"   # a blend saved without build_compositor keeps Blender's GPU default: aborts without EGL (BlendBack)
     cy.samples = int(E[{"plate": "NP", "interior": "NI", "matte": "MS"}[part]]); cy.seed = SEED[part] + int(E.get("SEED_BASE", 0)); cy.use_animated_seed = False
     cy.use_denoising = E.get("DENOISE", "1") == "1" and part != "matte"
     cy.use_adaptive_sampling = E.get("ADAPTIVE", "0") == "1" and part != "matte"
