@@ -320,16 +320,41 @@ def postcard():
 
 
 def matchlabel():
-    """Top label of a 1960s safety-match box (generic, no brand): striped border, 'FIAMMIFERI DI SICUREZZA', price, star device."""
-    W, H = 530, 360
-    im = Image.new("RGBA", (W, H), (226, 190, 60, 255)); d = ImageDraw.Draw(im)
-    for i in range(0, W, 24): d.rectangle((i, 0, i + 12, 18), fill=(150, 30, 25)); d.rectangle((i, H - 18, i + 12, H), fill=(150, 30, 25))
-    d.ellipse((W / 2 - 70, 60, W / 2 + 70, 200), fill=(30, 55, 120))
-    pts = [(W / 2 + 60 * math.cos(t) * (1 if k % 2 == 0 else 0.42), 130 + 60 * math.sin(t) * (1 if k % 2 == 0 else 0.42)) for k, t in enumerate(np.linspace(-math.pi / 2, 1.5 * math.pi, 11)[:-1])]
-    d.polygon(pts, fill=(240, 230, 200))
-    d.text((W / 2, 245), "FIAMMIFERI DI SICUREZZA", fill=(30, 25, 20), font=ImageFont.truetype(SERIFB, 34), anchor="mm")
-    d.text((W / 2, 295), "Monopolio di Stato", fill=(30, 25, 20), font=ImageFont.truetype(SERIF, 28), anchor="mm")
-    save(im, "matchlabel")
+    """Top label of a 1970s safety-match box (generic, no brand), 4096 px across: yellow stock with paper fibre; red stripe, blue
+    roundel (star knocked out to paper) and black text printed as separate anti-aliased plates, each a few px out of register, with
+    uneven ink coverage."""
+    k = 4096 / 530; W, H = 4096, int(round(360 * k)); rnd = random.Random(53); rng = np.random.default_rng(53)
+    def plate(draw_fn, blur=1.2):
+        m = Image.new("L", (W, H)); draw_fn(ImageDraw.Draw(m)); return np.asarray(m.filter(ImageFilter.GaussianBlur(blur)), float) / 255
+    def shift(a_, dx, dy):
+        return np.roll(np.roll(a_, dy, 0), dx, 1)
+    stripes = plate(lambda d: [(d.rectangle((i * k, 0, (i + 12) * k, 18 * k), fill=255), d.rectangle((i * k, H - 18 * k, (i + 12) * k, H), fill=255)) for i in range(0, 530, 24)])
+    cx, cy, R = W / 2, 130 * k, 70 * k
+    disc = plate(lambda d: d.ellipse((cx - R, cy - R, cx + R, cy + R), fill=255))
+    star_pts = [(cx + 60 * k * math.cos(t) * (1 if j % 2 == 0 else 0.42), cy + 60 * k * math.sin(t) * (1 if j % 2 == 0 else 0.42)) for j, t in enumerate(np.linspace(-math.pi / 2, 1.5 * math.pi, 11)[:-1])]
+    star = plate(lambda d: d.polygon(star_pts, fill=255))
+    text = plate(lambda d: (d.text((W / 2, 245 * k), "FIAMMIFERI DI SICUREZZA", fill=255, font=ImageFont.truetype(SERIFB, int(34 * k)), anchor="mm"),
+                            d.text((W / 2, 295 * k), "Monopolio di Stato", fill=255, font=ImageFont.truetype(SERIF, int(28 * k)), anchor="mm")), blur=1.0)
+    # paper: yellow-printed stock, low-frequency mottle + fibres
+    fib = Image.new("L", (W, H), 128); df = ImageDraw.Draw(fib)
+    for _ in range(9000):
+        x, y, L_, t = rnd.uniform(0, W), rnd.uniform(0, H), rnd.uniform(15, 70), rnd.uniform(0, 6.283)
+        pts = [(x + L_ * f * math.cos(t + 0.6 * f * rnd.uniform(-1, 1)), y + L_ * f * math.sin(t + 0.6 * f)) for f in (0, 0.35, 0.7, 1.0)]
+        df.line(pts, fill=rnd.choice((100, 165)), width=rnd.choice((1, 2)))
+    fib = (np.asarray(fib.filter(ImageFilter.GaussianBlur(0.8)), float) - 128) / 128
+    mott = noise(W // 8, H // 8, 6, rnd, 3); mott = np.asarray(Image.fromarray((mott * 255).astype(np.uint8)).resize((W, H), Image.BICUBIC), float) / 255
+    img = np.ones((H, W, 3)) * np.array([226, 190, 60]) * (0.94 + 0.08 * mott)[..., None] * (1 + 0.06 * fib)[..., None]
+    cover = lambda: 0.86 + 0.14 * np.asarray(Image.fromarray((rng.random((H // 6, W // 6)) * 255).astype(np.uint8)).resize((W, H), Image.BICUBIC), float) / 255
+    def ink(img, mask, col, dx, dy):
+        a_ = shift(mask, dx, dy) * cover()
+        return img * (1 - a_[..., None]) + np.array(col) * a_[..., None]
+    img = ink(img, stripes, (150, 30, 25), 5, 2)
+    blue = np.clip(disc - star, 0, 1)                                  # the star is knocked out of the blue plate: paper shows through
+    paper_star = shift(star, -3, 4) * shift(disc, -3, 4)
+    img = img * (1 - paper_star[..., None]) + np.array([238, 228, 198]) * (1 + 0.05 * fib)[..., None] * paper_star[..., None]
+    img = ink(img, blue, (30, 55, 120), -3, 4)
+    img = ink(img, text, (30, 25, 20), 0, 0)
+    save(Image.fromarray(np.dstack([np.clip(img, 0, 255), np.full((H, W), 255.0)]).astype(np.uint8), "RGBA"), "matchlabel")
 
 
 def thermo():

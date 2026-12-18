@@ -544,7 +544,7 @@ def apply(B_, room, el=None, az=None):
     final = q == "final"
     B.SKIP_MATS = B.SKIP_MATS + ("Walnut", "Chestnut", "BrassAged", "Rush", "CorkFine", "Shade")   # finish_materials' grunge would push roughness out of range
     M = {"walnut": wood.wood_mats("Walnut", (0.34, 0.21, 0.14)), "chestnut": wood.wood_mats("Chestnut", (0.36, 0.22, 0.14))}
-    top = wood.wood_mats("WalnutTop", (0.34, 0.21, 0.14), coat=0.35, top=True)
+    top = wood.wood_mats("WalnutTop", (0.34, 0.21, 0.14), coat=1.0, top=True)
     remove(["Desk_*", "BoardFrame_*", "DeskLamp*", "Chair_*", "ChairRoot", "BkUnder_side*", "BkUnder_board*", "BkUnder_back*"])
     build_desk(room, M, rnd)
     cork.B = B

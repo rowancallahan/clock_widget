@@ -106,6 +106,7 @@ def make_material(B, el, az):
             nt.nodes.remove(n)
     N, L, math_, rng, mix, mixf, noise, mulc = _nodes(nt)
     out = nt.nodes["Material Output"]
+    k = min(1.0, max(0.0, el / 25.0))   # 0 at sunset .. 1 by day
 
     def attr(name):
         a = N("ShaderNodeAttribute"); a.attribute_name = name
@@ -131,6 +132,11 @@ def make_material(B, el, az):
     edge = math_("ADD", math_("SUBTRACT", hm, line), math_("MULTIPLY", math_("SUBTRACT", n_big, 0.5), 260.0))
     snow = math_("MULTIPLY", rng(edge, -60.0, 220.0), math_("SUBTRACT", 1.0, math_("MULTIPLY", steep, 0.85)))
     snow = math_("MULTIPLY", snow, rng(math_("ADD", n_fine, math_("MULTIPLY", n_mid, 0.5)), 0.28, 0.5))
+    # footprint-aware crest detail (distance-based, no OSL): couloirs and snow patches in July only above ~3000 m, fading out where one pixel covers more than the feature
+    fpm = math_("MULTIPLY", math_("MULTIPLY", dst.outputs["Fac"], 1000.0), 4.97e-4 / ZOOM)   # real metres per pixel (82 deg over 2880 px, magnified by ZOOM)
+    vs = N("ShaderNodeVectorMath"); vs.operation = "MULTIPLY"; vs.inputs[1].default_value = (1.0, 1.0, 0.12); L(P, vs.inputs[0])
+    coul = noise(vs.outputs[0], 1 / 70.0, 4)          # ~70 m wide, ~600 m long: couloirs run down the fall line
+    cmask = math_("MULTIPLY", math_("MULTIPLY", rng(coul, 0.55, 0.64), rng(hm, 3000.0, 3250.0)), math_("MULTIPLY", rng(slope, 0.55, 0.9), math_("SUBTRACT", 1.0, rng(fpm, 20.0, 60.0))))
     # rock strata: bands in real height (~25 m), warped by noise, only on rock
     ph = math_("ADD", math_("DIVIDE", hm, 24.0), math_("MULTIPLY", n_mid, 3.2))
     strata = math_("MULTIPLY", math_("ADD", math_("SINE", math_("MULTIPLY", ph, 6.2832)), 1.0), 0.5)
@@ -145,7 +151,8 @@ def make_material(B, el, az):
     # strata modulate rock colour; scree lightens; S2 gets only a little extra snow, procedural gets all of it
     base = mix(math_("MULTIPLY", rockm, math_("MULTIPLY", rng(hm, 1800.0, 2200.0), 0.6)), base, mulc(base, mix(strata, (0.92, 0.92, 0.92, 1), (1.06, 1.06, 1.06, 1))))
     sn_amt = math_("MULTIPLY", snow, mixf(alb.outputs["Alpha"], 0.7, 0.12))
-    base = mix(sn_amt, base, (1.10, 1.12, 1.18, 1))
+    sn_amt = math_("MAXIMUM", sn_amt, math_("MULTIPLY", cmask, 0.85))
+    base = mix(sn_amt, base, (1.10 - 0.10 * (1 - k), 1.12 - 0.40 * (1 - k), 1.18 - 0.60 * (1 - k), 1))   # snow: neutral white by day, pink-orange (1.0, 0.72, 0.58) at sunset
     rough = mixf(rng(hm, 2000.0, 3000.0), 0.97, 0.82)
     rough = mixf(sn_amt, mixf(math_("MULTIPLY", n_fine, 1.0), rough, math_("SUBTRACT", rough, 0.12)), 0.42)
     bsdf = N("ShaderNodeBsdfPrincipled")

@@ -306,8 +306,8 @@ def ground_mat(B, name, kind, sun):
         b.inputs["Roughness"].default_value = 0.8
     elif kind == "track":
         pebbles = N("ShaderNodeTexVoronoi"); pebbles.inputs["Scale"].default_value = 28.0; L(tc.outputs["Object"], pebbles.inputs["Vector"])
-        dirt = mix(noise(9.0), (0.16, 0.12, 0.08, 1), (0.24, 0.185, 0.115, 1))   # packed grey-ochre dirt, albedo ~0.2. It renders near-white anyway: the whole exterior is lit hot (sky alone = display 0.45 on albedo 0.12; AgX at EV +1). The lever is exposure/sun, not albedo (see scene/exterior/check_path_albedo.py)
-        stones = mix(rng_(pebbles.outputs["Distance"], 0.1, 0.16), (0.22, 0.17, 0.11, 1), dirt)
+        dirt = mix(noise(9.0), (0.115, 0.085, 0.05, 1), (0.18, 0.13, 0.075, 1))   # dusty marl (warm ochre, albedo ~0.13; the cold sky fill greys it, so it is kept warm). Was ~0.2: read 0.49 of the brightest leaf, target 0.25-0.4. It renders near-white anyway: the whole exterior is lit hot (sky alone = display 0.45 on albedo 0.12; AgX at EV +1). The lever is exposure/sun, not albedo (see scene/exterior/check_path_albedo.py)
+        stones = mix(rng_(pebbles.outputs["Distance"], 0.1, 0.16), (0.16, 0.12, 0.075, 1), dirt)
         wet = N("ShaderNodeAttribute"); wet.attribute_name = "Rut"
         col = mix(wet.outputs["Fac"], stones, (0.07, 0.048, 0.03, 1))
         col = mix(rng_(at.outputs["Fac"], 0.2, 0.6), (0.3, 0.2, 0.09, 1), col)   # verge: bare ochre (the grass is real tufts): blend to the straw ground
