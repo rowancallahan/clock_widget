@@ -8,3 +8,4 @@ scene/out/*.png
 __pycache__/
 scene/previews/*.blend
 scene/previews/*.blend1
+scene/out/

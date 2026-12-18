@@ -1,38 +1,70 @@
 #!/bin/bash
 # usage (on the GPU machine, from ~/clock_widget):
 #   bash scene/gpurender/run.sh preflight   # checks + 1 test render + time estimate. Do this first.
-#   bash scene/gpurender/run.sh keys        # 8 key times of day, beauty PNG + relight EXR passes
+#   bash scene/gpurender/run.sh keys        # 8 key times of day: exterior plate + interior + matte -> composite PNG, relight EXR passes
 #   bash scene/gpurender/run.sh sprites     # live clock layers (base + 184 hand/pendulum crops) at 15:00
 #   bash scene/gpurender/run.sh all         # keys + sprites + verify + tarball
-#   bash scene/gpurender/run.sh day         # every 10 min while the sun is up (102 frames; hours)
+#   bash scene/gpurender/run.sh plan        # frame schedule, spp / hours / $ for L4 and 4090 (BUDGET_H=5), option B vs A, size estimates
+#   bash scene/gpurender/run.sh movie [stage]  # the movie: build once, frames.json, matte, interiors, plates (tiles), compose, post, encode. stage = one of those; default all
+#   bash scene/gpurender/run.sh day         # (old) every 10 min while the sun is up, one full split render per frame
 #   bash scene/gpurender/run.sh verify      # assert every expected output exists with the right size
 #   bash scene/gpurender/run.sh upload      # S3_URI=s3://bucket/key.tgz -> aws s3 cp; otherwise prints the scp command
-# Env: N=1024 samples, W=2880 H=1864, GPU=1 (0 = CPU), LAYOUT=headon2, CAM_POSE (default = approved pose in build.py),
+# Env: BUDGET_H=5 GPU-hours for the one-time render (preflight turns it into spp per frame), SCHED=B|A, TILES=3x2, NP/NI/MS/SS plate/interior/matte spp and plate supersampling (default: scene/out/budget.json written by preflight), EXT=a,b,c exterior modules, N=sprites spp base, W=2880 H=1864, GPU=1 (0 = CPU), LAYOUT=headon2, CAM_POSE (default = approved pose in build.py),
 #      KEYS_LIMIT=8 (render only the first k key times), O=scene/out/gpu, S3_URI.
 # Resumable: finished frames and sprite crops are skipped; progress is appended to $O/progress.log.
 # CPU dry run: W=288 H=186 GPU=0 N=4 KEYS_LIMIT=1 bash scene/gpurender/run.sh all
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 PY=${PY:-$HOME/bpyenv/bin/python}; N=${N:-${2:-1024}}; W=${W:-2880}; H=${H:-1864}; O=${O:-scene/out/gpu}
+# spp split from preflight (95 % of the GPU time on the plate); NP/NI/MS/SS env override it
+BJ=${BUDGET_JSON:-scene/out/budget.json}
+if [ -z "${NP:-}" ] && [ -f "$BJ" ]; then eval "$($PY -c "import json;d=json.load(open('$BJ'));print(' '.join(f'{k}={v}' for k,v in d.items()))")"; fi
 export GPU=${GPU:-1} LAYOUT=${LAYOUT:-headon2} N W H O
 assert() { [ "$1" = "$2" ] || { echo "ASSERT: $3 (got '$1', want '$2')"; exit 1; }; }
 assert "$LAYOUT" headon2 "LAYOUT must be headon2 (approved)"
+[ "$1" = preflight ] || [ "$1" = plan ] || [ "$1" = verify ] || [ "$1" = movie-verify ] || [ "$1" = upload ] || [ "$1" = sprites ] || { [ -n "${NP:-}" ] && [ -n "${NI:-}" ]; } || { echo "ASSERT: no NP/NI (run preflight first, or set NP, NI)"; exit 1; }
+SS=${SS:-2}; MS=${MS:-64}
 mkdir -p $O/frames; LOG=$O/progress.log; T0=$(date +%s)
 log() { echo "$(date +%T) $*" | tee -a $LOG; }
 # $1=done $2=total $3=label: ETA from the average of frames rendered in this invocation
 eta() { local e=$(( $(date +%s) - T0 )) d=$1 t=$2
   log "[$d/$t] $3 | elapsed $((e/60))m | ETA $(( d > 0 ? e*(t-d)/d/60 : 0 ))m"; }
 KEYS=(09:00 11:00 13:00 15:00 17:00 19:00 20:30 21:00); KEYS=("${KEYS[@]:0:${KEYS_LIMIT:-8}}")
-frame() {  # $1 = HH:MM
-  local F=$O/frames/${1/:/}
+frame() {  # $1 = HH:MM. Split render: exterior plate (95 % of the GPU time) + interior + matte -> composite
+  local K=${1/:/} F=$O/frames/${1/:/}; local P=$O/parts/$K
   [ -f "$F.png" ] && [ -f "$F.exr" ] && { log "skip $1 (done)"; return; }
-  $PY scene/build.py --time "$1" --quality final --clouds 1 --atmos --no-render --out "$F.part.png"
-  PASSES=1 $PY scene/render_blend.py "$F.part.blend" "$F.part.png" "$N" $W $H
-  mv "$F.part.exr" "$F.exr"; mv "$F.part.png" "$F.png"; rm "$F.part.blend"   # png last: its presence means the frame is complete
+  mkdir -p $O/parts
+  [ -f "$F.part.blend" ] || EXT_QUALITY=final $PY scene/build.py --time "$1" --quality final --clouds 1 --atmos --ext "${EXT:-}" --no-render --out "$F.part.png"
+  local t0=$(date +%s)
+  [ -f $P.plate.exr ] || { $PY scene/gpurender/split.py plate "$F.part.blend" $P.plate.part.exr $NP $W $H $SS && mv $P.plate.part.exr $P.plate.exr; }
+  local t1=$(date +%s)
+  [ -f $P.matte.exr ] || { $PY scene/gpurender/split.py matte "$F.part.blend" $P.matte.part.exr $MS $W $H && mv $P.matte.part.exr $P.matte.exr; }
+  [ -f $P.interior.exr ] || { $PY scene/gpurender/split.py interior "$F.part.blend" $P.interior.part.exr $NI $W $H \
+      && mv $P.interior.part_beauty.exr $P.interior_beauty.exr && mv $P.interior.part.exr $P.interior.exr; }
+  local t2=$(date +%s)
+  log "$1 plate $((t1-t0))s interior+matte $((t2-t1))s (plate share $(( 100*(t1-t0)/(t2-t0) ))%)"
+  $PY scene/gpurender/composite.py "$F.part.blend" $P.plate.exr $P.interior_beauty.exr $P.matte.exr "$F.part.png" "$P.beauty.exr"
+  cp $P.interior.exr "$F.part.exr"; mv "$F.part.exr" "$F.exr"; mv "$F.part.png" "$F.png"; rm "$F.part.blend"   # png last: its presence means the frame is complete
 }
 frames() { local i=0 T; for T in "$@"; do frame $T; i=$((i+1)); eta $i $# "frame $T"; done; }
 case $1 in
   preflight) $PY scene/gpurender/preflight.py ;;
+  plan) $PY scene/gpurender/schedule.py ${BUDGET_H:-5} ;;
+  movie)  # one built scene (time of day changed in place), fixed seeds, every stage resumable (.part files, per-tile checkpoints)
+    MV=$O/movie; mkdir -p $MV; export W H SS NP NI MS TILES=${TILES:-3x2} SCHED=${SCHED:-B}
+    if [ ! -f $MV/base.blend ]; then
+      EXT_QUALITY=final $PY scene/build.py --time 15:00 --quality final --clouds 1 --atmos --ext "${EXT:-}" --no-render --out $MV/base.part.png
+      $PY scene/check_dims.py $MV/base.part.blend
+      $PY scene/gpurender/gate.py $MV/base.part.blend    # quality gate hook: after build + check_dims, before any timing/rendering
+      mv $MV/base.part.blend $MV/base.blend
+    fi
+    log "movie plan: schedule $SCHED, plate $NP spp (SS=$SS, $TILES tiles), interior $NI spp, matte $MS spp, budget ${BUDGET_H:-5} GPU-h (from preflight; run.sh plan prints the $ for L4 / 4090)"
+    ST=${2:-all}; mst() { [ "$ST" = all ] || [ "$ST" = "$1" ]; }
+    mst frames && $PY scene/gpurender/framesjson.py $MV/base.blend $MV
+    for s in matte interiors plates compose post; do mst $s && { log "movie stage $s"; $PY scene/gpurender/movie.py $s $MV/base.blend $MV 2>&1 | tee -a $LOG; test ${PIPESTATUS[0]} -eq 0; }; done
+    mst encode && $PY scene/gpurender/encode.py $MV
+    log "movie $ST done" ;;
+  movie-verify) MOVIE=1 $PY scene/gpurender/verify.py ;;
   keys) frames "${KEYS[@]}" ;;
   day) frames $(awk -F, 'NR>1 && $2>-8 {print $1}' docs/sun_langhe_2026-07-15.csv) ;;
   sprites)

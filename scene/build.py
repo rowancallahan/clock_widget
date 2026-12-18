@@ -54,6 +54,17 @@ CLOCK_Y = -1.52 if HEADON2 else -1.45            # clock centre along the window
 DOX, DOY = -(RX / 2 - 1.8), RY / 2 - 2.1   # shift of the desk-top props authored for the old 3.6 x 4.2 room
 RUG_W, RUG_D = 2.0, 3.0    # rug footprint (x, y), DIMENSIONS.md
 A = {}  # args
+EXT_QUALITY = os.environ.get("EXT_QUALITY", "preview")   # read by scene/exterior/*.py: "preview" (fast) or "final" (plate render)
+assert EXT_QUALITY in ("preview", "final"), EXT_QUALITY
+
+
+def tag_exterior(before):
+    """Mark every object created since `before` (a set of names) as exterior: the split render (gpurender/split.py) hides these from
+    camera/transmission rays in the interior pass and renders only them in the plate pass."""
+    new = [o for o in bpy.data.objects if o.name not in before]
+    for o in new:
+        o["exterior"] = 1
+    return new
 room_ref = [None]
 
 
@@ -1605,7 +1616,7 @@ def scatter_trees(room):
     print(f"trees: {n} placed")
 
 
-def _backdrop(name, R, th0, th1, elev_deg, col, haze_frac, el, base=-300.0, strength=0.4, nth=500, snow_from=None):
+def _backdrop(name, R, th0, th1, elev_deg, col, haze_frac, el, base=-300.0, strength=0.4, nth=500, snow_from=None, str_ab=None):
     """Distant ridge curtain at distance R (bearing th0..th1 deg from the window normal) whose skyline is elev_deg(th)
     above the horizon. Emission-only so it reads as a hazy backdrop; colour already mixed towards the haze."""
     th = np.radians(np.linspace(th0, th1, nth))
@@ -1628,6 +1639,7 @@ def _backdrop(name, R, th0, th1, elev_deg, col, haze_frac, el, base=-300.0, stre
     nt_.links.new(at_.outputs["Color"], b.inputs["Emission Color"]); b.inputs["Emission Strength"].default_value = strength
     o = new_obj(name, me, room_obj()); o.data.materials.append(m)
     o.visible_shadow = False
+    o["haze_frac"] = haze_frac; o["haze_el0"] = el; o["str_ab"] = str_ab or (strength, 0.0)   # gpurender/timeofday.py re-tints and re-lights these per frame
     return o
 
 
@@ -1646,7 +1658,7 @@ def alps(room, el):
                                                      (2600, 1.35, 0.7, 2.4, (0.19, 0.26, 0.12), 0.20)]):
         f = lambda t, R=R, base_e=base_e, amp=amp, ph=ph: np.maximum(0.15, base_e + amp * np.sin(t / 5.5 + ph) * np.sin(t / 2.3 + 2 * ph)
                                                               + 0.5 * np.sin(t / 11 + ph) - 1.0 * notch(t) * (base_e - 0.4) / base_e)
-        _backdrop(f"Alps_Hills{i}", R, -20, 90, f, col, hz, el, strength=0.35 + 0.35 * kk)
+        _backdrop(f"Alps_Hills{i}", R, -20, 90, f, col, hz, el, strength=0.35 + 0.35 * kk, str_ab=(0.35, 0.35))
     # Alps: elevation profile from peaks (Gaussians in bearing), kept below 1 deg in the sunset notch
     def alp(t):
         e = 2.7 + 0.4 * np.sin(t / 3.1) * np.sin(t / 1.3 + 1) + 0.22 * np.abs(np.sin(t * 1.7 + 1)) + 0.12 * np.abs(np.sin(t * 4.3)) + 0.06 * np.abs(np.sin(t * 11.3 + 2))
@@ -1654,7 +1666,7 @@ def alps(room, el):
             e = e + h * np.exp(-(((t - c) / w) ** 2)) ** 0.8
         return np.maximum(e - 1.3 * notch(t) * np.clip(e, 0, 1.6), 0.2)
     R = 45000.0
-    _backdrop("Alps_Range", R, -25, 90, alp, (0.10, 0.17, 0.38), 0.12, el, base=-500.0, strength=0.30 + 0.25 * kk, nth=1400, snow_from=5.2)
+    _backdrop("Alps_Range", R, -25, 90, alp, (0.10, 0.17, 0.38), 0.12, el, base=-500.0, strength=0.30 + 0.25 * kk, nth=1400, snow_from=5.2, str_ab=(0.30, 0.25))
 
 
 def build_clouds(preset):
@@ -1857,8 +1869,10 @@ def build_atmos(room, el):
     cube_obj("AtmosHaze", room, (x0 - L_ / 2, 0, 2000.0), (L_, 60000.0, 6000.0 + 600.0), vol_mat("AtmosHaze", A["haze"], 0.35, (0.5, 0.62, 0.85)))
 
 
-def build_compositor():
-    """Subtle window glare (fog glow on the HDR highlights), a gentle vignette and a very light film grain."""
+def build_compositor(src=None, grain=True):
+    """Subtle window glare (fog glow on the HDR highlights), a gentle vignette and a very light film grain.
+    src: optional image socket factory `src(ng) -> socket` replacing the Render Layers input (gpurender/composite.py feeds the
+    plate + interior composite through the identical chain)."""
     sc = bpy.context.scene
     ng = bpy.data.node_groups.new("Comp", "CompositorNodeTree")
     sc.compositing_node_group = ng
@@ -1866,7 +1880,7 @@ def build_compositor():
     sc.render.use_compositing = True
     ng.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
     N_ = ng.nodes.new
-    rl = N_("CompositorNodeRLayers")
+    rl_img = src(ng) if src else N_("CompositorNodeRLayers").outputs["Image"]
     gl = N_("CompositorNodeGlare")
     gl.inputs["Type"].default_value = "Fog Glow"
     gl.inputs["Threshold"].default_value = 1.6
@@ -1886,17 +1900,17 @@ def build_compositor():
     yy, xx = np.mgrid[0:h_, 0:w_]
     r2 = ((xx / w_ - 0.5) / 0.5) ** 2 * 0.8 + ((yy / h_ - 0.5) / 0.5) ** 2 * 0.8   # 0 centre .. 1.6 corners
     vig = 1.0 - 0.22 * np.clip((r2 - 0.35) / 1.25, 0, 1) ** 1.5
-    grain = np.clip(np.random.default_rng(1).normal(0.5, 0.25, (h_, w_)), 0, 1)
+    grain_img = np.clip(np.random.default_rng(1).normal(0.5, 0.25, (h_, w_)), 0, 1)
     gm = N_("ShaderNodeMath"); gm.operation = "MULTIPLY_ADD"; gm.inputs[1].default_value = 0.05; gm.inputs[2].default_value = 0.975   # x1 +-2.5 %
     L = ng.links.new
-    L(packed("FilmGrain", grain), gm.inputs[0])
+    L(packed("FilmGrain", grain_img), gm.inputs[0])
     vg = N_("ShaderNodeMix"); vg.data_type, vg.blend_type = "RGBA", "MULTIPLY"; vg.inputs[0].default_value = 1.0
     gr = N_("ShaderNodeMix"); gr.data_type, gr.blend_type = "RGBA", "MULTIPLY"; gr.inputs[0].default_value = 1.0
     go = N_("NodeGroupOutput")
-    L(rl.outputs["Image"], gl.inputs["Image"])
+    L(rl_img, gl.inputs["Image"])
     L(gl.outputs["Image"], vg.inputs[6]); L(packed("Vignette", vig), vg.inputs[7])
     L(vg.outputs[2], gr.inputs[6]); L(gm.outputs[0], gr.inputs[7])
-    L(gr.outputs[2], go.inputs[0])
+    L(gr.outputs[2] if grain else vg.outputs[2], go.inputs[0])   # grain=False: the movie player adds grain + dither after decode (HEVC would smear a baked grain)
 
 
 def camera_targets():
@@ -2242,6 +2256,7 @@ def main():
             print("int", nm_, flush=True)
         if HEADON2 and "details" in a.int.split(","): farm.flat_decals()   # wall/floor decals camera-only (they grey the plaster behind them)
     if "exterior" in parts:
+        _before = {o.name for o in bpy.data.objects}
         A["sun_dir"] = sun_vec(max(el, -3), az)
         build_terrain(room)
         gx0, gx1, gy = -RX / 2 - 0.1, 400.0, 400.0   # ground north/east of the house (seen only by light through the north window)
@@ -2256,13 +2271,20 @@ def main():
             sys.path.insert(0, os.path.join(HERE, "exterior")); __import__(nm_).apply(sys.modules[__name__], room, el, az)
             print("ext", nm_, flush=True)
         if HEADON2 and "meadow" in a.ext.split(","): farm.luserna_sill()   # post-pass: outer sill in worn Luserna grey
+        tag_exterior(_before)
     if "clouds" in parts and os.environ.get("CLOUDS_3D", "0") == "1":  # mesh clouds off: haze + shader sky only
+        _before = {o.name for o in bpy.data.objects}
         build_clouds(a.clouds)
+        tag_exterior(_before)
+    _before = {o.name for o in bpy.data.objects}
     build_sky(el, az)
+    tag_exterior({n for n in _before} | {"Sun", "WindowPortal", "WindowPortal2"})   # only the visible sun disc is exterior; lamps stay lights
     cam = build_camera(room)
     if a.atmos:
         assert a.quality == "final", "--atmos is final only"
+        _before = {o.name for o in bpy.data.objects}
         build_atmos(room, el)
+        tag_exterior(_before | {"AtmosRoom", "Motes"})   # distance haze is exterior; the room volume and dust are interior
     lamp_light(room, el)
     q = a.quality
     sc.render.engine = "CYCLES"
