@@ -25,11 +25,14 @@ FINAL = QUALITY == "final"
 LOD_HI = 1e9 if FINAL else 1500.0
 STRIP = 0.5 if FINAL else 1.5       # coppi row pitch (m) in the roof geometry
 RIDGE_SEG = 18 if FINAL else 6
-UC0, VC = 1620.0, -200.0           # village crest distance (bearing -7 deg, 1.63 km) and lateral position
+UC0, VC = 1300.0, 91.0           # current village crest distance and lateral position (set per village in apply)
 C = {}
 # Footprints of everything built as geometry: (name, u, v, radius_m); u = distance out from the window wall, v = room-local y (the same frame as
 # hills.terrain_height(x0 - u, v)). The village is fixed; apply() appends each cascina (radius 45 m) once its site is chosen.
-SETTLEMENTS = [("village", UC0, VC, 260.0)]
+# Two hilltop villages whose roofs sit about 2.5 deg below the eye line (rows ~525 at 1440 px: just above the terrace edge, which hides everything below 3 deg),
+# (u, v, knoll height m): knolls are tall because the real ground is 100-130 m lower there (hills NEAR_SLOPE 0.04); bearings 4 and 8.5 deg from the camera.
+VILL = ((1300.0, 91.0, 38.0), (1600.0, 238.0, 50.0))
+SETTLEMENTS = [(f"village{int(u_)}", u_, v_, 260.0) for u_, v_, _ in VILL]
 
 
 def UC(v):
@@ -257,7 +260,7 @@ def cypress(rnd, hgt=13.0):
 def bumps(u, v):
     """The village knoll added on top of the real ground (zero a few hundred metres away)."""
     u, v = np.asarray(u, float), np.asarray(v, float)
-    return 34.0 * np.exp(-((u - UC(v)) / 85.0) ** 2) * np.exp(-((v - VC) / 300.0) ** 2)
+    return sum(h0 * np.exp(-((u - (u0 + 35 * np.sin(v / 220 + 0.5))) / 85.0) ** 2) * np.exp(-((v - v0) / 300.0) ** 2) for u0, v0, h0 in VILL)
 
 
 def ground(u, v):
@@ -652,8 +655,11 @@ def apply(B, room, el, az):
     B.EXTERIOR_OBJS = tuple(B.EXTERIOR_OBJS) + ("Settle",)   # keep the --quality final grunge pass off these
     mats, gravel, asphalt = mats_(B)
     C["mats"] = mats
-    village_hill(room)
-    village(room, rnd)
+    global UC0, VC
+    for (uc0, vc, _h) in VILL:
+        UC0, VC = uc0, vc
+        village_hill(room)
+        village(room, rnd)
     # cascine: best crest (ground above its 80 m ring) in each bearing window that both cameras see
     cs = []
     for k, (tb, r0) in enumerate([(-21.0, 1050.0), (-5.0, 700.0), (6.0, 1050.0), (13.0, 650.0), (-27.0, 650.0)]):
@@ -663,7 +669,7 @@ def apply(B, room, el, az):
                 u, v = R * math.cos(math.radians(th)), R * math.sin(math.radians(th))
                 z = ground(u, v)
                 ring = np.mean([ground(u + 80 * math.cos(a), v + 80 * math.sin(a)) for a in np.arange(0, 6.3, 0.785)])
-                if z - ring > -2.0 and visible(u, v, z) and (best is None or z - ring > best[0]):
+                if z - ring > -2.0 and all(math.hypot(u - u0_, v - v0_) > 320.0 for u0_, v0_, _h in VILL) and visible(u, v, z) and (best is None or z - ring > best[0]):
                     best = (z - ring, u, v)
         if best:
             cs.append((best[1], best[2], k))
