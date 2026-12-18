@@ -1,7 +1,7 @@
 """Monviso crest / sky luminance in a built + rendered window view (alps.py range, aerial in-scatter):
     python scene/exterior/aerial_crest_check.py scene.blend render.png [lo hi]
-Column = Monviso's bearing (272.75 deg) projected through the camera, +-3 px; skyline = first downward luminance step
-(> 0.04) from the top; crest = mean of 2-6 px below it, sky = 2-6 px above (display values). Asserts lo <= crest/sky <= hi (default 0.82..0.92)."""
+Column = Monviso's bearing (272.75 deg) projected through the camera, +-3 px; skyline = strongest drop between
+5-row windows in the upper half; crest = mean of 2-6 px below it, sky = 2-6 px above (display values). Asserts lo <= crest/sky <= hi (default 0.82..0.92)."""
 import math, sys
 
 import bpy
@@ -20,8 +20,9 @@ img = np.asarray(Image.open(png).convert("RGB"), np.float32).mean(-1) / 255
 H, W = img.shape
 c = int(p.x * W); assert 3 <= c < W - 3 and 0 < p.y < 1, (p.x, p.y)
 col = img[:, c - 3:c + 4].mean(1)
-step = col[6:H // 2] - col[8:H // 2 + 2]             # skyline = first strong drop from the top (alps.py zooms the range, so not at 2.6 deg)
-k = 6 + int(np.argmax(step > 0.04)); assert step[k - 6] > 0.04, "no skyline step in the Monviso column"
+ks = np.arange(8, H // 2)                              # skyline = strongest drop between 5-row windows (dust specks on the glass are 1-2 px)
+drop = np.array([col[k - 6:k - 1].mean() - col[k + 2:k + 7].mean() for k in ks])
+k = int(ks[np.argmax(drop)]); assert drop.max() > 0.04, "no skyline step in the Monviso column"
 sky, crest = col[k - 6:k - 1].mean(), col[k + 2:k + 7].mean()
 print(f"Monviso column {c}, skyline row {k}: crest {crest:.3f} / sky {sky:.3f} = {crest / sky:.3f} (target {lo}..{hi})")
 assert lo <= crest / sky <= hi, crest / sky
