@@ -621,7 +621,7 @@ def build_room(room, mats):
         pl_ = new_obj(nm_, mesh_from(nm_, [(-hx, -hy, zz), (hx, -hy, zz), (hx, hy, zz), (-hx, hy, zz)], [(0, 1, 2, 3) if nm_ == "Floor" else (0, 3, 2, 1)]), room)   # ceiling normal points down into the room
         pl_.data.materials.append((farm.mortar_mat() if HEADON2 else mats["floor"]) if nm_ == "Floor" else mats["ceiling"])
     if HEADON2:   # farmhouse: travi e assi ceiling, cotto tiles (the Floor plane at z=0 is the mortar bed)
-        farm.ceiling(sys.modules[__name__], room); farm.floor(sys.modules[__name__], room); farm.hex_plaster(mats["plaster"], mats["plasterup"]); farm.trowel(mats["plaster"], mats["plasterup"])
+        farm.ceiling(sys.modules[__name__], room); farm.beam_bearings(sys.modules[__name__], room); farm.floor(sys.modules[__name__], room); farm.hex_plaster(mats["plaster"], mats["plasterup"]); farm.trowel(mats["plaster"], mats["plasterup"])
         if WAINSCOT == "a": mats["plasterup"] = farm.dado_band(sys.modules[__name__], mats["plasterup"])
     for i, x in enumerate(()) if HEADON2 else enumerate in enumerate((-RX / 3, 0.0, RX / 3)):
         box(f"Beam_x{i}", (x, 0, H - 0.06), (0.16, RY, 0.12), mats["rail"], room)
@@ -648,14 +648,17 @@ def build_room(room, mats):
         deep_window(room, mats, "Shell_S", walls["S"], win2, outer2, (-hx - WALL_T, hx + WALL_T, 0, H), "Win2", "X")
         farm.scuri(sys.modules[__name__], room)
         win = (win[0] - rr, win[1] + rr, win[2], win[3] + rr); win2 = (win2[0] - rr, win2[1] + rr, win2[2], win2[3] + rr)
-    def lap_cut(t0, t1, z0, z1, op):   # plaster around the opening and the flush lintel above it; the plaster laps the lintel by LINTEL_LAP
-        hole = (op[0] + REVEAL_R - 0.20 + LINTEL_LAP, op[1] - REVEAL_R + 0.20 - LINTEL_LAP, op[3], op[3] + LINTEL_H - LINTEL_LAP) if HEADON2 and op else None
-        return [r_ for r in cut(t0, t1, z0, z1, op) for r_ in cut(*r, hole)]
+    def lap_cut(t0, t1, z0, z1, op, k=""):   # plaster around the opening, the flush lintel (lapped by LINTEL_LAP) and the beam-end pockets (W, E walls)
+        holes = [(op[0] + REVEAL_R - 0.20 + LINTEL_LAP, op[1] - REVEAL_R + 0.20 - LINTEL_LAP, op[3], op[3] + LINTEL_H - LINTEL_LAP)] if HEADON2 and op else []
+        if HEADON2 and k in ("W", "E"): holes += farm.beam_pockets()
+        rs = cut(t0, t1, z0, z1, op)
+        for h_ in holes: rs = [r_ for r in rs for r_ in cut(*r, h_)]
+        return rs
     for k, w in walls.items():
         op = win if k == "W" else (win2 if k == "S" else None)
         L = 2 * w.half
         if HEADON2 and WAINSCOT == "a":   # no panelling: limewashed plaster from the floor (dado band painted in the material)
-            for i, (t0, t1, a, b) in enumerate(lap_cut(-w.half, w.half, 0, H, op)):
+            for i, (t0, t1, a, b) in enumerate(lap_cut(-w.half, w.half, 0, H, op, k)):
                 w.box(f"PlasterUp_{k}{i}", t0, t1, a, b, 0, PAN, mats["plasterup"], room)
             continue
         opp = (op[0] - 0.045, op[1] + 0.045, op[2] - 0.05, op[3]) if HEADON2 and op else op   # stiles/panels stop 0.05 under the stone sill and clear its 0.04 ears
@@ -669,7 +672,7 @@ def build_room(room, mats):
                  "chaircap": (DADO + 0.015, DADO + 0.03, 0.03), "top": (2.42, 2.5, 0.03)}
         if HEADON2:   # wainscot only: no top rail, plaster above the dado
             rails.pop("top")
-            for i, (t0, t1, a, b) in enumerate(lap_cut(-w.half, w.half, DADO + 0.03, H, op)):
+            for i, (t0, t1, a, b) in enumerate(lap_cut(-w.half, w.half, DADO + 0.03, H, op, k)):
                 w.box(f"PlasterUp_{k}{i}", t0, t1, a, b, 0, PAN, mats["plasterup"], room)
         for rn, (z0, z1, dep) in rails.items():
             for i, (t0, t1, a, b) in enumerate(cut(-w.half, w.half, z0, z1, op)):
@@ -1080,7 +1083,10 @@ def build_furniture(room, mats):
     ld = bpy.data.lights.new("CeilingLight", "AREA"); ld.shape = "SQUARE"; ld.energy, ld.size = 15.0 * RX * RY / 15.12, 3.0 * RX / 3.6
     ld.color = (1.0, 0.78, 0.55)   # ~3500 K
     ld.spread = math.radians(180)
-    new_obj("CeilingLight", ld, room, (0.0, 0.0, H - (0.27 if HEADON2 else 0.14)))   # headon2: below the beams   # points down (default -Z)
+    if HEADON2:   # a one-sided area sheet under the beams left the wall above its plane unlit: a hard-edged dark band ("pasted rectangles")
+        bpy.data.lights.remove(ld); ld = bpy.data.lights.new("CeilingLight", "POINT"); ld.energy, ld.shadow_soft_size = 15.0 * RX * RY / 15.12 * 1.6, 0.6
+        ld.color = (1.0, 0.78, 0.55)
+    new_obj("CeilingLight", ld, room, (0.0, 0.0, H - (0.8 if HEADON2 else 0.14)))   # headon2: soft omni fill in the room volume, no plane boundary   # points down (default -Z)
     hh, mh, sh_ = [bpy.data.objects.get(n) for n in ("Clock_HourHand", "Clock_MinuteHand", "Clock_SecondHand")]
     h, mi = int(A["time"][:2]) % 12, int(A["time"][3:])
     t = h * 3600 + mi * 60
@@ -2217,12 +2223,14 @@ def main():
         build_room(room, mats)
         import hifi; hifi.apply(room, a.quality)
         if HEADON2 and WAINSCOT == "b": farm.paint_wainscot(sys.modules[__name__])
+        if HEADON2: farm.age_pass()   # wear x curvature + 1 cm / 8 cm accessibility dirt on walls and joinery
     if "furniture" in parts:
         build_furniture(room, mats)
         # Interior swarm: each --int name is scene/interior/<name>.py with apply(B, room, el, az); B is this module.
         for nm_ in [n for n in a.int.split(",") if n]:
             sys.path.insert(0, os.path.join(HERE, "interior")); __import__(nm_).apply(sys.modules[__name__], room, el, az)
             print("int", nm_, flush=True)
+        if HEADON2 and "details" in a.int.split(","): farm.flat_decals()   # wall/floor decals camera-only (they grey the plaster behind them)
     if "exterior" in parts:
         A["sun_dir"] = sun_vec(max(el, -3), az)
         build_terrain(room)

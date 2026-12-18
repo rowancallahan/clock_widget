@@ -103,7 +103,7 @@ EDGE_BEAM = 0.03
 def wavy_plaster(o):
     """few-mm waviness over a metre, softened by being position-based; extra bulge near beam lines at the ceiling."""
     import build as B
-    beam_y = (-B.RY / 3, 0.0, B.RY / 3); beam_x = (-B.RX / 3, 0.0, B.RX / 3)
+    beam_y = () if B.HEADON2 else (-B.RY / 3, 0.0, B.RY / 3); beam_x = () if B.HEADON2 else (-B.RX / 3, 0.0, B.RX / 3)   # headon2: beams sit in pockets, no bulge
     def fn(p, nrm, co):
         w = 0.0035 * fbm(p, 0.9, 1.0, 3) + 0.0012 * fbm(p, 3.5, 4.0, 2)
         up = max(0.0, (p.z - (B.H - 0.7)) / 0.7)

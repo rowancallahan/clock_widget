@@ -8,6 +8,7 @@ from mathutils import Matrix, Vector, noise as N
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "texlab"))
 import nodes as TL  # noqa: E402
 
+BEAM_END, POCKET, FILLET, BED_GAP = 0.015, 0.03, 0.019, 0.007   # beam end: in front of the wall plane; pocket margin round the section; fillet clearance to the beam
 PLANK_T = 0.03                       # plank (asse) thickness; planks rest on the beams
 BEAM_W, BEAM_D = 0.18, 0.22          # main chestnut beams (trave), DIMENSIONS.md
 BEAM_Y = (-1.38, -0.46, 0.46, 1.38)  # 4 beams spanning the 3.4 m depth, ~0.92 m centres
@@ -126,7 +127,7 @@ def ceiling(B, room):
     bm_, pm_ = beam_mat(B), plank_mat(B)
     zb = H - PLANK_T - BEAM_D / 2
     for i, y in enumerate(BEAM_Y):   # ends bury 0.08 in the walls; hifi.hewn_beam (Beam_*) adds bow, twist, adze facets, checks
-        B.box(f"Beam_{i}", (0, y, zb), (B.RX + 0.16, BEAM_W, BEAM_D), bm_, room)
+        B.box(f"Beam_{i}", (0, y, zb), (B.RX - 2 * BEAM_END, BEAM_W, BEAM_D), bm_, room)   # ends sit in plaster pockets, BEAM_END in front of the wall plane
     rnd = random.Random(11)
     # planks run along y (perpendicular to the beams, which run along x); widths vary along x instead
     x, rows = -hx - 0.03, []
@@ -411,7 +412,15 @@ def glass_mats():
     marks = t.n("ShaderNodeTexNoise", {"Vector": p, "Scale": 55.0, "Detail": 8.0, "Roughness": 0.62, "Distortion": 1.6}, noise_dimensions="3D").outputs["Fac"]
     marks = t.rng(marks, 0.66, 0.76, 0.0, 1.0)                                      # irregular dried water marks, soft edges, no rims
     film = t.rng(t.noise(p, 9.0, 5.0), 0.35, 0.75, 0.0, 0.05)
-    fac = t.m_("MULTIPLY", t.m_("ADD", t.m_("MULTIPLY", marks, 0.16), film), low, clamp=True)   # ~30 % of the previous spot strength
+    vo = t.n("ShaderNodeTexVoronoi", {"Vector": p, "Scale": 300.0, "Randomness": 1.0}, voronoi_dimensions="3D")   # one candidate drop per ~3 mm cell
+    rgb = t.n("ShaderNodeSeparateColor", {0: vo.outputs["Color"]}).outputs
+    rad = t.m_("ADD", 0.09, t.m_("MULTIPLY", t.m_("POWER", rgb[0], 3.0), 0.51))       # radius 0.3-2 mm (x300 cell units), skewed small: log-normal-like
+    edge = t.rng(t.attr("edged"), 0.05, 0.0)                                           # clustered toward the pane edges ...
+    corner = t.m_("MULTIPLY", edge, t.rng(z, B_LOW[0] - 0.25, B_LOW[0] - 0.55, 0.0, 1.0))   # ... and the lower corners
+    dens = t.m_("ADD", 0.05, t.m_("ADD", t.m_("MULTIPLY", edge, 0.22), t.m_("MULTIPLY", corner, 0.25)))
+    keep = t.rng(rgb[1], t.m_("SUBTRACT", 1.0, dens), t.m_("SUBTRACT", 1.005, dens))
+    drop = t.m_("MULTIPLY", t.rng(vo.outputs["Distance"], rad, t.m_("MULTIPLY", rad, 0.55)), keep)   # soft disc, no rim
+    fac = t.m_("ADD", t.m_("MULTIPLY", t.m_("ADD", t.m_("MULTIPLY", marks, 0.10), film), low), t.m_("MULTIPLY", drop, 0.22), clamp=True)
     dust = t.n("ShaderNodeBsdfPrincipled", {"Base Color": (0.55, 0.50, 0.42, 1), "Roughness": 0.8})
     mx = t.n("ShaderNodeMixShader", {0: fac, 1: t.b.outputs[0], 2: dust.outputs[0]})
     nt.links.new(mx.outputs[0], out.inputs["Surface"])
@@ -615,8 +624,12 @@ def lintel_mat(axis):
     broad shallow adze facets (~35 x 9 cm) and lengthwise checks; no fine scoop/crackle pattern."""
     nm = f"LintelWood_{axis}"
     if nm in bpy.data.materials: return bpy.data.materials[nm]
-    m, t, p = wood_mat(nm, (0.36, 0.27, 0.19), axis, ring=30.0, rough=0.8)
-    col = t.mix(t.rng(t.noise(p, 2.5, 4.0), 0.3, 0.65, 0.25, 0.6), t.src("Base Color"), (0.40, 0.37, 0.33, 1))   # silvering
+    m, t, p = wood_mat(nm, (0.25, 0.185, 0.13), axis, ring=30.0, rough=0.8)   # warm grey-brown chestnut, 1 stop under the driftwood v2
+    geo = t.n("ShaderNodeNewGeometry")
+    front = t.rng(t.m_("ABSOLUTE", t.n("ShaderNodeSeparateXYZ", {0: geo.outputs["Normal"]}).outputs["X" if axis == "Y" else "Y"]), 0.6, 0.95)   # room-facing face
+    arris = t.rng(geo.outputs["Pointiness"], 0.52, 0.6)
+    silver = t.m_("MULTIPLY", t.m_("MAXIMUM", t.m_("MULTIPLY", front, 0.35), arris), t.rng(t.noise(p, 2.5, 4.0), 0.3, 0.65, 0.4, 1.0))
+    col = t.mix(silver, t.src("Base Color"), (0.36, 0.33, 0.29, 1))   # silvering only on the exposed face and arrises
     ax = tuple(1.0 if a_ == axis else 0.0 for a_ in "XYZ")
     cr = TL.instance(t.nt, "TL_MicroScratches", p, Scale=11.0, Density=0.55, Width=0.035, Direction=ax, Spread=0.03, Strength=1.4)   # lengthwise checks
     col = t.mix(t.m_("MULTIPLY", cr.outputs["Mask"], 0.85), col, (0.05, 0.035, 0.025, 1))
@@ -658,3 +671,70 @@ def luserna_sill():
         o = bpy.data.objects[nm]   # KeyError = meadow renamed its sill: fail loudly
         o.data.materials.clear(); o.data.materials.append(m); n += 1
     assert n == 3
+
+
+AGE_MATS = ("Plaster", "PlasterUp", "Limewash", "PaintGreen", "PaintGreenSlab", "FramePaint", "LintelWood_X", "LintelWood_Y", "ScuroWood")
+
+
+def age_pass():
+    """Use-driven wear x curvature and two-radius accessibility dirt on walls and joinery (run once, after every material exists).
+    dirt: 1 - AO at 1 cm (crevices, joints, bead lines) and at 8 cm (inside corners, under rails, behind furniture), broken by noise;
+    wear: convex curvature (Pointiness) x use zones (hand height 0.7-1.25 m, kick zone < 0.15 m) -> slightly lighter, smoother arrises."""
+    n = 0
+    for nm in AGE_MATS:
+        m = bpy.data.materials.get(nm)
+        if m is None: continue
+        t = T(m); p = t.room_pos()
+        ao1 = t.n("ShaderNodeAmbientOcclusion", {"Distance": 0.01}, samples=8, only_local=False).outputs["AO"]
+        ao8 = t.n("ShaderNodeAmbientOcclusion", {"Distance": 0.08}, samples=8, only_local=False).outputs["AO"]
+        acc = t.m_("ADD", t.m_("MULTIPLY", t.rng(ao1, 0.85, 0.35), 0.6), t.m_("MULTIPLY", t.rng(ao8, 0.9, 0.45), 0.4))
+        dirt = t.m_("MULTIPLY", acc, t.rng(t.noise(p, 11.0, 5.0, 0.6), 0.3, 0.7, 0.45, 1.0))
+        z = t.n("ShaderNodeSeparateXYZ", {0: p}).outputs["Z"]
+        use = t.m_("MAXIMUM", t.m_("MULTIPLY", t.rng(z, 0.6, 0.75), t.rng(z, 1.35, 1.2)), t.rng(z, 0.18, 0.05))
+        flat = nm in ("Plaster", "PlasterUp", "Limewash", "PaintGreenSlab")   # coarse boxes: Pointiness is high over whole faces -> no curvature wear
+        curv = 0.0 if flat else t.rng(t.n("ShaderNodeNewGeometry").outputs["Pointiness"], 0.53, 0.62)
+        wear = t.m_("MULTIPLY", curv, t.m_("ADD", 0.25, t.m_("MULTIPLY", use, 0.75)))
+        col = t.mix(t.m_("MULTIPLY", dirt, 0.55), t.src("Base Color"), (0.16, 0.135, 0.11, 1))
+        col = t.mix(t.m_("MULTIPLY", wear, 0.5), col, t.mix(1.0, col, (1.15, 1.13, 1.1, 1), "MULTIPLY"))
+        t.link(col, "Base Color")
+        t.link(t.m_("ADD", t.m_("SUBTRACT", t.src("Roughness"), t.m_("MULTIPLY", wear, 0.15)), t.m_("MULTIPLY", dirt, 0.1)), "Roughness")
+        n += 1
+    assert n >= 5, n
+    print(f"farm age_pass: {n} materials")
+
+
+DECALS = ("Det_Crack", "Det_Patch", "Det_Hole", "Det_Ghost", "Det_FloorWear")
+
+
+def flat_decals():
+    """Flat alpha decals 0.5-1 mm in front of plaster/floor (interior/details.py): camera-visible only. Seen by shadow, diffuse and AO rays
+    they darkened the surface behind them over the whole quad, alpha 0 included (measured: crack quad 56 vs 67 without it, 68.7 camera-only),
+    which read as pasted grey rectangles above the window and clock."""
+    def is_decal(o):   # a single quad whose material takes its coverage from an image alpha
+        return len(o.data.vertices) == 4 and any(sl.material and sl.material.use_nodes and any(n.type == "BSDF_PRINCIPLED" and n.inputs["Alpha"].links for n in sl.material.node_tree.nodes) for sl in o.material_slots)
+    ds = [o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("Det_") and (o.name.startswith(DECALS) or is_decal(o))]
+    assert any(o.name.startswith("Det_Crack") for o in ds), "details.py crack decals not found"
+    for o in ds:
+        o.visible_diffuse = o.visible_glossy = o.visible_shadow = o.visible_transmission = o.visible_volume_scatter = False
+    print(f"farm flat_decals: {len(ds)} camera-only")
+
+
+def beam_pockets():
+    """Plaster pockets (t0, t1, z0, z1 in wall coords) round each beam end on the W and E walls: the beam section + POCKET, up to the ceiling."""
+    import build as B
+    zs = B.H - PLANK_T - BEAM_D
+    return [(y - BEAM_W / 2 - POCKET, y + BEAM_W / 2 + POCKET, zs - POCKET, B.H) for y in BEAM_Y]
+
+
+def beam_bearings(B, room):
+    """Lime-mortar fillet in each beam pocket: a frame from the pocket edge to FILLET clear of the beam (hewn relief stays <= 10 mm),
+    from the wall plane to 4 mm behind the plaster face, so the beam end reads as bedded in the wall without any mesh crossing another."""
+    m = bpy.data.materials.get("BeamMortar") or B.plain("BeamMortar", (0.50, 0.45, 0.37), 0.92)
+    zs = B.H - PLANK_T - BEAM_D; n = 0
+    for k, w in (("W", B.Wall("x", -B.RX / 2, +1, B.RY / 2)), ("E", B.Wall("x", B.RX / 2, -1, B.RY / 2))):
+        for i, (t0, t1, z0, z1) in enumerate(beam_pockets()):
+            y = BEAM_Y[i]; it0, it1, iz0 = y - BEAM_W / 2 - FILLET, y + BEAM_W / 2 + FILLET, zs - FILLET
+            t0, t1, z0 = t0 + BED_GAP, t1 - BED_GAP, z0 + BED_GAP   # shadow line to the wavy plaster edge
+            for j, (a0, a1, b0, b1) in enumerate(((t0, it0, z0, z1), (it1, t1, z0, z1), (it0, it1, z0, iz0))):   # sides + under; planks above
+                o = w.box(f"BeamBed_{k}{i}{j}", a0, a1, b0, b1 - 0.045 if j < 2 else b1, 0.001, B.PAN - 0.008, m, room); n += 1   # clear of plank sag
+    assert n == 24, n
