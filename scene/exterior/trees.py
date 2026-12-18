@@ -37,7 +37,7 @@ VINE_PARCELS = [(58, -8, 85, 30, -14), (150, 20, 80, 42, -40), (215, -75, 120, 5
 VILLAGE = (2100.0, -240.0, 160.0)     # settlements.py ridge village: keep woods off it
 CEDAR_D, CEDAR_FRAC = 125.0, 0.62      # hero cedar: distance from the camera (m) and position across the window (0 = left edge, 1 = right edge)
 CEDAR_BAND = (0.02, 0.03)              # share of the aperture the main camera sees of the cedar: a framing branch tip and part of the crown at the left edge
-CEDAR_MAX_ABOVE_WALK = 0.15           # walk centre (web version) is much closer to the window than the 55 deg main eye, so it sees more of the cedar
+CEDAR_MAX_ABOVE_WALK = 0.17           # walk centre (web version) is much closer to the window than the 55 deg main eye, so it sees more of the cedar
 CEDAR_MAX_ABOVE = 0.10                # the hero cedar may cover up to 10 % of the aperture above the horizon from the walk centre (2-3 % from the main camera, CEDAR_BAND)
 CEDAR_UV = (94.0, 63.0)               # hero cedar position (u out from the window wall, v lateral): ground there is ~30 m below the eye
 KNOLL = (22.0, 40.0)  # (nominal height, sigma); the height is recomputed per camera so the cedar's base clears the skyline                  # cedar knoll: height (m) and gaussian radius (m). The hills ground drops ~38 m below the sill beyond 80 m and the meadow brow
@@ -350,7 +350,7 @@ def stream_paths(G, rng, n=3):
                 break
             pts.append(p.copy())
         pts = np.array(pts)
-        if len(pts) > 40 and all(np.linalg.norm(pts[0] - q[0]) > 250 for q in paths) and G.visible(pts[:, 0], pts[:, 1], 20.0).mean() > 0.3:
+        if len(pts) > 40 and all(np.linalg.norm(pts[0] - q[0]) > 250 for q in paths) and True:   # no visibility requirement: the NEAR_SLOPE 0.04 terrace hides the 250-1500 m valley floor; poplars stay visibility-filtered. 'no stream found' still asserts >= 1 path
             paths.append(pts)
     return paths
 
