@@ -13,6 +13,7 @@ import bpy
 WAX = ("Walnut", "Chestnut", "ScuroWood", "LintelWood", "Det_KeyWood", "vintage_grandfather_clock_01")   # name prefixes
 NOT_WAX = ("vintage_grandfather_clock_01_glass",)
 HAND = ("Chestnut", "ScuroWood", "LintelWood", "vintage_grandfather_clock_01")   # no wear attributes of their own (wood.py woods have them)
+FEET = ("Walnut", "Chestnut", "vintage_grandfather_clock_01")   # stand on the floor (desk, shelf, chair, clock)
 F0, GRAZE_CUT, R_LO, R_HI, COAT_MAX, COAT_R, SHEEN = 0.34, 0.6, 0.52, 0.78, 0.07, 0.5, 0.16
 WAX_TINT = (0.80, 0.62, 0.42, 1.0)
 
@@ -84,10 +85,21 @@ def hands(m):
     rub = t.math("MULTIPLY", edge, t.math("MULTIPLY_ADD", band, 0.75, 0.25))                                    # a little everywhere, mostly in the hand band
     for b in bs:
         col = _src(b.inputs["Base Color"])
-        col = t.mix(dirt, col, (0.035, 0.026, 0.018, 1.0))
-        lift = t.node("ShaderNodeVectorMath", operation="SCALE"); t.put(lift.inputs[0], col); lift.inputs["Scale"].default_value = 1.9
-        t.put(b.inputs["Base Color"], t.mix(t.math("MULTIPLY", rub, 0.6), col, lift.outputs[0]))
+        col = t.mix(t.math("MULTIPLY", dirt, 0.7), col, (0.035, 0.026, 0.018, 1.0))
+        lift = t.node("ShaderNodeVectorMath", operation="SCALE"); t.put(lift.inputs[0], col); lift.inputs["Scale"].default_value = 2.6
+        t.put(b.inputs["Base Color"], t.mix(t.math("MULTIPLY", rub, 0.75), col, lift.outputs[0]))
         t.put(b.inputs["Roughness"], t.math("MULTIPLY_ADD", rub, -0.10, t.math("MULTIPLY_ADD", dirt, 0.2, _src(b.inputs["Roughness"])), clamp=True))
+
+
+def feet(m):
+    """Bottom 9 cm of anything standing on the floor: mop water and shoe scuffs leave the wood greyer, drier and wax-free."""
+    t = T(m.node_tree)
+    z = t.node("ShaderNodeSeparateXYZ"); t.put(z.inputs[0], t.node("ShaderNodeNewGeometry").outputs["Position"])
+    k = t.math("MULTIPLY", t.rng(z.outputs["Z"], 0.09, 0.005), t.rng(t.noise(40.0, 3.0), 0.25, 0.7, 0.45, 1.0))   # ragged tide line
+    for b in [n for n in m.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled"]:
+        t.put(b.inputs["Base Color"], t.mix(t.math("MULTIPLY", k, 0.55), _src(b.inputs["Base Color"]), (0.115, 0.098, 0.082, 1.0)))
+        t.put(b.inputs["Roughness"], t.math("MULTIPLY_ADD", k, 0.2, _src(b.inputs["Roughness"]), clamp=True))
+        t.put(b.inputs["Sheen Weight"], t.math("MULTIPLY", _src(b.inputs["Sheen Weight"]), t.math("SUBTRACT", 1.0, t.math("MULTIPLY", k, 0.8))))
 
 
 def polish():
@@ -99,6 +111,7 @@ def polish():
         m["polish_int"] = 1
         wax(m)
         if m.name.startswith(HAND): hands(m)
+        if m.name.startswith(FEET): feet(m)
     print(f"polish_int: old wax on {len(woods)} woods, hand wear on {sum(m.name.startswith(HAND) for m in woods)}", flush=True)
 
 
