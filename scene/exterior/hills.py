@@ -617,6 +617,10 @@ def apply(B, room, el, az):
             ln = ln * (1 - wat[..., None]) + np.array([0.030, 0.042, 0.046]) * wat[..., None]
             wS_ = (ok_f * (1 - cl_f) * 0.85)[..., None]
             col_f = col_f * (1 - wS_) + ln * wS_
+            # large irregular dark woodland patches (oak copses, hazelnut groves) on the 6-45 km plain: dark patches survive the haze where colour changes do not
+            pn = 0.55 * _vnoise(Eg, Ng, 3500.0, 71) + 0.30 * _vnoise(Eg, Ng, 1300.0, 72) + 0.15 * _vnoise(Eg, Ng, 450.0, 73)
+            pw = np.clip((pn - 0.57) / 0.06, 0, 1) * np.clip((Dg - 5500.0) / 2500.0, 0, 1) * (1 - np.clip((Dg - 45000.0) / 10000.0, 0, 1))
+            col_f = col_f * (1 - 0.9 * pw[..., None]) + np.array([0.016, 0.034, 0.011]) * 0.9 * pw[..., None]
             col_f, _rw = river_overlay(col_f, Eg, Ng, Dg)
             mf[r0:r0 + 128, :, :3] = col_f; mf[r0:r0 + 128, :, 3] = 1
         mf = _radial_blur(mf, fu_)
@@ -928,7 +932,35 @@ def apply(B, room, el, az):
     allm2 = mth("MULTIPLY", allm2, band_alb)
     fin = N_("ShaderNodeMix"); fin.data_type = "RGBA"; fin.blend_type = "MULTIPLY"; fin.inputs["Factor"].default_value = 1.0
     nt.links.new(tcol2.outputs["Result"], fin.inputs["A"]); nt.links.new(allm2, fin.inputs["B"])
-    nt.links.new(fin.outputs["Result"], bs.inputs["Base Color"])
+    # July grade: near grass is sun-dried yellow-olive (CIELAB hue 100-110, chroma <= 35), fading out beyond 1.5-4.5 km; the 8-40 km plain gets large
+    # pale stubble fields and dark copses by shader noise (dark patches alone do not survive the haze; the pale stubble does)
+    gcol = fin.outputs["Result"]
+    sun_el_v = N_("ShaderNodeValue"); sun_el_v.outputs[0].default_value = float(el)
+    dfade = N_("ShaderNodeMapRange"); dfade.inputs["From Min"].default_value, dfade.inputs["From Max"].default_value = 600.0, 1500.0
+    dfade.inputs["To Min"].default_value, dfade.inputs["To Max"].default_value = 1.0, 0.0
+    nt.links.new(cam.outputs["View Distance"], dfade.inputs["Value"])
+    tn = N_("ShaderNodeMix"); tn.data_type = "RGBA"; tn.blend_type = "MULTIPLY"; tn.inputs[7].default_value = (1.65, 1.0, 0.5, 1.0)
+    nt.links.new(dfade.outputs["Result"], tn.inputs[0]); nt.links.new(gcol, tn.inputs[6])
+    hsn = N_("ShaderNodeHueSaturation"); hsn.inputs["Saturation"].default_value = 0.75
+    nt.links.new(tn.outputs[2], hsn.inputs["Color"])
+    dry = N_("ShaderNodeMix"); dry.data_type = "RGBA"
+    nt.links.new(dfade.outputs["Result"], dry.inputs[0]); nt.links.new(gcol, dry.inputs[6]); nt.links.new(hsn.outputs["Color"], dry.inputs[7])
+    gcol = dry.outputs[2]
+    tcp = N_("ShaderNodeTexCoord")
+    def _pn(scale, off):
+        mp_ = N_("ShaderNodeMapping"); mp_.inputs["Scale"].default_value = (1.0 / scale, 1.0 / scale, 0.0); mp_.inputs["Location"].default_value = (off, off * 0.7, 0.0)
+        nt.links.new(tcp.outputs["Object"], mp_.inputs["Vector"])
+        nz_ = N_("ShaderNodeTexNoise"); nz_.inputs["Detail"].default_value = 3.0; nz_.inputs["Roughness"].default_value = 0.55
+        nt.links.new(mp_.outputs["Vector"], nz_.inputs["Vector"]); return nz_.outputs["Fac"]
+    def _rp(src, lo, hi):
+        r_ = N_("ShaderNodeMapRange"); r_.inputs["From Min"].default_value, r_.inputs["From Max"].default_value = lo, hi; nt.links.new(src, r_.inputs["Value"]); return r_.outputs["Result"]
+    def _mu(x_, y_):
+        m_ = N_("ShaderNodeMath"); m_.operation = "MULTIPLY"; nt.links.new(x_, m_.inputs[0]); nt.links.new(y_, m_.inputs[1]); return m_.outputs[0]
+    plain = _mu(_rp(cam.outputs["View Distance"], 5500.0, 8500.0), _rp(cam.outputs["View Distance"], 60000.0, 45000.0))
+    plain = _mu(plain, _rp(sun_el_v.outputs[0], 15.0, 35.0))   # daylight only: at dusk (20:30) the patches are off, the ridge ladder's band values were tuned without them
+    for fac_, col_ in ((_mu(_rp(_pn(2800.0, 13.0), 0.5, 0.56), plain), (0.014, 0.03, 0.01, 1.0)), (_mu(_rp(_pn(2200.0, 71.0), 0.58, 0.63), plain), (0.22, 0.18, 0.07, 1.0))):
+        px_ = N_("ShaderNodeMix"); px_.data_type = "RGBA"; nt.links.new(fac_, px_.inputs[0]); nt.links.new(gcol, px_.inputs[6]); px_.inputs[7].default_value = col_; gcol = px_.outputs[2]
+    nt.links.new(gcol, bs.inputs["Base Color"])
     nmix = N_("ShaderNodeMix"); nmix.data_type = "RGBA"
     nt.links.new(sep.outputs["Red"], nmix.inputs["Factor"]); nt.links.new(g_["nor_gl"].outputs["Color"], nmix.inputs["A"]); nt.links.new(w_["nor_gl"].outputs["Color"], nmix.inputs["B"])
     nm = N_("ShaderNodeNormalMap")
