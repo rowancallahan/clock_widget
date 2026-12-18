@@ -102,6 +102,8 @@ async function shot(page, name, extra) {   // after any background rebuild (movi
     await page.evaluate(p => window.setPomodoro(p), P); await page.clock.runFor(1100);
     const st = await page.evaluate(() => ({pomo: window.__live.pomo, mask: Array.from(window.__live.pomoMask)}));
     assert(st.pomo && st.mask.some(v => v > 0), "no Pomodoro drawn"); await shot(page, "pomo_on", {kind: "pomo", state: st, end: P.end});
+    await page.clock.runFor(36000);   // the start edge follows the minute hand (6 deg/min, ticking)
+    const stb = await page.evaluate(() => ({pomo: window.__live.pomo, mask: Array.from(window.__live.pomoMask)})); await shot(page, "pomo_on36", {kind: "pomo", state: stb, end: P.end});
     await page.evaluate(() => window.setPomodoro(null)); await page.clock.runFor(1100);
     const st2 = await page.evaluate(() => ({pomo: window.__live.pomo, sum: window.__live.pomoMask.reduce((a, b) => a + b, 0)}));
     assert(st2.pomo === null && st2.sum === 0, "Pomodoro still drawn after stop"); await shot(page, "pomo_stopped", {kind: "pomo"});

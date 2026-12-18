@@ -72,21 +72,34 @@ th = np.degrees(np.arctan2(q[0] / q[2], q[1] / q[2])) % 360; inw = ((th > 268) &
 print(f"ics: {len(xs)} px changed by the .ics event, {inw:.1%} of them in the 09:00-10:00 wedge")
 assert len(xs) > (20 if W_ >= 1000 else 3) and inw > 0.9, "ics event sector misplaced"
 PO = {s["name"]: s for s in R["shots"] if s["kind"] == "pomo"}
-if PO:   # Pomodoro: wedge angles from the drawn coverage mask (plane-area centroid + extent through the dial homography), meetings untouched elsewhere
+if PO:   # Pomodoro (minute scale): wedge angles from the drawn coverage mask vs the minute hand and the end minute; meetings untouched elsewhere
     from zoneinfo import ZoneInfo; import datetime as dt
-    def cdeg(ms):
-        d = dt.datetime.fromtimestamp(ms / 1000, ZoneInfo("Europe/Rome")); return ((d.hour % 12) + d.minute / 60 + (d.second + d.microsecond / 1e6) / 3600) * 30
-    on = PO["pomo_on"]; st = on["state"]; x0, y0, x1, y1 = st["pomo"]["box"]; w, h = x1 - x0, y1 - y0; m = np.array(st["mask"]).reshape(h, w)
-    Hi = np.linalg.inv(np.array(M["dial"]["H"])); yy, xx = np.mgrid[0:h, 0:w] + 0.5; X, Y = x0 + xx, y0 + yy
-    q = [Hi[i, 0] * X + Hi[i, 1] * Y + Hi[i, 2] for i in range(3)]; u, v = q[0] / q[2], q[1] / q[2]
-    e = 1e-3; uu = lambda X_, Y_: np.stack([(Hi[i, 0] * X_ + Hi[i, 1] * Y_ + Hi[i, 2]) for i in range(3)])
-    a = uu(X + e, Y); b = uu(X, Y + e); ua, va = a[0] / a[2], a[1] / a[2]; ub, vb = b[0] / b[2], b[1] / b[2]
-    J = np.abs((ua - u) * (vb - v) - (ub - u) * (va - v)) / e ** 2   # plane area of each pixel
-    A = (m * J).sum(); mid = math.degrees(math.atan2((m * J * u).sum(), (m * J * v).sum())) % 360
-    ext = A / ((M["dial"]["r1"] ** 2 - st["pomo"]["r"] ** 2) / 2 * math.pi / 180); a0, a1 = mid - ext / 2, mid + ext / 2
-    w0, w1 = cdeg(st["pomo"]["at"]), cdeg(on["end"])
-    print(f"pomodoro: drawn wedge {a0:.3f}..{a1:.3f} deg, expected {w0:.3f} (now at the build) .. {w1:.3f} (end): errors {abs(wrap(a0 - w0)):.3f} / {abs(wrap(a1 - w1)):.3f} deg")
-    if W_ >= 1000: assert abs(wrap(a0 - w0)) < 0.1 and abs(wrap(a1 - w1)) < 0.1, "Pomodoro wedge angles"   # tiny: the band is ~1 px wide
+    def mdeg(ms):   # minute scale: the minute hand's angle at ms (6 deg per minute)
+        d = dt.datetime.fromtimestamp(ms / 1000, ZoneInfo("Europe/Rome")); return (d.minute + (d.second + d.microsecond / 1e6) / 60) * 6
+    Hi = np.linalg.inv(np.array(M["dial"]["H"]))
+    def wedge(st):   # drawn coverage mask -> (a0, a1): each edge angle = centre of the angles whose 4x4-subsample rasterisation reproduces the mask there
+        x0, y0, x1, y1 = st["pomo"]["box"]; w, h = x1 - x0, y1 - y0; m = np.array(st["mask"]).reshape(h, w); R0, R1 = st["pomo"]["r"], M["dial"]["r1"]
+        yy, xx = np.mgrid[0:h, 0:w]; TH, RB = [], []
+        for k in range(16):   # the page's subsample positions
+            X_, Y_ = x0 + xx + (k % 4 + 0.5) / 4, y0 + yy + (k // 4 + 0.5) / 4; q = [Hi[i, 0] * X_ + Hi[i, 1] * Y_ + Hi[i, 2] for i in range(3)]
+            u, v = q[0] / q[2], q[1] / q[2]; TH.append(np.degrees(np.arctan2(u, v)) % 360); RB.append((np.hypot(u, v) >= R0) & (np.hypot(u, v) < R1))
+        TH, RB = np.stack(TH, -1), np.stack(RB, -1); a_, s_ = st["pomo"]["a0"], st["pomo"]["span"]   # the page's numbers: only to pick the search windows
+        def fit(edge):
+            near = (np.abs(wrap(TH - edge)) < 2).any(-1) & RB.any(-1); best = []
+            for c in np.arange(edge - 1, edge + 1, 0.002):
+                lo, sp = (c, a_ + s_ - c) if edge == a_ else (a_, c - a_)
+                mod = (RB & (((TH - lo) % 360) < sp)).mean(-1); e = np.abs(mod - m)[near].max()
+                best.append((e, c))
+            emin = min(b[0] for b in best); cs = [c for e, c in best if e <= emin + 1e-9]
+            assert emin < 1e-6, f"no edge angle reproduces the drawn mask (max diff {emin})"
+            return (min(cs) + max(cs)) / 2
+        return fit(a_), fit(a_ + s_), m, (x0, y0, x1, y1)
+    on = PO["pomo_on"]
+    for nm in ("pomo_on", "pomo_on36"):
+        st = PO[nm]["state"]; a0, a1, _, _ = wedge(st); w0, w1 = mdeg(st["pomo"]["at"]), mdeg(PO[nm]["end"])
+        print(f"pomodoro {nm}: drawn edges {a0 % 360:.3f}..{a1 % 360:.3f} deg (span {a1 - a0:.2f}), minute hand {w0:.3f}, end minute {w1:.3f}: errors {abs(wrap(a0 - w0)):.3f} / {abs(wrap(a1 - w1)):.3f} deg")
+        if W_ >= 1000: assert abs(wrap(a0 - w0)) < 0.1 and abs(wrap(a1 - w1)) < 0.1, "Pomodoro wedge angles"   # tiny: the band is ~1 px wide
+    _, _, m, (x0, y0, x1, y1) = wedge(on["state"]); w, h = x1 - x0, y1 - y0
     off, onim = img(PO["pomo_off"]["file"]), img(on["file"]); dil = np.pad(m > 0, 2)
     dil = np.any([dil[2 + dy:2 + dy + h, 2 + dx:2 + dx + w] for dy in range(-2, 3) for dx in range(-2, 3)], axis=0)   # mask grown by 2 px
     keep = np.ones(off.shape[:2], bool); keep[y0:y1, x0:x1] = ~dil
