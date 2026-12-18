@@ -25,7 +25,7 @@ spp = int((sys.argv[3:] or ["48"])[0])
 bpy.ops.wm.open_mainfile(filepath=os.path.abspath(blend))
 S = bpy.context.scene; room = bpy.data.objects["Room"]; Mw = room.matrix_world
 assert any(o.name.startswith("Det_") for o in bpy.data.objects), "build with --int details first"
-S.render.resolution_x, S.render.resolution_y, S.render.resolution_percentage = 960, 620, 100
+S.render.resolution_x, S.render.resolution_y, S.render.resolution_percentage = int(os.environ.get("DET_W", 960)), int(int(os.environ.get("DET_W", 960)) * 620 / 960), 100
 S.cycles.samples = spp; S.render.image_settings.file_format = "PNG"
 cd = bpy.data.cameras.new("DetCam"); cam = bpy.data.objects.new("DetCam", cd); S.collection.objects.link(cam); S.camera = cam
 cd.sensor_width, cd.clip_start = 36, 0.01

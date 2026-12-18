@@ -5,7 +5,7 @@
 Renders the built .blend once (Combined + object index, multilayer EXR, compositor off), then in numpy:
   mask = feathered window aperture (Win_* frame projected through the camera, Gaussian feather 10 px at 1440 w)
          x (window glass is the first hit: object index pass), so mullions and sill keep the interior exposure;
-  out  = linear * (1 + mask * (2^EV - 1)), EV in [-3.5, -1.5] picked so the sky median (glass pixels > 6 deg above the horizon; display, through Blender's own view
+  out  = linear * (1 + mask * (2^EV - 1)), EV in [-3.5, 0] picked so the sky median (glass pixels > 6 deg above the horizon; display, through Blender's own view
          transform) is closest to TARGET. --assert-blue: sky mean B / R > 1.15 (15:00).
 """
 import os, sys
@@ -17,7 +17,7 @@ from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Vector
 from PIL import Image, ImageDraw, ImageFilter
 
-TARGET, EVS = 0.6, np.arange(-3.5, -1.49, 0.125)   # midday unified sky needs ~-3 EV
+TARGET, EVS = 0.6, np.arange(-3.5, 0.01, 0.125)   # midday unified sky needs ~-3 EV; the default 20:30 sky needs none
 blend, out = sys.argv[1], sys.argv[2]
 blue = "--assert-blue" in sys.argv
 bpy.ops.wm.open_mainfile(filepath=blend)
@@ -58,8 +58,9 @@ ap = ap.resize((W, H), Image.LANCZOS).filter(ImageFilter.GaussianBlur(10 * W / 1
 gm = np.asarray(Image.fromarray(((np.abs(idx - 77) < 0.5) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.0)), np.float32) / 255
 mask = np.asarray(ap, np.float32) / 255 * gm
 cw = cam.matrix_world; fwd = cw.to_3x3() @ Vector((0, 0, -1)); fwd.z = 0; fwd.normalize()
-v6 = world_to_camera_view(sc, cam, cw.translation + 1e5 * (fwd + Vector((0, 0, 0.105)))).y   # 6 deg above the horizon
-rows = (1 - (np.arange(H) + 0.5) / H)[:, None] > v6
+vel = lambda deg: world_to_camera_view(sc, cam, cw.translation + 1e5 * (fwd + Vector((0, 0, np.tan(np.radians(deg)))))).y
+vrow = (1 - (np.arange(H) + 0.5) / H)[:, None]       # image v of each row (up = 1)
+rows = vrow > vel(6.0)                               # sky for the exposure target: > 6 deg above the horizon
 sky = (mask > 0.9) & rows
 assert sky.sum() > 100, f"no sky pixels in the window ({sky.sum()})"
 
@@ -80,5 +81,19 @@ ev = min(meds)[1]
 d = display(ev)
 med = np.median(d[sky].mean(-1)); br = d[sky][:, 2].mean() / max(d[sky][:, 0].mean(), 1e-6)
 Image.fromarray((d * 255 + 0.5).astype(np.uint8)).save(out)
+if "--measure" in sys.argv:   # the plain band (village .. Alps base, -4 .. -0.3 deg) vs the sky above the Alps (7 .. 10 deg), glass pixels only
+    band = (mask > 0.9) & (vrow > vel(-4.0)) & (vrow < vel(-0.3))
+    ref = (mask > 0.9) & (vrow > vel(7.0)) & (vrow < vel(10.0))
+    assert band.sum() > 100 and ref.sum() > 50, (band.sum(), ref.sum())
+    def stats(img):
+        l = img.mean(-1)
+        p = np.pad(l, 1, mode="edge")
+        win = np.stack([p[i:i + H, j:j + W] for i in range(3) for j in range(3)])
+        return dict(contrast=float(win.std(0)[band].mean()), band_mean=float(l[band].mean()), sky_ref=float(l[ref].mean()))
+    d0 = display(0.0)
+    Image.fromarray((d0 * 255 + 0.5).astype(np.uint8)).save(os.path.splitext(out)[0] + "_nopull.png")
+    m = dict(raw=stats(d0), pulled=stats(d), ev=float(ev))
+    print("measure " + __import__("json").dumps(m))
+    __import__("json").dump(m, open(os.path.splitext(out)[0] + "_measure.json", "w"))
 print(f"window pull: EV {ev:+.2f}, sky median {med:.2f} (target {TARGET}), sky B/R {br:.2f}, sky px {int(sky.sum())} -> {out}")
 assert not blue or br > 1.15, f"sky not blue: B/R {br:.2f}"

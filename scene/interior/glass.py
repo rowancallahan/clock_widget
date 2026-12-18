@@ -127,7 +127,7 @@ def apply(B, room, el=None, az=None):
     boxes0 = list(boxes); ik = room_bbox(room, "Inkwell"); boxes.append((ik[0][0] - 0.06, ik[1][0] + 0.30, ik[0][1] - 0.10, ik[1][1] + 0.05))     # the dip pen lies 0.19 m beside the inkwell
     cx_, cy_, _ = find_spot(room, tops, ZT, dom, boxes, 0.052, 0.052, (dx0 + 0.55, dy0 + 0.08), 0.02); boxes.append((cx_ - 0.05, cx_ + 0.05, cy_ - 0.05, cy_ + 0.05))     # window end of the desk, so the shaft reaches it through the opening
     tx_, ty_, _ = find_spot(room, tops, ZT, dom, boxes, 0.04, 0.04, (cx_ - 0.19, cy_), 0.02); boxes.append((tx_ - 0.04, tx_ + 0.04, ty_ - 0.04, ty_ + 0.04))
-    rx_, ry_, _ = find_spot(room, tops, ZT, dom, boxes, 0.036, 0.036, (cx_ + 0.15, cy_), 0.01)
+    rx_, ry_, _ = find_spot(room, tops, ZT, dom, boxes, 0.058, 0.058, (cx_ + 0.15, cy_), 0.005)
     window_glass()
     # ---- tumbler + water
     prof, r_in, base = tumbler_profile(); gm = glass_mat("GlassTumbler", GLASS_IOR, (0.93, 0.98, 0.96), True, 0.0, 1, (0.80, 0.93, 0.88)); wm = glass_mat("Water", WATER_IOR, (0.88, 0.99, 0.95), False, 0.0)
