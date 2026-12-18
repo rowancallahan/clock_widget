@@ -178,7 +178,14 @@ def read_exr(path):
     return a.reshape(h, w, 4)[::-1].copy()
 
 
+def no_stamp(S):
+    """No date / time / render-time metadata in written files: a resumed render must give byte-identical outputs."""
+    R = S.render
+    for k in [k for k in dir(R) if k.startswith("use_stamp")]: setattr(R, k, False)
+
+
 def write_exr(S, arr, path, depth="16"):
+    no_stamp(S)
     h, w = arr.shape[:2]; assert arr.shape[2] == 4
     im = bpy.data.images.new("tmp_out", w, h, alpha=True, float_buffer=True); im.colorspace_settings.name = "Linear Rec.709"
     im.pixels.foreach_set(np.ascontiguousarray(arr[::-1], np.float32).ravel()); im.update()

@@ -5,7 +5,7 @@ from mathutils import Vector
 from bpy_extras.object_utils import world_to_camera_view as w2c
 blend, od, N = sys.argv[1], sys.argv[2], int(sys.argv[3]); quick = len(sys.argv) > 4
 bpy.ops.wm.open_mainfile(filepath=blend); S = bpy.context.scene
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")); from gpurender import splitlib; splitlib.tx_setup(S)   # textures from the .tx cache (txcache.py)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")); from gpurender import splitlib; splitlib.tx_setup(S); splitlib.no_stamp(S)   # textures from the .tx cache (txcache.py)
 if os.environ.get("GPU") == "1":
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")); from gpurender import gpu; gpu.enable(S)
 W, H = S.render.resolution_x, S.render.resolution_y; assert W > 0 and H > 0

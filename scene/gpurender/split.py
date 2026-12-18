@@ -14,7 +14,7 @@ assert part == "plate" or ss == 1, "supersampling is for the plate"
 bpy.ops.wm.open_mainfile(filepath=blend); S = bpy.context.scene
 _miss = [i.filepath for i in bpy.data.images if i.source == "FILE" and i.packed_file is None and not os.path.exists(bpy.path.abspath(i.filepath))]
 assert not _miss, f"{len(_miss)} missing textures (blend moved? paths are relative): {_miss[:3]}"
-import memcut; memcut.check(S); L.tx_setup(S)   # textures stream from the .tx cache (txcache.py): whole 8K maps do not fit 16 GB
+import memcut; memcut.check(S); L.tx_setup(S); L.no_stamp(S)   # textures stream from the .tx cache (txcache.py): whole 8K maps do not fit 16 GB
 if os.environ.get("TOD"):   # move the scene (built once) to another time of day: the same code path as the movie render
     from gpurender import timeofday; timeofday.apply(S, os.environ["TOD"])
 if os.environ.get("GPU") == "1":
@@ -56,4 +56,4 @@ if part == "plate":
     a[..., 3] = 0; a[y0:y1, x0:x1, 3] = cov; assert a[..., :3].max() > 0, "empty plate"
     L.write_exr(S, a, out, depth="16")
 import resource
-open(out[:-4] + ".rss", "w").write(str(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1048576))   # peak RAM of this process in GB (preflight memory budget)
+open(out.replace(".part.exr", ".exr")[:-4] + ".rss", "w").write(str(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1048576))   # peak RAM of this process in GB (preflight memory budget)

@@ -1,10 +1,16 @@
 #!/bin/bash
+# BOX: >= 50 GB RAM, >= 48 GB VRAM NVIDIA with OptiX, >= 100 GB disk (assets + .tx cache ~30 GB, movie EXRs ~20 GB, blends; estimate). Recommended: L40S, RTX 6000 Ada or A6000 48 GB (RT cores).
+#      A100 40/80 GB and H100 work but have no RT cores (OptiX on CUDA cores: slower Cycles; preflight measures the real rate).
+#      < 48 GB VRAM: preflight prints a WARNING and asserts the measured peak is under 85 %. OSL (polish_ext) needs OptiX, never CUDA.
+# ORDER: setup.sh -> preflight -> keys -> sprites -> movie -> verify -> upload   (each step resumes; preflight writes scene/out/budget.json)
+# PAUSE/RESUME: the instance disk must persist (repo, scene/cache, scene/out); otherwise download $O and scene/out first.
+#      After resume, rerun the same command: finished outputs are skipped, *.part files are redone.
 # usage (on the GPU machine, from ~/clock_widget):
 #   bash scene/gpurender/run.sh preflight   # checks + 1 test render + time estimate. Do this first.
 #   bash scene/gpurender/run.sh keys        # 8 key times of day: exterior plate + interior + matte -> composite PNG, relight EXR passes
 #   bash scene/gpurender/run.sh sprites     # live clock layers (base + 184 hand/pendulum crops) at 15:00
 #   bash scene/gpurender/run.sh all         # keys + sprites + verify + tarball
-#   bash scene/gpurender/run.sh plan        # frame schedule, spp / hours / $ for L4 and 4090 (BUDGET_H=5), option B vs A, size estimates
+#   bash scene/gpurender/run.sh plan        # frame schedule, spp / hours / $ per GPU (L4, 4090, L40S, A100-40/80, H100, B200; BUDGET_H=5), option B vs A, size estimates
 #   bash scene/gpurender/run.sh movie [stage]  # the movie: build once, frames.json, matte, interiors, plates (tiles), compose, post, encode. stage = one of those; default all
 #   bash scene/gpurender/run.sh day         # (old) every 10 min while the sun is up, one full split render per frame
 #   bash scene/gpurender/run.sh verify      # assert every expected output exists with the right size

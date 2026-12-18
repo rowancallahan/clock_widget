@@ -35,7 +35,7 @@ def save(S, arr, path, depth="16"):
 
 
 def open_scene(part):
-    bpy.ops.wm.open_mainfile(filepath=blend); S = bpy.context.scene; L.tx_setup(S); memcut.check(S)   # textures from the .tx cache; camera = the memcut camera
+    bpy.ops.wm.open_mainfile(filepath=blend); S = bpy.context.scene; L.tx_setup(S); L.no_stamp(S); memcut.check(S)   # textures from the .tx cache; camera = the memcut camera
     if E.get("GPU") == "1":
         from gpurender import gpu; gpu.enable(S)
     R, cy = S.render, S.cycles
