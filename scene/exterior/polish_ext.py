@@ -3,80 +3,81 @@
 Hills 2-20 km: footprint-LOD land detail in OSL, multiplied into the Hills base colour (the drape keeps the colour, this adds texture).
 Pixel footprint fp = sqrt(area(P)); every octave of wavelength L is weighted smoothstep(2 fp, 4 fp, L), so nothing below Nyquist is
 ever shaded (no moire, no sparkle) and the detail coarsens with distance the way real land does:
-  * woods (Cover.r): crown / clump / stand octaves, embossed along the sun azimuth (lit crown sides, dark gaps);
-  * fields + vines (Cover.b / .g): warped strip parcels with their own value and hue, mowing streaks along each parcel;
-  * everywhere: sparse lone trees and hedge clumps with long low-sun shadows (smeared away from the sun).
+  * canopy space (lateral, up, depth / 7): ground-plane noise foreshortens ~10x at grazing angles and reads as smoke / wood grain;
+    standing vegetation is seen side-on, so its lumps keep their size on screen. fp is taken in that space (cross(Dx, Dy));
+  * woods (Cover.r): crown / clump / stand billow octaves, embossed toward the sun (lit crown sides, dark gaps);
+  * fields + vines (Cover.b / .g): strip parcels on the ground with their own value and hue (band-limited by sqrt(area(P))), mottling;
+  * open land: sparse lone trees and hedge clumps.
 Fades in 500-1800 m (hills.py's own detail fades out there) and is energy-neutral (mean multiplier 1, asserted on a CPU copy).
 """
 import math, os
 
 import bpy
 import numpy as np
+from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, "..", "cache", "polish_ext")
 NEAR0, NEAR1 = float(os.environ.get("PX_NEAR0", 500.0)), float(os.environ.get("PX_NEAR1", 1800.0))
 GAIN = float(os.environ.get("PX_GAIN", 1.0))
+STRETCH = float(os.environ.get("PX_STRETCH", 7.0))            # canopy space: depth compressed by this (typical 1 / sin(grazing angle))
 
 OSL = r"""
-float oct(point p, float L, float fp) { return smoothstep(2.0 * fp, 4.0 * fp, L) * snoise(p / L); }
 float wgt(float L, float fp) { return smoothstep(2.0 * fp, 4.0 * fp, L); }
+float oct(point p, float L, float fp) { return wgt(L, fp) * snoise(p / L); }
+float billow(point p) { return 2.0 * abs(snoise(p)) - 0.62; }      /* round bright lumps, thin dark gaps; mean ~0 */
 
-shader hills_fp(color Base = 0.2, color Cover = 0, float Dist = 0, vector Sun = vector(1, 0, 0.1),
-                float Near0 = 500, float Near1 = 1800, float Gain = 1,
+shader hills_fp(color Base = 0.2, color Cover = 0, float Dist = 0, vector Sun = vector(1, 0, 0.1), vector Fwd = vector(-1, 0, 0),
+                float Near0 = 500, float Near1 = 1800, float Gain = 1, float Stretch = 7,
                 output color Out = 0, output float Mul = 1, output float Fp = 0)
 {
-    float fp = sqrt(area(P));
+    /* canopy space: lateral, up, depth / Stretch. Standing vegetation is seen side-on, so its texture must not foreshorten with
+       the ground: lumps of L metres stay L metres wide and tall on screen on any slope. */
+    vector f2 = normalize(vector(Fwd[0], Fwd[1], 0.0)), r2 = vector(-f2[1], f2[0], 0.0);
+    point c = point(dot(vector(P), r2), P[2] * 1.6, dot(vector(P), f2) / Stretch);   /* 1.6: clumps wider than tall */
+    float fp = sqrt(length(cross(Dx(c), Dy(c))));                   /* pixel footprint in canopy space */
+    float fg = sqrt(area(P));                                       /* pixel footprint on the ground */
     Fp = fp;
     point p = point(P[0], P[1], 0.0);
-    vector s2 = normalize(vector(Sun[0], Sun[1], 0.0));
-    float low = clamp(1.0 - Sun[2] * 1.6, 0.25, 1.0);                 /* low sun: stronger relief and longer shadows */
-    float lit = clamp(dot(N, normalize(Sun)) * 4.0, 0.0, 1.0);        /* ground the sun reaches */
+    vector sn = normalize(Sun);
+    vector sc = vector(dot(sn, r2), 0.6, dot(sn, f2) / Stretch);    /* towards the sun (and up) in canopy space */
+    float low = clamp(1.0 - sn[2] * 1.6, 0.25, 1.0);
+    float lit = clamp(dot(N, sn) * 4.0, 0.0, 1.0);
     float wood = clamp(Cover[0], 0.0, 1.0), vine = clamp(Cover[1], 0.0, 1.0), field = clamp(Cover[2], 0.0, 1.0);
 
-    /* --- woods: fractal canopy height, embossed toward the sun; gaps darken */
+    /* --- woods: crown / clump / stand lumps, embossed toward the sun */
     float h = 0.0, e = 0.0, a = 1.0;
-    for (float L = 9.0; L < 700.0; L *= 2.0) {
+    for (float L = 7.0; L < 260.0; L *= 2.0) {
         float w = wgt(L, fp);
         if (w > 0.0) {
-            float n0 = snoise(p / L + vector(3.1, 7.7, 0.0));
-            float n1 = snoise((p + s2 * L * 0.22) / L + vector(3.1, 7.7, 0.0));
+            point o = c / L + vector(3.1, 7.7, 1.3);
+            float n0 = billow(o);
             h += a * w * n0;
-            e += a * w * (n1 - n0);
+            e += a * w * (billow(o + sc * 0.22) - n0);
         }
-        a *= 0.84;
+        a *= 0.74;
     }
-    float canopy = 1.0 + 0.55 * h + (0.95 * low * mix(0.35, 1.0, lit)) * e;
+    float canopy = 1.0 + 0.42 * h + (0.75 * low * mix(0.4, 1.0, lit)) * e;
 
-    /* --- parcels: warped strips (60 x 170 m, sub-strips 1/3), each with value, hue and a mowing streak direction */
+    /* --- open land: strip parcels on the ground (value + hue), fine mottling in canopy space (grass tufts, scrub, vine rows end-on) */
     point q = p + 28.0 * vector(snoise(p / 520.0), snoise(p / 520.0 + vector(17.0, 5.0, 0.0)), 0.0);
     q = point(0.82 * q[0] + 0.57 * q[1], -0.57 * q[0] + 0.82 * q[1], 0.0);
-    float pw = wgt(60.0, fp), pw2 = wgt(20.0, fp);
+    float pw = wgt(60.0, fg), pw2 = wgt(20.0, fg);
     point c1 = point(floor(q[0] / 60.0), floor(q[1] / 170.0), 0.0);
     point c2 = point(floor(q[0] / 20.0), floor(q[1] / 170.0), 3.0);
     float v1 = cellnoise(c1) - 0.5, v2 = cellnoise(c2) - 0.5, hue = cellnoise(c1 + vector(0, 0, 9.0)) - 0.5;
-    float along = q[1] / 170.0 + 0.3 * v1;
-    float streak = oct(point(q[0] * 0.9, q[1] * 0.12, c1[0]), 7.0, fp * 0.9) + oct(point(q[0], q[1] * 0.2, c2[0]), 19.0, fp);
-    float mott = oct(p, 34.0, fp) + oct(p, 90.0, fp) + oct(p, 260.0, fp);
-    float fieldm = 1.0 + pw * 0.50 * v1 + pw2 * 0.30 * v2 + 0.20 * streak + 0.20 * mott;
-    float vinem = 1.0 + pw * 0.30 * v1 + pw2 * 0.16 * v2 + 0.24 * streak + 0.14 * mott;
+    float mott = 0.0; a = 1.0;
+    for (float L = 5.0; L < 400.0; L *= 2.3) { mott += a * oct(c + vector(9.0, 0.0, 4.0), L, fp); a *= 0.85; }
+    float fieldm = 1.0 + pw * 0.40 * v1 + pw2 * 0.25 * v2 + 0.22 * mott;
+    float vinem = 1.0 + pw * 0.25 * v1 + pw2 * 0.14 * v2 + 0.20 * mott;
     color tint = mix(color(1.0), mix(color(1.10, 1.03, 0.80), color(0.90, 1.0, 1.06), hue + 0.5), pw * (0.55 * field + 0.3 * vine));
 
-    /* --- lone trees / hedge clumps + low-sun shadows: sparse blobs, smeared away from the sun */
-    float tr = 0.0, sh = 0.0;
-    for (float L = 14.0; L < 130.0; L *= 3.0) {
-        float w = wgt(L, fp);
-        if (w > 0.0) {
-            float b0 = smoothstep(0.42, 0.62, snoise(p / L + vector(41.0, 2.0, 0.0)));
-            tr = max(tr, w * b0);
-            for (int k = 1; k <= 4; k++) {
-                float b = smoothstep(0.42, 0.62, snoise((p + s2 * (0.45 * L * k * (0.5 + low))) / L + vector(41.0, 2.0, 0.0)));
-                sh = max(sh, w * b * (1.0 - 0.17 * k));
-            }
-        }
-    }
+    /* --- lone trees and hedge clumps on open land: sparse dark upright blobs */
+    float tr = 0.0;
+    for (float L = 11.0; L < 110.0; L *= 3.0)
+        tr = max(tr, wgt(L, fp) * smoothstep(0.40, 0.60, snoise(c / L + vector(41.0, 2.0, 0.0))));
     float open = 1.0 - wood;
-    float trees = 1.0 - open * (0.70 * tr + 0.45 * lit * low * sh * (1.0 - tr));
+    float trees = 1.0 - open * 0.65 * tr;
 
     float m = mix(1.0, canopy, wood);
     m *= mix(1.0, fieldm, field * open) * mix(1.0, vinem, vine * open) * trees;
@@ -109,8 +110,8 @@ def _script(nt, name, src, ins, outs):
     return n
 
 
-def hills(sun):
-    """sun: unit vector towards the sun (world)."""
+def hills(sun, fwd):
+    """sun: unit vector towards the sun; fwd: camera forward (both world)."""
     m = bpy.data.materials["Hills"]
     nt = m.node_tree
     assert "hills_fp" not in nt.nodes, "polish_ext.hills ran twice"
@@ -123,7 +124,7 @@ def hills(sun):
     assert sun[2] > -0.1, sun
     n = _script(nt, "hills_fp", OSL,
                 (("NodeSocketColor", "Base", None), ("NodeSocketColor", "Cover", None), ("NodeSocketFloat", "Dist", None),
-                 ("NodeSocketVector", "Sun", tuple(sun)), ("NodeSocketFloat", "Near0", NEAR0), ("NodeSocketFloat", "Near1", NEAR1), ("NodeSocketFloat", "Gain", GAIN)),
+                 ("NodeSocketVector", "Sun", tuple(sun)), ("NodeSocketVector", "Fwd", tuple(fwd)), ("NodeSocketFloat", "Near0", NEAR0), ("NodeSocketFloat", "Near1", NEAR1), ("NodeSocketFloat", "Gain", GAIN), ("NodeSocketFloat", "Stretch", STRETCH)),
                 (("NodeSocketColor", "Out"), ("NodeSocketFloat", "Mul"), ("NodeSocketFloat", "Fp")))
     nt.links.new(base, n.inputs["Base"]); nt.links.new(cov, n.inputs["Cover"]); nt.links.new(cam.outputs["View Distance"], n.inputs["Dist"])
     nt.links.new(n.outputs["Out"], bs.inputs["Base Color"])
@@ -135,7 +136,12 @@ def hills(sun):
 def apply(B, room, el, az):
     ext = B.A["ext"].split(",")
     assert "hills" in ext and ext.index("hills") < ext.index("polish_ext") < ext.index("aerial"), ext
-    hills(B.A["sun_dir"])
+    cp = [float(t) for t in os.environ["CAM_POSE"].split(",")] if os.environ.get("CAM_POSE") else list(B.CAM_POSE_DEFAULT)
+    yw = math.radians(cp[3])
+    fwd = room.matrix_world.to_3x3() @ Vector((-math.cos(yw), math.sin(yw), 0.0))      # same convention as view.py
+    hills(B.A["sun_dir"], fwd)
+
 
 def dev(sun):
-    hills(sun)
+    cam = bpy.context.scene.camera
+    hills(sun, cam.matrix_world.to_3x3() @ Vector((0.0, 0.0, -1.0)))
