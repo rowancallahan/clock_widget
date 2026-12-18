@@ -54,7 +54,7 @@ CLOCK_Y = -1.52 if HEADON2 else -1.45            # clock centre along the window
 DOX, DOY = -(RX / 2 - 1.8), RY / 2 - 2.1   # shift of the desk-top props authored for the old 3.6 x 4.2 room
 RUG_W, RUG_D = 2.0, 3.0    # rug footprint (x, y), DIMENSIONS.md
 A = {}  # args
-APPROVED_EXT = "sky,hills,vineyard,trees,settlements,meadow,alps,coherence,polish_ext,aerial"
+APPROVED_EXT = "sky,hills,vineyard,trees,settlements,meadow,alps,coherence,polish_ext,stars,aerial"
 APPROVED_INT = "furniture,details,coherence,books,polish_int,rug,glass,brass,props"
 EXT_QUALITY = os.environ.get("EXT_QUALITY", "preview")   # read by scene/exterior/*.py: "preview" (fast) or "final" (plate render)
 assert EXT_QUALITY in ("preview", "final"), EXT_QUALITY
@@ -884,6 +884,9 @@ def add_note_text(m, i, col):
     """Handwritten to-do text (Caveat) on the paper colour, plugged into the NoteInk Base Color."""
     from PIL import Image, ImageDraw, ImageFont
     import tempfile
+    if os.environ.get("NOTE_TEXT", "1") == "0":   # app deliverables: blank paper, the app draws the live to-dos on the Note_* quads (frames.json)
+        print(f"note {i}: blank (NOTE_TEXT=0)", flush=True)
+        return
     W_, H_ = 432, 558
     im = Image.new("RGB", (W_, H_), tuple(int(c * 255) for c in col)); d = ImageDraw.Draw(im)
     f_ = ImageFont.truetype(os.path.join(HERE, "overlay", "Caveat.ttf"), 156)   # widest line ~70 % of the sheet width, centred
@@ -2348,7 +2351,7 @@ def main():
         bpy.ops.render.render(write_still=True)
         print(f"render {_time.time() - t1:.0f}s -> {a.out}")
         if "hills" in a.ext.split(",") and HEADON2 and not os.environ.get("CAM_POSE") and os.environ.get("LADDER_CHECK", "1") == "1":   # main-camera ridge ladder: asserts on the finished render
-            sys.path.insert(0, os.path.join(HERE, "exterior")); import ladder_check; ladder_check.check(a.out)
+            sys.path.insert(0, os.path.join(HERE, "exterior")); import ladder_check; ladder_check.check(a.out); "vineyard" in a.ext.split(",") and ladder_check.vine_check(a.out, bpy)
 
 
 if __name__ == "__main__":

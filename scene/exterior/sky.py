@@ -100,6 +100,30 @@ def _ph(url):
     return __import__("json").load(urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "scene-build"})))
 
 
+from nightsky import night_fade, room_fade   # one night model for the build (here), the movie path (gpurender/timeofday.py) and the stars
+
+
+def _register_night_emitters(f):
+    """Alps_* materials and the shared aerial in-scatter carry hand-set radiances. Each emission strength gets a node "NightFade" (Math multiply, value f) or, when it is a
+    plain number / Principled emission, a base value in the node property "nf_base"; f = night_fade(el) (1.0 at and above -3 deg, so day frames are unchanged).
+    gpurender/timeofday.py re-sets f per frame."""
+    nts = [g for g in bpy.data.node_groups if g.name.startswith("Aerial")] + [m.node_tree for m in bpy.data.materials if m.name.startswith("Alps_") and m.node_tree]
+    n_ = 0
+    for nt in nts:
+        for nd in list(nt.nodes):
+            if nd.bl_idname == "ShaderNodeEmission":
+                s = nd.inputs["Strength"]
+                if s.is_linked:
+                    src = s.links[0].from_socket; mm = nt.nodes.new("ShaderNodeMath"); mm.operation = "MULTIPLY"; mm.name = "NightFade"; mm.inputs[1].default_value = f
+                    nt.links.new(src, mm.inputs[0]); nt.links.new(mm.outputs[0], s)
+                else:
+                    nd["nf_base"] = s.default_value; s.default_value *= f
+                n_ += 1
+            elif nd.bl_idname == "ShaderNodeBsdfPrincipled" and nd.inputs["Emission Strength"].default_value > 0:
+                nd["nf_base"] = nd.inputs["Emission Strength"].default_value; nd.inputs["Emission Strength"].default_value *= f; n_ += 1
+    return n_
+
+
 def _expo(el, az=None):
     """Brightness factor for sky + sun lights that makes the *net* exposure fall smoothly after 20:30 (0 / -0.7 / -1.5 stops at
     el 5.7 / 1.2 / -1.2) and cancels build.py's +1 stop step at el = 3 (exposure 0.8 -> 1.8)."""
@@ -301,15 +325,16 @@ def _world(B, el, az):
     # --- compose: sky, clouds over it (alpha), sun/bloom behind thin cloud
     base = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MIX")
     nt.links.new(cl_a, base.inputs[0]); nt.links.new(sky, base.inputs[6]); nt.links.new(cl_rgb.outputs[0], base.inputs[7])
-    sun_vis = N.vmath("SCALE", sun_add); nt.links.new(N.math("MULTIPLY", N.math("MULTIPLY", above, N.math("SUBTRACT", 1.0, cl_a)), _expo(el, az)), sun_vis.inputs["Scale"])
+    sun_vis = N.vmath("SCALE", sun_add); svk = N.math("MULTIPLY", N.math("MULTIPLY", above, N.math("SUBTRACT", 1.0, cl_a)), _expo(el, az) * night_fade(el)); svk.node.name = "SunVisK"; nt.links.new(svk, sun_vis.inputs["Scale"])   # night_fade = 1 at and above -3 deg
     cam_rgb = base.outputs[2]
 
     # --- camera / window-transmission rays only: tone the sky down (the interior is far darker), as build_sky did
     lp = N.node("ShaderNodeLightPath")
     cm = N.math("MAXIMUM", lp.outputs["Is Camera Ray"], lp.outputs["Is Transmission Ray"])
-    tone = N.vmath("SCALE", cam_rgb); tone.inputs["Scale"].default_value = float(os.environ.get("HDRI_GAIN", 0.14)) if hdri else (0.03 + 0.07 * k) * _expo(el, az)
+    tone = N.vmath("SCALE", cam_rgb); tone.inputs["Scale"].default_value = float(os.environ.get("HDRI_GAIN", 0.14)) if hdri else (0.03 + 0.07 * k) * _expo(el, az) * night_fade(el)   # below -3 deg the dusk-shaped sky (sun clamped at -3) is dimmed along the twilight curve; x 1.0 above
+    tone.name = "CamTone"
     tone = N.vmath("ADD", tone.outputs[0], sun_vis.outputs[0])   # the sun is not toned down: it must stay far above the sky
-    lightsky = N.vmath("SCALE", _room_sky(B, N, nt, dn, sv, (sun_c, low) if UNIFIED else None)); lightsky.inputs["Scale"].default_value = (1.0 - (1.0 - FILL_LOW) * low * _ss((el + 1.0) / 4.0)) * _expo(el, az); lightsky = lightsky.outputs[0]   # full sky fill again once the sun is down: twilight must not be black
+    lightsky = N.vmath("SCALE", _room_sky(B, N, nt, dn, sv, (sun_c, low) if UNIFIED else None)); lightsky.inputs["Scale"].default_value = (1.0 - (1.0 - FILL_LOW) * low * _ss((el + 1.0) / 4.0)) * _expo(el, az) * room_fade(el); lightsky = lightsky.outputs[0]   # full sky fill again once the sun is down: twilight must not be black
     fin = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MIX")
     cam = N.vmath("ADD", lightsky, sun_vis.outputs[0]).outputs[0] if UNIFIED else tone.outputs[0]   # unified: only the sun disc is camera-only
     nt.links.new(cm, fin.inputs[0]); nt.links.new(lightsky, fin.inputs[6]); nt.links.new(cam, fin.inputs[7])
@@ -491,6 +516,31 @@ def _darken_ground(factor):
         m.node_tree.links.new(mx.outputs[2], inp)
 
 
+def _light_params(el, az):
+    """Energies / colour of the exterior lights at sun elevation el (one source for the build and gpurender/timeofday.apply)."""
+    low = 1.0 - _ss((el + 2) / 22.0); hi = _ss(el / 35.0); wl = 1.0 - _ss(el / 45.0)
+    return dict(
+        sunext_e=((5.4 * (1 - low) * (1 + 2.2 * hi) + 20.0 * low * float(os.environ.get("SUN_EXT", 4.8))) if el > 0 else 0.0) * _expo(el, az),
+        sunext_c=_lerp(_lerp((1.0, 0.95, 0.88), (1.0, 0.70, 0.46), 0.85 * wl), (1.0, 0.44, 0.11), low),
+        fill_e=(2.2 * (0.5 + 0.5 * low) if el > 0 else 2.2 * 0.5 * _ss((el + 7.0) / 7.0)) * _expo(el, az),
+        cedar_leaf=0.5 * _expo(el, az), cedar_trunk=0.25 * _expo(el, az), expo=_expo(el, az))
+
+
+def retime(S, el, az, sun_energy):
+    """Movie path: re-set the exterior lights, the interior Sun x _expo and the cedar emission for a scene built at another time (SunExt / SkyFillExt / SunFog / Sun)."""
+    p = _light_params(el, az)
+    ext = S.objects["SunExt"].data; ext.energy = p["sunext_e"]; ext.color = p["sunext_c"]
+    S.objects["SunExt"].rotation_euler = S.objects["Sun"].rotation_euler
+    S.objects["SkyFillExt"].data.energy = p["fill_e"]
+    S.objects["Sun"].data.energy = sun_energy * p["expo"]
+    fg = S.objects["SunFog"]; fg.data.energy = sun_energy * p["expo"]; fg.data.color = S.objects["Sun"].data.color; fg.rotation_euler = S.objects["Sun"].rotation_euler
+    for m in bpy.data.materials:
+        if m.name.startswith("CedarFoliage") and m.use_nodes:
+            m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = p["cedar_leaf"]
+        elif m.name.startswith("CedarTrunk") and m.use_nodes:
+            m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = p["cedar_trunk"]
+
+
 def _golden_sun(B, room, el, az):
     """Keep the approved interior lamp, but light the outside with a second, much stronger warm sun (transmittance at the
     low elevation: airmass ~9 -> T = 0.16/0.06/0.012 in R/G/B), linked so each sun only lights its own side."""
@@ -505,14 +555,14 @@ def _golden_sun(B, room, el, az):
     low = 1.0 - _ss((el + 2) / 22.0)
     ld = bpy.data.lights.new("SunExt", "SUN"); ld.angle = math.radians(0.53)
     hi = _ss(el / 35.0)
-    ld.energy = ((5.4 * (1 - low) * (1 + 2.2 * hi) + 20.0 * low * float(os.environ.get("SUN_EXT", 4.8))) if el > 0 else 0.0) * _expo(el, az)   # day: harsher than the room sun (lit:shadow 5-8:1)
-    wl = 1.0 - _ss(el / 45.0)   # morning/evening golden, noon neutral
-    ld.color = _lerp(_lerp((1.0, 0.95, 0.88), (1.0, 0.70, 0.46), 0.85 * wl), (1.0, 0.44, 0.11), low)   # ~2500 K at sunset
+    lp_ = _light_params(el, az)
+    ld.energy = lp_["sunext_e"]   # day: harsher than the room sun (lit:shadow 5-8:1)
+    ld.color = lp_["sunext_c"]    # ~2500 K at sunset
     so = bpy.data.objects.new("SunExt", ld); bpy.context.scene.collection.objects.link(so)
     so.rotation_euler = old.rotation_euler
     so.light_linking.receiver_collection = ce
     # blue-violet shade: a soft sky-blue fill that lights only the exterior
-    fl = bpy.data.lights.new("SkyFillExt", "SUN"); fl.angle = math.radians(70); fl.energy = (2.2 * (0.5 + 0.5 * low) if el > 0 else 2.2 * 0.5 * _ss((el + 7.0) / 7.0)) * _expo(el, az)   # dusk: fades out by -7 deg
+    fl = bpy.data.lights.new("SkyFillExt", "SUN"); fl.angle = math.radians(70); fl.energy = lp_["fill_e"]   # dusk: fades out by -7 deg
     fl.color = (0.30, 0.45, 1.0)
     fo = bpy.data.objects.new("SkyFillExt", fl); bpy.context.scene.collection.objects.link(fo)
     fo.rotation_euler = (math.radians(15), 0, 0)
@@ -569,6 +619,7 @@ def apply(B, room, el, az):
         if d is not None:
             bpy.data.objects.remove(d, do_unlink=True)         # the disc is drawn in the world shader instead
         _world(B, el_, az_)
+        print(f"sky: {_register_night_emitters(night_fade(el_))} night-fade emitters registered, night_fade({el_:.1f}) = {night_fade(el_):.2e}", flush=True)
         n = _strip_hazify(bpy.data.materials)
         names = _volume_layers(B, room, el_, az_) if HAZE else []   # haze now belongs to aerial.py; SKY_HAZE=1 brings the volume back
         if "nofog" in DEBUG:

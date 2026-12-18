@@ -239,7 +239,7 @@ def remove_geranium():
     print("polish_ext: geranium removed", names)
 
 
-TOP_DEG = float(os.environ.get("PX_VINE_TOP", -5.6))      # near vine canopy is topped at this elevation angle from the eye
+TOP_DEG = float(os.environ.get("PX_VINE_TOP", 0.0))       # was -5.6: with the lifted near ground (hills NEAR_SLOPE 0.04) every near face is above -5.6 deg (95 % removed); vineyard.py now tops the canopy at 1.68 m itself
 THIN = float(os.environ.get("PX_VINE_THIN", 0.2))         # fraction of the remaining near leaf faces removed
 
 
@@ -256,7 +256,7 @@ def top_vines(eye):
         d = w - eye
         el = np.degrees(np.arctan2(d[:, 2], np.hypot(d[:, 0], d[:, 1])))
         kill = (el > TOP_DEG) | (rng.random(len(el)) < thin)
-        assert kill.any() and kill.mean() < 0.9, (name, kill.mean())
+        assert (kill.any() or thin == 0.0) and kill.mean() < 0.9, (name, kill.mean())
         bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
         bmesh.ops.delete(bm, geom=[bm.faces[i] for i in np.nonzero(kill)[0]], context="FACES")
         bm.to_mesh(me); bm.free()

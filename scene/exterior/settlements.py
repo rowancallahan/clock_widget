@@ -646,16 +646,18 @@ def apply(B, room, el, az):
     cs = []
     for k, (tb, r0) in enumerate([(-21.0, 1050.0), (-5.0, 700.0), (6.0, 1050.0), (13.0, 650.0), (-27.0, 650.0)]):
         best = None
-        for R in np.arange(r0, r0 + 201.0, 50.0):
-            for th in np.arange(tb - 2.5, tb + 2.6, 0.5):
+        for R in np.arange(r0, r0 + 801.0, 50.0):   # widened (was +200 m): the lower near ground hides some of the old sites
+            for th in np.arange(tb - 8.0, tb + 8.1, 1.0):
                 u, v = R * math.cos(math.radians(th)), R * math.sin(math.radians(th))
                 z = ground(u, v)
                 ring = np.mean([ground(u + 80 * math.cos(a), v + 80 * math.sin(a)) for a in np.arange(0, 6.3, 0.785)])
-                if z - ring > 0 and visible(u, v, z) and (best is None or z - ring > best[0]):
+                if z - ring > -2.0 and visible(u, v, z) and (best is None or z - ring > best[0]):
                     best = (z - ring, u, v)
         if best:
             cs.append((best[1], best[2], k))
     assert len(cs) >= 3, cs
+    assert min(math.hypot(u, v) for u, v, _ in cs) >= 600.0, cs
+    print('settlements: cascine', [(round(u), round(v)) for u, v, _ in cs], flush=True)
     # roads: contour-following strade bianche from the foreground crossroads (with pilone) up to the village and out to the farms
     X = (430.0, -140.0)
     foot = (UC0 - 80, VC + 30)
@@ -690,9 +692,9 @@ def apply(B, room, el, az):
     for (u, v) in C["cyp_pts"]:
         B.new_obj("Settle_Cypress", cyp, room, (C["x0"] - u, v, ground(u, v)), (0, 0, 0)).scale = (1.0, 1.0, rnd.uniform(0.85, 1.15))
     protos = {"broad": B._proto("tree_small_02", ["tree_small_02_LOD1", "tree_small_02_trunk"], "draft"),
-              "oak": B._proto("jacaranda_tree", ["jacaranda_tree_LOD1", "jacaranda_tree_trunk_LOD1"], "draft")}   # 1k: the trees are a few pixels across, and hundreds are instanced   # Poly Haven CC0 models (as in build.scatter_trees)
+              }   # no jacaranda (cannot grow in the Langhe): every settlement tree uses the generic Poly Haven broadleaf
     for n_, (u, v, k) in enumerate(C["tree_pts"]):
-        objs, zmin, hh, wd = protos["broad" if k == 0 or k == 2 else "oak"]
+        objs, zmin, hh, wd = protos["broad"]
         hgt = {0: rnd.uniform(3.5, 5.0), 1: rnd.uniform(8, 13), 2: rnd.uniform(16, 22)}[k]   # hazelnut / walnut / poplar
         sc_ = hgt / hh
         e = B.new_obj(f"Settle_Tree{n_}", None, room, (C["x0"] - u, v, ground(u, v) - zmin * sc_), (0, 0, rnd.uniform(0, 6.28)))

@@ -9,13 +9,15 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # scene/
 import build as B
 from gpurender import sun
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "exterior"))   # scene/exterior: nightsky (the one night model), stars
+import nightsky
 
 _orig = {}   # pointer -> original values captured on the first apply of this session
 
 
 def sky_fade(el):
-    """Relative twilight sky radiance: 1 above -3 deg, one decade per 3.2 deg below (civil/nautical/astronomical dusk), floor 3e-4 (night glow)."""
-    return 1.0 if el >= -3 else max(10 ** ((el + 3) / 3.2), 3e-4)
+    """World-light (room fill, ground) fade: nightsky.room_fade. The camera-ray sky and the Alps / aerial emitters follow nightsky.night_fade (see apply)."""
+    return nightsky.room_fade(el)
 
 
 def lamp_on(el):
@@ -57,14 +59,29 @@ def apply(S, p):
                 n.inputs["Strength"].default_value = b * f; nhaze += 1
     assert nsky >= 2 and nhaze >= 1, (nsky, nhaze)
     bg = S.world.node_tree.nodes["Background"]; b = _orig.setdefault(bg.as_pointer(), bg.inputs["Strength"].default_value); bg.inputs["Strength"].default_value = b * f
+    # one night model: Background x f scales the world light (room fill, ground); the camera-ray sky and the sun aureole get nf / f on top, so camera sky = base x nf
+    nf = nightsky.night_fade(el); wn = S.world.node_tree.nodes
+    for nm_, sock in (("CamTone", "Scale"), ("SunVisK", 1)):
+        sk = wn[nm_].inputs[sock]; b0 = _orig.setdefault(sk.as_pointer(), sk.default_value); sk.default_value = b0 * nf / f
+        assert abs(bg.inputs["Strength"].default_value * sk.default_value - b * b0 * nf) <= 1e-9 * max(1.0, b * b0), (nm_, el)
+    n_em = 0
+    for nt in [g for g in bpy.data.node_groups if g.name.startswith("Aerial")] + [m.node_tree for m in bpy.data.materials if m.name.startswith("Alps_") and m.node_tree]:
+        for n in nt.nodes:
+            if n.name.startswith("NightFade") and n.bl_idname == "ShaderNodeMath":
+                n.inputs[1].default_value = nf; n_em += 1
+            elif "nf_base" in n.keys():
+                (n.inputs["Strength"] if n.bl_idname == "ShaderNodeEmission" else n.inputs["Emission Strength"]).default_value = n["nf_base"] * nf; n_em += 1
+    assert n_em >= 4, n_em
     L = S.objects["Sun"]; ld = L.data
     ld.energy = sun_power(el); kk = min(1, max(0, el / 25.0)); kk = kk * kk * (3 - 2 * kk)
     ld.color = (1.0, 0.55 + 0.42 * kk, 0.30 + 0.58 * kk)
     L.rotation_euler = sv.to_track_quat("Z", "Y").to_euler()
-    d = S.objects["SunDisc"]; d.location = tuple(sv * 5000); d.hide_render = not el > -1
+    d = S.objects.get("SunDisc")   # exterior/sky.py removes it (the disc is drawn in the world shader from the 15:00 sun direction: not re-aimed here)
+    if d is not None:
+        d.location = tuple(sv * 5000); d.hide_render = not el > -1
     on = lamp_on(el)
     S.objects["DeskLampLight"].data.energy = 60.0 if on else 0.0
-    bp = bpy.data.materials["LampBulb"].node_tree.nodes["Principled BSDF"]
+    bp = next(m for m in bpy.data.materials if m.name.startswith("LampBulb")).node_tree.nodes["Principled BSDF"]   # "LampBulb.001" once --int furniture has run
     bp.inputs["Emission Color"].default_value = (1.0, 0.85, 0.6, 1); bp.inputs["Emission Strength"].default_value = 3.0 if on else 0.0
     hz = np.array(B.haze_color(el)); nr = 0
     for o in S.objects:
@@ -76,11 +93,16 @@ def apply(S, p):
             cv = cv0.copy(); cv[:, :3] += o["haze_frac"] * (hz - np.array(B.haze_color(o["haze_el0"])))[None]
             ca.data.foreach_set("color", cv.ravel()); me.update()
             a_, b_ = o["str_ab"]; o.active_material.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = (a_ + b_ * min(1.0, max(0.0, el / 25.0))) * f; nr += 1
-    assert nr == 4, nr
+    assert nr in (0, 4), nr   # 0 with --ext sky: its Alps_* backdrops carry no haze_frac; their emission follows the NightFade nodes above
     S.view_settings.exposure = exposure(el)
+    if "SunExt" in S.objects:   # --ext sky: its exterior lights and the interior Sun x _expo (exterior/sky.py, one formula for build and movie)
+        import sky; sky.retime(S, el, az, sun_power(el))
+    ns = None
+    if "Stars" in S.objects:   # star dome, planets and Moon at this clock time (exterior/stars.py)
+        import stars; stars.update(S, p["hhmm"]); ns = int(S.objects["Stars"]["stars_drawn"])
     bpy.context.view_layer.update()
     return {"sun_az": round(az, 4), "sun_el": round(el, 4), "sun_el_true": round(p["el_true"], 4), "sun_power": round(sun_power(el), 4),
-            "lamp": bool(on), "sky_fade": round(f, 6), "exposure": round(exposure(el), 4)}
+            "lamp": bool(on), "sky_fade": round(f, 6), "night_fade": float(f"{nf:.4g}"), "stars_drawn": ns, "exposure": round(exposure(el), 4)}
 
 
 def purkinje(rgb, el):
