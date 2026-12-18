@@ -15,7 +15,7 @@ B.build_sky and B.build_clouds are wrapped here, since main() calls them after t
 Reference look (from memory; no photo could be fetched or committed): Langhe July sunsets show a milky peach-orange glow around
 a low sun, violet-blue zenith, ridges as stacked backlit silhouettes that lighten and cool with distance, a pale lilac Alpine
 line, and thin cirrus/altocumulus underlit pink-orange away from the sun."""
-import math, os, urllib.request
+import math, os, sys, urllib.request
 import numpy as np
 import bpy
 from mathutils import Vector
@@ -103,11 +103,11 @@ def _ph(url):
 from nightsky import night_fade, room_fade   # one night model for the build (here), the movie path (gpurender/timeofday.py) and the stars
 
 
-def _register_night_emitters(f):
+def _register_night_emitters(f, nts=None):
     """Alps_* materials and the shared aerial in-scatter carry hand-set radiances. Each emission strength gets a node "NightFade" (Math multiply, value f) or, when it is a
     plain number / Principled emission, a base value in the node property "nf_base"; f = night_fade(el) (1.0 at and above -3 deg, so day frames are unchanged).
     gpurender/timeofday.py re-sets f per frame."""
-    nts = [g for g in bpy.data.node_groups if g.name.startswith("Aerial")] + [m.node_tree for m in bpy.data.materials if m.name.startswith("Alps_") and m.node_tree]
+    nts = nts or [g for g in bpy.data.node_groups if g.name.startswith("Aerial")] + [m.node_tree for m in bpy.data.materials if m.name.startswith("Alps_") and m.node_tree]
     n_ = 0
     for nt in nts:
         for nd in list(nt.nodes):
@@ -516,6 +516,59 @@ def _darken_ground(factor):
         m.node_tree.links.new(mx.outputs[2], inp)
 
 
+def _replace_sun_vectors(old, new):
+    """Every constant 3-vector equal to +-old (the build-time sun direction baked into grass rim light, the hills OSL, the Alps material ...) becomes +-new."""
+    n_ = 0
+    trees = [m.node_tree for m in bpy.data.materials if m.node_tree] + list(bpy.data.node_groups)
+    for nt in trees:
+        for nd in nt.nodes:
+            for s in nd.inputs:
+                if s.is_linked or not hasattr(s, "default_value") or not hasattr(s.default_value, "__len__") or isinstance(s.default_value, str) or len(s.default_value) != 3:
+                    continue
+                v = Vector(s.default_value)
+                if (v - old).length < 2e-4:
+                    s.default_value = tuple(new); n_ += 1
+                elif (v + old).length < 2e-4:
+                    s.default_value = tuple(-new); n_ += 1
+    return n_
+
+
+def retime_all(B, S, el, az, sun_energy):
+    """Movie path: make a scene built at another time identical to a direct build at (el, az). Every sun-dependent quantity is redone by the SAME function the build uses:
+    the world shader (_world), the aerial groups + horizon bake, the Alps material, constant sun vectors in materials, the exterior lights, the lit windows, the glass shaft."""
+    import aerial, alps, settlements
+    for k_ in ("quality", "ext"):   # a fresh process (gpurender/split.py) imports build without running main(): restore what the builders read
+        B.A.setdefault(k_, S["A_" + k_])
+    old_sd = Vector(S["sun_dir"]); new_sd = B.sun_vec(max(el, -3), az)
+    nv = _replace_sun_vectors(old_sd, new_sd); S["sun_dir"] = tuple(new_sd); B.A["sun_dir"] = new_sd
+    old_w = S.world; _world(B, el, az); bpy.data.worlds.remove(old_w)
+    groups = aerial.retime(B, el, az)
+    mat = alps.retime(B, el, az)
+    _register_night_emitters(night_fade(el), groups + [mat.node_tree])
+    retime(S, el, az, sun_energy)
+    settlements.retime(el)
+    if "GlassShaft" in S.objects:
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "interior")); import glass; glass.retime(S, el)
+    return nv
+
+
+def horizon_rgb(B, sun_el, sun_az, view_az=None):
+    """Airlight colour at the horizon for a given Sun (what the aerial haze in-scatters): the camera-ray colour of the world sky, averaged over HZ_EL, per view azimuth.
+    Returns the linear RGB array (HZ_W x 3, u = view azimuth / 360 + 0.5) or, with view_az (deg, clockwise from north), the colour in that direction.
+    Builds the world for (sun_el, sun_az) in a temporary datablock and bakes it with aerial.bake_horizon; the scene's own world, SKY dict and AerialHorizon image are untouched.
+    After a build or a movie retime the same numbers are in the image "AerialHorizon" (aerial.apply / aerial.retime bake it)."""
+    import aerial
+    S = bpy.context.scene; keep_w, keep_sky = S.world, dict(SKY)
+    _world(B, sun_el, sun_az); w = S.world
+    im = bpy.data.images.new("HorizonTmp", aerial.HZ_W, 2, alpha=True, float_buffer=True)
+    px = aerial.bake_horizon(w, im)
+    S.world = keep_w; SKY.clear(); SKY.update(keep_sky); bpy.data.worlds.remove(w); bpy.data.images.remove(im)
+    if view_az is None:
+        return px
+    u = ((view_az / 360.0 + 0.5) % 1.0) * len(px); i0 = int(u) % len(px)
+    return px[i0] * (1 - (u - int(u))) + px[(i0 + 1) % len(px)] * (u - int(u))
+
+
 def _light_params(el, az):
     """Energies / colour of the exterior lights at sun elevation el (one source for the build and gpurender/timeofday.apply)."""
     low = 1.0 - _ss((el + 2) / 22.0); hi = _ss(el / 35.0); wl = 1.0 - _ss(el / 45.0)
@@ -604,6 +657,8 @@ DEBUG = os.environ.get("SKY_DEBUG", "")   # bisect switches: nofog, nosunfog, no
 
 
 def apply(B, room, el, az):
+    bpy.context.scene["A_quality"], bpy.context.scene["A_ext"] = B.A["quality"], B.A["ext"]
+    bpy.context.scene["sun_dir"] = tuple(B.A["sun_dir"])   # kept in the .blend: retime_all replaces the constant copies of it
     _backdrops(B, room, el)
     if "noalps" in DEBUG:
         for o in [o for o in bpy.data.objects if o.name.startswith("Alps_")]:

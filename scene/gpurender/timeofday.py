@@ -42,43 +42,37 @@ def blend_weight(el_t, el_a, el_b, min_t, a_min, b_min):
     return min(max(w, 0.0), 1.0)
 
 
-def apply(S, p, interior_only=False):
+def apply(S, p, interior_only=False):   # interior_only (live/dial.py, movie_standin.py): legacy path only, allows a scene with no hazify haze
     """p: sun.position() dict (or 'HH:MM'). Returns the state written to frames.json.
-    interior_only: the scene may have no B.hazify haze (exterior/aerial.py strips it and bakes its own airlight for the build time);
-    only for renders of the room (live/dial.py relight layers), never for plates."""
+    With --ext sky in the build (the approved stack) every sun-dependent quantity is redone by the build's own functions (exterior/sky.py retime_all): the result is the
+    scene a direct build at this time would give. Without it, the older approximate path (world strength x fade) is used."""
     p = sun.at(p) if isinstance(p, str) else p
     az, el = p["az"], p["el"]
-    f = sky_fade(el)
+    f = sky_fade(el); nf = nightsky.night_fade(el)
     sv_sky, sv = B.sun_vec(max(el, -3), az), B.sun_vec(el, az)
-    nts = [S.world.node_tree] + [m.node_tree for m in bpy.data.materials if m.node_tree]
-    nsky = nhaze = 0
-    for nt in nts:
-        for n in nt.nodes:
-            if n.bl_idname == "ShaderNodeTexSky":
-                n.sun_direction = sv_sky; nsky += 1
-            elif n.bl_idname == "ShaderNodeEmission" and n.inputs["Color"].links and n.inputs["Color"].links[0].from_node.bl_idname == "ShaderNodeTexSky":
-                k = n.as_pointer(); b = _orig.setdefault(k, n.inputs["Strength"].default_value)   # hazify() distance haze
-                n.inputs["Strength"].default_value = b * f; nhaze += 1
-    assert nsky >= 2 and (nhaze >= 1 or interior_only), (nsky, nhaze)
-    bg = S.world.node_tree.nodes["Background"]; b = _orig.setdefault(bg.as_pointer(), bg.inputs["Strength"].default_value); bg.inputs["Strength"].default_value = b * f
-    # one night model: Background x f scales the world light (room fill, ground); the camera-ray sky and the sun aureole get nf / f on top, so camera sky = base x nf
-    nf = nightsky.night_fade(el); wn = S.world.node_tree.nodes
-    for nm_, sock in (("CamTone", "Scale"), ("SunVisK", 1)):
-        sk = wn[nm_].inputs[sock]; b0 = _orig.setdefault(sk.as_pointer(), sk.default_value); sk.default_value = b0 * nf / f
-        assert abs(bg.inputs["Strength"].default_value * sk.default_value - b * b0 * nf) <= 1e-9 * max(1.0, b * b0), (nm_, el)
-    n_em = 0
-    for nt in [g for g in bpy.data.node_groups if g.name.startswith("Aerial")] + [m.node_tree for m in bpy.data.materials if m.name.startswith("Alps_") and m.node_tree]:
-        for n in nt.nodes:
-            if n.name.startswith("NightFade") and n.bl_idname == "ShaderNodeMath":
-                n.inputs[1].default_value = nf; n_em += 1
-            elif "nf_base" in n.keys():
-                (n.inputs["Strength"] if n.bl_idname == "ShaderNodeEmission" else n.inputs["Emission Strength"]).default_value = n["nf_base"] * nf; n_em += 1
-    assert n_em >= 4, n_em
+    sky_ext = "SunExt" in S.objects
     L = S.objects["Sun"]; ld = L.data
     ld.energy = sun_power(el); kk = min(1, max(0, el / 25.0)); kk = kk * kk * (3 - 2 * kk)
     ld.color = (1.0, 0.55 + 0.42 * kk, 0.30 + 0.58 * kk)
     L.rotation_euler = sv.to_track_quat("Z", "Y").to_euler()
-    d = S.objects.get("SunDisc")   # exterior/sky.py removes it (the disc is drawn in the world shader from the 15:00 sun direction: not re-aimed here)
+    nsky = nhaze = 0
+    for m in bpy.data.materials:
+        if m.node_tree:
+            for n in m.node_tree.nodes:
+                if n.bl_idname == "ShaderNodeTexSky":
+                    n.sun_direction = sv_sky; nsky += 1
+                elif not sky_ext and n.bl_idname == "ShaderNodeEmission" and n.inputs["Color"].links and n.inputs["Color"].links[0].from_node.bl_idname == "ShaderNodeTexSky":
+                    k = n.as_pointer(); b = _orig.setdefault(k, n.inputs["Strength"].default_value)   # hazify() distance haze
+                    n.inputs["Strength"].default_value = b * f; nhaze += 1
+    if sky_ext:
+        import sky; sky.retime_all(B, S, el, az, sun_power(el))   # world, aerial, Alps, sun vectors, exterior lights, lit windows, glass shaft
+    else:
+        for n in S.world.node_tree.nodes:
+            if n.bl_idname == "ShaderNodeTexSky":
+                n.sun_direction = sv_sky; nsky += 1
+        assert nsky >= 2 and (nhaze >= 1 or interior_only), (nsky, nhaze)
+        bg = S.world.node_tree.nodes["Background"]; b = _orig.setdefault(bg.as_pointer(), bg.inputs["Strength"].default_value); bg.inputs["Strength"].default_value = b * f
+    d = S.objects.get("SunDisc")   # exterior/sky.py removes it (the disc is drawn in the world shader)
     if d is not None:
         d.location = tuple(sv * 5000); d.hide_render = not el > -1
     on = lamp_on(el)
@@ -95,10 +89,8 @@ def apply(S, p, interior_only=False):
             cv = cv0.copy(); cv[:, :3] += o["haze_frac"] * (hz - np.array(B.haze_color(o["haze_el0"])))[None]
             ca.data.foreach_set("color", cv.ravel()); me.update()
             a_, b_ = o["str_ab"]; o.active_material.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = (a_ + b_ * min(1.0, max(0.0, el / 25.0))) * f; nr += 1
-    assert nr in (0, 4), nr   # 0 with --ext sky: its Alps_* backdrops carry no haze_frac; their emission follows the NightFade nodes above
+    assert nr in (0, 4), nr   # 0 with --ext sky: its Alps_* backdrops carry no haze_frac
     S.view_settings.exposure = exposure(el)
-    if "SunExt" in S.objects:   # --ext sky: its exterior lights and the interior Sun x _expo (exterior/sky.py, one formula for build and movie)
-        import sky; sky.retime(S, el, az, sun_power(el))
     ns = None
     if "Stars" in S.objects:   # star dome, planets and Moon at this clock time (exterior/stars.py)
         import stars; stars.update(S, p["hhmm"]); ns = int(S.objects["Stars"]["stars_drawn"])

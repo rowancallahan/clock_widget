@@ -225,6 +225,32 @@ def a_group(horizon, sun_dir, explicit=False):
     return g
 
 
+def retime(B, el, az):
+    """Movie path: redo what apply() baked from the sun. Visibility (SIG_F), the transmittance table, the horizon in-scatter image (from the CURRENT world: call after
+    sky._world) and the groups Aerial / AerialExplicit (+ AerialT*) built from them; every node using an old group is re-pointed. Returns the new groups."""
+    set_sun(el); _T.update(table(el))
+    horizon = horizon_image(); bake_horizon(bpy.context.scene.world, horizon)
+    names = ("Aerial", "AerialExplicit", "AerialT", "AerialTExplicit")
+    old = {n: bpy.data.node_groups.get(n) for n in names}
+    for n, g in old.items():
+        if g:
+            g.name = n + "_old"
+    sd = tuple(B.sun_vec(max(el, -3), az))
+    new = {"Aerial": a_group(horizon, sd)}
+    if old["AerialExplicit"]:
+        new["AerialExplicit"] = a_group(horizon, sd, explicit=True)
+    n_ = 0
+    for tree in [m.node_tree for m in bpy.data.materials if m.node_tree] + list(bpy.data.node_groups):
+        for nd in tree.nodes:
+            if nd.bl_idname == "ShaderNodeGroup" and nd.node_tree in (old["Aerial"], old["AerialExplicit"]):
+                nd.node_tree = new["Aerial" if nd.node_tree is old["Aerial"] else "AerialExplicit"]; n_ += 1
+    for g in old.values():
+        if g:
+            bpy.data.node_groups.remove(g)
+    assert n_ >= 4, n_
+    return list(new.values())
+
+
 def explicit_group(B, el, az):
     """For modules whose geometry is not at its real distance (alps.py): node group "AerialExplicit" (see a_group), built with
     the same transmittance and in-scatter as the main haze. Needs aerial in --ext (it bakes the in-scatter image)."""
