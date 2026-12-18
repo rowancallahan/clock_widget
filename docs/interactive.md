@@ -90,6 +90,19 @@ and open `index.html?tier=default` or `?tier=low`, `&pano=1` for another time of
   `window.__setPaused(true|false)`; the device pixel ratio drops by 20 % per second spent under 50 fps (floor 0.5).
 - `window.__stats` exposes fps, frames, dpr, drawn tris, scene tris, draw calls, assets loaded and errors.
 
+## Walk volume and visibility (requirements for the next pass)
+
+- **Walk volume**, in room-local `LAYOUT=headon2` coordinates (Blender, metres; x = depth, window wall at x = −1.7;
+  y along the window wall; z up): x −1.2..1.6, y −1.4..1.2, eye height z 1.0..1.8, yaw ±70°, pitch ±25° from the
+  default view. The viewer currently clamps to the room box inset by 0.25 m (`clampToRoom` in `viewer/main.js`) and
+  limits the orbit angles. It does not enforce this volume yet. A bounds stub should clamp the eye to this box and the
+  look angles to these limits; real collision (desk, chair, clock) is not needed while the box keeps the eye clear of them.
+- **Visibility rule**: LOD tiers, decimation targets, atlas texel shares and culling must come from the visibility
+  report of `scene-gpu-plate2` (`visibility.py`, all poses of the walk volume plus reflections), never from the single
+  default camera. Today `export_lod.py` uses fixed per-group targets and the near strip and panoramas are rendered from
+  the default eye only. That is acceptable for small moves; for the full volume the near-layer radius and the panorama
+  parallax have to be checked against the report.
+
 ## Hooking in a Pomodoro / zoom UI
 
 - **Time source**: the clock reads `window.__timeSource()` (returns a `Date`) every frame; default is the wall clock.
