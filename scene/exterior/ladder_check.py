@@ -111,19 +111,27 @@ def vine_check(path, bpy, cam=None, time="20:30"):
     r0, r1 = int(project(cam, w, h, xw, 0, z0 - 0.06)[1]), int(project(cam, w, h, xw, 0, z0 - 0.35)[1])   # lower pane: 0.06-0.35 m below the lower crossbar's top
     f = (w / 2) / math.tan(math.radians(cam[5] / 2)); yr = math.radians(cam[3])
     o = mathutils.Vector(cam[:3]); fw = mathutils.Vector((-math.cos(yr), math.sin(yr), 0)); rg = mathutils.Vector((math.sin(yr), math.cos(yr), 0))
-    n = hit = 0
+    n = hit = 0; mead = []
     for py in range(r0, r1, 3):
         for px in range(x0, x1, 5):
             d = (fw + rg * ((px - w / 2) / f) + mathutils.Vector((0, 0, -(py - h / 2) / f))).normalized()
             org = o + d * ((o.x - xw + 0.5) / -d.x)   # start 0.5 m outside the window plane (glass and shutters would block the ray)
             ok, loc, nn, i, ob, mt = sc.ray_cast(dg, R @ org, R.to_3x3() @ d); n += 1
             hit += bool(ok and ob.name.startswith("VineRows"))
+            if ok and ob.name.startswith(("VineRows_Ground", "VineRows_Grass", "Meadow", "Hills")) and (R.inverted() @ loc - o).length < 600.0:   # the near grass strip, not the far plain
+                mead.append(im[min(py, h - 1), min(px, w - 1)])
     Y = (lambda l: 0.2126 * l[..., 0] + 0.7152 * l[..., 1] + 0.0722 * l[..., 2])(im ** 2.2)
     k = max(2, round(3 * w / 960))
     prof = np.median(Y[r0:r1, x0:x1], axis=0); sm = np.convolve(prof, np.ones(2 * k + 1) / (2 * k + 1), "same")
     m = sum(1 for i in range(k, len(prof) - k) if prof[i] == prof[i - k:i + k + 1].min() and sm[i] - prof[i] > 0.03 * sm[i])
     print(f"vineyard lower panes: {hit / n:.0%} of rays hit vine objects; {m} horizontal luminance minima", flush=True)
     assert hit / n >= 0.40, hit / n
+    if time == "12:00":   # mid-July grass is sun-dried: yellow-olive, not lime
+        lin_ = np.array(mead) ** 2.2; X_ = lin_ @ np.array([[0.4124, 0.2126, 0.0193], [0.3576, 0.7152, 0.1192], [0.1805, 0.0722, 0.9505]]); X_ = X_.mean(0) / np.array([0.9505, 1.0, 1.089])
+        f_ = np.where(X_ > 0.008856, np.cbrt(X_), 7.787 * X_ + 16 / 116); am, bm = 500 * (f_[0] - f_[1]), 200 * (f_[1] - f_[2])
+        hue, chroma = math.degrees(math.atan2(bm, am)) % 360, math.hypot(am, bm)
+        print(f"meadow mask ({len(mead)} px): CIELAB hue {hue:.0f} deg, chroma {chroma:.0f}", flush=True)
+        assert 95 <= hue <= 110 and chroma <= 35, (hue, chroma)
     mr0, mr1 = int(project(cam, w, h, xw, 0, z1)[1]) + 3, int(project(cam, w, h, xw, 0, z0)[1]) - 3   # middle pane rows
     reg = Y[mr0:mr1, x0:x1]; msk = np.ones(reg.shape, bool)
     fc = (w / 2) / math.tan(math.radians(cam[5] / 2)); cosd = math.cos(math.atan(((x0 + x1) / 2 - w / 2) / fc))
@@ -135,7 +143,7 @@ def vine_check(path, bpy, cam=None, time="20:30"):
     X = lin @ np.array([[0.4124, 0.2126, 0.0193], [0.3576, 0.7152, 0.1192], [0.1805, 0.0722, 0.9505]]); X = X.mean(0) / np.array([0.9505, 1.0, 1.089])
     fz = np.where(X > 0.008856, np.cbrt(X), 7.787 * X + 16 / 116); a_s, b_s = 500 * (fz[0] - fz[1]), 200 * (fz[1] - fz[2])
     print(f"middle pane ({time}): luminance std/mean {cv:.3f} (crest edges masked), mean CIELAB a*={a_s:.1f} b*={b_s:.1f} b*/|a*|={b_s / max(abs(a_s), 1e-6):.2f}", flush=True)
-    assert cv >= (0.12 if time == "20:30" else 0.08), cv   # the daylight plain is flatter (0.094 measured at 12:00)
+    assert cv >= 0.12, cv
     if time in ("12:00", "15:00"):   # at 20:30 an orange airlight over the far plain is correct; by day it must read green/olive-grey
         assert a_s <= 2.0 or b_s / max(abs(a_s), 1e-6) > 2, (a_s, b_s)
     (xl, _), (xr, _) = project(cam, w, h, xw, py0 - 0.62, z1), project(cam, w, h, xw, py1, z1)   # both sashes (the village at 4 deg is in the other one)
