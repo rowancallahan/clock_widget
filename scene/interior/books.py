@@ -733,6 +733,34 @@ def apply(B, room, el=None, az=None):
     for c in src.children:
         c2 = c.copy(); c2.name = c.name.replace("Pencil_2", "BookPencil"); c2.parent = pe; c2.matrix_parent_inverse = c.matrix_parent_inverse.copy(); bpy.context.scene.collection.objects.link(c2)   # keep the child's local transform (a fresh parent resets it to identity, which offset the tip)
     pe.parent = ob; pe.matrix_parent_inverse = Matrix.Identity(4); pe.location = (u0, 0.0, zc); pe.rotation_euler = (0, 0, math.pi / 2 + math.radians(rnd.uniform(-4, 4)))   # rests in the gutter on both pages (circle of 3.7 mm radius tangent to the two page profiles)
+    tipc = objs["BookPencil_tip"]; bodyc = objs["BookPencil_body"]; leadc = objs["BookPencil_lead"]; mat_t = tipc.data.materials[0]              # re-cut the point: irregular knife sharpening, wood blending into the hex, paint scalloped back
+    bv_ = np.array([tuple(v.co) for v in bodyc.data.vertices]); x1 = float(bv_[:, 0].max()); ring_ = bv_[bv_[:, 0] > x1 - 0.0006][:, 1:]; ring_ = ring_[np.argsort(np.arctan2(ring_[:, 1], ring_[:, 0]))]
+    xe = float(max(v.co.x for v in leadc.data.vertices)) - 0.0016; rg = np.random.default_rng(int(rnd.random() * 1e9)); apo = float(np.min(np.hypot(ring_[:, 0], ring_[:, 1])))
+    def r_hex(th):
+        rb = np.full(th.shape, 1e9); d_ = np.stack([np.cos(th), np.sin(th)], -1)
+        for i_ in range(len(ring_)):
+            p1, p2 = ring_[i_], ring_[(i_ + 1) % len(ring_)]; e_ = p2 - p1; cd = d_[..., 0] * e_[1] - d_[..., 1] * e_[0]
+            with np.errstate(divide="ignore", invalid="ignore"):
+                t_ = (p1[0] * e_[1] - p1[1] * e_[0]) / cd; u_ = (p1[0] * d_[..., 1] - p1[1] * d_[..., 0]) / cd
+            rb = np.where((t_ > 0) & (u_ >= -1e-6) & (u_ <= 1 + 1e-6), np.minimum(rb, t_), rb)
+        return rb
+    nf = int(rg.integers(5, 7)); ph = np.sort(np.linspace(0, 2 * np.pi, nf, endpoint=False) + rg.normal(0, 0.22, nf) + rg.uniform(0, 6.28)); xb = x1 + rg.uniform(0.0, 0.005, nf)
+    rho0 = apo * rg.uniform(0.90, 1.0, nf); tan_ = (rho0 - 0.0011) / (xe - xb) * rg.uniform(0.92, 1.12, nf); tan_[int(rg.integers(nf))] *= 1.25         # one facet cut deeper, unequal starts and tilts
+    xs_ = np.linspace(x1, xe, 90); ths = np.linspace(0, 2 * np.pi, 144, endpoint=False); X, TH = np.meshgrid(xs_, ths, indexing="ij"); rh = r_hex(TH)
+    cand = [rh] + [np.where(np.cos(TH - ph[k]) > 0.02, np.maximum(rho0[k] - np.clip(X - xb[k], 0, None) * tan_[k], 0.0008) / np.maximum(np.cos(TH - ph[k]), 0.02), 1e9) for k in range(nf)]
+    C = np.sort(np.stack(cand, 0), 0); R = np.maximum(C[0], 0.0007); edge_ = np.clip(1 - (C[1] - C[0]) / 0.0006, 0, 1)
+    V = np.stack([X, R * np.cos(TH), R * np.sin(TH)], -1).reshape(-1, 3); nx_, nt_ = X.shape
+    F = [(i * nt_ + j, i * nt_ + (j + 1) % nt_, (i + 1) * nt_ + (j + 1) % nt_, (i + 1) * nt_ + j) for i in range(nx_ - 1) for j in range(nt_)] + [tuple((nx_ - 1) * nt_ + j for j in range(nt_))[::-1]]
+    nm_ = bpy.data.meshes.new("BookPencil_tip"); nm_.from_pydata(V.tolist(), [], F); nm_.validate(); nm_.materials.append(mat_t)
+    nm_.attributes.new("cutedge", "FLOAT", "POINT").data.foreach_set("value", edge_.reshape(-1).astype(np.float32)); tipc.data = nm_
+    pm_ = bodyc.data.materials[0].copy(); pm_.name = "PencilPaintBook"; ntp = pm_.node_tree; pb_ = next(n for n in ntp.nodes if n.type == "BSDF_PRINCIPLED")      # paint scalloped back where it meets the cone: wood shows through at the facets
+    tcn = ntp.nodes.new("ShaderNodeTexCoord"); sxp = ntp.nodes.new("ShaderNodeSeparateXYZ"); ntp.links.new(tcn.outputs["Object"], sxp.inputs[0])
+    thp = ntp.nodes.new("ShaderNodeMath"); thp.operation = "ARCTAN2"; ntp.links.new(sxp.outputs["Z"], thp.inputs[0]); ntp.links.new(sxp.outputs["Y"], thp.inputs[1])
+    scal = M(ntp, "ADD", x1 - 0.0045, M(ntp, "MULTIPLY", M(ntp, "SINE", M(ntp, "ADD", M(ntp, "MULTIPLY", thp.outputs[0], 3.0), rnd.uniform(0, 6.28))), 0.0035))
+    wood = mr(ntp, M(ntp, "SUBTRACT", sxp.outputs["X"], scal), 0.0, 0.0012, 0.0, 1.0)
+    l_ = pb_.inputs["Base Color"].links; oldc = l_[0].from_socket if l_ else tuple(pb_.inputs["Base Color"].default_value)[:3]
+    ntp.links.new(mixc(ntp, wood, oldc, (0.62, 0.45, 0.28)), pb_.inputs["Base Color"]); bodyc.data = bodyc.data.copy(); bodyc.data.materials[0] = pm_
+    chk = np.hypot(V[:, 1], V[:, 2]) - r_hex(np.arctan2(V[:, 2], V[:, 1])); assert float(chk.max()) <= 5e-5, float(chk.max())                      # nothing overhangs the hex body
     bpy.context.view_layer.update()
     def axis_of(o):
         P = np.array([tuple(o.matrix_world @ v.co) for v in o.data.vertices]); c_ = P.mean(0); d_ = np.linalg.svd(P - c_)[2][0]; return c_, d_ / np.linalg.norm(d_)
