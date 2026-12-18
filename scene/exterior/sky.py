@@ -100,14 +100,13 @@ def _ph(url):
     return __import__("json").load(urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "scene-build"})))
 
 
-def night_fade(el):
-    """Camera-ray sky radiance relative to the -3 deg sky: zenith luminance of the twilight curve in stars.py (down to the 4e-4 cd/m2 moonless rural floor)."""
-    import stars
-    return stars.zenith_lum(el) / stars.zenith_lum(-3.0)
+from nightsky import night_fade, room_fade   # one night model for the build (here), the movie path (gpurender/timeofday.py) and the stars
 
 
-def _dim_emitters(f):
-    """Sun below -3 deg: the hand-set radiances of the Alps materials and the shared aerial in-scatter (emission) follow the sky down by f (what gpurender/timeofday.py does with sky_fade)."""
+def _register_night_emitters(f):
+    """Alps_* materials and the shared aerial in-scatter carry hand-set radiances. Each emission strength gets a node "NightFade" (Math multiply, value f) or, when it is a
+    plain number / Principled emission, a base value in the node property "nf_base"; f = night_fade(el) (1.0 at and above -3 deg, so day frames are unchanged).
+    gpurender/timeofday.py re-sets f per frame."""
     nts = [g for g in bpy.data.node_groups if g.name.startswith("Aerial")] + [m.node_tree for m in bpy.data.materials if m.name.startswith("Alps_") and m.node_tree]
     n_ = 0
     for nt in nts:
@@ -115,13 +114,13 @@ def _dim_emitters(f):
             if nd.bl_idname == "ShaderNodeEmission":
                 s = nd.inputs["Strength"]
                 if s.is_linked:
-                    src = s.links[0].from_socket; mm = nt.nodes.new("ShaderNodeMath"); mm.operation = "MULTIPLY"; mm.inputs[1].default_value = f
+                    src = s.links[0].from_socket; mm = nt.nodes.new("ShaderNodeMath"); mm.operation = "MULTIPLY"; mm.name = "NightFade"; mm.inputs[1].default_value = f
                     nt.links.new(src, mm.inputs[0]); nt.links.new(mm.outputs[0], s)
                 else:
-                    s.default_value *= f
+                    nd["nf_base"] = s.default_value; s.default_value *= f
                 n_ += 1
             elif nd.bl_idname == "ShaderNodeBsdfPrincipled" and nd.inputs["Emission Strength"].default_value > 0:
-                nd.inputs["Emission Strength"].default_value *= f; n_ += 1
+                nd["nf_base"] = nd.inputs["Emission Strength"].default_value; nd.inputs["Emission Strength"].default_value *= f; n_ += 1
     return n_
 
 
@@ -326,15 +325,16 @@ def _world(B, el, az):
     # --- compose: sky, clouds over it (alpha), sun/bloom behind thin cloud
     base = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MIX")
     nt.links.new(cl_a, base.inputs[0]); nt.links.new(sky, base.inputs[6]); nt.links.new(cl_rgb.outputs[0], base.inputs[7])
-    sun_vis = N.vmath("SCALE", sun_add); nt.links.new(N.math("MULTIPLY", N.math("MULTIPLY", above, N.math("SUBTRACT", 1.0, cl_a)), _expo(el, az)), sun_vis.inputs["Scale"])
+    sun_vis = N.vmath("SCALE", sun_add); svk = N.math("MULTIPLY", N.math("MULTIPLY", above, N.math("SUBTRACT", 1.0, cl_a)), _expo(el, az) * night_fade(el)); svk.node.name = "SunVisK"; nt.links.new(svk, sun_vis.inputs["Scale"])   # night_fade = 1 at and above -3 deg
     cam_rgb = base.outputs[2]
 
     # --- camera / window-transmission rays only: tone the sky down (the interior is far darker), as build_sky did
     lp = N.node("ShaderNodeLightPath")
     cm = N.math("MAXIMUM", lp.outputs["Is Camera Ray"], lp.outputs["Is Transmission Ray"])
-    tone = N.vmath("SCALE", cam_rgb); tone.inputs["Scale"].default_value = float(os.environ.get("HDRI_GAIN", 0.14)) if hdri else (0.03 + 0.07 * k) * _expo(el, az) * (night_fade(el) if el < -3 else 1.0)   # below -3 deg the dusk-shaped sky (sun clamped at -3) is dimmed along the measured twilight curve; unchanged above
+    tone = N.vmath("SCALE", cam_rgb); tone.inputs["Scale"].default_value = float(os.environ.get("HDRI_GAIN", 0.14)) if hdri else (0.03 + 0.07 * k) * _expo(el, az) * night_fade(el)   # below -3 deg the dusk-shaped sky (sun clamped at -3) is dimmed along the twilight curve; x 1.0 above
+    tone.name = "CamTone"
     tone = N.vmath("ADD", tone.outputs[0], sun_vis.outputs[0])   # the sun is not toned down: it must stay far above the sky
-    lightsky = N.vmath("SCALE", _room_sky(B, N, nt, dn, sv, (sun_c, low) if UNIFIED else None)); lightsky.inputs["Scale"].default_value = (1.0 - (1.0 - FILL_LOW) * low * _ss((el + 1.0) / 4.0)) * _expo(el, az); lightsky = lightsky.outputs[0]   # full sky fill again once the sun is down: twilight must not be black
+    lightsky = N.vmath("SCALE", _room_sky(B, N, nt, dn, sv, (sun_c, low) if UNIFIED else None)); lightsky.inputs["Scale"].default_value = (1.0 - (1.0 - FILL_LOW) * low * _ss((el + 1.0) / 4.0)) * _expo(el, az) * room_fade(el); lightsky = lightsky.outputs[0]   # full sky fill again once the sun is down: twilight must not be black
     fin = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MIX")
     cam = N.vmath("ADD", lightsky, sun_vis.outputs[0]).outputs[0] if UNIFIED else tone.outputs[0]   # unified: only the sun disc is camera-only
     nt.links.new(cm, fin.inputs[0]); nt.links.new(lightsky, fin.inputs[6]); nt.links.new(cam, fin.inputs[7])
@@ -594,8 +594,7 @@ def apply(B, room, el, az):
         if d is not None:
             bpy.data.objects.remove(d, do_unlink=True)         # the disc is drawn in the world shader instead
         _world(B, el_, az_)
-        if el_ < -3:
-            print(f"sky: sun {el_:.1f} deg: {_dim_emitters(night_fade(el_))} emitters dimmed by {night_fade(el_):.2e}", flush=True)
+        print(f"sky: {_register_night_emitters(night_fade(el_))} night-fade emitters registered, night_fade({el_:.1f}) = {night_fade(el_):.2e}", flush=True)
         n = _strip_hazify(bpy.data.materials)
         names = _volume_layers(B, room, el_, az_) if HAZE else []   # haze now belongs to aerial.py; SKY_HAZE=1 brings the volume back
         if "nofog" in DEBUG:

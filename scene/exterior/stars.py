@@ -229,34 +229,7 @@ def planet(name, jd):
     return ra, dec, m
 
 
-# ----------------------------------------------------------------------------- sky luminance / visibility
-_LZ = [(-90, 4e-4), (-18, 6e-4), (-16, 1.5e-3), (-14, 6e-3), (-12, 3e-2), (-10, 0.2), (-8, 1.2), (-6, 8.0), (-4, 60.0), (-2, 300.0), (0, 1500.0), (10, 8000.0), (90, 8000.0)]
-
-
-def zenith_lum(sun_el):
-    """Zenith sky luminance (cd/m2) for the Sun at sun_el (deg): log-linear table _LZ."""
-    return float(10 ** np.interp(sun_el, [p[0] for p in _LZ], np.log10([p[1] for p in _LZ])))
-
-
-def sky_lum(sun_el, alt, dazsun):
-    """Sky luminance (cd/m2) at altitude alt (deg), azimuth difference to the sun dazsun (rad); arrays ok."""
-    lz = 10 ** np.interp(sun_el, [p[0] for p in _LZ], np.log10([p[1] for p in _LZ]))
-    tw = np.clip((lz - 4e-4) / max(lz, 1e-9), 0, 1)                               # twilight share of the zenith sky
-    sunside = 0.5 * (1 + np.cos(dazsun)) * np.clip((sun_el + 20) / 20, 0, 1)
-    return lz * (1 + 3.0 * np.exp(-np.maximum(alt, 0) / 12.0) * (0.3 + 0.7 * sunside) * tw) + 4e-4 * 1.0 * np.exp(-np.maximum(alt, 0) / 15.0)
-
-
-def m_lim(L, L0=4e-4, Lw=0.1):
-    L = np.asarray(L, float)
-    t = np.where(L <= Lw, 0.5 * np.log10(1 + L / L0), 0.5 * np.log10(1 + Lw / L0) + np.log10(np.maximum(L, 1e-12) / Lw))
-    return 6.9 - 2.5 * t
-
-
-def visibility(m_eff, L):
-    """-> (flux over threshold r, rendered amplitude 0..1)."""
-    r = 10 ** (0.4 * (m_lim(L) - m_eff))
-    s = np.clip((r - 0.6) / 2.4, 0, 1)
-    return r, s * s * (3 - 2 * s)
+from nightsky import _LZ, zenith_lum, sky_lum, m_lim, visibility, night_fade, room_fade
 
 
 def bv_rgb(bv):
@@ -389,36 +362,8 @@ def apply(B, room, el, az):
           f"visible (threshold) {int((vis & (s['alt'] > 0)).sum())}, visible in cone {int((vis & incone & (s['alt'] > 0)).sum())}")
     if el > -4:
         assert not (vis & (s["alt"] > 0)).any(), "visible stars with the Sun above -4 deg"
-
-    # ---- star mesh: one camera-facing transparent Gaussian quad per star
     Wpx = float(os.environ.get("STARS_W", 2880 if B.A["quality"] == "final" else os.environ.get("RES_W", 960)))
     pix = math.radians(hf) / Wpx                                     # angle of one output pixel (rad)
-    rows = []
-    keep = (s["alt"] > math.radians(-1.0)) & (s["amp"] > 0.004)
-    flux = V0 * 10 ** (-0.4 * (s["meff"] - 6.0)) * s["amp"]          # pixel-integrated flux in output-pixel units
-    cols = bv_rgb(s["bv"])
-    pos = [(_dir(s["alt"][i], s["az"][i]), flux[i], cols[i]) for i in np.nonzero(keep)[0]]
-    for n_ in ("Venus", "Mars", "Jupiter", "Saturn"):
-        ra, de, m = planet(n_, s["jd"]); ra, de = precess(ra, de, (s["jd"] - 2451545.0) / 36525)
-        a, z = altaz(np.array(ra), np.array(de), s["lst"]); ha = float(refract(a))
-        me = m + K_EXT * float(airmass(ha)); L = float(sky_lum(s["sun_el"], math.degrees(ha), float(z) - math.radians(s["sun_az"])))
-        r_, amp_ = visibility(me, L)
-        print(f"stars: {n_:8s} V {m:6.2f} alt {math.degrees(ha):6.1f} az {math.degrees(float(z)):6.1f} {'visible' if r_ >= 1 and ha > 0 else 'not visible'}")
-        if ha > math.radians(-1.0) and amp_ > 0.004:
-            pos.append((_dir(ha, float(z)), V0 * 10 ** (-0.4 * (me - 6.0)) * float(amp_), np.array(PLANET_COL[n_])))
-    print(f"stars: {len(pos)} sprites ({len(pos) - 0} incl. planets), V0 {V0}, pixel {math.degrees(pix) * 3600:.1f} arcsec")
-    verts, faces, uvs, colv = [], [], [], []
-    for d, fl, c in pos:
-        sig = 0.55 * (1 + 0.6 * max(0.0, math.log10(max(fl, 1e-9)))) * pix        # rad
-        peak = fl * pix * pix / (2 * math.pi * sig * sig)                          # emission radiance so that the integral is fl pixel-units
-        e1 = np.cross([0, 0, 1.0], d); e1 = e1 / np.linalg.norm(e1) if np.linalg.norm(e1) > 1e-6 else np.array([1.0, 0, 0]); e2 = np.cross(d, e1)
-        h = 3 * sig * DOME; k = len(verts)
-        for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-            verts.append(tuple(d * DOME + sx * h * e1 + sy * h * e2)); uvs.append((0.5 + 0.5 * sx, 0.5 + 0.5 * sy)); colv.append((*(peak * c), 1.0))
-        faces.append((k, k + 1, k + 2, k + 3))
-    me = bpy.data.meshes.new("Stars"); me.from_pydata(verts, [], faces); me.update()
-    me.uv_layers.new(name="UV").data.foreach_set("uv", np.array([uvs[v] for p in me.polygons for v in p.vertices]).ravel())
-    ca = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT"); ca.data.foreach_set("color", np.array(colv, np.float32).ravel())
     mat = bpy.data.materials.new("Stars"); mat.use_nodes = True; nt = mat.node_tree
     for n in list(nt.nodes):
         if n.type != "OUTPUT_MATERIAL":
@@ -437,16 +382,64 @@ def apply(B, room, el, az):
     L_(dd.outputs["Value"], g.inputs[0]); L_(g.outputs[0], ex.inputs[0])
     L_(at.outputs["Color"], mulc.inputs[0]); L_(ex.outputs[0], mulc.inputs["Scale"]); L_(mulc.outputs[0], em.inputs["Color"])
     L_(tr.outputs[0], add.inputs[0]); L_(em.outputs[0], add.inputs[1]); L_(add.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
-    me.materials.append(mat)
+    me = bpy.data.meshes.new("Stars"); me.materials.append(mat)
     ob = B.new_obj("Stars", me)
     ob.visible_diffuse = ob.visible_glossy = ob.visible_shadow = False
     ob.visible_volume_scatter = False
-    ob.rotation_mode = "XYZ"
-    _moon(B, bpy, Vector, s, utc, el)
+    ob["pix"] = pix                                                  # kept in the .blend: update() also runs in other processes (gpurender/timeofday)
+    update(bpy.context.scene, hhmm)
 
 
-def _moon(B, bpy, Vector, s, utc, el):
+_CAT = None
+
+
+def update(S, hhmm):
+    """Re-time the star dome, planets and Moon of an already built scene (gpurender/timeofday.apply calls this per frame): sprites are rebuilt, the Moon is replaced."""
+    import bpy
+    global _CAT
+    _CAT = _CAT or load_bsc()
+    ob = S.objects["Stars"]; pix = ob["pix"]; utc = utc_of(hhmm)
+    s = sky_state(_CAT, utc)
+    keep = (s["alt"] > math.radians(-1.0)) & (s["amp"] > 0.004)
+    flux = V0 * 10 ** (-0.4 * (s["meff"] - 6.0)) * s["amp"]          # pixel-integrated flux in output-pixel units
+    cols = bv_rgb(s["bv"])
+    pos = [(_dir(s["alt"][i], s["az"][i]), flux[i], cols[i]) for i in np.nonzero(keep)[0]]
+    n_stars = len(pos)
+    for n_ in ("Venus", "Mars", "Jupiter", "Saturn"):
+        ra, de, m = planet(n_, s["jd"]); ra, de = precess(ra, de, (s["jd"] - 2451545.0) / 36525)
+        a, z = altaz(np.array(ra), np.array(de), s["lst"]); ha = float(refract(a))
+        me = m + K_EXT * float(airmass(ha)); L = float(sky_lum(s["sun_el"], math.degrees(ha), float(z) - math.radians(s["sun_az"])))
+        r_, amp_ = visibility(me, L)
+        print(f"stars: {n_:8s} V {m:6.2f} alt {math.degrees(ha):6.1f} az {math.degrees(float(z)):6.1f} {'visible' if r_ >= 1 and ha > 0 else 'not visible'}")
+        if ha > math.radians(-1.0) and amp_ > 0.004:
+            pos.append((_dir(ha, float(z)), V0 * 10 ** (-0.4 * (me - 6.0)) * float(amp_), np.array(PLANET_COL[n_])))
+    print(f"stars: {hhmm}: sun {s['sun_el']:.2f}, {n_stars} stars + {len(pos) - n_stars} planets drawn, V0 {V0}, pixel {math.degrees(pix) * 3600:.1f} arcsec")
+    verts, faces, uvs, colv = [], [], [], []
+    for d, fl, c in pos:
+        sig = 0.55 * (1 + 0.6 * max(0.0, math.log10(max(fl, 1e-9)))) * pix        # rad
+        peak = fl * pix * pix / (2 * math.pi * sig * sig)                          # emission radiance so that the integral is fl pixel-units
+        e1 = np.cross([0, 0, 1.0], d); e1 = e1 / np.linalg.norm(e1) if np.linalg.norm(e1) > 1e-6 else np.array([1.0, 0, 0]); e2 = np.cross(d, e1)
+        h = 3 * sig * DOME; k = len(verts)
+        for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            verts.append(tuple(d * DOME + sx * h * e1 + sy * h * e2)); uvs.append((0.5 + 0.5 * sx, 0.5 + 0.5 * sy)); colv.append((*(peak * c), 1.0))
+        faces.append((k, k + 1, k + 2, k + 3))
+    old = ob.data
+    me = bpy.data.meshes.new("Stars"); me.from_pydata(verts, [], faces); me.update()
+    me.uv_layers.new(name="UV").data.foreach_set("uv", np.array([uvs[v] for p in me.polygons for v in p.vertices], np.float32).ravel())
+    ca = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT"); ca.data.foreach_set("color", np.array(colv, np.float32).ravel())
+    me.materials.append(old.materials[0]); ob.data = me; bpy.data.meshes.remove(old)
+    ob["stars_drawn"] = n_stars; ob["time"] = hhmm
+    _moon(bpy, s)
+
+
+def _moon(bpy, s):
     from mathutils import Matrix
+    old = bpy.data.objects.get("MoonDisc")
+    if old is not None:
+        me_, mats_ = old.data, list(old.data.materials); bpy.data.objects.remove(old); bpy.data.meshes.remove(me_)
+        for m_ in mats_:
+            bpy.data.materials.remove(m_)
+    el = s["sun_el"]
     jd = s["jd"]; alt, az, frac, vm, vs, dist = moon_state(jd, s["lst"])
     ha = float(refract(np.array(alt)))
     print(f"stars: Moon alt {math.degrees(alt):.1f} az {math.degrees(az):.1f} illuminated {frac * 100:.1f} % dist {dist:.0f} km")
@@ -480,7 +473,7 @@ def _moon(B, bpy, Vector, s, utc, el):
             nt.nodes.remove(n)
     N = nt.nodes.new; L_ = nt.links.new
     tc = N("ShaderNodeTexCoord"); sp = N("ShaderNodeSeparateXYZ"); ng = N("ShaderNodeMath"); ng.operation = "MULTIPLY"; ng.inputs[1].default_value = -1.0
-    cb = N("ShaderNodeCombineXYZ"); et = N("ShaderNodeTexEnvironment"); et.image = bpy.data.images.load(jp); et.interpolation = "Cubic"; alb = float(np.asarray(__import__("PIL.Image", fromlist=["Image"]).open(jp), np.float32).mean() / 255)
+    cb = N("ShaderNodeCombineXYZ"); et = N("ShaderNodeTexEnvironment"); et.image = bpy.data.images.get("clementine.jpg") or bpy.data.images.load(jp); et.interpolation = "Cubic"; alb = float(np.asarray(__import__("PIL.Image", fromlist=["Image"]).open(jp), np.float32).mean() / 255)
     L_(tc.outputs["Object"], sp.inputs[0]); L_(sp.outputs["Y"], ng.inputs[0]); L_(sp.outputs["X"], cb.inputs["X"]); L_(ng.outputs[0], cb.inputs["Y"]); L_(sp.outputs["Z"], cb.inputs["Z"]); L_(cb.outputs[0], et.inputs["Vector"])
     # Lommel-Seeliger shading, mu0 = n.sun, mu = n.view (both from the surface normal; viewer ~ at the Earth)
     gn = N("ShaderNodeNewGeometry")
