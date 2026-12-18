@@ -106,6 +106,7 @@ def make_material(B, el, az):
             nt.nodes.remove(n)
     N, L, math_, rng, mix, mixf, noise, mulc = _nodes(nt)
     out = nt.nodes["Material Output"]
+    k = min(1.0, max(0.0, el / 25.0))   # 0 at sunset .. 1 by day
 
     def attr(name):
         a = N("ShaderNodeAttribute"); a.attribute_name = name
@@ -151,7 +152,7 @@ def make_material(B, el, az):
     base = mix(math_("MULTIPLY", rockm, math_("MULTIPLY", rng(hm, 1800.0, 2200.0), 0.6)), base, mulc(base, mix(strata, (0.92, 0.92, 0.92, 1), (1.06, 1.06, 1.06, 1))))
     sn_amt = math_("MULTIPLY", snow, mixf(alb.outputs["Alpha"], 0.7, 0.12))
     sn_amt = math_("MAXIMUM", sn_amt, math_("MULTIPLY", cmask, 0.85))
-    base = mix(sn_amt, base, (1.10, 1.12, 1.18, 1))
+    base = mix(sn_amt, base, (1.10 - 0.10 * (1 - k), 1.12 - 0.40 * (1 - k), 1.18 - 0.60 * (1 - k), 1))   # snow: neutral white by day, pink-orange (1.0, 0.72, 0.58) at sunset
     rough = mixf(rng(hm, 2000.0, 3000.0), 0.97, 0.82)
     rough = mixf(sn_amt, mixf(math_("MULTIPLY", n_fine, 1.0), rough, math_("SUBTRACT", rough, 0.12)), 0.42)
     bsdf = N("ShaderNodeBsdfPrincipled")
