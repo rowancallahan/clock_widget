@@ -34,7 +34,7 @@ frame() {  # $1 = HH:MM. Split render: exterior plate (95 % of the GPU time) + i
   local K=${1/:/} F=$O/frames/${1/:/}; local P=$O/parts/$K
   [ -f "$F.png" ] && [ -f "$F.exr" ] && { log "skip $1 (done)"; return; }
   mkdir -p $O/parts
-  [ -f "$F.part.blend" ] || EXT_QUALITY=final $PY scene/build.py --time "$1" --quality final --clouds 1 --atmos --ext "${EXT:-}" --no-render --out "$F.part.png"
+  [ -f "$F.part.blend" ] || EXT_QUALITY=final $PY scene/build.py --time "$1" --quality final --clouds 1 --approved --no-render --out "$F.part.png"
   local t0=$(date +%s)
   [ -f $P.plate.exr ] || { $PY scene/gpurender/split.py plate "$F.part.blend" $P.plate.part.exr $NP $W $H $SS && mv $P.plate.part.exr $P.plate.exr; }
   local t1=$(date +%s)
@@ -53,7 +53,7 @@ case $1 in
   movie)  # one built scene (time of day changed in place), fixed seeds, every stage resumable (.part files, per-tile checkpoints)
     MV=$O/movie; mkdir -p $MV; export W H SS NP NI MS TILES=${TILES:-3x2} SCHED=${SCHED:-B}
     if [ ! -f $MV/base.blend ]; then
-      EXT_QUALITY=final $PY scene/build.py --time 15:00 --quality final --clouds 1 --atmos --ext "${EXT:-}" --no-render --out $MV/base.part.png
+      EXT_QUALITY=final $PY scene/build.py --time 15:00 --quality final --clouds 1 --approved --no-render --out $MV/base.part.png
       $PY scene/check_dims.py $MV/base.part.blend
       $PY scene/gpurender/gate.py $MV/base.part.blend    # quality gate hook: after build + check_dims, before any timing/rendering
       mv $MV/base.part.blend $MV/base.blend
@@ -69,7 +69,7 @@ case $1 in
   day) frames $(awk -F, 'NR>1 && $2>-8 {print $1}' docs/sun_langhe_2026-07-15.csv) ;;
   sprites)
     if [ ! -f $O/sprites.blend ]; then
-      $PY scene/build.py --time 15:00 --quality final --clouds 1 --no-render --out $O/sprites.part.png
+      $PY scene/build.py --time 15:00 --quality final --clouds 1 --approved --no-render --out $O/sprites.part.png
       $PY scene/gpurender/setres.py $O/sprites.part.blend $W $H; mv $O/sprites.part.blend $O/sprites.blend   # blend appears only when complete
     fi
     mkdir -p $O/sprites; $PY scene/live/sprites.py $O/sprites.blend $O/sprites $((N / 4 > 0 ? N / 4 : 1)) ${QUICK:+quick}

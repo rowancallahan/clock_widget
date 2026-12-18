@@ -54,6 +54,8 @@ CLOCK_Y = -1.52 if HEADON2 else -1.45            # clock centre along the window
 DOX, DOY = -(RX / 2 - 1.8), RY / 2 - 2.1   # shift of the desk-top props authored for the old 3.6 x 4.2 room
 RUG_W, RUG_D = 2.0, 3.0    # rug footprint (x, y), DIMENSIONS.md
 A = {}  # args
+APPROVED_EXT = "sky,hills,vineyard,trees,settlements,meadow,alps,coherence,polish_ext,aerial"
+APPROVED_INT = "furniture,details,coherence,books,polish_int,rug,glass,brass,props"
 EXT_QUALITY = os.environ.get("EXT_QUALITY", "preview")   # read by scene/exterior/*.py: "preview" (fast) or "final" (plate render)
 assert EXT_QUALITY in ("preview", "final"), EXT_QUALITY
 
@@ -2211,8 +2213,13 @@ def main():
     ap.add_argument("--parts", default="room,furniture,exterior,clouds")
     ap.add_argument("--ext", default="", help="comma list of scene/exterior/<name>.py modules, applied after the built-in exterior")
     ap.add_argument("--int", default="", help="comma list of scene/interior/<name>.py modules, applied after the built-in furniture (e.g. furniture,details)")
+    ap.add_argument("--approved", action="store_true", help="the user-approved full stack (materials, grime, every --ext/--int module in order); the GPU pipeline uses only this")
     ap.add_argument("--terrain", action="store_true", help="real Langhe DEM out to Monviso (lookdev/terrain.py) instead of procedural hills")
     a = ap.parse_args()
+    if a.approved:   # one source of truth for "the scene the user signed off"
+        assert not a.ext and not a.int, "--approved sets --ext/--int itself"
+        a.materials, a.grime = True, (a.grime or 1.0)
+        a.ext, a.int = APPROVED_EXT, APPROVED_INT
     A.update(vars(a))
     global WALL_AZ, ROOM_ROT
     if a.facing is not None:

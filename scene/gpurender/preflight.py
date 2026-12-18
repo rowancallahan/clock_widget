@@ -11,7 +11,7 @@ os.environ["EXT_QUALITY"] = "final"; os.environ.setdefault("GPU", "1")
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); PY = sys.executable; O = f"{R}/out/preflight"
 os.makedirs(O, exist_ok=True)
 run = lambda *a: subprocess.run([PY, *a], check=True, stdout=subprocess.DEVNULL if a[0].endswith("split.py") else None)
-run(f"{R}/build.py", "--time", "15:00", "--quality", "final", "--clouds", "1", "--atmos", "--no-render", "--ext", os.environ.get("EXT", ""), "--out", f"{O}/t.png")
+run(f"{R}/build.py", "--time", "15:00", "--quality", "final", "--clouds", "1", "--no-render", "--approved", "--out", f"{O}/t.png")
 assert os.path.getsize(f"{O}/t.blend") > 1_000_000
 run(f"{R}/check_dims.py", f"{O}/t.blend")
 run(f"{R}/gpurender/gate.py", f"{O}/t.blend")   # quality gate (no-op until gpurender/quality_gate.py exists), before any timing
