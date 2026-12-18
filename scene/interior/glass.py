@@ -192,7 +192,8 @@ def apply(B, room, el=None, az=None):
     if FINE:
         cy = sc.cycles; cy.caustics_refractive = True; cy.caustics_reflective = False; cy.transmission_bounces = 12; B.A["min_bounces"] = 12; cy.max_bounces = max(cy.max_bounces, 12); cy.glossy_bounces = max(cy.glossy_bounces, 8)
         for d_ in tops: d_.cycles.is_caustics_receiver = True
-    el_s, _ = B.sun_at(B.A["time"]); assert el_s > 0, "no sun at this time"; s_en = 6.0 * math.sin(math.radians(el_s)) ** 0.6; k_ = min(1, max(0, el_s / 25.0)); k_ = k_ * k_ * (3 - 2 * k_); s_col = (1.0, 0.55 + 0.42 * k_, 0.30 + 0.58 * k_)   # same as build_sky's Sun lamp
+    el_s, _ = B.sun_at(B.A["time"]); s_en = 6.0 * math.sin(math.radians(el_s)) ** 0.6 if el_s > 0 else 0.0   # below the horizon: no sun shaft (energy 0), everything else stays
+    k_ = min(1, max(0, el_s / 25.0)); k_ = k_ * k_ * (3 - 2 * k_); s_col = (1.0, 0.55 + 0.42 * k_, 0.30 + 0.58 * k_)   # same as build_sky's Sun lamp
     T = Vector(((tp[0] + cp[0]) / 2 + 0.03, (tp[1] + cp[1]) / 2, ZT + 0.04)); el, beta = math.radians(36), math.radians(38)
     d = Vector((-math.cos(el) * math.cos(beta), -math.cos(el) * math.sin(beta), math.sin(el))); dist = 5.0
     sp = bpy.data.lights.new("GlassShaft", "SPOT"); sp.spot_size = math.radians(5.5); sp.spot_blend = 0.25; sp.shadow_soft_size = dist * math.tan(math.radians(0.265)); sp.color = s_col
