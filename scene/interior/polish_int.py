@@ -2,8 +2,9 @@
 
 1. Old wax on every interior wood: lower F0, Fresnel-capped at grazing, broad specular lobe (roughness floor), weak rough
    coat, warm sheen (tacky wax holding dust), slow hand-polish patchiness.
-2. Hand wear and contact dirt on woods that have no wear attributes of their own (shutters, lintels, chair, clock case):
-   AO-darkened joints, lighter rubbed arrises (pointiness) in the hand band 0.6-1.5 m.
+2. Hand wear and contact dirt on the chair (the wood.py furniture carries its own wear attributes): AO-darkened joints,
+   lighter rubbed arrises (pointiness) in the hand band 0.6-1.5 m.
+3. Mop/shoe scuff band on the bottom 9 cm of the floor-standing furniture.
 
 The material and grime passes run after the --int hooks and rewrite the same sockets, so apply() defers the work by wrapping
 B.repair_images (the last build step before the save). polish() also runs standalone on a saved .blend (see __main__).
@@ -12,7 +13,7 @@ import bpy
 
 WAX = ("Walnut", "Chestnut", "ScuroWood", "LintelWood", "Det_KeyWood", "vintage_grandfather_clock_01")   # name prefixes
 NOT_WAX = ("vintage_grandfather_clock_01_glass",)
-HAND = ("Chestnut", "ScuroWood", "LintelWood", "vintage_grandfather_clock_01")   # no wear attributes of their own (wood.py woods have them)
+HAND = ("Chestnut",)   # chair only. Tried and dropped: shutters (pointiness x noise speckles the narrow edge faces, "camo"); lintels and dial unverified
 FEET = ("Walnut", "Chestnut", "vintage_grandfather_clock_01")   # stand on the floor (desk, shelf, chair, clock)
 F0, GRAZE_CUT, R_LO, R_HI, COAT_MAX, COAT_R, SHEEN = 0.34, 0.6, 0.52, 0.78, 0.07, 0.5, 0.16
 WAX_TINT = (0.80, 0.62, 0.42, 1.0)
@@ -62,6 +63,9 @@ def wax(m):
         assert b.inputs["Metallic"].links or b.inputs["Metallic"].default_value < 0.5 or m.name.startswith("vintage"), m.name
         r = _src(b.inputs["Roughness"])
         r = t.math("ADD", t.rng(r, 0.30, 0.80, R_LO, R_HI), patch) if isinstance(r, bpy.types.NodeSocket) else t.math("ADD", max(R_LO, min(R_HI, r)), patch)
+        metal = _src(b.inputs["Metallic"])   # atlas materials (clock dial): the wax stays off the metal texels
+        if isinstance(metal, bpy.types.NodeSocket):
+            keep = t.node("ShaderNodeMix", data_type="FLOAT"); t.put(keep.inputs[0], metal); t.put(keep.inputs[2], r); t.put(keep.inputs[3], _src(b.inputs["Roughness"])); r = keep.outputs[0]
         t.put(b.inputs["Roughness"], r)
         t.put(b.inputs["Specular IOR Level"], t.math("MULTIPLY", cap, F0))
         cw = _src(b.inputs["Coat Weight"])
