@@ -580,12 +580,13 @@ def apply(B, room, el, az):
         PP = p["PP"]; p["Z"] = _H(PP[..., 0], PP[..., 1])
         p["R"] = dist(PP)
     mats = dict(
-        leaf=leaf_mat(B, "VineLeaf", (0.04, 0.095, 0.012), (0.16, 0.34, 0.03), veins=True),
-        hedge=leaf_mat(B, "VineHedge", (0.022, 0.055, 0.007), (0.04, 0.09, 0.01), rough=0.55, bump_scale=50.0),
+        leaf=leaf_mat(B, "VineLeaf", (0.03, 0.088, 0.016), (0.09, 0.30, 0.045), veins=True),   # in-image canopy was yellow-olive (0.16,0.19,0.02): greener albedo, translucency carries the warmth only on lit edges
+        hedge=leaf_mat(B, "VineHedge", (0.016, 0.05, 0.011), (0.03, 0.10, 0.02), rough=0.55, bump_scale=50.0),
         grape=grape_mat(B),
         wood=wood_mat(B),
-        wire=simple_mat(B, "VineWire", (0.14, 0.125, 0.115), 0.7, 0.2, 3.0, metal=0.25, shade=False),
-        trunk=simple_mat(B, "VineTrunk", (0.10, 0.075, 0.055), 0.85, 0.3, 30.0, shade=False),
+        wire=simple_mat(B, "VineWire", (0.14, 0.125, 0.115), 0.7, 0.2, 3.0, metal=0.0, shade=False, spec=0.0),   # no sky mirror: wires read as dark aged iron
+        shoot=simple_mat(B, "VineShoot", (0.045, 0.075, 0.02), 0.85, 0.25, 30.0, shade=False, spec=0.0),
+        trunk=simple_mat(B, "VineTrunk", (0.10, 0.075, 0.055), 0.85, 0.3, 30.0, shade=False, spec=0.0),
         rose=leaf_mat(B, "VineRoseLeaf", (0.025, 0.07, 0.012), (0.05, 0.12, 0.01), veins=True),
         flower=simple_mat(B, "VineRoseFlower", (1, 1, 1), 0.5, 0.05, 5.0, spec=0.4),
         leafy=leaf_mat(B, "VineLeafYellow", (0.11, 0.10, 0.012), (0.24, 0.22, 0.03), veins=True),   # mid-July: a few older leaves yellowing
@@ -593,7 +594,7 @@ def apply(B, room, el, az):
         grass=grass_mat(B),
         clod=simple_mat(B, "VineClod", (0.20, 0.13, 0.075), 0.95, 0.25, 40.0, spec=0.1),
     )
-    G, H, Lf, Gr, Tr, Po, Wi, Ro, Fl, Gs, Cl, Ly = (Acc() for _ in range(12))
+    G, H, Lf, Gr, Tr, Po, Wi, Ro, Fl, Gs, Cl, Ly, Sh = (Acc() for _ in range(13))
 
     # ---- ground strips (one quad per alley and sample, vertices duplicated for the across coordinate)
     gv, gc, gf, ge = [], [], [], []
@@ -807,7 +808,7 @@ def apply(B, room, el, az):
                         wob = rng.normal(0, 0.12, (nu, 1, 3)) * np.array([1, 1, 0])
                         Pu = su[:, None] + np.array([0, 0, 1.0]) * Lu * tu + wob * tu ** 2
                         Vs2, Fs2 = tubes(Pu, 0.004)
-                        Tr.add(Vs2, Fs2, 1.0)
+                        Sh.add(Vs2, Fs2, 1.0)
                         lp2 = Pu[:, 2:].reshape(-1, 3)
                         ln2 = np.array([0, 0, 0.8]) + 0.7 * rng.standard_normal((len(lp2), 3))
                         Vl, Flf, cl_ = leaves(lp2, ln2, rng.uniform(0.11, 0.17, len(lp2)), rng, (0.8 + 0.5 * rng.random((len(lp2), 1))).repeat(3, 1))
@@ -902,7 +903,7 @@ def apply(B, room, el, az):
                         Ls = rng.uniform(0.4, 0.9, ns)[:, None, None]
                         P6 = st[:, None] + dirh[:, None] * (Ls * tt) + np.array([0, 0, 1.0]) * (0.25 * np.sin(np.pi * 0.9 * tt) - 0.5 * Ls * tt ** 2)
                         Vs, Fs = tubes(P6, 0.004)
-                        Tr.add(Vs, Fs, 1.0)
+                        Sh.add(Vs, Fs, 1.0)   # arching shoots: dark green-brown, not specular (they read as white hoops)
                         lp = P6[:, 2:].reshape(-1, 3)
                         ln = np.repeat(np.array([0, 0, 0.6])[None], len(lp), 0) + 0.5 * np.repeat(dirh, 4, 0) + 0.5 * rng.standard_normal((len(lp), 3))
                         Vl, Flf, cl_ = leaves(lp, ln, rng.uniform(0.11, 0.16, len(lp)), rng, (0.7 + 0.6 * rng.random((len(lp), 1))).repeat(3, 1))
@@ -922,6 +923,7 @@ def apply(B, room, el, az):
     Po.build(B, "VineRows_Posts", room, mats["wood"], smooth=False)
     Wi.build(B, "VineRows_Wire", room, mats["wire"])
     Ro.build(B, "VineRows_Roses", room, mats["rose"], smooth=False)
+    Sh.build(B, "VineRows_Shoots", room, mats["shoot"])
     Gs.build(B, "VineRows_Grass", room, mats["grass"], smooth=False)
     Cl.build(B, "VineRows_Clods", room, mats["clod"])
     Fl.build(B, "VineRows_RoseFlowers", room, mats["flower"], smooth=False)
