@@ -264,7 +264,7 @@ def bumps(u, v):
 
 
 def ground(u, v):
-    return float(C["hills"].terrain_height(C["x0"] - u, v)) + float(bumps(u, v))
+    return float(C["hills"].terrain_height(C["x0"] - u, v, micro=False)) + float(bumps(u, v))   # micro=False: the same ground at preview and final quality (final triples the near micro relief)
 
 
 def visible(u, v, z):
@@ -273,7 +273,7 @@ def visible(u, v, z):
         p0, p1 = np.array(c), np.array([C["x0"] - u, v, z + 12.0])
         f = np.linspace(0.02, 0.97, 80)[:, None]
         P = p0 + (p1 - p0) * f
-        if (C["hills"].terrain_height(P[:, 0], P[:, 1]) > P[:, 2] + 0.5).any():
+        if (C["hills"].terrain_height(P[:, 0], P[:, 1], micro=False) > P[:, 2] + 0.5).any():
             return False
     return True
 
@@ -674,6 +674,13 @@ def apply(B, room, el, az):
         if best:
             cs.append((best[1], best[2], k))
     assert len(cs) >= 3, cs
+    sites = [(round(float(u)), round(float(v)), k) for u, v, k in cs]
+    sd = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cache"); os.makedirs(sd, exist_ok=True)
+    import json
+    json.dump(sites, open(os.path.join(sd, f"settlements_sites_{QUALITY}.json"), "w"))
+    other = os.path.join(sd, f"settlements_sites_{'preview' if FINAL else 'final'}.json")
+    if os.path.exists(other):   # placement must not depend on quality
+        assert [tuple(x) for x in json.load(open(other))] == sites, ("cascine differ between preview and final", sites, json.load(open(other)))
     assert min(math.hypot(u, v) for u, v, _ in cs) >= 600.0, cs
     print('settlements: cascine', [(round(u), round(v)) for u, v, _ in cs], flush=True)
     # roads: contour-following strade bianche from the foreground crossroads (with pilone) up to the village and out to the farms
