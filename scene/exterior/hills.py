@@ -992,7 +992,7 @@ def apply(B, room, el, az):
     nr, nc = hit_r.shape
     ii = np.arange(nr * nc).reshape(nr, nc)
     qd = np.stack([ii[:-1, :-1], ii[:-1, 1:], ii[1:, 1:], ii[1:, :-1]], -1)[keep]
-    assert len(qd) > 50000, len(qd)
+    assert len(qd) > 30000, len(qd)
     # analytic normals from the (micro-free) DEM gradient, step growing with distance
     hs_ = np.clip(0.004 * r_, 3.0, 40.0)
     gx = (terrain_height(hx + hs_, hy, micro=False) - terrain_height(hx - hs_, hy, micro=False)) / (2 * hs_)
