@@ -42,7 +42,7 @@ def blend_weight(el_t, el_a, el_b, min_t, a_min, b_min):
     return min(max(w, 0.0), 1.0)
 
 
-def apply(S, p, interior_only=False):   # interior_only (live/dial.py, movie_standin.py): legacy path only, allows a scene with no hazify haze
+def apply(S, p, interior_only=False):   # interior_only (live/dial.py, live/sprites.py SPRITE_KEY): legacy path only, allows a scene with no hazify haze
     """p: sun.position() dict (or 'HH:MM'). Returns the state written to frames.json.
     With --ext sky in the build (the approved stack) every sun-dependent quantity is redone by the build's own functions (exterior/sky.py retime_all): the result is the
     scene a direct build at this time would give. Without it, the older approximate path (world strength x fade) is used."""
