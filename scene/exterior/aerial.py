@@ -38,7 +38,7 @@ from mathutils import Vector
 Z_ASL0 = 500.0                                       # room floor, m asl (hills.py observer)
 Z_FLOOR = 250.0                                      # valley floor / plain, m asl
 H = float(os.environ.get("AERIAL_H", 400.0))         # haze scale height, m
-V_DAY, V_EVE = 45000.0, 40000.0                     # visibility on the plain (m): 15:00 / 20:30 (the 2-60 km band must keep its detail)
+V_DAY, V_EVE = float(os.environ.get('AERIAL_V_DAY', 90000.0)), float(os.environ.get('AERIAL_V_EVE', 90000.0))                     # visibility on the plain (m): 15:00 / 20:30 (the 2-60 km band must keep its detail)
 AIRLIGHT_K = 0.9                                     # airlight source = 0.9 x the 2-5 deg sky (the sky also holds the upper air)
 ALPS_TAU, ALPS_K = 1.6, 0.6                          # AerialExplicit (Alps): extra optical depth for the long free-air path, darker airlight
                                                      # (room-view targets: Alps keep 15-25 % contrast and stay darker than the sky above)
@@ -48,9 +48,9 @@ NEAR0, NEAR1 = 300.0, 1000.0                         # haze ramps in between the
 BREAK, BREAK_SCALE = 0.2, 1 / 2500.0                 # +-20 % density breakup, noise features ~2.5 km
 SAT_AWAY, SAT_SUN = 0.35, 0.6                        # in-scatter saturation away from / towards the sun
 GLOW_BREAK = 0.15                                    # +-15 % in-scatter brightness from the same noise (visible where T ~ 0)
-RIDGE_BANDS = os.environ.get("AERIAL_RIDGE_BANDS", "0") == "1"   # matte-painting value steps at hills.py's ridge ladder (off by default)
-RIDGES = (2600.0, 4100.0, 5900.0, 8200.0)            # hills.py height_enu ladder crests (m); band k = (crest k-1, crest k], first from 2000 m
-STEP, BAND_W = 0.12, 60.0                            # band k is hazed as if at crest_k * (1 + STEP * k); soft band edges +-BAND_W m
+RIDGE_BANDS = os.environ.get("AERIAL_RIDGE_BANDS", "1") == "1"   # matte-painting value steps at hills.py's ridge ladder (on by default)
+RIDGES = (2600.0, 4500.0, 9000.0, 14000.0, 21000.0)   # hills.py RIDGES ladder crests (m); band k = (crest k-1, crest k], first from 2000 m
+STEP, BAND_W = float(os.environ.get("AERIAL_STEP", 0.12)), 60.0                            # band k is hazed as if at crest_k * (1 + STEP * k); soft band edges +-BAND_W m
 HZ_W = 720                                           # horizon bake: 0.5 deg per texel
 HZ_EL, HZ_AZ = (2.0, 5.0), 20.0                      # airlight = sky at 2-5 deg elevation, averaged over the view azimuth +-20 deg
 

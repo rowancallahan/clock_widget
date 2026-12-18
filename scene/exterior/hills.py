@@ -30,7 +30,7 @@ EXAG, BASE = 1.15, 200.0
 RMAX = float(os.environ.get('HILLS_RMAX', 60000.0))   # mesh ends here (real DEM: Langhe, Roero, the Cuneo plain); the Alps skyline above it belongs to the alps module
 NEAR_SLOPE = float(os.environ.get("HILLS_NEAR_SLOPE", 0.09))   # >0: designed near profile (rise/run) instead of the DROP bench below
 DROP, DROP_SLOPE = float(os.environ.get("HILLS_DROP", 14.0)), float(os.environ.get("HILLS_DROP_SLOPE", 0.14))                             # m the near ground is lowered at slope 0.45 from 8 m (a bench at 40 m) from the house (ridge-crest cascina)                 # Langhe relief stretch about BASE m a.s.l.
-RIDGES = ((2600.0, -2.05, 450.0), (4500.0, -1.75, 600.0), (9000.0, -1.45, 1000.0), (14000.0, -1.15, 1500.0), (21000.0, -0.9, 2200.0))   # (distance m, crest elevation angle deg from the window, half width m): two near crests, then 3 stepped Roero/Langhe crests in the 8-40 km band
+RIDGES = ((2600.0, -1.7, 450.0), (4500.0, -1.15, 600.0), (9000.0, -0.6, 1000.0), (14000.0, -0.1, 1500.0), (21000.0, 0.45, 2200.0))   # (distance m, crest elevation angle deg from the window, half width m): five stepped crests; the far ones are lifted above the geometric horizon on purpose (art-directed foothills) so they stand against the Alps curtain instead of sinking below it
 
 
 def _ex2(h):
