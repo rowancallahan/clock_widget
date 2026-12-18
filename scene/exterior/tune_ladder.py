@@ -17,9 +17,9 @@ sc.render.border_min_y, sc.render.border_max_y = 1 - 500 / 932, 1 - 400 / 932
 sc.cycles.samples = 16; sc.render.use_persistent_data = True
 sc.render.filepath = OUT
 mat = bpy.data.materials["Hills"]
-knobs = {k: mat.node_tree.nodes[f"BandAlb{k}"] for k in range(1, 8)}
+knobs = {k: mat.node_tree.nodes[f"BandAlb{k}"] for k in range(1, 6)}
 g = {k: knobs[k].outputs[0].default_value for k in knobs}
-BASE = {1: 2600 * 1.12, 2: 4500 * 1.24, 3: 9000 * 1.36, 4: 14000 * 1.48, 5: 21000 * 1.6, 6: 30000 * 1.72, 7: 40000 * 1.84}
+BASE = {1: 9000 * 1.12, 2: 14000 * 1.24, 3: 21000 * 1.36, 4: 30000 * 1.48, 5: 40000 * 1.6}   # crest k distance x (1 + STEP k), STEP 0.12
 ana = {}
 for ng in bpy.data.node_groups:
     if ng.name.startswith("AerialT") and "Explicit" not in ng.name:
@@ -31,9 +31,9 @@ for ng in bpy.data.node_groups:
 print("aerial band nodes:", {k: len(v) for k, v in ana.items()}, flush=True)
 assert set(ana) == set(BASE), ana.keys()
 ga = {k: 1.0 for k in BASE}
-for k in (3, 4, 5, 6): ga[k] = 0.35
-ga[7] = 0.6
-for k in (3, 4, 5, 6, 7): g[k] = 1.0
+for k in (1, 2, 3, 4): ga[k] = 0.35
+ga[5] = 0.6
+for k in (1, 2, 3, 4, 5): g[k] = 1.0
 # measured crests inside the pane are crests 3..7 (index k = band number)
 def render_measure():
     for k, n in knobs.items():
@@ -45,7 +45,7 @@ def render_measure():
     rows, band, above = L.measure(OUT)
     return band, above
 TARGET_C = [0.18, 0.16, 0.14, 0.12, 0.10]
-KS = [3, 4, 5, 6, 7]
+KS = [1, 2, 3, 4, 5]
 def chain(above):
     Lt = [0] * 5
     Lt[4] = (1 - TARGET_C[4]) * above[4]

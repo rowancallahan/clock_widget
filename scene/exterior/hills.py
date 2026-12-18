@@ -32,7 +32,7 @@ NEAR_SLOPE = float(os.environ.get("HILLS_NEAR_SLOPE", 0.09))   # >0: designed ne
 BAND_ALB = tuple(float(v) for v in os.environ.get("HILLS_BAND_ALB", "1,1,1,1,1,1,1").split(","))   # per-ridge-band albedo multiplier (same band edges as aerial RIDGE_BANDS), art direction for the value ladder
 BAND_W = 60.0
 DROP, DROP_SLOPE = float(os.environ.get("HILLS_DROP", 14.0)), float(os.environ.get("HILLS_DROP_SLOPE", 0.14))                             # m the near ground is lowered at slope 0.45 from 8 m (a bench at 40 m) from the house (ridge-crest cascina)                 # Langhe relief stretch about BASE m a.s.l.
-RIDGES = ((2600.0, -2.0, 450.0), (4500.0, -1.2, 600.0), (9000.0, -0.4, 1000.0), (14000.0, 0.4, 1500.0), (21000.0, 1.2, 2200.0), (30000.0, 1.8, 3500.0), (40000.0, 2.4, 4500.0))   # (distance m, crest elevation angle deg from the window, half width m): seven stepped crests 0.6-0.8 deg apart, the last two pre-Alpine foothills; lifted above the geometric horizon on purpose (art-directed)
+RIDGES = ((9000.0, -0.4, 1000.0), (14000.0, 0.4, 1500.0), (21000.0, 1.2, 2200.0), (30000.0, 1.8, 3500.0), (40000.0, 2.4, 4500.0))   # (distance m, crest elevation angle deg from the window, half width m): five stepped crests, none nearer than 7 km so every placement module (trees, streams, vines) sees the raw DEM; the far ones are lifted above the geometric horizon on purpose (art-directed foothills, last two pre-Alpine)
 
 
 def _ex2(h):

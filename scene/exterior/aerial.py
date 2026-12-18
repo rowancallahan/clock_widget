@@ -49,7 +49,7 @@ BREAK, BREAK_SCALE = 0.2, 1 / 2500.0                 # +-20 % density breakup, n
 SAT_AWAY, SAT_SUN = 0.35, 0.6                        # in-scatter saturation away from / towards the sun
 GLOW_BREAK = 0.15                                    # +-15 % in-scatter brightness from the same noise (visible where T ~ 0)
 RIDGE_BANDS = os.environ.get("AERIAL_RIDGE_BANDS", "1") == "1"   # matte-painting value steps at hills.py's ridge ladder (on by default)
-RIDGES = (2600.0, 4500.0, 9000.0, 14000.0, 21000.0, 30000.0, 40000.0)   # hills.py RIDGES ladder crests (m); band k = (crest k-1, crest k], first from 2000 m
+RIDGES = (9000.0, 14000.0, 21000.0, 30000.0, 40000.0)   # hills.py RIDGES ladder crests (m); band k = (crest k-1, crest k], first from 2000 m
 BAND_GAIN = tuple(float(v) for v in os.environ.get("AERIAL_BAND_GAIN", "1,1,1,1,1,1,1").split(","))   # per-band optical-depth gain (< 1: less airlight, darker band)
 STEP, BAND_W = float(os.environ.get("AERIAL_STEP", 0.12)), 60.0                            # band k is hazed as if at crest_k * (1 + STEP * k); soft band edges +-BAND_W m
 HZ_W = 720                                           # horizon bake: 0.5 deg per texel
