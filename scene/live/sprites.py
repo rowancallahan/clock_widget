@@ -45,6 +45,8 @@ meta = {"W": W, "H": H, "amp": AMP, "layers": {}, "key": KEY, "exposure": S.view
 if ONLY: meta["only"] = {k: ONLY.get(k, []) for k in LAYERS}
 for k, (nm, angs) in LAYERS.items():
     meta["layers"][k] = {"box": box(nm, angs), "angles": angs}
+if os.environ.get("BOXES_ONLY"):   # live/check_quality.py: crop boxes only, no render
+    os.makedirs(od, exist_ok=True); json.dump(meta, open(f"{od}/boxes.json", "w")); sys.exit()
 # 1) base: everything except the moving parts
 for nm in MOV: O[nm].hide_render = True
 S.render.use_border = False; S.render.film_transparent = False
