@@ -38,7 +38,8 @@ if sys.argv[1] == "--render":   # child: render one exterior-only crop (optional
     for i in np.nonzero(s["V"] <= 3.5)[0]:
         if s["alt"][i] < 0 or s["r"][i] < 1 or s["V"][i] > 3.5: continue
         u, v, z = world_to_camera_view(S, cam, Vector(cam.matrix_world.translation + Vector(stars._dir(s["alt"][i], s["az"][i]) * 1000)))
-        if z > 0 and B_[0] < u < B_[1] and B_[2] < v < B_[3]: lst.append((float(s["V"][i]), (u - B_[0]) * W, (B_[3] - v) * H))
+        x, y = (u - B_[0]) * W, (B_[3] - v) * H   # 8 px margin: cen() needs its 13 px window inside the crop
+        if z > 0 and 8 <= x <= (B_[1] - B_[0]) * W - 9 and 8 <= y <= (B_[3] - B_[2]) * H - 9: lst.append((float(s["V"][i]), x, y))
     json.dump(lst, open(out + ".json", "w")); sys.exit()
 
 direct, movie, TT = sys.argv[1:4]; py = sys.executable; tmp = os.path.join(SC, "out")
@@ -47,7 +48,7 @@ for b, rt, o in ((direct, "0", "chk_direct.png"), (movie, "1", "chk_movie.png"))
 from PIL import Image
 A, B = (np.asarray(Image.open(os.path.join(tmp, f)).convert("RGB")).astype(float) for f in ("chk_direct.png", "chk_movie.png"))
 def cen(img, x, y, r=6):
-    x, y = int(round(x)), int(round(y)); w = img[y - r:y + r + 1, x - r:x + r + 1].mean(2); w = np.clip(w - np.median(w), 0, None); yy, xx = np.mgrid[-r:r + 1, -r:r + 1]; s = w.sum()
+    x, y = int(round(x)), int(round(y)); assert r <= x < img.shape[1] - r and r <= y < img.shape[0] - r, (x, y); w = img[y - r:y + r + 1, x - r:x + r + 1].mean(2); w = np.clip(w - np.median(w), 0, None); yy, xx = np.mgrid[-r:r + 1, -r:r + 1]; s = w.sum()
     assert s > 0, "star missing"; return x + (w * xx).sum() / s, y + (w * yy).sum() / s
 lst = json.load(open(os.path.join(tmp, "chk_direct.png.json"))); assert lst, "no labelled star in the crop at this time"
 for V, x, y in lst:
