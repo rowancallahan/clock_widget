@@ -58,6 +58,7 @@ APPROVED_EXT = "sky,hills,vineyard,trees,settlements,meadow,alps,coherence,polis
 APPROVED_INT = "furniture,details,coherence,books,polish_int,rug,glass,brass,props"
 EXT_QUALITY = os.environ.get("EXT_QUALITY", "preview")   # read by scene/exterior/*.py: "preview" (fast) or "final" (plate render)
 assert EXT_QUALITY in ("preview", "final"), EXT_QUALITY
+assert os.environ.get("GPU") != "1" or os.environ.get("INT_QUALITY") == "final", "GPU run must build the final interior: INT_QUALITY=final (run.sh exports it)"
 
 
 def tag_exterior(before):
@@ -2350,6 +2351,8 @@ def main():
     print(f"build {_time.time() - t0:.0f}s")
     if HEADON2 and "room" in parts:   # interpenetration check (scene/check_clip.py), after the save so a failing build leaves the .blend to inspect
         import check_clip; bad = check_clip.run(); assert not bad, f"{len(bad)} interpenetrations > 1 mm (see list above)"
+    if os.environ.get("INT_QUALITY") == "final":   # no preview proxies left in a final interior
+        px = [o.name for o in bpy.data.objects if o.get("proxy")]; assert not px, f"INT_QUALITY=final but proxies remain: {px[:10]}"
     if os.environ.get("CAM_CUTAWAY"):   # eye-matched A/B: camera stands behind the back wall; hide from camera rays only what lies wholly behind x = CAM_CUTAWAY (still casts light and reflects)
         xc = float(os.environ["CAM_CUTAWAY"]); hid = 0
         for o in sc.objects:
