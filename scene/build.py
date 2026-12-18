@@ -1564,6 +1564,9 @@ def _proto(asset, names, quality="draft"):
     objs = dst.objects
     for o in objs:
         bpy.context.scene.collection.objects.link(o)
+        if o.modifiers:   # bake (Weighted Normal on the trunks) into the shared mesh: a modifier on every copy defeats instancing
+            dg = bpy.context.evaluated_depsgraph_get()
+            o.data = bpy.data.meshes.new_from_object(o.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg); o.modifiers.clear()
         o.hide_render = True; o.hide_viewport = True
         o.name = "TreeProto_" + o.name
         for ms in o.material_slots:
@@ -2291,6 +2294,8 @@ def main():
     build_sky(el, az)
     tag_exterior({n for n in _before} | {"Sun", "WindowPortal", "WindowPortal2"})   # only the visible sun disc is exterior; lamps stay lights
     cam = build_camera(room)
+    if "exterior" in parts and EXT_QUALITY == "final" and os.environ.get("MEMCUT", "1") != "0":   # render memory: thin/cull what the window cone cannot see (scene/memcut.py); MEMCUT=0 = A/B reference
+        import memcut; memcut.apply(bpy.context.scene)
     if a.atmos:
         assert a.quality == "final", "--atmos is final only"
         _before = {o.name for o in bpy.data.objects}

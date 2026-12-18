@@ -17,6 +17,7 @@ env = {**os.environ, "LAYOUT": "headon2", "EXT_QUALITY": "final", "DENOISE": "0"
 run = lambda *a, **e: subprocess.run([PY, *a], check=True, env={**env, **e}, stdout=subprocess.DEVNULL)
 if not os.path.exists(f"{D}/s.blend"):
     run(f"{R}/build.py", "--time", "15:00", "--quality", "final", "--clouds", "1", "--no-render", "--approved", "--out", f"{D}/s.png")
+    run(f"{R}/gpurender/txcache.py", f"{D}/s.blend")   # split.py streams textures from the .tx cache
 have = lambda f: os.environ.get("REUSE") and os.path.exists(f"{D}/{f}")
 for f, seed in (("full0.exr", "0"), ("full1.exr", "1")):
     have(f) or run(f"{R}/gpurender/split.py", "full", f"{D}/s.blend", f"{D}/{f}", str(N), str(W), str(H), SEED=seed)
