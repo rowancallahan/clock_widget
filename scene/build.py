@@ -650,9 +650,15 @@ def build_room(room, mats):
         win = (win[0] - rr, win[1] + rr, win[2], win[3] + rr); win2 = (win2[0] - rr, win2[1] + rr, win2[2], win2[3] + rr)
     def lap_cut(t0, t1, z0, z1, op, k=""):   # plaster around the opening, the flush lintel (lapped by LINTEL_LAP) and the beam-end pockets (W, E walls)
         holes = [(op[0] + REVEAL_R - 0.20 + LINTEL_LAP, op[1] - REVEAL_R + 0.20 - LINTEL_LAP, op[3], op[3] + LINTEL_H - LINTEL_LAP)] if HEADON2 and op else []
-        if HEADON2 and k in ("W", "E"): holes += farm.beam_pockets()
         rs = cut(t0, t1, z0, z1, op)
         for h_ in holes: rs = [r_ for r in rs for r_ in cut(*r, h_)]
+        if HEADON2 and k in ("W", "E"):   # pockets only inside a top band, so their cut lines don't run down the wall as seams
+            pk = farm.beam_pockets(); zb = min(p_[2] for p_ in pk) - 0.012
+            band = [r for r in rs if r[3] > zb]
+            rs = [r for r in rs if r[3] <= zb] + [(r[0], r[1], r[2], zb) for r in band if r[2] < zb]
+            top = [(r[0], r[1], max(r[2], zb), r[3]) for r in band]
+            for h_ in pk: top = [r_ for r in top for r_ in cut(*r, h_)]
+            rs += top
         return rs
     for k, w in walls.items():
         op = win if k == "W" else (win2 if k == "S" else None)
