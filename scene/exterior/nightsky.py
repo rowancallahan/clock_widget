@@ -40,3 +40,8 @@ def night_fade(el):
 
 def room_fade(el):
     return 1.0 if el >= -3 else max(10 ** ((el + 3) / 3.2), 3e-4)
+
+
+def exposure(el):
+    """View exposure (EV): build.py's old steps (1.8 night, 0.8 day, 1.0 high sun) as one continuous curve. The single exposure curve of the build and the movie."""
+    return float(np.interp(el, [-3, 0, 3, 20, 24], [1.8, 1.8, 0.8, 0.8, 1.0]))

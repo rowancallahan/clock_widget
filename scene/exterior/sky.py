@@ -100,6 +100,7 @@ def _ph(url):
     return __import__("json").load(urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "scene-build"})))
 
 
+import nightsky
 from nightsky import night_fade, room_fade   # one night model for the build (here), the movie path (gpurender/timeofday.py) and the stars
 
 
@@ -129,7 +130,7 @@ def _expo(el, az=None):
     el 5.7 / 1.2 / -1.2) and cancels build.py's +1 stop step at el = 3 (exposure 0.8 -> 1.8)."""
     morning = az is not None and az < 180.0   # sunrise: only a mild dimming, the sky is pale and the Earth shadow does the darkening
     D = float(np.interp(el, [-1.2, 1.2, 5.7], [-0.6, -0.2, 0.0] if morning else [-1.5, -0.7, 0.0]))
-    stops = (0.0 if el > 3 else 1.0) - D
+    stops = (nightsky.exposure(el) - 0.8 if el <= 3 else 0.0) - D   # the exposure rise below 3 deg (build.py / timeofday use the same continuous curve) is cancelled in the lights
     return 2.0 ** (-stops)
 
 
