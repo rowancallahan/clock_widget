@@ -1,4 +1,4 @@
-"""Rough-layout 3D study scene (Langhe, 15 July). Placement matters, quality does not (yet).
+"""Rough-layout 3D study scene (Langhe, Friday 19 July 1974). Placement matters, quality does not (yet).
 
     python scene/build.py --time 15:00 --quality draft|final --clouds 0..4 --out scene/out/x.png
     extra: --plan (orthographic top view), --no-render (just save <out>.blend), --parts a,b,c
@@ -74,7 +74,7 @@ room_ref = [None]
 def sun_at(hhmm):
     if os.environ.get("SUN_SRC") == "noaa":   # the movie pipeline's sun (gpurender/sun.py): lets a direct build and a timeofday-moved build see the identical sun
         sys.path.insert(0, os.path.join(HERE, "gpurender" + "/..")); from gpurender import sun as _sun; p = _sun.at(hhmm); return p["el"], p["az"]
-    rows = list(csv.reader(open(os.path.join(HERE, "..", "docs", "sun_langhe_2026-07-15.csv"))))[1:]
+    rows = list(csv.reader(open(os.path.join(HERE, "..", "docs", "sun_langhe_2026-07-19.csv"))))[1:]
     tt = [int(r[0][:2]) * 60 + int(r[0][3:]) for r in rows]
     m = int(hhmm[:2]) * 60 + int(hhmm[3:])
     return float(np.interp(m, tt, [float(r[1]) for r in rows])), float(np.interp(m, tt, [float(r[2]) for r in rows]))

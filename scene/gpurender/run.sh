@@ -73,7 +73,7 @@ case $1 in
     log "movie $ST done" ;;
   movie-verify) MOVIE=1 $PY scene/gpurender/verify.py ;;
   keys) frames "${KEYS[@]}" ;;
-  day) frames $(awk -F, 'NR>1 && $2>-8 {print $1}' docs/sun_langhe_2026-07-15.csv) ;;
+  day) frames $(awk -F, 'NR>1 && $2>-8 {print $1}' docs/sun_langhe_2026-07-19.csv) ;;
   sprites)
     if [ ! -f $O/sprites.blend ]; then
       $PY scene/build.py --time 15:00 --quality final --clouds 1 --approved --no-render --out $O/sprites.part.png

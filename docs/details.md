@@ -1,4 +1,4 @@
-# Photographic micro-details: Langhe study (LAYOUT=headon2, 15 July 20:30)
+# Photographic micro-details: Langhe study (LAYOUT=headon2, 19 July 20:30)
 
 Default camera: x 1.62, y -0.5, z 1.4, yaw 6, hfov 82, 2880×1864. At the window wall (about 3.3 m away) **1 px ≈ 2.1 mm**, and on the desk top (about 2.8 m) 1 px ≈ 1.8 mm.
 So anything under about 3 mm only shows as a change in shading. Anything over about 1 cm shows its shape. Visible floor is only the strip x −1.7…−0.9 by the window wall; the rest is below the frame.
@@ -14,7 +14,7 @@ How to read the tables:
 | # | Detail | Payoff | Cost | Owner | Status |
 |---|---|---|---|---|---|
 | 1 | Surface wiring: twisted cloth flex on porcelain knobs high on the window wall (above the lintel; run height = highest with ≥3 mm clearance from everything, ray-cast checked), round junction box, drop beside the cork board to a rotary switch | H (a 3.6 m line across the top of the frame) | M | D | done |
-| 2 | Wall calendar: July 1974 stationer's calendar (scene-coherence: Monday 15 July 1974) on the old picture nail, today circled in red pencil | H | M | D | done |
+| 2 | Wall calendar: July 1974 stationer's calendar (scene-coherence: Friday 19 July 1974) on the old picture nail, today circled in red pencil | H | M | D | done |
 | 3 | Ghost of a removed frame (cleaner, less yellowed rectangle with a dust line on top) behind the calendar | M | S | D | done |
 | 4 | Enamel tin thermometer between the clock and the window (unbranded face) | M | S | D | done |
 | 5 | Window espagnolette (cremonese): painted rod along the meeting stile with keepers, aged brass rosette and lever | M | S | D | done |

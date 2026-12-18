@@ -138,11 +138,11 @@ def ring():
 
 
 def calendar():
-    """Stationer's calendar, July 1974 (scene-coherence: Monday 15 July 1974): litho print of hills and vine rows, Monday-first grid,
+    """Stationer's calendar, July 1974 (scene-coherence: Friday 19 July 1974): litho print of hills and vine rows, Monday-first grid,
     saints' line, red Sundays, today circled in red pencil; foxed, sun-faded paper. No farm-supply header, no spraying note."""
     import datetime
-    YEAR, MONTH, DAY = 1974, 7, 15
-    assert datetime.date(YEAR, MONTH, DAY).weekday() == 0
+    YEAR, MONTH, DAY = 1974, 7, 19
+    assert datetime.date(YEAR, MONTH, DAY).weekday() == 4   # Friday
     W, H = 1200, 1840; rnd = random.Random(74)
     paper = np.ones((H, W, 3)) * np.array([236, 226, 200]) * (0.93 + 0.07 * noise(W, H, 8, rnd))[..., None]
     for _ in range(30):   # foxing
