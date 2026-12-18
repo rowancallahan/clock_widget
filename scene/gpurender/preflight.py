@@ -32,7 +32,7 @@ if os.environ["GPU"] == "1":   # OSL (polish_ext hills_fp) must match the CPU on
 def t(part, n):   # wall time of one half-size render; on the GPU also the peak VRAM (nvidia-smi polled once a second)
     t0 = time.time(); os.environ["PASSES"] = "0"
     a = [PY, f"{R}/gpurender/split.py", part, f"{O}/t.blend", f"{O}/{part}.exr", str(n), str(PW), str(PH), *([str(SS)] if part == "plate" else [])]
-    pr = subprocess.Popen(a, stdout=subprocess.DEVNULL)
+    pr = subprocess.Popen(a, stdout=open(f"{O}/{part}.log", "w"), env={**os.environ, "CYCLES_STATS": "1"})
     while pr.poll() is None:
         if os.environ["GPU"] == "1": peak[part] = max(peak.get(part, 0), gpu_used())
         time.sleep(1)
@@ -44,6 +44,11 @@ for part in ("plate", "interior", "matte"):   # slope between 16 and 48 spp remo
     sec[part] = max(b - a, 0.032) / 32 * 4; wall[part] = a + b   # half-size -> full size (x4 pixels); the plate test already ran at SS
 print(json.dumps({"sec_per_spp_full_size": {k: round(v, 4) for k, v in sec.items()}}), flush=True)
 print(f"test renders: plate {wall['plate'] / sum(wall.values()):.0%} of the wall time ({', '.join(f'{k} {v:.0f} s' for k, v in wall.items())})")
+import re
+st = open(f"{O}/plate.log").read(); mb = lambda k: float(re.search(k + r" image memory: ([0-9.]+)([KMG])", st).group(1)) * {"K": 1e-3, "M": 1, "G": 1e3}[re.search(k + r" image memory: ([0-9.]+)([KMG])", st).group(2)]
+full_mb, tiled_mb = mb("Full"), mb("Tiled")
+print(f"texture cache on this device ({'GPU' if os.environ['GPU'] == '1' else 'CPU'}): tiled {tiled_mb:.0f} MB, whole images {full_mb:.0f} MB -> " +
+      ("streams .tx tiles (whole: packed maps + sky only)" if tiled_mb > 0 and full_mb < 1000 else "loads textures WHOLE (up to ~29 GB; the VRAM report below decides)"))
 rss = {q: float(open(f"{O}/{q}.rss").read()) for q in ("plate", "interior", "matte")}
 ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 2**30
 print(f"host RAM: peak RSS {max(rss.values()):.1f} GB ({', '.join(f'{k} {v:.1f}' for k, v in rss.items())}) of {ram:.0f} GB = {max(rss.values()) / ram:.0%} (limit 85 %)")
