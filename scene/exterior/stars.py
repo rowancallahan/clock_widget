@@ -18,15 +18,15 @@ Look: each star is a camera-facing quad carrying a Gaussian (sigma 0.55 output p
 Pogson's law, colour from B-V (Kim et al. Planckian locus, 65 % saturation). Quads are transparent outside the Gaussian.
 
 Not done: Milky Way. No CC-licensed all-sky photometric map was reachable (ESA/Gaia, NASA SVS, ESO hosts are blocked here and Wikimedia
-Commons rate-limited the API), and a hand-drawn band would look fake. The Moon texture is the three.js `moon_1024.jpg` (NASA imagery
-derived; provenance not verified further), cached in scene/cache/stars."""
+Commons rate-limited the API), and a hand-drawn band would look fake. The Moon texture is the NASA Clementine albedo map Clementine_albedo_simp750.jpg (Wikimedia Commons, file page states public domain), cached in scene/cache/stars."""
 import datetime as dt, hashlib, json, math, os, re, urllib.request
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, "..", "cache", "stars")
 BSC_URL, BSC_SHA = "https://raw.githubusercontent.com/brettonw/YaleBrightStarCatalog/master/bsc5.json", "08b019f560a20fdf67565604b2ad04c3e40938f71a4a7c187af2b88fad1a6e8b"
-MOON_URL = "https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/textures/planets/moon_1024.jpg"
+MOON_URL = "https://upload.wikimedia.org/wikipedia/commons/e/ea/Clementine_albedo_simp750.jpg"   # File:Clementine_albedo_simp750.jpg, Commons licence "Public domain" (NASA Clementine UVVIS albedo, 1080x540 equirectangular)
+MOON_SHA = "fa15f4ea38c825578b7d1906b92fca06513dca2f8824e39756828cdc2ce58560"   # sha256 of the cached file
 LAT, LON, ELEV = 44.6, 8.0, 400.0
 DATE = dt.date(1974, 7, 15)
 EPOCH = 1974.54
@@ -231,6 +231,11 @@ def planet(name, jd):
 
 # ----------------------------------------------------------------------------- sky luminance / visibility
 _LZ = [(-90, 4e-4), (-18, 6e-4), (-16, 1.5e-3), (-14, 6e-3), (-12, 3e-2), (-10, 0.2), (-8, 1.2), (-6, 8.0), (-4, 60.0), (-2, 300.0), (0, 1500.0), (10, 8000.0), (90, 8000.0)]
+
+
+def zenith_lum(sun_el):
+    """Zenith sky luminance (cd/m2) for the Sun at sun_el (deg): log-linear table _LZ."""
+    return float(10 ** np.interp(sun_el, [p[0] for p in _LZ], np.log10([p[1] for p in _LZ])))
 
 
 def sky_lum(sun_el, alt, dazsun):
@@ -467,7 +472,8 @@ def _moon(B, bpy, Vector, s, utc, el):
     mo.rotation_euler = Matrix(mat3.tolist()).to_euler()
     day = float(np.clip((el + 6) / 12, 0, 1))                                      # 0 night .. 1 day: the real Moon is about as bright as the daytime sky
     Lm = 0.12 + 0.9 * (1 - day)
-    jp = _fetch(MOON_URL, "moon_1024.jpg")
+    jp = _fetch(MOON_URL, "clementine.jpg", MOON_SHA or None)
+    assert MOON_SHA, "set MOON_SHA to " + hashlib.sha256(open(jp, "rb").read()).hexdigest()
     mat = bpy.data.materials.new("Moon"); mat.use_nodes = True; nt = mat.node_tree
     for n in list(nt.nodes):
         if n.type != "OUTPUT_MATERIAL":
