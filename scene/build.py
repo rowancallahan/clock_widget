@@ -1089,10 +1089,10 @@ def build_furniture(room, mats):
     ld = bpy.data.lights.new("CeilingLight", "AREA"); ld.shape = "SQUARE"; ld.energy, ld.size = 15.0 * RX * RY / 15.12, 3.0 * RX / 3.6
     ld.color = (1.0, 0.78, 0.55)   # ~3500 K
     ld.spread = math.radians(180)
-    if HEADON2:   # a one-sided area sheet under the beams left the wall above its plane unlit: a hard-edged dark band ("pasted rectangles")
-        bpy.data.lights.remove(ld); ld = bpy.data.lights.new("CeilingLight", "POINT"); ld.energy, ld.shadow_soft_size = 15.0 * RX * RY / 15.12 * 1.6, 0.6
-        ld.color = (1.0, 0.78, 0.55)
-    new_obj("CeilingLight", ld, room, (0.0, 0.0, H - (0.8 if HEADON2 else 0.14)))   # headon2: soft omni fill in the room volume, no plane boundary   # points down (default -Z)
+    if HEADON2:   # fill panel just under the plank soffit: only the 3 cm plank band is above it, so no hard boundary on the walls (an area
+        # sheet under the beams left a dark band above it; an omni at 2.3 m over-lit the upper walls, which then mirrored in the glass)
+        ld.shape, ld.size, ld.size_y = "RECTANGLE", RX - 0.3, RY - 0.3
+    new_obj("CeilingLight", ld, room, (0.0, 0.0, H - (farm.PLANK_T + 0.006 if HEADON2 else 0.14)))   # points down (default -Z)
     hh, mh, sh_ = [bpy.data.objects.get(n) for n in ("Clock_HourHand", "Clock_MinuteHand", "Clock_SecondHand")]
     h, mi = int(A["time"][:2]) % 12, int(A["time"][3:])
     t = h * 3600 + mi * 60

@@ -470,7 +470,8 @@ def glass_panes(B, room, w, lights, dmid, prefix, seed):
         bb.inputs["Base Color"].default_value = (0.16, 0.26, 0.20, 1); bb.inputs["Roughness"].default_value = 0.45
         bb.inputs["Transmission Weight"].default_value = 0.6; bb.inputs["IOR"].default_value = 1.52
     o = B.new_obj(f"{prefix}_Glass", me, room); o.data.materials.append(gin); o.data.materials.append(gout); o.data.materials.append(ge)
-    o.visible_shadow = o.visible_diffuse = False     # sun and sky reach the room unfiltered (glazing bars still cast); camera/glossy/transmission see real refraction
+    o.visible_diffuse = False   # sky light reaches the room unscattered; shadow rays see each face as 0.958 transparent (2 faces ~ 0.92, Fresnel loss)
+    for m in (gin, gout, ge): shadow_transmit(m)
     assert all(0.0005 <= a <= 0.0015 and 0.05 <= l <= 0.15 for a, l in amps)
     return o
 
@@ -739,3 +740,14 @@ def beam_bearings(B, room):
             for j, (a0, a1, b0, b1) in enumerate(((t0, it0, z0, z1), (it1, t1, z0, z1), (it0, it1, z0, iz0))):   # sides + under; planks above
                 o = w.box(f"BeamBed_{k}{i}{j}", a0, a1, b0, b1 - 0.045 if j < 2 else b1, 0.001, B.PAN - 0.008, m, room); n += 1   # clear of plank sag
     assert n == 24, n
+
+
+def shadow_transmit(m, t=0.958):
+    """Shadow rays: a flat transparent filter of t per face instead of refracting (no caustics); camera/glossy rays keep the real glass."""
+    nt = m.node_tree; out = nt.nodes["Material Output"]
+    if any(n.name == "ShadowTransmit" for n in nt.nodes): return
+    src = out.inputs["Surface"].links[0].from_socket
+    lp = nt.nodes.new("ShaderNodeLightPath"); tr = nt.nodes.new("ShaderNodeBsdfTransparent"); tr.inputs["Color"].default_value = (t, t, t, 1)
+    mx = nt.nodes.new("ShaderNodeMixShader"); mx.name = "ShadowTransmit"
+    nt.links.new(lp.outputs["Is Shadow Ray"], mx.inputs[0]); nt.links.new(src, mx.inputs[1]); nt.links.new(tr.outputs[0], mx.inputs[2])
+    nt.links.new(mx.outputs[0], out.inputs["Surface"])
