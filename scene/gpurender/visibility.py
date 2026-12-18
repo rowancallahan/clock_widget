@@ -3,8 +3,8 @@
 # usage: python visibility.py report scene.blend OUTDIR     -> OUTDIR/visibility.json + visibility.txt (sorted summary)
 #        python visibility.py test   scene.blend OUTDIR     -> HIDDEN_LOD=1 check: default pose + 5 held-out poses, 64 spp, with / without, asserts mean < 0.5 %, p99 < 3 %
 # Env: MIN_POLYS=2000 (smallest mesh worth decimating), POSES=200 (sampled poses, plus the default), RAYS=96x60 (per sampled pose), DEFAULT_PX=720, SEED=1, LOD_RATIO=0.25, TEST_W=192, TEST_SPP=64
-# Walk volume: the other agents' numbers (x 0.5-2.9 ...) do not fit this room (3.4 x 3.8 m, x in -1.7..1.7), so the volume is relative to the default camera:
-#   x from 1.2 m towards the window up to the default x (the back wall is right behind the camera), y +-0.9 m, z 1.0-1.8 m (inside the walls); yaw +-70 deg, pitch +-25 deg, hfov 60-90.
+# Walk volume (WALK env, room-local): x -1.2..1.6, y -1.4..1.2, z 1.0..1.8; yaw +-70 deg, pitch +-25 deg, hfov HFOV=40..90 (eye-matched 40-55 and the old 82 both covered).
+# CAM_CUTAWAY=1: objects wholly behind the back wall (room-local x > 1.7) are hidden from the rays, as the render's CAM_CUTAWAY does, so a pose outside the room sees into it.
 # Not a proof: a finite ray count can miss a very small visible object. Everything not "never hit" stays full detail; the render test is the safety net.
 import bpy, sys, os, json, math, time
 import numpy as np
@@ -23,16 +23,24 @@ def pose_matrix(p):
     R.translation = Vector((M0.translation.x + dx, M0.translation.y + dy, z)); return room.matrix_world @ R, hf
 
 
-def sample_poses(n):
-    out = [(0.0, 0.0, M0.translation.z, 0.0, 0.0, HFOV0)]
-    for _ in range(n):
-        out.append((rng.uniform(-1.2, 0.0), rng.uniform(-0.9, 0.9), rng.uniform(1.0, 1.8), math.radians(rng.uniform(-70, 70)), math.radians(rng.uniform(-25, 25)), math.radians(rng.uniform(60, 90))))
-    return out
+WALK = [float(v) for v in E.get("WALK", "-1.2,1.6,-1.4,1.2,1.0,1.8").split(",")]   # room-local x0,x1,y0,y1,z0,z1 (headon2: the room is x -1.7..1.7, y -1.9..1.9); x > 1.7 is outside the back wall (use with CAM_CUTAWAY=1)
+HF = [math.radians(float(v)) for v in E.get("HFOV", "40,90").split(",")]
+
+
+def rand_pose(g):
+    return (g.uniform(WALK[0], WALK[1]) - M0.translation.x, g.uniform(WALK[2], WALK[3]) - M0.translation.y, g.uniform(WALK[4], WALK[5]), math.radians(g.uniform(-70, 70)), math.radians(g.uniform(-25, 25)), g.uniform(*HF))
+
+
+def sample_poses(n, g=None):
+    return [(0.0, 0.0, M0.translation.z, 0.0, 0.0, HFOV0)] + [rand_pose(g or rng) for _ in range(n)]
 
 
 # ---- scene bookkeeping
 FACE_MAX = int(E.get("FACE_MAX", 20000))   # face-level hidden fractions only for meshes up to this many polys
 SKIP = ("AtmosRoom", "AtmosHaze", "Motes", "SunDisc")
+if E.get("CAM_CUTAWAY") == "1":
+    for o in S.objects:
+        if o.type == "MESH" and min((Ri @ (o.matrix_world @ Vector(c))).x for c in o.bound_box) > 1.7: o.hide_viewport = True
 for n in SKIP:
     if S.objects.get(n): S.objects[n].hide_viewport = True   # volumes / dust / sun disc: not surfaces (ray_cast ignores hidden objects)
 dg = bpy.context.evaluated_depsgraph_get(); dg.update()
@@ -151,8 +159,7 @@ else:   # test: HIDDEN_LOD must not change the picture
     S.render.resolution_x, S.render.resolution_y, S.render.resolution_percentage, S.render.use_compositing = W, H, 100, False
     I = S.render.image_settings; I.media_type = "IMAGE"; I.file_format = "OPEN_EXR"; I.color_mode = "RGB"; I.color_depth = "32"
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); from gpurender import splitlib as L_
-    ho = np.random.default_rng(999)   # different stream than the 200 report poses: these 5 are held out
-    held = [pose_matrix(p) for p in sample_poses(0) + [(ho.uniform(-1.2, 0), ho.uniform(-0.9, 0.9), ho.uniform(1.0, 1.8), math.radians(ho.uniform(-70, 70)), math.radians(ho.uniform(-25, 25)), math.radians(ho.uniform(60, 90))) for _ in range(5)]]
+    held = [pose_matrix(p) for p in sample_poses(5, np.random.default_rng(999))]   # different stream than the report poses: these 5 are held out
     def shoot(tag):
         out = []
         for k, (m, hf) in enumerate(held):
