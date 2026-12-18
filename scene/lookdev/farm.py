@@ -8,7 +8,7 @@ from mathutils import Matrix, Vector, noise as N
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "texlab"))
 import nodes as TL  # noqa: E402
 
-BEAM_END, POCKET, FILLET, BED_GAP = 0.015, 0.03, 0.019, 0.007   # beam end: in front of the wall plane; pocket margin round the section; fillet clearance to the beam
+BEAM_END, POCKET, FILLET, BED_GAP = 0.015, 0.03, 0.019, 0.0035   # beam end: in front of the wall plane; pocket margin round the section; fillet clearance to the beam
 PLANK_CLR, PLASTER_TOP_GAP = 0.002, 0.010   # plank ends short of the wall planes; plaster top under the plank soffit (the wall-side rows sag <= 6 mm between beams)
 PLANK_T = 0.03                       # plank (asse) thickness; planks rest on the beams
 BEAM_W, BEAM_D = 0.18, 0.22          # main chestnut beams (trave), DIMENSIONS.md
@@ -675,7 +675,7 @@ def luserna_sill():
     assert n == 3
 
 
-AGE_MATS = ("Plaster", "PlasterUp", "Limewash", "PaintGreen", "PaintGreenSlab", "FramePaint", "LintelWood_X", "LintelWood_Y", "ScuroWood")
+AGE_MATS = ("BeamMortar", "Plaster", "PlasterUp", "Limewash", "PaintGreen", "PaintGreenSlab", "FramePaint", "LintelWood_X", "LintelWood_Y", "ScuroWood")
 
 
 def age_pass():
@@ -731,14 +731,14 @@ def beam_pockets():
 def beam_bearings(B, room):
     """Lime-mortar fillet in each beam pocket: a frame from the pocket edge to FILLET clear of the beam (hewn relief stays <= 10 mm),
     from the wall plane to 4 mm behind the plaster face, so the beam end reads as bedded in the wall without any mesh crossing another."""
-    m = bpy.data.materials.get("BeamMortar") or B.plain("BeamMortar", (0.50, 0.45, 0.37), 0.92)
+    m = bpy.data.materials.get("BeamMortar") or B.plain("BeamMortar", (0.16, 0.135, 0.11), 0.95)   # old, sooty bedding mortar: reads as shadow, not outline
     zs = B.H - PLANK_T - BEAM_D; n = 0
     for k, w in (("W", B.Wall("x", -B.RX / 2, +1, B.RY / 2)), ("E", B.Wall("x", B.RX / 2, -1, B.RY / 2))):
         for i, (t0, t1, z0, z1) in enumerate(beam_pockets()):
             y = BEAM_Y[i]; it0, it1, iz0 = y - BEAM_W / 2 - FILLET, y + BEAM_W / 2 + FILLET, zs - FILLET
             t0, t1, z0 = t0 + BED_GAP, t1 - BED_GAP, z0 + BED_GAP   # shadow line to the wavy plaster edge
             for j, (a0, a1, b0, b1) in enumerate(((t0, it0, z0, z1), (it1, t1, z0, z1), (it0, it1, z0, iz0))):   # sides + under; planks above
-                o = w.box(f"BeamBed_{k}{i}{j}", a0, a1, b0, b1 - 0.045 if j < 2 else b1, 0.001, B.PAN - 0.008, m, room); n += 1   # clear of plank sag
+                o = w.box(f"BeamBed_{k}{i}{j}", a0, a1, b0, b1 - 0.045 if j < 2 else b1, 0.001, B.PAN - 0.014, m, room); n += 1   # clear of plank sag; 14 mm behind the plaster face so the pocket reads as a recess
     assert n == 24, n
 
 
