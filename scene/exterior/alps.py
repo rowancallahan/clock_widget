@@ -197,6 +197,10 @@ def build_mesh(B, room, obs, data, col):
     az_z = PIVOT_AZ + ZOOM * (az - PIVOT_AZ)                       # telephoto: magnify width about Monviso's bearing ...
     lo_z = np.interp(az_z, az, eps0[:, 0])[:, None]                # ... and height above the foreground skyline (the base stays on the hills' skyline at its new bearing)
     eps = lo_z + ZOOM * (eps - eps0)
+    hills_ = sys.modules.get("hills")
+    if hills_ is not None and hasattr(hills_, "skyline_deg"):      # the shell starts at the hills' own skyline (ladder crests included), not the raw DEM's: rows below it collapse onto it
+        lo_h = np.radians(hills_.skyline_deg(az_z - B.WALL_AZ, obs))[:, None]
+        eps = np.maximum(eps, lo_h)
     th = np.radians(az_z - B.WALL_AZ)[:, None]
     rho = data["rho"].astype(np.float64) * SCALE
     ce = np.cos(eps)

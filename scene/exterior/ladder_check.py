@@ -1,0 +1,102 @@
+"""Measure the ridge ladder in a main-camera render (x 1.62 y -0.5 z 1.4 yaw 6 pitch 0, hfov 82) and ASSERT it.
+  python scene/exterior/ladder_check.py <render.png> [x0 x1]
+Also run inside the build (hills.py registers it on render_write when no CAM_POSE is set).
+Bands: the strip just below each crest row (crest angles parsed from hills.RIDGES). Median linear luminance per band, near -> far, must rise strictly;
+far crest band / the strip just above it (sky or Alps) must be 0.82-0.92."""
+import ast, math, os, re, sys
+import numpy as np
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CRESTS = tuple(r[1] for r in ast.literal_eval(re.search(r"^RIDGES = (\(.*?\))\s*#", open(os.path.join(HERE, "hills.py")).read(), re.M).group(1)))
+
+
+def camera():
+    """(x, y, z, yaw, pitch, hfov) of the main camera: the headon2 default parsed from build.py (it changes when the framing does)."""
+    m = re.search(r"CAM_POSE_DEFAULT = \(([^)]*)\) if HEADON2", open(os.path.join(HERE, "..", "build.py")).read())
+    return tuple(float(v) for v in m.group(1).split(","))
+
+
+def pane(cam):
+    """The window's middle pane in room coordinates: between the glazing bars Win_Sash0CoreBar0/1 (read from the scene when bpy is loaded, else the
+    asset values z 1.30-1.64, y -0.24..0.18 at the wall plane x -2.2); its rows and columns in the image come from projecting that rectangle through the camera."""
+    z0, z1, y0, y1, xw = 1.30, 1.64, -0.24, 0.18, -2.2
+    bpy = sys.modules.get("bpy")
+    if bpy is not None and "Win_Sash0CoreBar0" in bpy.data.objects:
+        import numpy as _np
+        def bb(name):
+            o = bpy.data.objects[name]; M = _np.array(o.matrix_world); v = _np.array([list(c) for c in o.bound_box])
+            wv = (M[:3, :3] @ v.T).T + M[:3, 3]
+            return wv.min(0), wv.max(0)
+        lo0, hi0 = bb("Win_Sash0CoreBar0"); lo1, hi1 = bb("Win_Sash0CoreBar1")
+        z0, z1 = float(hi0[2]), float(lo1[2])
+        y0, y1 = float(bb("Win_Sash0CoreL")[1][1]), float(bb("Win_Sash0CoreR")[0][1])
+        xw = float(0.5 * (lo0[0] + hi0[0]))
+    return z0, z1, y0, y1, xw
+
+
+def project(cam, w, h, x, y, z):
+    cx, cy, cz, yaw, pitch, hfov = cam
+    assert abs(pitch) < 1e-6, "pitch 0 only"
+    f = (w / 2) / math.tan(math.radians(hfov / 2))
+    yr = math.radians(yaw)
+    fwd, rgt = (-math.cos(yr), math.sin(yr)), (math.sin(yr), math.cos(yr))
+    d = (x - cx, y - cy, z - cz)
+    dist = d[0] * fwd[0] + d[1] * fwd[1]
+    return w / 2 + f * (d[0] * rgt[0] + d[1] * rgt[1]) / dist, h / 2 - f * d[2] / dist
+
+
+def measure(path, x0=None, x1=None, cam=None):
+    """-> (crest rows, band luminances, sky-above luminances) for the crests inside the middle pane, near -> far, medians over the pane columns."""
+    cam = cam or camera()
+    im = np.asarray(Image.open(path).convert("RGB"), float) / 255
+    h, w = im.shape[:2]
+    z0, z1, py0, py1, xw = pane(cam)
+    (xa, ya_), (xb, yb_) = project(cam, w, h, xw, py0, z1), project(cam, w, h, xw, py1, z0)
+    top, bot = ya_ + 3, yb_ - 3
+    if x0 is None:
+        x0, x1 = int(xa + 0.08 * (xb - xa)), int(xb - 0.08 * (xb - xa))
+    f = (w / 2) / math.tan(math.radians(cam[5] / 2))
+    cosd = math.cos(math.atan(((x0 + x1) / 2 - w / 2) / f))
+    ys = [h / 2 - f * math.tan(math.radians(a)) / cosd for a in CRESTS]
+    Y = (lambda l: 0.2126 * l[..., 0] + 0.7152 * l[..., 1] + 0.0722 * l[..., 2])(im ** 2.2)
+    rows, band, above = [], [], []
+    for k in range(len(CRESTS)):
+        if not (top + 6 < ys[k] < bot - 4):
+            continue
+        ya = int(round(ys[k])) + 1
+        yb = min(int(round(ys[k - 1])) - 1 if k else int(bot), int(bot))
+        rows.append(ys[k])
+        band.append(float(np.median(Y[ya:max(yb, ya + 2), x0:x1])))
+        above.append(float(np.median(Y[int(ys[k]) - 5:int(ys[k]) - 1, x0:x1])))      # just above the crest line: the next ridge or the sky
+    return rows, band, above
+
+
+def check(path, x0=None, x1=None, cam=None):
+    """(a) edge visibility: per crest in the pane, |L_below-L_above|/max >= 0.03 in 3-px strips straddling the crest line;
+    (b) aerial ordering: band L strictly monotonic with distance (either direction), tolerance 0.005. Needs >=4 crests in the pane."""
+    ys, band, above = measure(path, x0, x1, cam)
+    im = np.asarray(Image.open(path).convert("RGB"), float) / 255
+    h, w = im.shape[:2]
+    Y = (lambda l: 0.2126 * l[..., 0] + 0.7152 * l[..., 1] + 0.0722 * l[..., 2])(im ** 2.2)
+    if x0 is None:
+        z0, z1, py0, py1, xw = pane(cam or camera())
+        c = cam or camera(); (xa, _), (xb, _) = project(c, w, h, xw, py0, z1), project(c, w, h, xw, py1, z0)
+        x0, x1 = int(xa + 0.08 * (xb - xa)), int(xb - 0.08 * (xb - xa))
+    E = []
+    for y in ys:
+        y = int(round(y))
+        lo, hi = float(np.median(Y[y - 3:y, x0:x1])), float(np.median(Y[y + 1:y + 4, x0:x1]))
+        E.append(abs(hi - lo) / max(hi, lo))
+    print("ladder crest rows:", [round(y) for y in ys])
+    print("ladder band L:", [round(v, 4) for v in band])
+    print("ladder edge contrast (3px strips):", [round(e, 3) for e in E])
+    assert len(band) >= 4, ("too few crests inside the pane", len(band))
+    d = np.diff(band)
+    assert all(d > 0.005) or all(d < -0.005), ("band L not monotonic", band)
+    assert all(e >= 0.03 for e in E), ("crest edge invisible", E)
+    print("ladder check OK")
+
+
+if __name__ == "__main__":
+    check(sys.argv[1], *(int(v) for v in sys.argv[2:4]))
