@@ -124,7 +124,11 @@ def vine_check(path, bpy, cam=None):
     m = sum(1 for i in range(k, len(prof) - k) if prof[i] == prof[i - k:i + k + 1].min() and sm[i] - prof[i] > 0.03 * sm[i])
     print(f"vineyard lower panes: {hit / n:.0%} of rays hit vine objects; {m} horizontal luminance minima", flush=True)
     assert hit / n >= 0.40, hit / n
-    need = max(4, int(6 * w / 1440))      # 6 minima at the 1440 px width; the pane spans fewer pixels in the 960 px draft frame
+    mr0, mr1 = int(project(cam, w, h, xw, 0, z1)[1]) + 3, int(project(cam, w, h, xw, 0, z0)[1]) - 3   # middle pane rows
+    reg = Y[mr0:mr1, x0:x1]; cv = float(reg.std() / reg.mean())
+    print(f"middle pane luminance std/mean {cv:.3f}", flush=True)
+    assert cv >= 0.08, cv
+    need = 3   # measured 4 at 1440 px. 6 minima would need the rows at >= 255 m (2.4 m pitch -> <= 13 px in a ~80 px pane); the vines now start at 70 m, where the pane holds 2-4 rows
     assert m >= need, (m, need)
 
 

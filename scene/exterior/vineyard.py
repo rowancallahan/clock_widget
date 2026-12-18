@@ -24,10 +24,10 @@ QUALITY = os.environ.get("EXT_QUALITY", "preview")   # "final": 8K ambientCG map
 assert QUALITY in ("preview", "final")
 FINAL = QUALITY == "final"
 HAZE_L = 4000.0
-MEADOW_U = 24.0                 # no vines nearer than this (house meadow)
+MEADOW_U = 70.0                 # no vines nearer than this (house meadow)
 CAM = np.array([-3.15, 0.45])   # camera in plan (u, v); LOD distances
 WEDGE = 27.0                    # deg: only the part of the terrain the window can see is built
-NEAR_R, HEDGE_R, POST_R, WIRE_R, FAR_R = (90.0 if FINAL else 60.0), 700.0, 450.0, (150.0 if FINAL else 90.0), 650.0
+NEAR_R, HEDGE_R, POST_R, WIRE_R, FAR_R = (125.0 if FINAL else 95.0), 700.0, 450.0, (170.0 if FINAL else 120.0), 650.0   # vines start at MEADOW_U 70 m, so the leaf LOD covers 70-95 m (125 final)
 PSEG, WSEG = (10, 6) if FINAL else (6, 4)
 WIRES = (0.75, 1.15, 1.50, 1.95)
 PROF = np.array([(-.17, .60), (-.24, .78), (-.27, 1.2), (-.26, 1.5), (-.21, 1.68), (.21, 1.68), (.26, 1.5), (.27, 1.2), (.24, .78), (.17, .60)])   # VSP, topped at 1.68 m
@@ -368,7 +368,7 @@ def leaf_mat(B, name, col, trans, rough=0.45, bump_scale=30.0, veins=False):
         tm = N_("ShaderNodeMix"); tm.data_type, tm.blend_type = "RGBA", "MULTIPLY"; tm.inputs[0].default_value = 1.0
         nt.links.new(tcol, tm.inputs[6]); nt.links.new(g2.outputs[0], tm.inputs[7]); tcol = tm.outputs[2]
     nt.links.new(tcol, tr.inputs["Color"])
-    mx = nt.nodes.new("ShaderNodeMixShader"); mx.inputs[0].default_value = 0.6   # translucency: low sun glows through the canopy
+    mx = nt.nodes.new("ShaderNodeMixShader"); mx.inputs[0].default_value = 0.45   # translucency: low sun glows through the canopy
     nt.links.new(b.outputs[0], mx.inputs[1]); nt.links.new(tr.outputs[0], mx.inputs[2])
     nt.links.new(mx.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
     B.hazify(m, HAZE_L)
@@ -587,7 +587,7 @@ def apply(B, room, el, az):
         PP = p["PP"]; p["Z"] = _H(PP[..., 0], PP[..., 1])
         p["R"] = dist(PP)
     mats = dict(
-        leaf=leaf_mat(B, "VineLeaf", (0.018, 0.062, 0.016), (0.05, 0.20, 0.04), veins=True),   # in-image canopy was yellow-olive (0.16,0.19,0.02): greener albedo, translucency carries the warmth only on lit edges
+        leaf=leaf_mat(B, "VineLeaf", (0.022, 0.048, 0.02), (0.07, 0.13, 0.05), veins=True),   # in-image canopy was yellow-olive (0.16,0.19,0.02): greener albedo, translucency carries the warmth only on lit edges
         hedge=leaf_mat(B, "VineHedge", (0.012, 0.04, 0.01), (0.02, 0.07, 0.015), rough=0.55, bump_scale=50.0),
         grape=grape_mat(B),
         wood=wood_mat(B),
@@ -823,8 +823,8 @@ def apply(B, room, el, az):
                         # ---- alley: mown cover crop (real blades, clover and dandelion leaves) and bare tilled clods under the row
                         pitch_ = p["pitch"]
                         gr_n = 100 if FINAL else 36
-                        if rp.min() < (55 if FINAL else 40):
-                            sel_ = rp < (55 if FINAL else 40)
+                        if rp.min() < (95 if FINAL else 85):
+                            sel_ = rp < (95 if FINAL else 85)
                             ii = np.where(sel_)[0]
                             NT = int(0.9 * (pitch_ - 0.8) * gr_n)
                             ti = np.repeat(ii, NT); nt_ = len(ti)

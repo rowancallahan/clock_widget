@@ -692,9 +692,9 @@ def apply(B, room, el, az):
     for (u, v) in C["cyp_pts"]:
         B.new_obj("Settle_Cypress", cyp, room, (C["x0"] - u, v, ground(u, v)), (0, 0, 0)).scale = (1.0, 1.0, rnd.uniform(0.85, 1.15))
     protos = {"broad": B._proto("tree_small_02", ["tree_small_02_LOD1", "tree_small_02_trunk"], "draft"),
-              "oak": B._proto("jacaranda_tree", ["jacaranda_tree_LOD1", "jacaranda_tree_trunk_LOD1"], "draft")}   # 1k: the trees are a few pixels across, and hundreds are instanced   # Poly Haven CC0 models (as in build.scatter_trees)
+              }   # no jacaranda (cannot grow in the Langhe): every settlement tree uses the generic Poly Haven broadleaf
     for n_, (u, v, k) in enumerate(C["tree_pts"]):
-        objs, zmin, hh, wd = protos["broad" if k == 0 or k == 2 else "oak"]
+        objs, zmin, hh, wd = protos["broad"]
         hgt = {0: rnd.uniform(3.5, 5.0), 1: rnd.uniform(8, 13), 2: rnd.uniform(16, 22)}[k]   # hazelnut / walnut / poplar
         sc_ = hgt / hh
         e = B.new_obj(f"Settle_Tree{n_}", None, room, (C["x0"] - u, v, ground(u, v) - zmin * sc_), (0, 0, rnd.uniform(0, 6.28)))
