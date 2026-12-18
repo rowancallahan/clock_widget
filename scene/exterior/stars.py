@@ -471,7 +471,7 @@ def _moon(B, bpy, Vector, s, utc, el):
     mat3 = np.stack([-ex_, np.cross(ez_, -ex_), ez_], 1)
     mo.rotation_euler = Matrix(mat3.tolist()).to_euler()
     day = float(np.clip((el + 6) / 12, 0, 1))                                      # 0 night .. 1 day: the real Moon is about as bright as the daytime sky
-    Lm = 0.12 + 0.9 * (1 - day)
+    Lm = 1.6 * day + 0.9 * (1 - day)   # albedo map is normalised to mean 1 below; by day the lit limb is brighter than the blue sky behind it
     jp = _fetch(MOON_URL, "clementine.jpg", MOON_SHA or None)
     assert MOON_SHA, "set MOON_SHA to " + hashlib.sha256(open(jp, "rb").read()).hexdigest()
     mat = bpy.data.materials.new("Moon"); mat.use_nodes = True; nt = mat.node_tree
@@ -480,7 +480,7 @@ def _moon(B, bpy, Vector, s, utc, el):
             nt.nodes.remove(n)
     N = nt.nodes.new; L_ = nt.links.new
     tc = N("ShaderNodeTexCoord"); sp = N("ShaderNodeSeparateXYZ"); ng = N("ShaderNodeMath"); ng.operation = "MULTIPLY"; ng.inputs[1].default_value = -1.0
-    cb = N("ShaderNodeCombineXYZ"); et = N("ShaderNodeTexEnvironment"); et.image = bpy.data.images.load(jp); et.interpolation = "Cubic"
+    cb = N("ShaderNodeCombineXYZ"); et = N("ShaderNodeTexEnvironment"); et.image = bpy.data.images.load(jp); et.interpolation = "Cubic"; alb = float(np.asarray(__import__("PIL.Image", fromlist=["Image"]).open(jp), np.float32).mean() / 255)
     L_(tc.outputs["Object"], sp.inputs[0]); L_(sp.outputs["Y"], ng.inputs[0]); L_(sp.outputs["X"], cb.inputs["X"]); L_(ng.outputs[0], cb.inputs["Y"]); L_(sp.outputs["Z"], cb.inputs["Z"]); L_(cb.outputs[0], et.inputs["Vector"])
     # Lommel-Seeliger shading, mu0 = n.sun, mu = n.view (both from the surface normal; viewer ~ at the Earth)
     gn = N("ShaderNodeNewGeometry")
@@ -496,7 +496,15 @@ def _moon(B, bpy, Vector, s, utc, el):
     dv = N("ShaderNodeMath"); dv.operation = "DIVIDE"; L_(mx0.outputs[0], dv.inputs[0]); L_(sm.outputs[0], dv.inputs[1])
     ls = N("ShaderNodeMath"); ls.operation = "MULTIPLY"; ls.inputs[1].default_value = 2.0 * Lm; L_(dv.outputs[0], ls.inputs[0])
     ad = N("ShaderNodeMath"); ad.operation = "ADD"; ad.inputs[1].default_value = 0.012 * Lm * (1 - frac); L_(ls.outputs[0], ad.inputs[0])   # earthshine
-    sc_ = N("ShaderNodeVectorMath"); sc_.operation = "SCALE"; L_(et.outputs["Color"], sc_.inputs[0]); L_(ad.outputs[0], sc_.inputs["Scale"])
-    em = N("ShaderNodeEmission"); L_(sc_.outputs[0], em.inputs["Color"]); L_(em.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
+    nm = N("ShaderNodeVectorMath"); nm.operation = "SCALE"; nm.inputs["Scale"].default_value = 1.0 / alb; L_(et.outputs["Color"], nm.inputs[0])   # albedo / mean albedo
+    sc_ = N("ShaderNodeVectorMath"); sc_.operation = "SCALE"; L_(nm.outputs[0], sc_.inputs[0]); L_(ad.outputs[0], sc_.inputs["Scale"])
+    em = N("ShaderNodeEmission"); L_(sc_.outputs[0], em.inputs["Color"])
+    # by day the unlit side (earthshine only) is invisible against the bright sky: opacity follows the shading, full at night
+    op = N("ShaderNodeMath"); op.operation = "MULTIPLY"; op.use_clamp = True; op.inputs[1].default_value = day / (0.15 * Lm); L_(ls.outputs[0], op.inputs[0])
+    op2 = N("ShaderNodeMath"); op2.operation = "ADD"; op2.use_clamp = True; op2.inputs[1].default_value = 1 - day; L_(op.outputs[0], op2.inputs[0])
+    bf = N("ShaderNodeMath"); bf.operation = "MULTIPLY"; L_(op2.outputs[0], bf.inputs[0])
+    nb = N("ShaderNodeMath"); nb.operation = "SUBTRACT"; nb.inputs[0].default_value = 1.0; L_(gn.outputs["Backfacing"], nb.inputs[1]); L_(nb.outputs[0], bf.inputs[1])   # the far hemisphere is not part of the Moon
+    tr = N("ShaderNodeBsdfTransparent"); mx = N("ShaderNodeMixShader"); L_(bf.outputs[0], mx.inputs[0]); L_(tr.outputs[0], mx.inputs[1]); L_(em.outputs[0], mx.inputs[2])
+    L_(mx.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
     mo.data.materials.append(mat)
     mo.visible_diffuse = mo.visible_glossy = mo.visible_shadow = False
