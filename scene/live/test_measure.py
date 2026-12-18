@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image
 web, sd = sys.argv[1:3]; M = json.load(open(f"{web}/sprites/meta.json")); R = json.load(open(f"{sd}/shots.json")); spr = os.path.join(os.path.dirname(os.path.abspath(web)), "sprites")
 img = lambda f: np.asarray(Image.open(f).convert("RGB")).astype(np.float64)
-ref = img(f"{sd}/ref_nohands.png"); H_, W_ = ref.shape[:2]; assert (W_, H_) == (M["W"], M["H"])
+ref = img(f"{sd}/ref_nohands.png") if os.path.exists(f"{sd}/ref_nohands.png") else None; W_, H_ = M["W"], M["H"]   # contrast-only runs: no global ref
 wrap = lambda a: (a + 180) % 360 - 180
 
 
@@ -77,6 +77,31 @@ ys, xs = np.nonzero(np.abs(on - off).max(2) > 12); Hi = np.linalg.inv(np.array(M
 th = np.degrees(np.arctan2(q[0] / q[2], q[1] / q[2])) % 360; inw = ((th > 268) & (th < 302)).mean()
 print(f"ics: {len(xs)} px changed by the .ics event, {inw:.1%} of them in the 09:00-10:00 wedge")
 assert len(xs) > (20 if W_ >= 1000 else 3) and inw > 0.9, "ics event sector misplaced"
+def contrast():   # hand vs dial contrast on the composite (real light, sample meetings): display luminance of the hand's solid pixels vs the same pixels without it
+    global ref
+    lumd = lambda a: (a / 255) @ [0.2126, 0.7152, 0.0722]
+    for s in [s for s in R["shots"] if s["kind"] == "contrast"]:
+        k = s["layer"]; im, rf = img(s["file"]), img(s["ref"]); ref_ = ref; ref = rf   # this shot's own no-hands frame (same time, light, meetings)
+        ang, al, (X0, Y0, X1, Y1) = template(im, k, measure(im, k), True); ref = ref_
+        sol = al > 0.9; c = np.abs(lumd(im[Y0:Y1, X0:X1]) - lumd(rf[Y0:Y1, X0:X1]))[sol]
+        print(f"contrast {s['local']} {k:6s}: hand vs dial behind it {c.mean():.3f} mean display luminance over {sol.sum()} solid px (10th pct {np.percentile(c, 10):.3f})")
+        assert sol.sum() > 10 and c.mean() >= 0.15, f"{k} at {s['local']}: hand contrast {c.mean():.3f} < 0.15"
+
+
+if os.environ.get("ONLY") == "contrast": contrast(); print("contrast test ok"); sys.exit(0)   # suite.sh --contrast-only
+PA = {s["name"]: s for s in R["shots"] if s["kind"] == "palette"}
+if PA and W_ >= 1000:   # readability: each meeting colour vs the bare dial, in 4 radial zones of the band, colour distance (display RGB / 255) >= 0.12
+    on, off = img(PA["palette_on"]["file"]), img(PA["palette_off"]["file"]); x0, y0, x1, y1 = M["dial"]["box"]; Hi = np.linalg.inv(np.array(M["dial"]["H"]))
+    yy, xx = np.mgrid[y0:y1, x0:x1] + 0.5; q = [Hi[i, 0] * xx + Hi[i, 1] * yy + Hi[i, 2] for i in range(3)]; u, v = q[0] / q[2], q[1] / q[2]
+    r, th = np.hypot(u, v), np.degrees(np.arctan2(u, v)) % 360; r0, r1 = M["dial"]["r0"], M["dial"]["r1"]; dd = np.linalg.norm(on - off, axis=2)[y0:y1, x0:x1] / 255
+    worst = []
+    for i, c in enumerate(PA["palette_on"]["pal"]):
+        a0 = ((8 + i) % 12) * 30; z = []
+        for j in range(4):
+            m = (((th - a0 - 3) % 360) < 24) & (r > r0 + (r1 - r0) * (j + 0.15) / 4) & (r < r0 + (r1 - r0) * (j + 0.85) / 4)   # inside the wedge, off its edges
+            z.append(dd[m].mean())
+        worst.append(min(z)); print(f"palette {c}: colour distance to the bare dial by radial zone (inner..outer) " + " ".join(f"{x:.3f}" for x in z))
+    assert min(worst) >= 0.12, f"meeting colour {PA['palette_on']['pal'][int(np.argmin(worst))]} only {min(worst):.3f} from the bare dial somewhere in the band (min 0.12)"
 PO = {s["name"]: s for s in R["shots"] if s["kind"] == "pomo"}
 if PO:   # Pomodoro (minute scale): wedge angles from the drawn coverage mask vs the minute hand and the end minute; meetings untouched elsewhere
     from zoneinfo import ZoneInfo; import datetime as dt
@@ -152,14 +177,7 @@ for s in [s for s in R["shots"] if s["kind"] == "hand"]:
     assert abs(wrap(phi - got)) < 5, "axis and template methods disagree: " + rows[-1]
     if e >= 0.25: fails.append(rows[-1])
 print("hands (deg, clockwise from 12; tolerance 0.25):"); print("\n".join(rows))
-# hand vs dial contrast on the composite (real light, sample meetings): display luminance of the hand's solid pixels vs the same pixels without it
-lumd = lambda a: (a / 255) @ [0.2126, 0.7152, 0.0722]
-for s in [s for s in R["shots"] if s["kind"] == "contrast"]:
-    k = s["layer"]; im, rf = img(s["file"]), img(s["ref"]); ref_ = ref; ref = rf   # this shot's own no-hands frame (same time, light, meetings)
-    ang, al, (X0, Y0, X1, Y1) = template(im, k, measure(im, k), True); ref = ref_
-    sol = al > 0.9; c = np.abs(lumd(im[Y0:Y1, X0:X1]) - lumd(rf[Y0:Y1, X0:X1]))[sol]
-    print(f"contrast {s['local']} {k:6s}: hand vs dial behind it {c.mean():.3f} mean display luminance over {sol.sum()} solid px (10th pct {np.percentile(c, 10):.3f})")
-    assert sol.sum() > 10 and c.mean() >= 0.15, f"{k} at {s['local']}: hand contrast {c.mean():.3f} < 0.15"
+contrast()
 # pendulum: angle series, sine fit (period, amplitude), continuity, phase vs the designed amp*sin(pi*t)
 P = [s for s in R["shots"] if s["kind"] == "pend"]; t = np.array([s["t_ms"] for s in P]) / 1000.0
 a = np.array([wrap(template(im, "pendulum", measure(im, "pendulum")) - 180) for im in (img(s["file"]) for s in P)]); tt = t - t[0]

@@ -28,8 +28,22 @@ async function shot(page, name, extra) {   // after any background rebuild (movi
   if (waited) await page.clock.runFor(1);   // the rebuild's follow-up tick
   const f = path.join(out, name + ".png"); await page.screenshot({path: f}); R.shots.push({name, file: f, ...extra});
 }
+async function contrastShots(browser) {
+  // 2c) hand contrast and face composites at 08:50 and 03:00, real light and the sample calendar: each hand alone + its no-hands frame, and the whole app
+  for (const hm of (process.env.CONTRAST_TIMES || "08:50 03:00").split(" ")) {   // CONTRAST_TIMES="12:00 20:30 23:30": at the light keys
+    const t = Date.parse(`2026-07-15T${hm}:00+02:00`), n = hm.replace(":", "");
+    let r = await open(browser, "only=none&notes=0", {time: t - 500}); await r.page.clock.runFor(600); await shot(r.page, `contrast_ref_${n}`, {kind: "contrast_ref"}); await r.ctx.close();
+    for (const k of ["hour", "minute", "second"]) {
+      r = await open(browser, `only=${k}&notes=0`, {time: t - 500}); await r.page.clock.runFor(600);
+      await shot(r.page, `contrast_${n}_${k}`, {kind: "contrast", layer: k, local: hm, ref: path.join(out, `contrast_ref_${n}.png`)}); await r.ctx.close(); }
+    r = await open(browser, "", {time: t - 500}); await r.page.clock.runFor(600); await shot(r.page, `face_${n}`, {kind: "face", local: hm}); await r.ctx.close();
+  }
+}
 (async () => {
   const browser = await chromium.launch();
+  if (process.env.TEST_ONLY === "contrast") {   // suite.sh --contrast-only
+    await contrastShots(browser); await browser.close(); fs.writeFileSync(path.join(out, "shots.json"), JSON.stringify(R, null, 1)); console.log("contrast shots:", R.shots.length); return;
+  }
   // 1) static reference: nothing drawn but the base (+ notes), no sectors
   { const {ctx, page} = await open(browser, "only=none&sectors=0&light=15:00", {time: Date.parse("2026-07-15T08:00:00+02:00")});
     await shot(page, "ref_nohands", {kind: "ref"}); await ctx.close(); }
@@ -72,15 +86,7 @@ async function shot(page, name, extra) {   // after any background rebuild (movi
       const {ctx, page} = await open(browser, `only=${k}&sectors=0&notes=0&light=${hm}`, {time: Date.parse("2026-07-15T03:00:01.500+02:00")});
       await shot(page, `key_${sk.name}_${k}`, {kind: "spritekey", key: sk.name, layer: k}); await ctx.close(); }
   }
-  // 2c) hand contrast and face composites at 08:50 and 03:00, real light and the sample calendar: each hand alone + its no-hands frame, and the whole app
-  for (const hm of (process.env.CONTRAST_TIMES || "08:50 03:00").split(" ")) {   // CONTRAST_TIMES="12:00 20:30 23:30": at the light keys
-    const t = Date.parse(`2026-07-15T${hm}:00+02:00`), n = hm.replace(":", "");
-    let r = await open(browser, "only=none&notes=0", {time: t - 500}); await r.page.clock.runFor(600); await shot(r.page, `contrast_ref_${n}`, {kind: "contrast_ref"}); await r.ctx.close();
-    for (const k of ["hour", "minute", "second"]) {
-      r = await open(browser, `only=${k}&notes=0`, {time: t - 500}); await r.page.clock.runFor(600);
-      await shot(r.page, `contrast_${n}_${k}`, {kind: "contrast", layer: k, local: hm, ref: path.join(out, `contrast_ref_${n}.png`)}); await r.ctx.close(); }
-    r = await open(browser, "", {time: t - 500}); await r.page.clock.runFor(600); await shot(r.page, `face_${n}`, {kind: "face", local: hm}); await r.ctx.close();
-  }
+  await contrastShots(browser);
   // 3) pendulum: one sample per app frame (8 fps, 125 ms) over 5 s, across a minute boundary (16:59:58 -> 17:00:03)
   { const t0 = Date.parse("2026-07-15T16:59:58+02:00"), {ctx, page} = await open(browser, "only=pendulum&sectors=0&light=15:00", {time: t0 - 1000});
     await page.clock.runFor(1000);
@@ -94,6 +100,13 @@ async function shot(page, name, extra) {   // after any background rebuild (movi
       end: `${String(Math.floor(h1)).padStart(2, "0")}:${String(Math.round(h1 % 1 * 60)).padStart(2, "0")}`, albedo: c}));
     const {ctx, page} = await open(browser, `only=none&light=${T.light}`, {time: Date.parse("2026-07-15T08:00:00+02:00"), cal});
     await shot(page, "sectors_test", {kind: "sectors", box: T.box}); await ctx.close(); }
+  // 4a) sector readability: every palette colour (ics.js PAL) as a 1-hour meeting, 08:00..14:00, plus the bare dial, light 15:00, no hands
+  { const PAL = JSON.parse(/const PAL=(\[[^\]]*\])/.exec(fs.readFileSync(path.join(web, "ics.js"), "utf8"))[1]);
+    const cal = PAL.map((c, i) => ({title: "Palette " + i, start: `${String(8 + i).padStart(2, "0")}:00`, end: `${String(9 + i).padStart(2, "0")}:00`, color: c}));
+    for (const [nm, q, c] of [["palette_on", "only=none&notes=0&light=15:00", cal], ["palette_off", "only=none&notes=0&light=15:00&sectors=0", cal]]) {
+      const {ctx, page} = await open(browser, q, {time: Date.parse("2026-07-15T07:30:00+02:00"), cal: c});
+      await shot(page, nm, {kind: "palette", pal: PAL}); await ctx.close(); }
+  }
   // 4b) the macOS path: a FAKE .ics handed to setCalendarICS (one timed event 09:00-10:00, one all-day event that must not show)
   { const ics = ["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:a", "DTSTART:20260715T090000", "DTEND:20260715T100000", "SUMMARY:Standup", "END:VEVENT",
       "BEGIN:VEVENT", "UID:b", "DTSTART;VALUE=DATE:20260715", "DTEND;VALUE=DATE:20260716", "SUMMARY:Holiday", "END:VEVENT", "END:VCALENDAR"].join("\r\n");

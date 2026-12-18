@@ -38,7 +38,11 @@ LAYERS = {"pendulum": ("Clock_Pendulum", [-AMP + 2 * AMP * i / 15 for i in range
           "minute": ("Clock_MinuteHand", [i * 6.0 for i in range(60)]),
           "second": ("Clock_SecondHand", [i * 6.0 for i in range(60)])}
 if quick: LAYERS = {k: (n, a[::4]) for k, (n, a) in LAYERS.items()}
+# SPRITE_ONLY="hour=35,12 minute=50,0 second=0": render only these angle indices (suite.sh --contrast-only); the rest stay empty (meta "only")
+ONLY = {k: [int(i) for i in v.split(",") if i] for k, v in (t.split("=") for t in os.environ.get("SPRITE_ONLY", "").split())}
+assert all(k in LAYERS for k in ONLY), ONLY
 meta = {"W": W, "H": H, "amp": AMP, "layers": {}, "key": KEY, "exposure": S.view_settings.exposure}
+if ONLY: meta["only"] = {k: ONLY.get(k, []) for k in LAYERS}
 for k, (nm, angs) in LAYERS.items():
     meta["layers"][k] = {"box": box(nm, angs), "angles": angs}
 # 1) base: everything except the moving parts
@@ -50,7 +54,7 @@ def shoot(f):
     global NEW
     if done(f): return
     S.render.filepath = f[:-4] + ".part" + EXT; bpy.ops.render.render(write_still=True); os.replace(S.render.filepath, f); NEW += 1
-TOTAL = 1 + sum(len(a) for _, a in LAYERS.values()); DONE = 0
+TOTAL = 1 + (sum(len(v) for v in meta["only"].values()) if ONLY else sum(len(a) for _, a in LAYERS.values())); DONE = 0
 def prog(what):
     el = time.time() - T0; eta = el / NEW * (TOTAL - DONE) if NEW else 0
     print(f"[{DONE}/{TOTAL}] {what} | elapsed {el/60:.1f}m | ETA {eta/60:.1f}m", flush=True)
@@ -63,6 +67,7 @@ for k, (nm, angs) in LAYERS.items():
     S.render.border_min_x, S.render.border_max_x = x0 / W, x1 / W
     S.render.border_min_y, S.render.border_max_y = 1 - y1 / H, 1 - y0 / H
     for i, a in enumerate(angs):
+        if ONLY and i not in meta["only"][k]: continue
         setang(nm, a); shoot(f"{od}/{k}_{i:03d}{EXT}"); DONE += 1
         if i % 10 == 9: prog(f"{k} {i+1}/{len(angs)}")
     prog(f"layer {k} done")

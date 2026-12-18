@@ -16,10 +16,11 @@ base = L.read_exr(f"{d}/base.exr"); h, w = base.shape[:2]; assert (w, h) == (M["
 x, delta, s8 = VP.run(base, ev, look, f"{d}/base_p3.png", f"{d}/base.png")
 n = 0
 for k, Ly in M["layers"].items():
-    for i in range(len(Ly["angles"])):
+    idx = M["only"][k] if "only" in M else range(len(Ly["angles"]))   # suite.sh --contrast-only renders a few angles
+    for i in idx:
         c = L.read_exr(f"{d}/{k}_{i:03d}.exr"); x0, y0 = Ly["box"][:2]; rect = (x0, y0, x0 + c.shape[1], y0 + c.shape[0])
         out = VP.run_crop(c, rect, (h, w), ev, look, delta, f"{d}/{k}_{i:03d}.png")
-        if i == 0:   # the assert: crop over base == full-frame post of the composed frame, at the rect
+        if i == idx[0]:   # the assert: crop over base == full-frame post of the composed frame, at the rect
             full = base.copy(); full[rect[1]:rect[3], rect[0]:rect[2]] = c
             _, _, f8 = VP.run(full, ev, look, None, None)
             err = np.abs(f8[rect[1]:rect[3], rect[0]:rect[2]].astype(float) - out.astype(float)).mean() / 255
