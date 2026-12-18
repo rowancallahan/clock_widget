@@ -139,7 +139,17 @@ elif stage == "compose":
             cache.pop(next(iter(cache)))
         log(f"compose {SC.name(m)} {n}/{len(sel)}")
 
-if stage == "post":
+if stage == "post" and E.get("VIEWPOST", "0") == "1":   # MacBook-Air viewing post (gpurender/viewpost.py): glare before AgX, P3 16-bit + sRGB 8-bit fallback
+    from gpurender import viewpost as VP
+    bpy.ops.wm.open_mainfile(filepath=blend); lk = bpy.context.scene.view_settings.look; lk = None if lk in ("None", "") else lk; t0 = time.time(); n = 0
+    for m in sel:
+        f = out("png16", f"frame_{SC.name(m)}.png")
+        if os.path.exists(f):
+            continue
+        el = sun.at(SC.hhmm(m))["el"]; lin = L.read_exr(out("exr", f"frame_{SC.name(m)}.exr")); lin[..., :3] = TOD.purkinje(lin[..., :3], el)
+        VP.run(lin, TOD.exposure(el), lk, f, out("png8", f"frame_{SC.name(m)}.png")); n += 1
+        log(f"viewpost {SC.name(m)} {n}/{len(sel)}")
+elif stage == "post":
     P = C.Post(blend, W, H, grain=E.get("GRAIN", "0") == "1"); t0 = time.time(); n = 0
     for m in sel:
         f = out("png16", f"frame_{SC.name(m)}.png")
