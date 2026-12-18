@@ -79,13 +79,17 @@ print("occluders:", off, "verts", sum(len(t) for t in T), "tris", flush=True)
 
 # ---- horizon of the distant backdrops seen from the window (sun hidden below it)
 g = S.objects["Win_Glass"]; wc = g.matrix_world @ Vector(sum((Vector(c) for c in g.bound_box), Vector()) / 8)
-hz = {}
-for nm in ("Alps_Hills0", "Alps_Hills1", "Alps_Hills2", "Alps_Range"):
-    o = S.objects[nm]; n = len(o.data.vertices) // 2; M = np.array(o.matrix_world)
-    p = np.array([v.co for v in o.data.vertices[:n]]) @ M[:3, :3].T + M[:3, 3] - np.array(wc)    # top row of the ridge
-    for a, e in zip((np.degrees(np.arctan2(p[:, 0], p[:, 1])) % 360).round(1), np.degrees(np.arctan2(p[:, 2], np.hypot(p[:, 0], p[:, 1])))):
-        hz[a] = max(hz.get(a, -90), e)
-ha = np.array(sorted(hz)); he = np.array([hz[a] for a in ha])
+OLD = ("Alps_Hills0", "Alps_Hills1", "Alps_Hills2", "Alps_Range")   # old backdrop cards (top row = ridge); the current exterior has real terrain meshes
+NEW = ("Alps_Real", "Hills", "HillsNear")
+names = OLD if all(n in S.objects for n in OLD) else NEW; assert all(n in S.objects for n in names), "no horizon objects (backdrops or terrain)"
+hb = np.full(3600, -90.0)   # max elevation per 0.1 deg azimuth bin
+for nm in names:
+    o = S.objects[nm]; v = np.empty(len(o.data.vertices) * 3); o.data.vertices.foreach_get("co", v); v = v.reshape(-1, 3)
+    if names is OLD: v = v[:len(v) // 2]
+    M = np.array(o.matrix_world); p = v @ M[:3, :3].T + M[:3, 3] - np.array(wc)
+    b = np.round(np.degrees(np.arctan2(p[:, 0], p[:, 1])) % 360 * 10).astype(int) % 3600
+    np.maximum.at(hb, b, np.degrees(np.arctan2(p[:, 2], np.hypot(p[:, 0], p[:, 1]))))
+ha = np.nonzero(hb > -90)[0] / 10.0; he = hb[hb > -90]; print("horizon from", names, f"{len(ha)} azimuth bins, max {he.max():.2f} deg", flush=True)
 horizon = lambda az: float(np.interp(az, ha, he)) if ha[0] <= az <= ha[-1] else 0.0   # outside the backdrop span: flat horizon
 
 # ---- windows (interior face of the glass), regions
