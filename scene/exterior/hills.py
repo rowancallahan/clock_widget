@@ -30,7 +30,7 @@ EXAG, BASE = 1.15, 200.0
 RMAX = float(os.environ.get('HILLS_RMAX', 60000.0))   # mesh ends here (real DEM: Langhe, Roero, the Cuneo plain); the Alps skyline above it belongs to the alps module
 NEAR_SLOPE = float(os.environ.get("HILLS_NEAR_SLOPE", 0.09))   # >0: designed near profile (rise/run) instead of the DROP bench below
 DROP, DROP_SLOPE = float(os.environ.get("HILLS_DROP", 14.0)), float(os.environ.get("HILLS_DROP_SLOPE", 0.14))                             # m the near ground is lowered at slope 0.45 from 8 m (a bench at 40 m) from the house (ridge-crest cascina)                 # Langhe relief stretch about BASE m a.s.l.
-RIDGES = ((2600.0, -2.0, 450.0), (4500.0, -1.2, 600.0), (9000.0, -0.4, 1000.0), (14000.0, 0.4, 1500.0), (21000.0, 1.2, 2200.0))   # (distance m, crest elevation angle deg from the window, half width m): five stepped crests, 0.8 deg apart (about 11 px at the main 82 deg camera); the far ones are lifted above the geometric horizon on purpose (art-directed foothills)
+RIDGES = ((2600.0, -2.0, 450.0), (4500.0, -1.2, 600.0), (9000.0, -0.4, 1000.0), (14000.0, 0.4, 1500.0), (21000.0, 1.2, 2200.0), (30000.0, 1.8, 3500.0), (40000.0, 2.4, 4500.0))   # (distance m, crest elevation angle deg from the window, half width m): seven stepped crests 0.6-0.8 deg apart, the last two pre-Alpine foothills; lifted above the geometric horizon on purpose (art-directed)
 
 
 def _ex2(h):
@@ -898,6 +898,14 @@ def apply(B, room, el, az):
     hzw = mth("MULTIPLY", img_cov.outputs["Alpha"], hfd.outputs["Result"])
     hzmod = mth("ADD", mth("MULTIPLY", hzw, mth("SUBTRACT", mth("MULTIPLY", crown, -0.65), -0.1)), 1.0)    # crowns 0.6x, ground 1.1x inside orchards
     allm_c = mth("MULTIPLY", allm_b.outputs[0], hzmod)
+    # crest-edge rim: a narrow darker band just under each silhouette (grazing facing -> darker), distance-ramped so it only shapes the far ridges
+    lw = N_("ShaderNodeLayerWeight"); lw.inputs["Blend"].default_value = 0.5
+    rfade = N_("ShaderNodeMapRange"); rfade.inputs["From Min"].default_value, rfade.inputs["From Max"].default_value = 1500.0, 5000.0
+    rfade.inputs["To Min"].default_value, rfade.inputs["To Max"].default_value = 0.0, 1.0
+    nt.links.new(cam.outputs["View Distance"], rfade.inputs["Value"])
+    rimv = mth("MULTIPLY", mth("MULTIPLY", lw.outputs["Facing"], 1.0), 1.0)
+    rimm = mth("SUBTRACT", 1.0, mth("MULTIPLY", rfade.outputs["Result"], mth("MULTIPLY", mth("SUBTRACT", 1.0, mth("POWER", rimv, 0.5)), 0.55)))
+    allm_c = mth("MULTIPLY", allm_c, rimm)
     allm2 = mth("MULTIPLY", allm_c, detail)
     fin = N_("ShaderNodeMix"); fin.data_type = "RGBA"; fin.blend_type = "MULTIPLY"; fin.inputs["Factor"].default_value = 1.0
     nt.links.new(tcol2.outputs["Result"], fin.inputs["A"]); nt.links.new(allm2, fin.inputs["B"])
@@ -1030,12 +1038,12 @@ def apply(B, room, el, az):
     nearest_crest = np.degrees(np.arctan2(terrain_height(cx_ + 0 * tt_[:1], cy_ + 0 * tt_[:1])[0] - cz_, 1.0))
     print(f"  top row of aperture elevation {np.degrees(np.arcsin(dvec[-1, :, 2])).mean():.2f} deg, bottom {np.degrees(np.arcsin(dvec[0, :, 2])).mean():.2f} deg")
     assert bins["8-40 km"] >= 0.03, bins
-    def skyline_deg(theta_deg, obs=None, rmax=30000.0):
-        """Elevation angle (deg, from the observer) of the terrain skyline at bearings theta_deg from the window normal (ladder crests included), for r <= rmax.
+    def skyline_deg(theta_deg, obs=None, rmax=50000.0):
+        """Elevation angle (deg, from the observer) of the terrain skyline at bearings theta_deg from the window normal (ladder crests included), for r <= rmax (50 km).
         alps.py raises the base of its forced-perspective shell to this so the shell does not hide the ridge ladder."""
         ox_, oy_, oz_ = (cp[0], cp[1], cp[2]) if obs is None else (obs[0], obs[1], obs[2])
         th_ = np.radians(np.atleast_1d(np.asarray(theta_deg, float)))
-        rg = np.arange(150.0, rmax, 25.0)
+        rg = np.arange(150.0, rmax, 40.0)
         out_ = np.empty(len(th_))
         for i0 in range(0, len(th_), 64):
             t_ = th_[i0:i0 + 64, None]
@@ -1043,5 +1051,11 @@ def apply(B, room, el, az):
             out_[i0:i0 + 64] = np.degrees(np.arctan2(zz - oz_, rg[None])).max(1)
         return out_
     me_.skyline_deg = skyline_deg
+    if not os.environ.get("CAM_POSE") and os.environ.get("LADDER_CHECK", "1") == "1":      # main camera: assert the ladder in the finished render
+        def _ladder_written(scene, *a):
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import ladder_check
+            ladder_check.check(bpy.path.abspath(scene.render.filepath))
+        bpy.app.handlers.render_write.append(_ladder_written)
     print(f"HillsNear: {nr}x{nc} = {nr * nc / 1e6:.2f} M verts, {len(qd)} quads kept of {(nr - 1) * (nc - 1)}")
     return o
