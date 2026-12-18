@@ -45,7 +45,7 @@ def position(t, lat=LAT, lon=LON):
 
 
 def at(hhmm):
-    return position(local(hhmm))
+    return {**position(local(hhmm)), "hhmm": hhmm}
 
 
 def rise_set():

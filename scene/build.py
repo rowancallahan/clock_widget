@@ -54,7 +54,7 @@ CLOCK_Y = -1.52 if HEADON2 else -1.45            # clock centre along the window
 DOX, DOY = -(RX / 2 - 1.8), RY / 2 - 2.1   # shift of the desk-top props authored for the old 3.6 x 4.2 room
 RUG_W, RUG_D = 2.0, 3.0    # rug footprint (x, y), DIMENSIONS.md
 A = {}  # args
-APPROVED_EXT = "sky,hills,vineyard,trees,settlements,meadow,alps,coherence,polish_ext,aerial"
+APPROVED_EXT = "sky,hills,vineyard,trees,settlements,meadow,alps,coherence,polish_ext,stars,aerial"
 APPROVED_INT = "furniture,details,coherence,books,polish_int,rug,glass,brass,props"
 EXT_QUALITY = os.environ.get("EXT_QUALITY", "preview")   # read by scene/exterior/*.py: "preview" (fast) or "final" (plate render)
 assert EXT_QUALITY in ("preview", "final"), EXT_QUALITY
@@ -1576,6 +1576,9 @@ def _proto(asset, names, quality="draft"):
     objs = dst.objects
     for o in objs:
         bpy.context.scene.collection.objects.link(o)
+        if o.modifiers:   # bake (Weighted Normal on the trunks) into the shared mesh: a modifier on every copy defeats instancing
+            dg = bpy.context.evaluated_depsgraph_get()
+            o.data = bpy.data.meshes.new_from_object(o.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg); o.modifiers.clear()
         o.hide_render = True; o.hide_viewport = True
         o.name = "TreeProto_" + o.name
         for ms in o.material_slots:
@@ -2303,6 +2306,8 @@ def main():
     build_sky(el, az)
     tag_exterior({n for n in _before} | {"Sun", "WindowPortal", "WindowPortal2"})   # only the visible sun disc is exterior; lamps stay lights
     cam = build_camera(room)
+    if "exterior" in parts and EXT_QUALITY == "final" and os.environ.get("MEMCUT", "1") != "0":   # render memory: thin/cull what the window cone cannot see (scene/memcut.py); MEMCUT=0 = A/B reference
+        import memcut; memcut.apply(bpy.context.scene)
     if a.atmos:
         assert a.quality == "final", "--atmos is final only"
         _before = {o.name for o in bpy.data.objects}
@@ -2355,7 +2360,7 @@ def main():
         bpy.ops.render.render(write_still=True)
         print(f"render {_time.time() - t1:.0f}s -> {a.out}")
         if "hills" in a.ext.split(",") and HEADON2 and not os.environ.get("CAM_POSE") and os.environ.get("LADDER_CHECK", "1") == "1":   # main-camera ridge ladder: asserts on the finished render
-            sys.path.insert(0, os.path.join(HERE, "exterior")); import ladder_check; ladder_check.check(a.out)
+            sys.path.insert(0, os.path.join(HERE, "exterior")); import ladder_check; ladder_check.check(a.out); "vineyard" in a.ext.split(",") and ladder_check.vine_check(a.out, bpy)
 
 
 if __name__ == "__main__":

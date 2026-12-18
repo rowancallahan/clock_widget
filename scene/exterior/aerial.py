@@ -51,6 +51,7 @@ GLOW_BREAK = 0.15                                    # +-15 % in-scatter brightn
 RIDGE_BANDS = os.environ.get("AERIAL_RIDGE_BANDS", "1") == "1"   # matte-painting value steps at hills.py's ridge ladder (on by default)
 RIDGES = (9000.0, 14000.0, 21000.0, 30000.0, 40000.0)   # hills.py RIDGES ladder crests (m); band k = (crest k-1, crest k], first from 2000 m
 BAND_GAIN = tuple(float(v) for v in os.environ.get("AERIAL_BAND_GAIN", "1,1,1,1,1,1,1").split(","))   # per-band optical-depth gain (< 1: less airlight, darker band)
+FLAT1 = float(os.environ.get("AERIAL_FLAT1", 0.4))
 STEP, BAND_W = float(os.environ.get("AERIAL_STEP", 0.12)), 60.0                            # band k is hazed as if at crest_k * (1 + STEP * k); soft band edges +-BAND_W m
 HZ_W = 720                                           # horizon bake: 0.5 deg per texel
 HZ_EL, HZ_AZ = (2.0, 5.0), 20.0                      # airlight = sky at 2-5 deg elevation, averaged over the view azimuth +-20 deg
@@ -166,6 +167,8 @@ def t_group(explicit=False):
         lo = (2000.0,) + RIDGES[:-1]   # first band starts behind the village (1.6 km)
         for k, (a, b) in enumerate(zip(lo, RIDGES), 1):
             box = M("SUBTRACT", _map(g, d, a - BAND_W, a + BAND_W, 0.0, 1.0, smooth=True), _map(g, d, b - BAND_W, b + BAND_W, 0.0, 1.0, smooth=True))
+            if k == 1:
+                box = M("MULTIPLY", box, FLAT1)   # partial flattening only for the near plain band (2-9 km): fields and slopes keep their own aerial perspective
             dh = M("ADD", dh, M("MULTIPLY", box, M("SUBTRACT", b * (1 + STEP * k) * BAND_GAIN[k - 1], d)))
     tau = M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", dh, f), sig_c), _map(g, d, NEAR0, NEAR1, 0.0, 1.0, smooth=True)), brk)
     if explicit:

@@ -708,7 +708,7 @@ def apply(B, room, el, az):
     wd = [i for i in n_gre if i >= len(scan_g) - 2 + len(scan_d)]
     n_near = grass_set("MeadowNear", near, sample(int(1500 * K * UN / 9), 0.3, UN, -26, 20, meadow_density), 0.8, 1.35, 0.0, 0.04, n_dry, n_gre, [len(near) - 1], nbase * 0.35)   # 25% panicle clumps (the dry list), 4% spiky heads   # green scans only: the straw fraction comes from the lawn tufts
     n_mid = grass_set("MeadowMid", mid, sample(int(26000 * K * (UM - UN) / 17), UN, UM, -34, 34, meadow_density), 0.8, 1.4, 0.0, 0.05, [0, 1], [2], [3, 4, 5, 6])
-    n_far = grass_set("MeadowFar", far, sample(int(52000 * K * (76 - UM) / 36), UM, 76.0, -58, 58, meadow_density), 0.9, 1.5, 0.5, 0.04, [0, 1], [2], [3, 4, 5, 6])
+    n_far = grass_set("MeadowFar", far, sample(int(52000 * K * (76 - UM) / 36), UM, 76.0, -58, 58, meadow_density), 0.45, 0.85, 0.0, 0.01, [0, 1], [2], [3, 4, 5, 6])   # short grazed strip in front of the vines (they start at 70 m): tall straw cards read as orange blobs in the lower panes
     # ---- mown lawn carpet: instanced tufts of real blades (not cards), dense near the window, 8-20 cm
     mat_lawn = foliage(B, "LawnBlade", None, c0=(0.05, 0.075, 0.012), c1=(0.098, 0.137, 0.021), trans=0.35, rim=0.25, tint=0.5)
     lawn = [_blade_clump(rng, nb_, hr_, mat_lawn, f"Lawn{i}", w=0.0032, r0max=0.05) for i, (nb_, hr_) in enumerate(((34 if FIN else 22, (0.07, 0.18)), (30 if FIN else 20, (0.05, 0.14)), (36 if FIN else 24, (0.09, 0.21))))]
