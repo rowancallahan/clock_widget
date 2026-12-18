@@ -81,3 +81,15 @@ def apply(S, p):
     bpy.context.view_layer.update()
     return {"sun_az": round(az, 4), "sun_el": round(el, 4), "sun_el_true": round(p["el_true"], 4), "sun_power": round(sun_power(el), 4),
             "lamp": bool(on), "sky_fade": round(f, 6), "exposure": round(exposure(el), 4)}
+
+
+def purkinje(rgb, el):
+    """Night only (sun below -4 deg, full at -12): dark pixels shift towards scotopic vision (less saturated, bluer). Applied in the post stage, never to the
+    linear EXRs, and returns the input unchanged at el >= -4 (e.g. 20:30). Photopic (lamp-lit, Y > 0.2) areas stay. Scotopic weights and tint are approximations."""
+    w = float(np.clip((-4.0 - el) / 8.0, 0, 1)); w = w * w * (3 - 2 * w)
+    if w == 0.0:
+        return rgb
+    Y = rgb @ np.array([0.2126, 0.7152, 0.0722], np.float32); S = rgb @ np.array([0.02, 0.62, 0.36], np.float32)
+    tint = np.array([0.75, 0.95, 1.35], np.float32); tint /= tint @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    d = np.clip((Y - 0.02) / 0.18, 0, 1); k = w * (1 - d * d * (3 - 2 * d))[..., None]
+    return rgb * (1 - k) + S[..., None] * tint * k

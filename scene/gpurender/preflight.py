@@ -43,11 +43,13 @@ if os.environ["GPU"] == "1":
     px_extra = (W * H - PW * PH) * 200 / 1e9   # ESTIMATE: full-size framebuffer + denoiser buffers ~200 B/px more than the half-size test (plate: SS^2, window box only, same order)
     rss = {q: float(open(f"{O}/{q}.rss").read()) for q in ("plate", "interior", "matte")}
     ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 2**30
+    extra = float(os.environ.get("EXT_EXTRA_GB", 3.0)); ram_stack = float(os.environ.get("STACK_RAM_GB", 50.0))   # trees add ~3 GB VRAM (other agent's figure); full exterior stack 30-50 GB RAM (their estimate): plan for the top
     print(f"memory budget (VRAM measured at half size + {px_extra:.1f} GB framebuffer estimate; RAM = peak RSS of the process):")
     for q in ("plate", "interior", "matte"):
-        v = peak[q] + px_extra * (SS * SS if q == "plate" else 1) * (0.5 if q == "plate" else 1)
-        print(f"  {q:8s} VRAM {peak[q]:.1f} measured -> ~{v:.1f} GB at full size | RAM {rss[q]:.1f} GB | fits: " + ", ".join(f"{g} GB {'yes' if v < 0.85 * g and rss[q] < 0.85 * ram else 'NO'}" for g in (24, 48, 80)))
-    assert max(peak.values()) + px_extra * SS * SS / 2 < 0.85 * vram and max(rss.values()) < 0.85 * ram, f"does not fit this machine ({vram:.0f} GB VRAM, {ram:.0f} GB RAM): use a bigger GPU (L40S 48 GB / A6000) or lower exterior module density"
+        v = extra + peak[q] + px_extra * (SS * SS if q == "plate" else 1) * (0.5 if q == "plate" else 1)
+        print(f"  {q:8s} VRAM {peak[q]:.1f} measured + {extra:.0f} trees -> ~{v:.1f} GB at full size | RAM {rss[q]:.1f} GB | fits: " + ", ".join(f"{g} GB {'yes' if v < 0.85 * g and rss[q] < 0.85 * ram else 'NO'}" for g in (24, 48, 80)))
+    print(f"full exterior stack: plan for {ram_stack:.0f} GB RAM (machine has {ram:.0f}); VRAM target 48 GB (L40S)")
+    assert extra + max(peak.values()) + px_extra * SS * SS / 2 < 0.85 * vram and max(rss.values()) + extra < 0.85 * ram and ram >= min(ram_stack, 64), f"does not fit this machine ({vram:.0f} GB VRAM, {ram:.0f} GB RAM): use a bigger GPU (L40S 48 GB / A6000) or lower exterior module density"
     speed = {"4090": float(os.environ["SPEED_4090"])} if "SPEED_4090" in os.environ else None
     plans = {}
     for opt in ("B", "A"):

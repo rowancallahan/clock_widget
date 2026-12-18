@@ -1708,7 +1708,7 @@ def build_atmos(room, el):
     cube_obj("AtmosHaze", room, (x0 - L_ / 2, 0, 2000.0), (L_, 60000.0, 6000.0 + 600.0), vol_mat("AtmosHaze", A["haze"], 0.35, (0.5, 0.62, 0.85)))
 
 
-def build_compositor(src=None):
+def build_compositor(src=None, grain=True):
     """Subtle window glare (fog glow on the HDR highlights), a gentle vignette and a very light film grain.
     src: optional image socket factory `src(ng) -> socket` replacing the Render Layers input (gpurender/composite.py feeds the
     plate + interior composite through the identical chain)."""
@@ -1739,17 +1739,17 @@ def build_compositor(src=None):
     yy, xx = np.mgrid[0:h_, 0:w_]
     r2 = ((xx / w_ - 0.5) / 0.5) ** 2 * 0.8 + ((yy / h_ - 0.5) / 0.5) ** 2 * 0.8   # 0 centre .. 1.6 corners
     vig = 1.0 - 0.22 * np.clip((r2 - 0.35) / 1.25, 0, 1) ** 1.5
-    grain = np.clip(np.random.default_rng(1).normal(0.5, 0.25, (h_, w_)), 0, 1)
+    grain_img = np.clip(np.random.default_rng(1).normal(0.5, 0.25, (h_, w_)), 0, 1)
     gm = N_("ShaderNodeMath"); gm.operation = "MULTIPLY_ADD"; gm.inputs[1].default_value = 0.05; gm.inputs[2].default_value = 0.975   # x1 +-2.5 %
     L = ng.links.new
-    L(packed("FilmGrain", grain), gm.inputs[0])
+    L(packed("FilmGrain", grain_img), gm.inputs[0])
     vg = N_("ShaderNodeMix"); vg.data_type, vg.blend_type = "RGBA", "MULTIPLY"; vg.inputs[0].default_value = 1.0
     gr = N_("ShaderNodeMix"); gr.data_type, gr.blend_type = "RGBA", "MULTIPLY"; gr.inputs[0].default_value = 1.0
     go = N_("NodeGroupOutput")
     L(rl_img, gl.inputs["Image"])
     L(gl.outputs["Image"], vg.inputs[6]); L(packed("Vignette", vig), vg.inputs[7])
     L(vg.outputs[2], gr.inputs[6]); L(gm.outputs[0], gr.inputs[7])
-    L(gr.outputs[2], go.inputs[0])
+    L(gr.outputs[2] if grain else vg.outputs[2], go.inputs[0])   # grain=False: the movie player adds grain + dither after decode (HEVC would smear a baked grain)
 
 
 def camera_targets():

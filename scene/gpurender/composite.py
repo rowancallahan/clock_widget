@@ -22,7 +22,7 @@ def compose(I, T, P):
 class Post:
     """glare / vignette / static film grain + view transform: the compositor chain of a normal render, built once and run on any number of linear frames
     (the movie's post stage runs it on every frame; the grain image is the same for all, so it cannot shimmer)."""
-    def __init__(self, blend, w, h):
+    def __init__(self, blend, w, h, grain=True):
         bpy.ops.wm.open_mainfile(filepath=blend); v = bpy.context.scene.view_settings
         self.vt, self.ex, self.lk = v.view_transform, v.exposure, v.look
         bpy.ops.wm.read_factory_settings(use_empty=True); S = self.S = bpy.context.scene
@@ -34,7 +34,7 @@ class Post:
         self.im = bpy.data.images.new("split_comp", w, h, alpha=True, float_buffer=True); self.im.colorspace_settings.name = "Linear Rec.709"
         def src(ng):
             n = ng.nodes.new("CompositorNodeImage"); n.image = self.im; return n.outputs["Image"]
-        self.w, self.h = w, h; self.src = src; self.B = B; self.built = False
+        self.grain = grain; self.w, self.h = w, h; self.src = src; self.B = B; self.built = False
 
     def run(self, lin, png, ev=None, depth="8"):
         """lin: linear RGBA (h, w, 4); ev: exposure in EV (default: the one stored in the blend); depth 8 or 16 (PNG)."""
@@ -42,7 +42,7 @@ class Post:
         self.S.view_settings.exposure = self.ex if ev is None else ev
         self.im.pixels.foreach_set(np.ascontiguousarray(lin[::-1], np.float32).ravel()); self.im.update(); self.im.pack()
         if not self.built:
-            self.B.build_compositor(self.src); self.built = True
+            self.B.build_compositor(self.src, grain=self.grain); self.built = True
         I = self.S.render.image_settings; I.media_type = "IMAGE"; I.file_format = "PNG"; I.color_depth = str(depth); I.color_mode = "RGB"
         self.S.render.filepath = png; bpy.ops.render.render(write_still=True)
 

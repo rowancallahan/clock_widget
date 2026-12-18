@@ -31,6 +31,14 @@ Sizes (ESTIMATES, `schedule.py`; not measured): B ≈ 18 MB/frame EXR → 5.9 GB
 
 `scene/previews/plate_split_check.png`: the production split (tiled plate + interior + matte at 20:30, a time the scene was not built for) against one full render, tiny CPU test (`python scene/gpurender/split_check.py`); numbers in `plate_split_check.json`.
 
+### Plan changes (from the research notes)
+- **No baked grain, dither in the player.** `Post(grain=False)` is the movie default (`GRAIN=1` keeps it for stills). `frames.json.meta.player` describes what the player adds after decode: the static grain image and a blue-noise dither (`assets/bluenoise_128.png`, `bluenoise.py`). `encode.py` lowers the CRF (HEVC 16→10, AV1 24→12) until `banding.py` passes: decoded sky pane, blue-noise dithered to 8 bit, row-averaged profile steps ≤ 1 code value (needs a cloud-free pane).
+- **Interior keys at SS=2**: rendered at 2× size (`INT_SS=2`), OIDN High + Accurate with albedo + normal *before* the box downsample, 15 % noisy blend-back (`BLEND_BACK`, compositor Mix of Image / Noisy Image). `budget.py` charges 4× pixels per interior spp and counts spp × SS² against the minimum. `flip_check.py` compares crops with FLIP (`pip install flip-evaluator`).
+- **Purkinje shift** only below −4° sun elevation (full at −12°), in the post stage, dark pixels only (`timeofday.purkinje`; unchanged at 20:30, asserted by a unit check). The linear EXR sequence stays physical.
+- **OSL**: `osl_parity.py cpu|gpu` renders a footprint (`area(P)`) shader on a plane at 2 m and 20 m, CPU vs OptiX, asserts mean diff < 0.5 % (bug #108372 would show as a distance-dependent difference). Only the CPU mode has run (no GPU here). If OSL on OptiX fails in the pip wheel, the fallback is a from-source Blender/Cycles build: roughly 1–2 h on a 16-core machine (my estimate, not measured), plus CUDA/OptiX SDK setup; not done.
+- **Memory**: preflight adds `EXT_EXTRA_GB` (trees, default 3) to the VRAM estimate and checks RAM against `STACK_RAM_GB` (default 50, the full exterior stack) on a 48 GB L40S.
+- **Visibility**: `visibility.py report|test` (see its header): walkable-volume ray casting with one mirror bounce, per-object/face hit report, `HIDDEN_LOD` decimation of never-hit objects, render-diff asserts on the default pose + 5 held-out poses.
+
 ## Split render: exterior plate + interior (95 % / 5 % of the GPU time)
 The view out of the window never changes except with the time of day, so it gets almost all the samples. `build.py` tags every exterior object (terrain, trees, cedar, Alps, clouds, sun disc, distance haze, `--ext` modules) with `o["exterior"]`; `EXT_QUALITY=final` is exported for the exterior modules. Per key time, linear and before the compositor (glare, vignette, grain, AgX run once on the result):
 

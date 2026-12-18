@@ -10,24 +10,25 @@ OVH_TILE_S, OVH_INT_S = 1.0, 2.0                    # ASSUMED fixed seconds per 
 ASSUMED_L4_SEC_PER_SPP = {"plate": 0.20, "interior": 0.40, "matte": 0.05}   # ASSUMED placeholders for the printout; `run.sh preflight` replaces them by measurements
 
 
-def plan(sec, hours, n_plate, n_int, kind, tiles=6, measured="L4", speed=None, strict=True):
+def plan(sec, hours, n_plate, n_int, kind, tiles=6, measured="L4", speed=None, strict=True, int_ss=2):
     """sec: dict plate/interior/matte seconds per sample measured on `measured`. -> spp per plate frame / interior key so that plates get SHARE of `hours`."""
     sp = {**SPEED, **(speed or {})}; r = sp[measured] / sp[kind]
     s = {p: v * r for p, v in sec.items()}
+    s["interior"] *= int_ss ** 2   # interior keys are rendered supersampled (INT_SS=2: 4x the pixels per spp)
     total = hours * 3600
     matte_s = s["matte"] * MATTE_SPP
     t_plate = SHARE * total / n_plate - tiles * OVH_TILE_S
     t_int = ((1 - SHARE) * total - matte_s) / n_int - OVH_INT_S
     npl, ni = int(t_plate / s["plate"]), int(t_int / s["interior"])
     assert not strict or npl >= MIN_PLATE_SPP, f"plate would get {npl} spp (< {MIN_PLATE_SPP}): budget too small for {n_plate} frames"
-    assert not strict or ni >= MIN_INT_SPP, f"interior would get {ni} spp (< {MIN_INT_SPP}) for {n_int} keys: budget too small for the 95/5 split"
+    assert not strict or ni * int_ss ** 2 >= MIN_INT_SPP, f"interior would get {ni} spp (< {MIN_INT_SPP}) for {n_int} keys: budget too small for the 95/5 split"
     plate_h = n_plate * (npl * s["plate"] + tiles * OVH_TILE_S) / 3600
     int_h = (n_int * (ni * s["interior"] + OVH_INT_S) + matte_s) / 3600
     lo, hi = PRICE_RANGE[kind]
     return {"kind": kind, "hours": round(hours, 2), "usd": (round(hours * lo, 2), round(hours * hi, 2)), "usd_nominal": round(hours * PRICE[kind], 2),
-            "plate_spp": npl, "interior_spp": ni, "matte_spp": MATTE_SPP, "plate_s_per_frame": round(t_plate + tiles * OVH_TILE_S, 1),
+            "plate_spp": npl, "interior_spp": ni, "int_ss": int_ss, "matte_spp": MATTE_SPP, "plate_s_per_frame": round(t_plate + tiles * OVH_TILE_S, 1),
             "interior_s_per_key": round(ni * s["interior"] + OVH_INT_S, 1), "plate_h": round(plate_h, 2), "interior_h": round(int_h, 2),
-            "plate_share": round(plate_h / (plate_h + int_h), 3), "n_plate": n_plate, "n_int": n_int, "too_few_spp": npl < MIN_PLATE_SPP or ni < MIN_INT_SPP}
+            "plate_share": round(plate_h / (plate_h + int_h), 3), "n_plate": n_plate, "n_int": n_int, "too_few_spp": npl < MIN_PLATE_SPP or ni * int_ss ** 2 < MIN_INT_SPP}
 
 
 def show_plans(plans, hours, sizes=None):
@@ -44,5 +45,5 @@ def show_plans(plans, hours, sizes=None):
             opt = o
         print(f"  {k:5s} {p['hours']:g} h  ${p['usd'][0]:.2f}" + (f"-{p['usd'][1]:.2f}" if p['usd'][0] != p['usd'][1] else "") +
               f" (nominal ${p['usd_nominal']:.2f}) | plate {p['plate_spp']} spp x SS = {p['plate_s_per_frame']:.0f} s/frame ({p['plate_h']:.2f} h), "
-              f"interior {p['interior_spp']} spp = {p['interior_s_per_key']:.0f} s/key + matte {p['matte_spp']} spp once ({p['interior_h']:.2f} h), plate share {p['plate_share']:.0%}" + ("  <-- BELOW MIN SPP, not usable" if p['too_few_spp'] else ""))
+              f"interior {p['interior_spp']} spp x {p['int_ss']}^2 = {p['interior_s_per_key']:.0f} s/key + matte {p['matte_spp']} spp once ({p['interior_h']:.2f} h), plate share {p['plate_share']:.0%}" + ("  <-- BELOW MIN SPP, not usable" if p['too_few_spp'] else ""))
 

@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from gpurender import splitlib as L, schedule as SC, sun, timeofday as TOD, composite as C
 
 stage, blend, O = sys.argv[1:4]
-E = os.environ; W, H, SS = int(E.get("W", 2880)), int(E.get("H", 1864)), int(E.get("SS", 2))
+E = os.environ; W, H, SS = int(E.get("W", 2880)), int(E.get("H", 1864)), int(E.get("SS", 2)); ISS = int(E.get("INT_SS", 2))   # interior supersampling
 SEED = {"plate": 1, "interior": 2, "matte": 3}   # one fixed seed per pass for every frame: the noise pattern is frozen, so it cannot shimmer
 log = lambda *a: print(time.strftime("%T"), *a, flush=True)
 assert stage in ("matte", "plates", "interiors", "compose", "post") and W > 0 and H > 0 and SS in (1, 2, 3, 4)
@@ -42,7 +42,19 @@ def open_scene(part):
     cy.use_denoising = E.get("DENOISE", "1") == "1" and part != "matte"
     cy.use_adaptive_sampling = E.get("ADAPTIVE", "0") == "1" and part != "matte"
     R.use_persistent_data = True; R.use_compositing = False; R.use_sequencer = False
-    R.resolution_x, R.resolution_y, R.resolution_percentage = W * (SS if part == "plate" else 1), H * (SS if part == "plate" else 1), 100
+    k = SS if part == "plate" else ISS if part == "interior" else 1
+    R.resolution_x, R.resolution_y, R.resolution_percentage = W * k, H * k, 100
+    if part == "interior" and cy.use_denoising:   # supersampled interior: OIDN High + Accurate with albedo + normal BEFORE the downsample, then a noise-matched blend-back
+        cy.denoiser, cy.denoising_input_passes, cy.denoising_prefilter, cy.denoising_quality = "OPENIMAGEDENOISE", "RGB_ALBEDO_NORMAL", "ACCURATE", "HIGH"
+        if E.get("GPU") == "1": cy.denoising_use_gpu = True
+        bb = float(E.get("BLEND_BACK", 0.15))
+        if bb > 0:
+            S.view_layers[0].cycles.denoising_store_passes = True; R.use_compositing = True
+            ng = bpy.data.node_groups.new("BlendBack", "CompositorNodeTree"); S.compositing_node_group = ng
+            ng.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+            rl, mx, go = ng.nodes.new("CompositorNodeRLayers"), ng.nodes.new("ShaderNodeMix"), ng.nodes.new("NodeGroupOutput")
+            mx.data_type, mx.blend_type = "RGBA", "MIX"; mx.inputs[0].default_value = bb
+            ng.links.new(rl.outputs["Image"], mx.inputs[6]); ng.links.new(rl.outputs["Noisy Image"], mx.inputs[7]); ng.links.new(mx.outputs[2], go.inputs[0])
     return S
 
 
@@ -71,7 +83,7 @@ elif stage == "interiors":
         f = out("interior", SC.name(m) + ".exr")
         if os.path.exists(f):
             continue
-        set_time(S, m, cam0); save(S, render(S), f); n += 1
+        set_time(S, m, cam0); a = render(S); save(S, a.reshape(H, ISS, W, ISS, 4).mean((1, 3)) if ISS > 1 else a, f); n += 1
         log(f"interior {SC.name(m)} {n} done, {(time.time() - t0) / n:.1f} s each")
 
 elif stage == "plates":
@@ -128,10 +140,11 @@ elif stage == "compose":
         log(f"compose {SC.name(m)} {n}/{len(sel)}")
 
 if stage == "post":
-    P = C.Post(blend, W, H); t0 = time.time(); n = 0
+    P = C.Post(blend, W, H, grain=E.get("GRAIN", "0") == "1"); t0 = time.time(); n = 0
     for m in sel:
         f = out("png16", f"frame_{SC.name(m)}.png")
         if os.path.exists(f):
             continue
-        P.run(L.read_exr(out("exr", f"frame_{SC.name(m)}.exr")), f + ".part.png", ev=TOD.exposure(sun.at(SC.hhmm(m))["el"]), depth=16); os.replace(f + ".part.png", f); n += 1
+        el = sun.at(SC.hhmm(m))["el"]; lin = L.read_exr(out("exr", f"frame_{SC.name(m)}.exr")); lin[..., :3] = TOD.purkinje(lin[..., :3], el)   # night frames only
+        P.run(lin, f + ".part.png", ev=TOD.exposure(el), depth=16); os.replace(f + ".part.png", f); n += 1
         log(f"post {SC.name(m)} {n}/{len(sel)}")
