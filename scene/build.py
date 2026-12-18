@@ -664,7 +664,7 @@ def build_room(room, mats):
         op = win if k == "W" else (win2 if k == "S" else None)
         L = 2 * w.half
         if HEADON2 and WAINSCOT == "a":   # no panelling: limewashed plaster from the floor (dado band painted in the material)
-            for i, (t0, t1, a, b) in enumerate(lap_cut(-w.half, w.half, 0, H, op, k)):
+            for i, (t0, t1, a, b) in enumerate(lap_cut(-w.half, w.half, 0, H - (farm.PLANK_T + farm.PLASTER_TOP_GAP if HEADON2 else 0.0), op, k)):
                 w.box(f"PlasterUp_{k}{i}", t0, t1, a, b, 0, PAN, mats["plasterup"], room)
             continue
         opp = (op[0] - 0.045, op[1] + 0.045, op[2] - 0.05, op[3]) if HEADON2 and op else op   # stiles/panels stop 0.05 under the stone sill and clear its 0.04 ears
@@ -678,7 +678,7 @@ def build_room(room, mats):
                  "chaircap": (DADO + 0.015, DADO + 0.03, 0.03), "top": (2.42, 2.5, 0.03)}
         if HEADON2:   # wainscot only: no top rail, plaster above the dado
             rails.pop("top")
-            for i, (t0, t1, a, b) in enumerate(lap_cut(-w.half, w.half, DADO + 0.03, H, op, k)):
+            for i, (t0, t1, a, b) in enumerate(lap_cut(-w.half, w.half, DADO + 0.03, H - (farm.PLANK_T + farm.PLASTER_TOP_GAP if HEADON2 else 0.0), op, k)):
                 w.box(f"PlasterUp_{k}{i}", t0, t1, a, b, 0, PAN, mats["plasterup"], room)
         for rn, (z0, z1, dep) in rails.items():
             for i, (t0, t1, a, b) in enumerate(cut(-w.half, w.half, z0, z1, op)):
