@@ -72,6 +72,15 @@ async function shot(page, name, extra) {   // after any background rebuild (movi
       const {ctx, page} = await open(browser, `only=${k}&sectors=0&notes=0&light=${hm}`, {time: Date.parse("2026-07-15T03:00:01.500+02:00")});
       await shot(page, `key_${sk.name}_${k}`, {kind: "spritekey", key: sk.name, layer: k}); await ctx.close(); }
   }
+  // 2c) hand contrast and face composites at 08:50 and 03:00, real light and the sample calendar: each hand alone + its no-hands frame, and the whole app
+  for (const hm of ["08:50", "03:00"]) {
+    const t = Date.parse(`2026-07-15T${hm}:00+02:00`), n = hm.replace(":", "");
+    let r = await open(browser, "only=none&notes=0", {time: t - 500}); await r.page.clock.runFor(600); await shot(r.page, `contrast_ref_${n}`, {kind: "contrast_ref"}); await r.ctx.close();
+    for (const k of ["hour", "minute", "second"]) {
+      r = await open(browser, `only=${k}&notes=0`, {time: t - 500}); await r.page.clock.runFor(600);
+      await shot(r.page, `contrast_${n}_${k}`, {kind: "contrast", layer: k, local: hm, ref: path.join(out, `contrast_ref_${n}.png`)}); await r.ctx.close(); }
+    r = await open(browser, "", {time: t - 500}); await r.page.clock.runFor(600); await shot(r.page, `face_${n}`, {kind: "face", local: hm}); await r.ctx.close();
+  }
   // 3) pendulum: one sample per app frame (8 fps, 125 ms) over 5 s, across a minute boundary (16:59:58 -> 17:00:03)
   { const t0 = Date.parse("2026-07-15T16:59:58+02:00"), {ctx, page} = await open(browser, "only=pendulum&sectors=0&light=15:00", {time: t0 - 1000});
     await page.clock.runFor(1000);

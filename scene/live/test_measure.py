@@ -44,7 +44,10 @@ for k, L in M["layers"].items():
     FR[k] = [st[:, i * fw:(i + 1) * fw] for i in range(n)]
 
 
-def template(im, k, raw):
+LAST = {}
+
+
+def template(im, k, raw, with_mask=False):
     """clock angle shown in im, by matching: Blender sprite i (known angle a_i) turned by d in its own dial plane (exact homography warp,
     bilinear) over the no-hands frame; best (i, d) minimises the mean |difference| over the part's region. raw (axis method) picks candidates."""
     L = M["layers"][k]; Hm = np.array(L["H"]); Hi = np.linalg.inv(Hm); a = np.array(L["angles"], float); x0, y0, x1, y1 = L["box"]
@@ -56,13 +59,16 @@ def template(im, k, raw):
         q = [P[j, 0] * xx + P[j, 1] * yy + P[j, 2] for j in range(3)]; sx, sy = q[0] / q[2] - x0 - 0.5, q[1] / q[2] - y0 - 0.5
         f = FR[k][i]; h, w = f.shape[:2]; ok = (sx >= 0) & (sy >= 0) & (sx < w - 1) & (sy < h - 1)
         ix, iy = np.clip(sx.astype(int), 0, w - 2), np.clip(sy.astype(int), 0, h - 2); fx, fy = (sx - ix)[..., None], (sy - iy)[..., None]
-        v = f[iy, ix] * (1 - fx) * (1 - fy) + f[iy, ix + 1] * fx * (1 - fy) + f[iy + 1, ix] * (1 - fx) * fy + f[iy + 1, ix + 1] * fx * fy
-        al = np.where(ok, v[..., 3] / 255, 0)[..., None]; return np.abs(R * (1 - al) + v[..., :3] * al - T).mean()
+        fp = np.concatenate([f[..., :3] * f[..., 3:] / 255, f[..., 3:]], -1)   # premultiplied, like the canvas' bilinear drawImage
+        v = fp[iy, ix] * (1 - fx) * (1 - fy) + fp[iy, ix + 1] * fx * (1 - fy) + fp[iy + 1, ix] * (1 - fx) * fy + fp[iy + 1, ix + 1] * fx * fy
+        al = np.where(ok, v[..., 3] / 255, 0)[..., None]; LAST["al"] = al; return np.abs(R * (1 - al) + np.where(ok[..., None], v[..., :3], 0) - T).mean()
     x = wrap(raw - 180) if k == "pendulum" else raw
     cand = [i for i in range(len(a)) if abs(wrap(a[i] - x)) <= 1.5 * step]; assert cand, (k, raw)
     best = min((comp(i, d), i, d) for i in cand for d in np.arange(-step / 2 - 0.3, step / 2 + 0.31, 0.1))
     best = min((comp(best[1], d), best[1], d) for d in np.arange(best[2] - 0.1, best[2] + 0.101, 0.01))
-    ang = a[best[1]] + best[2]; return (180 + ang) % 360 if k == "pendulum" else ang % 360
+    ang = a[best[1]] + best[2]; ang = (180 + ang) % 360 if k == "pendulum" else ang % 360
+    if not with_mask: return ang
+    comp(best[1], best[2]); return ang, LAST["al"][..., 0], (X0, Y0, X1, Y1)
 
 
 # .ics: the sector lands in the 09:00-10:00 wedge (270-300 deg) and nowhere else
@@ -144,8 +150,16 @@ for s in [s for s in R["shots"] if s["kind"] == "hand"]:
     im = img(s["file"]); phi = measure(im, k); got = template(im, k, phi); e = abs(wrap(got - want))
     rows.append(f"  {k:6s} {s['local']} {s.get('note', ''):32s} true {want:8.3f}  measured {got:8.3f} (axis method {phi:8.3f})  err {e:.3f}")
     assert abs(wrap(phi - got)) < 5, "axis and template methods disagree: " + rows[-1]
-    if e >= 0.5: fails.append(rows[-1])
-print("hands (deg, clockwise from 12; tolerance 0.5):"); print("\n".join(rows))
+    if e >= 0.25: fails.append(rows[-1])
+print("hands (deg, clockwise from 12; tolerance 0.25):"); print("\n".join(rows))
+# hand vs dial contrast on the composite (real light, sample meetings): display luminance of the hand's solid pixels vs the same pixels without it
+lumd = lambda a: (a / 255) @ [0.2126, 0.7152, 0.0722]
+for s in [s for s in R["shots"] if s["kind"] == "contrast"]:
+    k = s["layer"]; im, rf = img(s["file"]), img(s["ref"]); ref_ = ref; ref = rf   # this shot's own no-hands frame (same time, light, meetings)
+    ang, al, (X0, Y0, X1, Y1) = template(im, k, measure(im, k), True); ref = ref_
+    sol = al > 0.9; c = np.abs(lumd(im[Y0:Y1, X0:X1]) - lumd(rf[Y0:Y1, X0:X1]))[sol]
+    print(f"contrast {s['local']} {k:6s}: hand vs dial behind it {c.mean():.3f} mean display luminance over {sol.sum()} solid px (10th pct {np.percentile(c, 10):.3f})")
+    assert sol.sum() > 10 and c.mean() >= 0.15, f"{k} at {s['local']}: hand contrast {c.mean():.3f} < 0.15"
 # pendulum: angle series, sine fit (period, amplitude), continuity, phase vs the designed amp*sin(pi*t)
 P = [s for s in R["shots"] if s["kind"] == "pend"]; t = np.array([s["t_ms"] for s in P]) / 1000.0
 a = np.array([wrap(template(im, "pendulum", measure(im, "pendulum")) - 180) for im in (img(s["file"]) for s in P)]); tt = t - t[0]

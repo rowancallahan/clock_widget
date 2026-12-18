@@ -4,33 +4,33 @@ pomodoro pomo_on36: drawn edges 303.703..60.006 deg (span 116.30), minute hand 3
 pomodoro: on vs off outside the wedge max 0/255 (meetings untouched), inside 27.6/255 mean (drawn)
 pomodoro: pomo_stopped vs pomo_off max 0/255
 pomodoro: pomo_expired vs pomo_expired_ref max 0/255
-hands (deg, clockwise from 12; tolerance 0.5):
+hands (deg, clockwise from 12; tolerance 0.25):
   hour   03:00:00                                  true   90.000  measured   90.000 (axis method   89.678)  err 0.000
-  hour   09:41:30                                  true  290.750  measured  290.940 (axis method  291.543)  err 0.190
+  hour   09:41:30                                  true  290.750  measured  290.740 (axis method  291.543)  err 0.010
   hour   12:00:00                                  true    0.000  measured    0.000 (axis method    0.862)  err 0.000
-  hour   15:15:45                                  true   97.875  measured   97.760 (axis method   98.268)  err 0.115
+  hour   15:15:45                                  true   97.875  measured   97.870 (axis method   98.268)  err 0.005
   hour   23:59:59                                  true  359.992  measured    0.000 (axis method    0.862)  err 0.008
   hour   10:59:59                                  true  329.992  measured  330.000 (axis method  331.127)  err 0.008
   hour   11:00:00                                  true  330.000  measured  330.000 (axis method  331.127)  err 0.000
   hour   11:00:01                                  true  330.008  measured  330.000 (axis method  331.131)  err 0.008
-  hour   13:13:18                                  true   36.650  measured   36.780 (axis method   37.406)  err 0.130
+  hour   13:13:18                                  true   36.650  measured   36.660 (axis method   37.406)  err 0.010
   hour   01:59:58 2026-03-29 CET                   true   59.983  measured   60.000 (axis method   60.681)  err 0.017
   hour   03:00:01 2026-03-29 CEST after spring forward true   90.008  measured   90.000 (axis method   89.678)  err 0.008
   hour   02:59:59 2026-10-25 CEST                  true   89.992  measured   90.000 (axis method   89.678)  err 0.008
   hour   02:00:01 2026-10-25 CET after fall back   true   60.008  measured   60.000 (axis method   60.692)  err 0.008
   minute 03:00:00                                  true    0.000  measured    0.000 (axis method    0.427)  err 0.000
-  minute 09:41:30                                  true  249.000  measured  249.040 (axis method  248.930)  err 0.040
+  minute 09:41:30                                  true  249.000  measured  249.000 (axis method  248.930)  err 0.000
   minute 12:00:00                                  true    0.000  measured    0.000 (axis method    0.427)  err 0.000
-  minute 15:15:45                                  true   94.500  measured   94.480 (axis method   94.815)  err 0.020
-  minute 23:59:59                                  true  359.900  measured  359.940 (axis method    0.386)  err 0.040
-  minute 10:59:59                                  true  359.900  measured  359.940 (axis method    0.386)  err 0.040
+  minute 15:15:45                                  true   94.500  measured   94.500 (axis method   94.815)  err 0.000
+  minute 23:59:59                                  true  359.900  measured  359.910 (axis method    0.386)  err 0.010
+  minute 10:59:59                                  true  359.900  measured  359.910 (axis method    0.386)  err 0.010
   minute 11:00:00                                  true    0.000  measured    0.000 (axis method    0.427)  err 0.000
-  minute 11:00:01                                  true    0.100  measured    0.060 (axis method    0.474)  err 0.040
-  minute 13:13:18                                  true   79.800  measured   79.790 (axis method   80.246)  err 0.010
-  minute 01:59:58 2026-03-29 CET                   true  359.800  measured  359.870 (axis method    0.331)  err 0.070
-  minute 03:00:01 2026-03-29 CEST after spring forward true    0.100  measured    0.060 (axis method    0.474)  err 0.040
-  minute 02:59:59 2026-10-25 CEST                  true  359.900  measured  359.940 (axis method    0.386)  err 0.040
-  minute 02:00:01 2026-10-25 CET after fall back   true    0.100  measured    0.060 (axis method    0.474)  err 0.040
+  minute 11:00:01                                  true    0.100  measured    0.090 (axis method    0.474)  err 0.010
+  minute 13:13:18                                  true   79.800  measured   79.800 (axis method   80.246)  err 0.000
+  minute 01:59:58 2026-03-29 CET                   true  359.800  measured  359.800 (axis method    0.331)  err 0.000
+  minute 03:00:01 2026-03-29 CEST after spring forward true    0.100  measured    0.090 (axis method    0.474)  err 0.010
+  minute 02:59:59 2026-10-25 CEST                  true  359.900  measured  359.910 (axis method    0.386)  err 0.010
+  minute 02:00:01 2026-10-25 CET after fall back   true    0.100  measured    0.090 (axis method    0.474)  err 0.010
   second 03:00:00                                  true    0.000  measured    0.000 (axis method  359.880)  err 0.000
   second 09:41:30                                  true  180.000  measured  180.000 (axis method  180.492)  err 0.000
   second 12:00:00                                  true    0.000  measured    0.000 (axis method  359.880)  err 0.000
@@ -44,8 +44,9 @@ hands (deg, clockwise from 12; tolerance 0.5):
   second 03:00:01 2026-03-29 CEST after spring forward true    6.000  measured    6.000 (axis method    5.827)  err 0.000
   second 02:59:59 2026-10-25 CEST                  true  354.000  measured  354.000 (axis method  354.228)  err 0.000
   second 02:00:01 2026-10-25 CET after fall back   true    6.000  measured    6.000 (axis method    5.827)  err 0.000
-pendulum: period 2.000 s (design 2.000, seconds-beating), amplitude 4.00 deg (design 4.0), max |measured - amp*sin(pi t)| 0.020 deg, max step per 125 ms 1.53 deg (continuous if <= 1.87), 41 samples across 1784127598001..1784127603001 ms (minute boundary inside)
-sectors: app vs real sector render 0.953/255 mean over the dial disc (3854 px of the 90x88 box), 4.046/255 on the 1339 sector pixels, 1.304 over the whole box
-notes: app ink vs NOTE_TEXT=1 render: best shift (+0.00, +0.00) px, |shift| 0.00 px, NCC 0.944 (at 0: 0.944), ink mass app/render 1.51
-power: 1.93 CPU s per minute (all Chromium processes), 539 repaints/min
-live app test ok
+contrast 08:50 hour  : hand vs dial behind it 0.049 mean display luminance over 21 solid px (10th pct 0.018)
+Traceback (most recent call last):
+  File "/home/user/clock_widget/scene/live/test_measure.py", line 162, in <module>
+    assert sol.sum() > 10 and c.mean() >= 0.15, f"{k} at {s['local']}: hand contrast {c.mean():.3f} < 0.15"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: hour at 08:50: hand contrast 0.049 < 0.15
