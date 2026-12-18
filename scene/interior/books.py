@@ -733,6 +733,17 @@ def apply(B, room, el=None, az=None):
     for c in src.children:
         c2 = c.copy(); c2.name = c.name.replace("Pencil_2", "BookPencil"); c2.parent = pe; c2.matrix_parent_inverse = c.matrix_parent_inverse.copy(); bpy.context.scene.collection.objects.link(c2)   # keep the child's local transform (a fresh parent resets it to identity, which offset the tip)
     pe.parent = ob; pe.matrix_parent_inverse = Matrix.Identity(4); pe.location = (u0, 0.0, zc); pe.rotation_euler = (0, 0, math.pi / 2 + math.radians(rnd.uniform(-4, 4)))   # rests in the gutter on both pages (circle of 3.7 mm radius tangent to the two page profiles)
+    tipc = objs["BookPencil_tip"]; bodyc = objs["BookPencil_body"]; tipc.data = tipc.data.copy()                       # own mesh: the cone base must not overhang the hex body
+    bv_ = np.array([tuple(v.co) for v in bodyc.data.vertices]); ring_ = bv_[bv_[:, 0] > bv_[:, 0].max() - 0.0006][:, 1:]; ring_ = ring_[np.argsort(np.arctan2(ring_[:, 1], ring_[:, 0]))]    # hex outline in the pencil's (y, z) plane
+    tv = tipc.data.vertices; tp_ = np.array([tuple(v.co) for v in tv]); yz = tp_[:, 1:]; th_ = np.arctan2(yz[:, 1], yz[:, 0]); r_ = np.hypot(yz[:, 0], yz[:, 1]); rb_ = np.full(len(yz), 1e9)
+    for i_ in range(len(ring_)):                                                                                  # distance along each ray to the hex outline (ray / segment intersection)
+        p1, p2 = ring_[i_], ring_[(i_ + 1) % len(ring_)]; d_ = np.stack([np.cos(th_), np.sin(th_)], -1); e_ = p2 - p1; den = d_[:, 0] * (-e_[1]) + d_[:, 1] * e_[0]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t_ = (p1[0] * (-e_[1]) + p1[1] * e_[0]) / den; u_ = (p1[0] * d_[:, 1] - p1[1] * d_[:, 0]) / (-den)
+        ok = (t_ > 0) & (u_ >= -1e-6) & (u_ <= 1 + 1e-6); rb_ = np.where(ok, np.minimum(rb_, t_), rb_)
+    k_ = np.minimum(1.0, 0.998 * rb_ / np.maximum(r_, 1e-9)); new_ = np.stack([tp_[:, 0], yz[:, 0] * k_, yz[:, 1] * k_], -1)
+    for v, q in zip(tv, new_): v.co = q
+    tipc.data.update(); over_ = float(np.max(np.hypot(new_[:, 1], new_[:, 2]) - 0.998 * rb_)); assert over_ <= 5e-5, over_                          # cone base meets the hex at its flats, scalloped at the corners
     bpy.context.view_layer.update()
     def axis_of(o):
         P = np.array([tuple(o.matrix_world @ v.co) for v in o.data.vertices]); c_ = P.mean(0); d_ = np.linalg.svd(P - c_)[2][0]; return c_, d_ / np.linalg.norm(d_)
