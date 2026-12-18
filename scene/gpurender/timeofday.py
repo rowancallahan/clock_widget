@@ -40,8 +40,10 @@ def blend_weight(el_t, el_a, el_b, min_t, a_min, b_min):
     return min(max(w, 0.0), 1.0)
 
 
-def apply(S, p):
-    """p: sun.position() dict (or 'HH:MM'). Returns the state written to frames.json."""
+def apply(S, p, interior_only=False):
+    """p: sun.position() dict (or 'HH:MM'). Returns the state written to frames.json.
+    interior_only: the scene may have no B.hazify haze (exterior/aerial.py strips it and bakes its own airlight for the build time);
+    the exterior's haze then stays at the build time. Only for renders of the room (live/dial.py relight layers), never for plates."""
     p = sun.at(p) if isinstance(p, str) else p
     az, el = p["az"], p["el"]
     f = sky_fade(el)
@@ -55,19 +57,20 @@ def apply(S, p):
             elif n.bl_idname == "ShaderNodeEmission" and n.inputs["Color"].links and n.inputs["Color"].links[0].from_node.bl_idname == "ShaderNodeTexSky":
                 k = n.as_pointer(); b = _orig.setdefault(k, n.inputs["Strength"].default_value)   # hazify() distance haze
                 n.inputs["Strength"].default_value = b * f; nhaze += 1
-    assert nsky >= 2 and nhaze >= 1, (nsky, nhaze)
+    assert nsky >= 2 and (nhaze >= 1 or interior_only), (nsky, nhaze)
     bg = S.world.node_tree.nodes["Background"]; b = _orig.setdefault(bg.as_pointer(), bg.inputs["Strength"].default_value); bg.inputs["Strength"].default_value = b * f
     L = S.objects["Sun"]; ld = L.data
     ld.energy = sun_power(el); kk = min(1, max(0, el / 25.0)); kk = kk * kk * (3 - 2 * kk)
     ld.color = (1.0, 0.55 + 0.42 * kk, 0.30 + 0.58 * kk)
     L.rotation_euler = sv.to_track_quat("Z", "Y").to_euler()
-    d = S.objects["SunDisc"]; d.location = tuple(sv * 5000); d.hide_render = not el > -1
+    if not interior_only:   # exterior only: sun disc and distant ridges (interior_only leaves them as built)
+        d = S.objects["SunDisc"]; d.location = tuple(sv * 5000); d.hide_render = not el > -1
     on = lamp_on(el)
     S.objects["DeskLampLight"].data.energy = 60.0 if on else 0.0
-    bp = bpy.data.materials["LampBulb"].node_tree.nodes["Principled BSDF"]
+    bp = S.objects["DeskLampBulb"].active_material.node_tree.nodes["Principled BSDF"]   # "LampBulb" may carry a .001 suffix
     bp.inputs["Emission Color"].default_value = (1.0, 0.85, 0.6, 1); bp.inputs["Emission Strength"].default_value = 3.0 if on else 0.0
     hz = np.array(B.haze_color(el)); nr = 0
-    for o in S.objects:
+    for o in ([] if interior_only else S.objects):
         if "haze_frac" in o.keys():
             me = o.data; ca = me.color_attributes["Col"]; k = o.as_pointer()
             if ("col", k) not in _orig:
@@ -76,7 +79,7 @@ def apply(S, p):
             cv = cv0.copy(); cv[:, :3] += o["haze_frac"] * (hz - np.array(B.haze_color(o["haze_el0"])))[None]
             ca.data.foreach_set("color", cv.ravel()); me.update()
             a_, b_ = o["str_ab"]; o.active_material.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = (a_ + b_ * min(1.0, max(0.0, el / 25.0))) * f; nr += 1
-    assert nr == 4, nr
+    assert nr == 4 or interior_only, nr
     S.view_settings.exposure = exposure(el)
     bpy.context.view_layer.update()
     return {"sun_az": round(az, 4), "sun_el": round(el, 4), "sun_el_true": round(p["el_true"], 4), "sun_power": round(sun_power(el), 4),

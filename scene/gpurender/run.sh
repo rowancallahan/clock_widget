@@ -2,7 +2,7 @@
 # usage (on the GPU machine, from ~/clock_widget):
 #   bash scene/gpurender/run.sh preflight   # checks + 1 test render + time estimate. Do this first.
 #   bash scene/gpurender/run.sh keys        # 8 key times of day: exterior plate + interior + matte -> composite PNG, relight EXR passes
-#   bash scene/gpurender/run.sh sprites     # live clock layers (base + 184 hand/pendulum crops) at 15:00
+#   bash scene/gpurender/run.sh sprites     # live layers at 15:00: base + 184 hand/pendulum crops, dial relight per key (DIAL_KEYS, DIAL_N spp), notes ref -> $O/web (the app)
 #   bash scene/gpurender/run.sh all         # keys + sprites + verify + tarball
 #   bash scene/gpurender/run.sh plan        # frame schedule, spp / hours / $ for L4 and 4090 (BUDGET_H=5), option B vs A, size estimates
 #   bash scene/gpurender/run.sh movie [stage]  # the movie: build once, frames.json, matte, interiors, plates (tiles), compose, post, encode. stage = one of those; default all
@@ -19,7 +19,7 @@ PY=${PY:-$HOME/bpyenv/bin/python}; N=${N:-${2:-1024}}; W=${W:-2880}; H=${H:-1864
 # spp split from preflight (95 % of the GPU time on the plate); NP/NI/MS/SS env override it
 BJ=${BUDGET_JSON:-scene/out/budget.json}
 if [ -z "${NP:-}" ] && [ -f "$BJ" ]; then eval "$($PY -c "import json;d=json.load(open('$BJ'));print(' '.join(f'{k}={v}' for k,v in d.items()))")"; fi
-export GPU=${GPU:-1} LAYOUT=${LAYOUT:-headon2} NOTE_TEXT=${NOTE_TEXT:-0} N W H O   # NOTE_TEXT=0: blank notes, the app overlays the live to-dos
+export GPU=${GPU:-1} LAYOUT=${LAYOUT:-headon2} NOTE_TEXT=${NOTE_TEXT:-0} DIAL_EVENTS=${DIAL_EVENTS:-0} N W H O   # NOTE_TEXT=0 / DIAL_EVENTS=0: blank notes, clean dial; the app draws the live to-dos and meeting sectors
 assert() { [ "$1" = "$2" ] || { echo "ASSERT: $3 (got '$1', want '$2')"; exit 1; }; }
 assert "$LAYOUT" headon2 "LAYOUT must be headon2 (approved)"
 [ "$1" = preflight ] || [ "$1" = plan ] || [ "$1" = verify ] || [ "$1" = movie-verify ] || [ "$1" = upload ] || [ "$1" = sprites ] || { [ -n "${NP:-}" ] && [ -n "${NI:-}" ]; } || { echo "ASSERT: no NP/NI (run preflight first, or set NP, NI)"; exit 1; }
@@ -74,7 +74,12 @@ case $1 in
     fi
     mkdir -p $O/sprites; $PY scene/live/sprites.py $O/sprites.blend $O/sprites $((N / 4 > 0 ? N / 4 : 1)) ${QUICK:+quick}
     [ "${VIEWPOST:-1}" = 0 ] || $PY scene/live/viewpost_sprites.py $O/sprites.blend $O/sprites   # EXR -> the app's viewing post (asserts crop == full frame)
-    $PY scene/live/post.py $O/sprites && $PY scene/live/pack.py $O/sprites $O/web ;;
+    $PY scene/live/post.py $O/sprites
+    $PY scene/live/geo_live.py $O/sprites.blend $O/sprites                       # pivots, plane homographies, dial box, note meshes
+    $PY scene/live/dial.py $O/sprites.blend $O/sprites ${DIAL_N:-$((N / 4 > 0 ? N / 4 : 1))} ${DIAL_KEYS:-${KEYS[@]}}   # dial relight layers per key (+ the sample-sector test render)
+    $PY scene/live/dial_post.py $O/sprites                                       # -> dial.js (+ LUT), asserts composite vs the real sector render
+    $PY scene/live/notes_ref.py $O/sprites.blend $O/sprites $((N / 4 > 0 ? N / 4 : 1))   # NOTE_TEXT=1 board crop (test reference) + ink colours
+    $PY scene/live/pack.py $O/sprites $O/web ;;
   verify) $PY scene/gpurender/verify.py ;;
   all) bash "$0" keys; bash "$0" sprites; bash "$0" verify
        tar czf ~/study_render.tgz -C $O frames web; ls -lh ~/study_render.tgz; log "all done" ;;
