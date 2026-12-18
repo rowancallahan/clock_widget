@@ -1,28 +1,29 @@
 ics: 6 px changed by the .ics event, 100.0% of them in the 09:00-10:00 wedge
-pomodoro: drawn wedge 266.053..274.947 deg, expected 265.008 (now at the build) .. 275.000 (end): errors 1.045 / 0.053 deg
-pomodoro: on vs off outside the wedge max 0/255 (meetings untouched), inside 0.0/255 mean (drawn)
+pomodoro pomo_on: drawn edges 300.194..60.036 deg (span 119.84), minute hand 300.100, end minute 60.000: errors 0.094 / 0.036 deg
+pomodoro pomo_on36: drawn edges 304.017..60.036 deg (span 116.02), minute hand 303.700, end minute 60.000: errors 0.317 / 0.036 deg
+pomodoro: on vs off outside the wedge max 0/255 (meetings untouched), inside 28.3/255 mean (drawn)
 pomodoro: pomo_stopped vs pomo_off max 0/255
 pomodoro: pomo_expired vs pomo_expired_ref max 0/255
-sprite key 0600 hour    : app vs key render 0.88/255 mean brightness in the mask (477 px); 15:00 sprite there would be off by 12.18
-sprite key 0600 minute  : app vs key render 1.02/255 mean brightness in the mask (175 px); 15:00 sprite there would be off by 14.71
-sprite key 0600 second  : app vs key render 1.54/255 mean brightness in the mask (288 px); 15:00 sprite there would be off by 14.67
-sprite key 0600 pendulum: app vs key render 0.74/255 mean brightness in the mask (438 px); 15:00 sprite there would be off by 10.68
-sprite key 1200 hour    : app vs key render 0.80/255 mean brightness in the mask (324 px); 15:00 sprite there would be off by 0.10
-sprite key 1200 minute  : app vs key render 1.24/255 mean brightness in the mask (203 px); 15:00 sprite there would be off by 1.62
-sprite key 1200 second  : app vs key render 0.77/255 mean brightness in the mask (192 px); 15:00 sprite there would be off by 0.20
-sprite key 1200 pendulum: app vs key render 1.13/255 mean brightness in the mask (199 px); 15:00 sprite there would be off by 0.04
-sprite key 1500 hour    : app vs key render 0.99/255 mean brightness in the mask (324 px); 15:00 sprite there would be off by 0.00
-sprite key 1500 minute  : app vs key render 0.75/255 mean brightness in the mask (129 px); 15:00 sprite there would be off by 0.00
-sprite key 1500 second  : app vs key render 1.02/255 mean brightness in the mask (188 px); 15:00 sprite there would be off by 0.00
-sprite key 1500 pendulum: app vs key render 1.68/255 mean brightness in the mask (400 px); 15:00 sprite there would be off by 0.00
-sprite key 2030 hour    : app vs key render 0.53/255 mean brightness in the mask (319 px); 15:00 sprite there would be off by 2.98
-sprite key 2030 minute  : app vs key render 1.49/255 mean brightness in the mask (138 px); 15:00 sprite there would be off by 4.21
-sprite key 2030 second  : app vs key render 2.88/255 mean brightness in the mask (80 px); 15:00 sprite there would be off by 3.24
-sprite key 2030 pendulum: app vs key render 0.36/255 mean brightness in the mask (149 px); 15:00 sprite there would be off by 4.11
-sprite key 2330 hour    : app vs key render 0.43/255 mean brightness in the mask (316 px); 15:00 sprite there would be off by 7.66
-sprite key 2330 minute  : app vs key render 0.85/255 mean brightness in the mask (193 px); 15:00 sprite there would be off by 13.74
-sprite key 2330 second  : app vs key render 2.01/255 mean brightness in the mask (210 px); 15:00 sprite there would be off by 12.08
-sprite key 2330 pendulum: app vs key render 0.34/255 mean brightness in the mask (228 px); 15:00 sprite there would be off by 12.62
+sprite key 0600 hour    : app vs key render 0.00/255 mean brightness in the mask (324 px); 15:00 sprite there would be off by 12.51
+sprite key 0600 minute  : app vs key render 0.15/255 mean brightness in the mask (129 px); 15:00 sprite there would be off by 15.76
+sprite key 0600 second  : app vs key render 0.00/255 mean brightness in the mask (191 px); 15:00 sprite there would be off by 15.49
+sprite key 0600 pendulum: app vs key render 0.00/255 mean brightness in the mask (213 px); 15:00 sprite there would be off by 11.66
+sprite key 1200 hour    : app vs key render 0.00/255 mean brightness in the mask (216 px); 15:00 sprite there would be off by 0.02
+sprite key 1200 minute  : app vs key render 0.41/255 mean brightness in the mask (4 px); 15:00 sprite there would be off by 0.23
+sprite key 1200 second  : app vs key render 0.00/255 mean brightness in the mask (5 px); 15:00 sprite there would be off by 1.50
+sprite key 1200 pendulum: app vs key render 0.00/255 mean brightness in the mask (18 px); 15:00 sprite there would be off by 5.51
+sprite key 1500 hour    : app vs key render 0.00/255 mean brightness in the mask (220 px); 15:00 sprite there would be off by 0.00
+sprite key 1500 minute  : app vs key render 0.10/255 mean brightness in the mask (93 px); 15:00 sprite there would be off by 0.00
+sprite key 1500 second  : app vs key render 0.00/255 mean brightness in the mask (116 px); 15:00 sprite there would be off by 0.00
+sprite key 1500 pendulum: app vs key render 0.00/255 mean brightness in the mask (152 px); 15:00 sprite there would be off by 0.00
+sprite key 2030 hour    : app vs key render 0.00/255 mean brightness in the mask (170 px); 15:00 sprite there would be off by 3.13
+sprite key 2030 minute  : app vs key render 0.09/255 mean brightness in the mask (54 px); 15:00 sprite there would be off by 4.39
+sprite key 2030 second  : app vs key render 0.00/255 mean brightness in the mask (24 px); 15:00 sprite there would be off by 3.27
+sprite key 2030 pendulum: app vs key render 0.00/255 mean brightness in the mask (36 px); 15:00 sprite there would be off by 4.14
+sprite key 2330 hour    : app vs key render 0.00/255 mean brightness in the mask (260 px); 15:00 sprite there would be off by 7.37
+sprite key 2330 minute  : app vs key render 0.10/255 mean brightness in the mask (121 px); 15:00 sprite there would be off by 15.04
+sprite key 2330 second  : app vs key render 0.00/255 mean brightness in the mask (133 px); 15:00 sprite there would be off by 12.62
+sprite key 2330 pendulum: app vs key render 0.00/255 mean brightness in the mask (21 px); 15:00 sprite there would be off by 4.29
 movie frame 2200: packed JPEG vs png8 1.801/255 mean
 movie frame 2030: packed JPEG vs png8 2.221/255 mean
 movie frame 1200: packed JPEG vs png8 2.063/255 mean

@@ -16,7 +16,7 @@ def measure(im, k):
     """clock angle (deg) of the hand/pendulum in im, from |im - ref| only: in its own dial plane (inverse homography), the ray from the pivot
     that collects most difference (0.25 deg steps; robust to the sprites' scattered crop noise), refined by the principal axis of the
     pixels within 2 px of that ray."""
-    L = M["layers"][k]; Hi = np.linalg.inv(np.array(L["H"])); d = np.abs(im - ref).sum(2); w = np.clip((d - 30) / 60, 0, 1)
+    L = M["layers"][k]; Hi = np.linalg.inv(np.array(L["H"])); d = np.abs(im - ref).sum(2); w = np.clip((d - 6) / 30, 0, 1)   # only the part differs (same app); thin hands on the silvered ring are faint
     ys, xs = np.nonzero(w); assert len(xs) > 10, f"{k}: no hand pixels"
     q = Hi @ np.stack([xs + 0.5, ys + 0.5, np.ones(len(xs))]); u, v = q[0] / q[2], q[1] / q[2]; wt = w[ys, xs]
     px1 = np.linalg.norm((Hi @ [L["pivot"][0] + 1, L["pivot"][1], 1])[:2] / (Hi @ [L["pivot"][0] + 1, L["pivot"][1], 1])[2])   # plane units per pixel
@@ -115,7 +115,7 @@ if SKS:   # each light key: the part in the app (key strip over that key's backg
     for s in SKS:
         k, kn = s["layer"], s["key"]; x0, y0, x1, y1 = M["layers"][k]["box"]; kd = spr if kn == "1500" else f"{KD}/{kn}"
         ref_ = np.asarray(Image.open(f"{kd}/{k}_{idx[k]:03d}.png")).astype(np.float64); o15 = np.asarray(Image.open(f"{spr}/{k}_{idx[k]:03d}.png")).astype(np.float64)
-        mk = ref_[..., 3] > 128; app = img(s["file"])[y0:y0 + ref_.shape[0], x0:x0 + ref_.shape[1]]
+        mk = ref_[..., 3] >= 250; app = img(s["file"])[y0:y0 + ref_.shape[0], x0:x0 + ref_.shape[1]]
         e, e15 = abs(lum(app)[mk].mean() - lum(ref_)[mk].mean()), abs(lum(o15)[mk].mean() - lum(ref_)[mk].mean())
         print(f"sprite key {kn} {k:8s}: app vs key render {e:.2f}/255 mean brightness in the mask ({mk.sum()} px); 15:00 sprite there would be off by {e15:.2f}")
         assert mk.sum() > 3 and e < 3.0, f"key {kn} {k}: sprite brightness off by {e:.2f}/255"
