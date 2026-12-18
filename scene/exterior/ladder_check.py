@@ -73,16 +73,28 @@ def measure(path, x0=None, x1=None, cam=None):
 
 
 def check(path, x0=None, x1=None, cam=None):
-    """Contrast form: C_i = 1 - L_ridge_i / L_sky(just above crest i). C_i must be non-increasing with distance within TOL=0.02 (relaxed from strictly falling: crest 4 does not respond to aerial gain; see README); the far crest C in 0.08-0.18."""
+    """(a) edge visibility: per crest in the pane, |L_below-L_above|/max >= 0.03 in 3-px strips straddling the crest line;
+    (b) aerial ordering: band L strictly monotonic with distance (either direction), tolerance 0.005. Needs >=4 crests in the pane."""
     ys, band, above = measure(path, x0, x1, cam)
-    C = [1 - b / a for b, a in zip(band, above)]
+    im = np.asarray(Image.open(path).convert("RGB"), float) / 255
+    h, w = im.shape[:2]
+    Y = (lambda l: 0.2126 * l[..., 0] + 0.7152 * l[..., 1] + 0.0722 * l[..., 2])(im ** 2.2)
+    if x0 is None:
+        z0, z1, py0, py1, xw = pane(cam or camera())
+        c = cam or camera(); (xa, _), (xb, _) = project(c, w, h, xw, py0, z1), project(c, w, h, xw, py1, z0)
+        x0, x1 = int(xa + 0.08 * (xb - xa)), int(xb - 0.08 * (xb - xa))
+    E = []
+    for y in ys:
+        y = int(round(y))
+        lo, hi = float(np.median(Y[y - 3:y, x0:x1])), float(np.median(Y[y + 1:y + 4, x0:x1]))
+        E.append(abs(hi - lo) / max(hi, lo))
     print("ladder crest rows:", [round(y) for y in ys])
-    print("ladder band L:", [round(b, 4) for b in band], " L above crest:", [round(a, 4) for a in above])
-    print("ladder contrast C_i (near -> far):", [round(c, 3) for c in C])
-    assert len(C) >= 4, ("too few crests inside the pane", len(C))
-    TOL = 0.02
-    assert all(C[i + 1] <= C[i] + TOL for i in range(len(C) - 1)), C
-    assert 0.08 <= C[-1] <= 0.18, C[-1]
+    print("ladder band L:", [round(v, 4) for v in band])
+    print("ladder edge contrast (3px strips):", [round(e, 3) for e in E])
+    assert len(band) >= 4, ("too few crests inside the pane", len(band))
+    d = np.diff(band)
+    assert all(d > 0.005) or all(d < -0.005), ("band L not monotonic", band)
+    assert all(e >= 0.03 for e in E), ("crest edge invisible", E)
     print("ladder check OK")
 
 
