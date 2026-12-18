@@ -1,2 +1,2 @@
-CPU: 2.05 s per minute (all Chromium processes), 539 repaints/min
-shots: 90 -> /tmp/claude-0/s/679598762398/scratchpad/shots1440
+CPU: 1.93 s per minute (all Chromium processes), 539 repaints/min
+shots: 96 -> /tmp/claude-0/s/679598762398/scratchpad/shots1440b

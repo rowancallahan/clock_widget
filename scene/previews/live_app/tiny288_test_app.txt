@@ -1,0 +1,1 @@
+shots: 118 -> /tmp/claude-0/s/679598762398/scratchpad/shotsfresh

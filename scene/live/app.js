@@ -13,11 +13,12 @@ const M = window.META, D = window.DIAL, Q = new URLSearchParams(location.search)
 assert(M && D && M.layers && D.keys.length, "meta.js / dial.js");
 let CAL = window.CALENDAR_OVERRIDE || window.CALENDAR; const TODOS = window.TODOS;
 assert(Array.isArray(CAL), "calendar.js must set window.CALENDAR = [...]");
+const ready = () => document.documentElement.dataset.ready === "1";
 window.setCalendarICS = text => {   // the macOS app downloads the .ics and hands the text here (today and tomorrow, timed events only)
   const a = new Date(); a.setHours(0, 0, 0, 0);
   CAL = icsParse(text, a.getTime(), a.getTime() + 48 * 3600e3).filter(e => !e.allDay)
     .map(e => ({title: e.title, start: new Date(e.start).toISOString(), end: new Date(e.end).toISOString(), color: e.color}));
-  lastMin = -1; if (!timer && !building && !document.hidden) frame();   // rebuild the sectors now
+  lastMin = -1; if (ready() && !timer && !building && !document.hidden) frame();   // rebuild the sectors now (before load: the first build uses it)
   return CAL.length;
 };
 assert(TODOS && Object.keys(M.notes.quads).every(k => typeof TODOS[k] === "string"), "todos.js must give a text for every note");
@@ -96,31 +97,83 @@ function events(ms) {   // the next 12 hours of the calendar as dial arcs (deg) 
   }
   return out;
 }
-function buildSectors(ms) {   // L = none + m (d0 + c d1), keys blended in linear light, then the LUT and the vignette
-  const [bx0, by0, bx1, by1] = D.box, w = bx1 - bx0, h = by1 - by0, ev = Q.get("sectors") === "0" ? [] : events(ms);
-  const lt = Q.get("light"), d = new Date(ms), tm = lt ? +lt.slice(0, 2) * 60 + +lt.slice(3) : d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
-  const ks = D.keys.map(k => k.t); let a = ks.length - 1, b = 0;   // keys around tm (wrapping midnight)
-  for (let i = 0; i < ks.length; i++) if (ks[i] <= tm) a = i;
-  b = (a + 1) % ks.length; const span = ((ks[b] - ks[a]) % 1440 + 1440) % 1440 || 1440, wt = ks.length === 1 ? 0 : (((tm - ks[a]) % 1440 + 1440) % 1440) / span;
-  const A = keyData(a), B = wt > 0 ? keyData(b) : A, Hi = inv(D.H), c = document.createElement("canvas"); c.width = w; c.height = h;
-  const g = c.getContext("2d"), im = g.createImageData(w, h), px = im.data, o = [0, 0, 0];
+function lightMin(ms) {   // minute of day that sets the light (dial relight, clock sprites, movie); ?light=HH:MM pins it (tests)
+  const lt = Q.get("light"), d = new Date(ms); return lt ? +lt.slice(0, 2) * 60 + +lt.slice(3) : d.getHours() * 60 + d.getMinutes();
+}
+function keyPair(ts, tm) {   // sorted key minutes -> [a, b, w]: the keys around tm (wrapping midnight), linear in time; the dial, sprites and movie share it
+  assert(ts.length && ts.every((t, i) => !i || ts[i - 1] < t), "keys must be sorted");
+  let a = ts.length - 1; for (let i = 0; i < ts.length; i++) if (ts[i] <= tm) a = i;
+  const b = (a + 1) % ts.length, span = ((ts[b] - ts[a]) % 1440 + 1440) % 1440 || 1440;
+  return [a, b, ts.length === 1 ? 0 : (((tm - ts[a]) % 1440 + 1440) % 1440) / span];
+}
+// ---- Pomodoro: state from the macOS app (setPomodoro), on the MINUTE scale like a kitchen timer (6 deg per minute): a wedge from the minute
+// hand to the end minute (25 min = 150 deg), in the OUTER band of the sector annulus (r from POMO_R to R1), in its own colours, lit by the same
+// relight layers as the meeting sectors (hour scale, full band, underneath). Each tick only the band pixels the wedge edges swept are re-shaded.
+let POMO = null;
+const POMO_COL = {work: "#e0245e", break: "#8bd450", long: "#f2c14e"}, POMO_R = D.r0 + 0.6 * (D.r1 - D.r0);   // raspberry, lime, amber: outside the meeting palette (PAL)
+const minDeg = t => { const d = new Date(t); return (d.getMinutes() + (d.getSeconds() + d.getMilliseconds() / 1000) / 60) * 6; };
+function pomoArc(ms) {   // -> {a0, span, c} or null. a0 = the minute hand (whole seconds, it ticks); running: to the end; paused: now + remaining
+  if (!POMO) return null;
+  const s = Math.floor(ms / 1000) * 1000, e = POMO.paused ? s + POMO.paused : POMO.end;
+  return e > s ? {a0: minDeg(s), span: (e - s) / 60e3 * 6, c: hexLin(POMO_COL[POMO.kind])} : null;
+}
+window.setPomodoro = p => {   // {start, end, kind: "work"|"break"|"long"} in epoch ms, or {kind, paused: remaining ms}, or null (stop). One revolution: <= 60 min
+  assert(p === null || (POMO_COL[p.kind] && (p.paused > 0 ? p.paused <= 3600e3 : Number.isFinite(p.start) && p.end > p.start && p.end - p.start <= 3600e3)), "setPomodoro (<= 60 min) " + JSON.stringify(p));
+  POMO = p; if (ready() && SEC) { pomoTick(Date.now()); X.drawImage(bg, ...D.box.slice(0, 2), D.box[2] - D.box[0], D.box[3] - D.box[1], ...D.box.slice(0, 2), D.box[2] - D.box[0], D.box[3] - D.box[1]); update(["hour", "minute", "second"], clockState(Date.now())); }
+};
+let GEO = null, SEC = null;   // per-subsample angle / radius of the dial box (fixed), and the last sector build (lighting, events, pixels)
+function geo() {
+  if (GEO) return GEO;
+  const [bx0, by0, bx1, by1] = D.box, w = bx1 - bx0, h = by1 - by0, Hi = inv(D.H), TH = new Float32Array(w * h * 16), RR = new Float32Array(w * h * 16), band = [];
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    let m = 0, cr = 0, cg = 0, cb = 0;
-    for (let sy = 0; sy < 4; sy++) for (let sx = 0; sx < 4; sx++) {
-      const X_ = bx0 + x + (sx + 0.5) / 4, Y_ = by0 + y + (sy + 0.5) / 4, q = Hi[2][0] * X_ + Hi[2][1] * Y_ + Hi[2][2];
-      const th = ((Math.atan2((Hi[0][0] * X_ + Hi[0][1] * Y_ + Hi[0][2]) / q, (Hi[1][0] * X_ + Hi[1][1] * Y_ + Hi[1][2]) / q) / RAD) % 360 + 360) % 360;
-      for (const e of ev) if (((th - e.a0) % 360 + 360) % 360 < e.span) { m += 1 / 16; cr += e.c[0] / 16; cg += e.c[1] / 16; cb += e.c[2] / 16; }
+    let inb = false;
+    for (let k = 0; k < 16; k++) {
+      const X_ = bx0 + x + (k % 4 + 0.5) / 4, Y_ = by0 + y + ((k >> 2) + 0.5) / 4, q = Hi[2][0] * X_ + Hi[2][1] * Y_ + Hi[2][2];
+      const u = (Hi[0][0] * X_ + Hi[0][1] * Y_ + Hi[0][2]) / q, v = (Hi[1][0] * X_ + Hi[1][1] * Y_ + Hi[1][2]) / q, j = (y * w + x) * 16 + k;
+      TH[j] = ((Math.atan2(u, v) / RAD) % 360 + 360) % 360; RR[j] = Math.hypot(u, v); inb = inb || (RR[j] >= POMO_R && RR[j] < D.r1);
     }
-    const cc = m > 0 ? [cr / m, cg / m, cb / m] : [0, 0, 0], mm = Math.min(m, 1), p = (y * w + x) * 3, lin = [0, 0, 0];
-    for (let ch = 0; ch < 3; ch++) {
-      const v = j => A[j][p + ch] * (1 - wt) + B[j][p + ch] * wt;
-      lin[ch] = v("none") + mm * (v("d0") + cc[ch] * v("d1"));
-    }
-    lut(lin[0], lin[1], lin[2], o); const vg = vig(bx0 + x, by0 + y), q4 = (y * w + x) * 4;
-    for (let ch = 0; ch < 3; ch++) px[q4 + ch] = Math.round(Math.min(Math.max(enc(o[ch] * vg), 0), 1) * 255);
-    px[q4 + 3] = Math.round(Math.min(Math.max((Math.min(x, w - 1 - x, y, h - 1 - y) + 0.5) / D.feather, 0), 1) * 255);   // feather into the base
+    if (inb) band.push(y * w + x);
   }
-  g.putImageData(im, 0, 0); return c;
+  return GEO = {w, h, TH, RR, band};
+}
+const inArc = (th, a) => ((th - a.a0) % 360 + 360) % 360 < a.span;
+function shade(i) {   // pixel i of the dial box: coverage and colour of the Pomodoro (outer band) over the meetings, the relight layers, LUT, vignette
+  const {w, h, TH, RR} = GEO, {ev, pa, A, B, wt, px, pm} = SEC, x = i % w, y = (i - x) / w, o = [0, 0, 0];
+  let m = 0, cr = 0, cg = 0, cb = 0; pm[i] = 0;
+  for (let k = 0; k < 16; k++) {
+    const th = TH[i * 16 + k], r = RR[i * 16 + k];
+    if (pa && r >= POMO_R && r < D.r1 && inArc(th, pa)) { m += 1 / 16; pm[i] += 1 / 16; cr += pa.c[0] / 16; cg += pa.c[1] / 16; cb += pa.c[2] / 16; continue; }
+    for (const e of ev) if (((th - e.a0) % 360 + 360) % 360 < e.span) { m += 1 / 16; cr += e.c[0] / 16; cg += e.c[1] / 16; cb += e.c[2] / 16; }
+  }
+  const cc = m > 0 ? [cr / m, cg / m, cb / m] : [0, 0, 0], mm = Math.min(m, 1), p = i * 3, lin = [0, 0, 0];
+  for (let ch = 0; ch < 3; ch++) { const v = j => A[j][p + ch] * (1 - wt) + B[j][p + ch] * wt; lin[ch] = v("none") + mm * (v("d0") + cc[ch] * v("d1")); }
+  lut(lin[0], lin[1], lin[2], o); const vg = vig(D.box[0] + x, D.box[1] + y), q4 = i * 4;
+  for (let ch = 0; ch < 3; ch++) px[q4 + ch] = Math.round(Math.min(Math.max(enc(o[ch] * vg), 0), 1) * 255);
+  px[q4 + 3] = Math.round(Math.min(Math.max((Math.min(x, w - 1 - x, y, h - 1 - y) + 0.5) / D.feather, 0), 1) * 255);   // feather into the base
+}
+function pomoInfo(ms) { live.pomo = SEC.pa && {a0: SEC.pa.a0, span: SEC.pa.span, r: POMO_R, box: D.box.slice(), at: Math.floor(ms / 1000) * 1000}; }
+function buildSectors(ms) {   // L = none + m (d0 + c d1), keys blended in linear light, then the LUT and the vignette
+  const {w, h} = geo(), [a, b, wt] = keyPair(D.keys.map(k => k.t), lightMin(ms)), c = document.createElement("canvas"); c.width = w; c.height = h;
+  const g = c.getContext("2d"), im = g.createImageData(w, h), A = keyData(a);
+  SEC = {ev: Q.get("sectors") === "0" ? [] : events(ms), pa: pomoArc(ms), A, B: wt > 0 ? keyData(b) : A, wt, im, px: im.data, pm: live.pomoMask = new Float32Array(w * h), c};
+  for (let i = 0; i < w * h; i++) shade(i);
+  g.putImageData(im, 0, 0); pomoInfo(ms); return c;
+}
+function pomoTick(ms) {   // re-shade the band pixels whose Pomodoro coverage changed (the edges moved, it started, paused or ended); refresh bg there
+  const old = SEC.pa, pa = pomoArc(ms); SEC.pa = pa; pomoInfo(ms);
+  if (!old && !pa) return;
+  const {w, TH, RR, band} = GEO; let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+  for (const i of band) {
+    let diff = false;
+    for (let k = 0; k < 16 && !diff; k++) { const th = TH[i * 16 + k], r = RR[i * 16 + k]; if (r >= POMO_R && r < D.r1) diff = (!!old && inArc(th, old)) !== (!!pa && inArc(th, pa)); }
+    if (!diff) continue;
+    shade(i); const x = i % w, y = (i - x) / w; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1);
+  }
+  if (x1 < 0) return;
+  SEC.c.getContext("2d").putImageData(SEC.im, 0, 0, x0, y0, x1 - x0, y1 - y0);
+  const [bx, by] = D.box; G.drawImage(MV && movieC ? movieC : base, bx + x0, by + y0, x1 - x0, y1 - y0, bx + x0, by + y0, x1 - x0, y1 - y0);   // room, then the sectors over it
+  G.drawImage(SEC.c, x0, y0, x1 - x0, y1 - y0, bx + x0, by + y0, x1 - x0, y1 - y0);
+  X.drawImage(bg, bx + x0, by + y0, x1 - x0, y1 - y0, bx + x0, by + y0, x1 - x0, y1 - y0); live.pomoTicks = (live.pomoTicks || 0) + 1;
 }
 function buildNotes() {   // the to-dos in Caveat on the paper texture (build.add_note_text layout), warped onto each Note_* mesh, ink multiplied
   const N = M.notes, [tw, th] = N.tex, c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d");
@@ -166,14 +219,12 @@ async function movieFrame(name) {   // -> ImageData of frame HHMM (keeps the las
 function movieBlend(tm) {   // minute of day -> [frame a, frame b, w]
   const hm = m => String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(Math.floor(m % 60)).padStart(2, "0");
   if (MV.blend) { const e = MV.blend[hm(tm)]; assert(e, "blend table has no " + hm(tm)); return [e[0].replace(":", ""), e[1].replace(":", ""), e[2]]; }
-  const f = MV.frames; let a = f.length - 1; for (let i = 0; i < f.length; i++) if (f[i].t <= tm) a = i;
-  const b = (a + 1) % f.length, span = ((f[b].t - f[a].t) % 1440 + 1440) % 1440 || 1440;
-  return [f[a].name, f[b].name, f.length === 1 ? 0 : (((tm - f[a].t) % 1440 + 1440) % 1440) / span];
+  const f = MV.frames, [a, b, w] = keyPair(f.map(x => x.t), tm); return [f[a].name, f[b].name, w];
 }
 let movieKey = "";
 async function background(ms) {   // the room at this minute into G (no sectors, no notes)
   if (!MV) { G.drawImage(base, 0, 0); return; }
-  const d = new Date(ms), lt = Q.get("light"), tm = lt ? +lt.slice(0, 2) * 60 + +lt.slice(3) : d.getHours() * 60 + d.getMinutes(), [a, b, w] = movieBlend(tm), key = `${a}|${b}|${w.toFixed(4)}`;
+  const [a, b, w] = movieBlend(lightMin(ms)), key = `${a}|${b}|${w.toFixed(4)}`;
   if (key === movieKey && movieC) { G.drawImage(movieC, 0, 0); return; }
   const A = await movieFrame(a), B = w > 0 ? await movieFrame(b) : A, out = new ImageData(W, H), o = out.data, pa = A.data, pb = B.data;
   for (let i = 0; i < o.length; i += 4) {
@@ -184,8 +235,34 @@ async function background(ms) {   // the room at this minute into G (no sectors,
   movieKey = key; live.movie = key; G.drawImage(movieC, 0, 0);
 }
 let movieC = null;
+// ---- clock sprites lit per key (M.sprite_keys, data-URL strips): the two keys around the minute blended in linear light, premultiplied
+const SKEYS = M.sprite_keys || null, stripData = new Map(); let spriteKey = "";
+async function strip(name, k) {   // -> ImageData of key `name`'s strip for layer k
+  const id = `${name}_${k}`;
+  if (!stripData.has(id)) {
+    window.SPRITE_STRIPS = window.SPRITE_STRIPS || {}; await loadScript(`sprites/keys/${id}.js`);
+    const im = await load(window.SPRITE_STRIPS[id]); delete window.SPRITE_STRIPS[id];
+    const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const g = c.getContext("2d", {willReadFrequently: true}); g.drawImage(im, 0, 0);
+    if (stripData.size > 3 * ORDER.length) stripData.delete(stripData.keys().next().value); stripData.set(id, g.getImageData(0, 0, im.width, im.height));
+  }
+  return stripData.get(id);
+}
+async function buildSprites(ms) {
+  if (!SKEYS) return;
+  const [a, b, w] = keyPair(SKEYS.map(x => x.t), lightMin(ms)), key = `${a}|${b}|${w.toFixed(4)}`; if (key === spriteKey) return;
+  for (const k of ORDER) {
+    const A = await strip(SKEYS[a].name, k), B = w > 0 ? await strip(SKEYS[b].name, k) : A, out = new ImageData(A.width, A.height), o = out.data, pa = A.data, pb = B.data;
+    assert(A.width === B.width && A.height === B.height && A.width === L[k].fw * L[k].angles.length, "strip size " + k);
+    for (let i = 0; i < o.length; i += 4) {
+      const aa = pa[i + 3] / 255 * (1 - w), ab = pb[i + 3] / 255 * w, al = aa + ab; o[i + 3] = Math.round(al * 255); if (al <= 0) continue;
+      for (let ch = 0; ch < 3; ch++) o[i + ch] = ENC[Math.round((DEC8[pa[i + ch]] * aa + DEC8[pb[i + ch]] * ab) / al * 4096)];
+    }
+    const c = document.createElement("canvas"); c.width = A.width; c.height = A.height; c.getContext("2d").putImageData(out, 0, 0); L[k].img = c;
+  }
+  spriteKey = key; live.spriteKey = key;
+}
 async function buildBg(ms) {
-  G.globalCompositeOperation = "source-over"; await background(ms);
+  G.globalCompositeOperation = "source-over"; await background(ms); await buildSprites(ms);
   sectorC = buildSectors(ms); if (sectorC) G.drawImage(sectorC, D.box[0], D.box[1]);
   if (notesC) { G.globalCompositeOperation = "multiply"; G.drawImage(notesC, 0, 0); G.globalCompositeOperation = "source-over"; }
 }
@@ -218,17 +295,17 @@ function paintOverlay(o) {   // bg slice + the overlay's parts, in the frame's c
 }
 function update(keys, st) { for (const k of keys) cur[k] = pose(k, st[k]); for (const o of OV) if (o.keys.some(k => keys.includes(k))) paintOverlay(o); }
 const PEND_MS = 125;   // pendulum at 8 fps: each frame costs ~4 ms CPU in headless Chromium whatever its size; 10 fps measured 2.8-3.3 s CPU/min at 1440
-let lastSec = -1, lastMin = -1, lastPend = -1e9, timer = 0, building = false;
+let lastSec = -1, lastMin = -1, lastPend = -1e9, timer = 0, building = false, lastBuild = 0;
 function frame() {
   timer = 0; if (document.hidden || building) return;
   const ms = Date.now(), st = clockState(ms), sec = Math.floor(ms / 1000), min = Math.floor(ms / 60000);
-  if (min !== lastMin) {   // new minute: rebuild the background (async: movie frames load on demand), then continue
-    lastMin = min; building = live.building = true;
+  if (min !== lastMin) {   // new minute: rebuild the background
+    lastMin = min; lastBuild = ms; building = live.building = true;
     buildBg(ms).then(() => { building = live.building = false; live.sectorBuilds++; X.drawImage(bg, 0, 0); update(ORDER, clockState(Date.now()));
       lastSec = Math.floor(Date.now() / 1000); lastPend = Date.now(); if (!document.hidden) timer = setTimeout(frame, 0); });
     return;
   }
-  if (sec !== lastSec) { lastSec = sec; update(["hour", "minute", "second"], st); }
+  if (sec !== lastSec) { lastSec = sec; if (SEC && (POMO || SEC.pa)) pomoTick(ms); update(["hour", "minute", "second"], st); }   // the Pomodoro edge follows the minute hand
   if (show("pendulum") && ms - lastPend >= PEND_MS - 5) { lastPend = ms; update(["pendulum"], st); }
   const next = show("pendulum") ? PEND_MS - ms % PEND_MS : 1000 - ms % 1000;
   timer = setTimeout(frame, Math.max(5, next));
@@ -245,6 +322,6 @@ const load = src => new Promise((ok, no) => { const i = new Image(); i.onload = 
     assert(window.CAVEAT_B64, "font.js"); const ff = new FontFace("Caveat", `url(data:font/ttf;base64,${window.CAVEAT_B64})`);
     document.fonts.add(await ff.load()); assert(document.fonts.check(`${M.notes.size}px Caveat`), "Caveat not loaded"); notesC = buildNotes();
   }
-  const ms0 = Date.now(); lastMin = Math.floor(ms0 / 60000); await buildBg(ms0); live.sectorBuilds++; X.drawImage(bg, 0, 0); update(ORDER, clockState(ms0));
+  const ms0 = Date.now(); lastMin = Math.floor(ms0 / 60000); lastBuild = ms0; await buildBg(ms0); live.sectorBuilds++; X.drawImage(bg, 0, 0); update(ORDER, clockState(ms0));
   lastSec = Math.floor(ms0 / 1000); lastPend = ms0; frame(); document.documentElement.dataset.ready = "1";
 })();

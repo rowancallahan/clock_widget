@@ -11,7 +11,8 @@ from gpurender import splitlib as L, viewpost as VP
 blend, d = sys.argv[1], sys.argv[2]
 bpy.ops.wm.open_mainfile(filepath=blend); v = bpy.context.scene.view_settings
 ev, look = v.exposure, (None if v.look in ("None", "") else v.look)
-M = json.load(open(f"{d}/meta.json")); base = L.read_exr(f"{d}/base.exr"); h, w = base.shape[:2]; assert (w, h) == (M["W"], M["H"])
+M = json.load(open(f"{d}/meta.json")); ev = M.get("exposure", ev)   # a light-key set (SPRITE_KEY) carries its own exposure
+base = L.read_exr(f"{d}/base.exr"); h, w = base.shape[:2]; assert (w, h) == (M["W"], M["H"])
 x, delta, s8 = VP.run(base, ev, look, f"{d}/base_p3.png", f"{d}/base.png")
 n = 0
 for k, Ly in M["layers"].items():

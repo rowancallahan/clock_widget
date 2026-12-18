@@ -65,6 +65,22 @@ async function shot(page, name, extra) {   // after any background rebuild (movi
     await d.page.clock.runFor(2000); await shot(d.page, `${k}_dst_020001`, {kind: "hand", layer: k, local: "02:00:01", note: "2026-10-25 CET after fall back"});
     await d.ctx.close();
   }
+  // 2b) clock sprites lit per key: at 03:00:01.5 every part sits on a sprite angle (pendulum at -amp); light pinned to each key
+  for (const sk of (M.sprite_keys || [])) {
+    const hm = sk.name.slice(0, 2) + ":" + sk.name.slice(2);
+    for (const k of ["hour", "minute", "second", "pendulum"]) {
+      const {ctx, page} = await open(browser, `only=${k}&sectors=0&notes=0&light=${hm}`, {time: Date.parse("2026-07-15T03:00:01.500+02:00")});
+      await shot(page, `key_${sk.name}_${k}`, {kind: "spritekey", key: sk.name, layer: k}); await ctx.close(); }
+  }
+  // 2c) hand contrast and face composites at 08:50 and 03:00, real light and the sample calendar: each hand alone + its no-hands frame, and the whole app
+  for (const hm of ["08:50", "03:00"]) {
+    const t = Date.parse(`2026-07-15T${hm}:00+02:00`), n = hm.replace(":", "");
+    let r = await open(browser, "only=none&notes=0", {time: t - 500}); await r.page.clock.runFor(600); await shot(r.page, `contrast_ref_${n}`, {kind: "contrast_ref"}); await r.ctx.close();
+    for (const k of ["hour", "minute", "second"]) {
+      r = await open(browser, `only=${k}&notes=0`, {time: t - 500}); await r.page.clock.runFor(600);
+      await shot(r.page, `contrast_${n}_${k}`, {kind: "contrast", layer: k, local: hm, ref: path.join(out, `contrast_ref_${n}.png`)}); await r.ctx.close(); }
+    r = await open(browser, "", {time: t - 500}); await r.page.clock.runFor(600); await shot(r.page, `face_${n}`, {kind: "face", local: hm}); await r.ctx.close();
+  }
   // 3) pendulum: one sample per app frame (8 fps, 125 ms) over 5 s, across a minute boundary (16:59:58 -> 17:00:03)
   { const t0 = Date.parse("2026-07-15T16:59:58+02:00"), {ctx, page} = await open(browser, "only=pendulum&sectors=0&light=15:00", {time: t0 - 1000});
     await page.clock.runFor(1000);
@@ -86,6 +102,26 @@ async function shot(page, name, extra) {   // after any background rebuild (movi
       const n = await page.evaluate(t => window.setCalendarICS(t), ics); assert(n === 1, "setCalendarICS kept " + n + " events (want 1)");
       await page.clock.runFor(1100); await shot(page, name, {kind: "ics"}); await ctx.close(); }
   }
+  // 4c) Pomodoro (outer band, from now to the end) over the sample meetings: on / off / stopped / expired, plus the drawn coverage mask
+  { const cal = T.events.map(([h0, h1, c], i) => ({title: "Sample " + i, start: `${String(Math.floor(h0)).padStart(2, "0")}:${String(Math.round(h0 % 1 * 60)).padStart(2, "0")}`,
+      end: `${String(Math.floor(h1)).padStart(2, "0")}:${String(Math.round(h1 % 1 * 60)).padStart(2, "0")}`, albedo: c}));
+    const t0 = Date.parse("2026-07-15T08:50:00+02:00"), P = {start: t0 - 5 * 60e3, end: t0 + 20 * 60e3, kind: "work"};   // overlaps the 09:00 meeting; no meeting edge at "now"
+    const {ctx, page} = await open(browser, "only=none&notes=0&light=15:00", {time: t0, cal});
+    await shot(page, "pomo_off", {kind: "pomo"});
+    await page.evaluate(p => window.setPomodoro(p), P); await page.clock.runFor(1100);
+    const st = await page.evaluate(() => ({pomo: window.__live.pomo, mask: Array.from(window.__live.pomoMask)}));
+    assert(st.pomo && st.mask.some(v => v > 0), "no Pomodoro drawn"); await shot(page, "pomo_on", {kind: "pomo", state: st, end: P.end});
+    await page.clock.runFor(36000);   // the start edge follows the minute hand (6 deg/min, ticking)
+    const stb = await page.evaluate(() => ({pomo: window.__live.pomo, mask: Array.from(window.__live.pomoMask)})); await shot(page, "pomo_on36", {kind: "pomo", state: stb, end: P.end});
+    await page.evaluate(() => window.setPomodoro(null)); await page.clock.runFor(1100);
+    const st2 = await page.evaluate(() => ({pomo: window.__live.pomo, sum: window.__live.pomoMask.reduce((a, b) => a + b, 0)}));
+    assert(st2.pomo === null && st2.sum === 0, "Pomodoro still drawn after stop"); await shot(page, "pomo_stopped", {kind: "pomo"});
+    await page.evaluate(p => window.setPomodoro(p), P); await page.clock.runFor(1100);
+    await page.clock.setSystemTime(P.end + 500); await page.clock.runFor(1100);   // past its end: the next tick rebuilds without it
+    const st3 = await page.evaluate(() => ({pomo: window.__live.pomo, sum: window.__live.pomoMask.reduce((a, b) => a + b, 0)}));
+    assert(st3.pomo === null && st3.sum === 0, "Pomodoro still drawn after its end"); await shot(page, "pomo_expired", {kind: "pomo"});
+    await page.evaluate(() => window.setPomodoro(null)); await page.clock.runFor(1100); await shot(page, "pomo_expired_ref", {kind: "pomo"});
+    await ctx.close(); }
   // 5) notes: app text vs the NOTE_TEXT=1 render; blank = notes off
   for (const q of ["only=none&sectors=0", "only=none&sectors=0&notes=0"]) {
     const {ctx, page} = await open(browser, q, {time: Date.parse("2026-07-15T15:00:00+02:00")});
@@ -96,7 +132,7 @@ async function shot(page, name, extra) {   // after any background rebuild (movi
     await page.clock.runFor(1000); await shot(page, `walk_${hm.replace(":", "")}`, {kind: "walk", local: hm}); await ctx.close(); }
   // 6b) movie background (when the build has one): the room alone at frame times and between two frames, and the whole app there
   if (!/window\.MOVIE=null/.test(fs.readFileSync(path.join(web, "sprites/movie.js"), "utf8"))) {
-    for (const hm of ["06:00", "09:00", "12:00", "20:30"]) {
+    for (const hm of ["06:00", "09:00", "12:00", "20:30", "22:00", "23:30"]) {
       for (const [q, kind] of [["only=none&sectors=0&notes=0", "movie"], ["", "movie_app"]]) {
         const {ctx, page} = await open(browser, q, {time: Date.parse(`2026-07-15T${hm}:07+02:00`)});
         await shot(page, `${kind}_${hm.replace(":", "")}`, {kind, local: hm}); await ctx.close(); }

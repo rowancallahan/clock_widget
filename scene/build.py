@@ -2329,7 +2329,8 @@ def main():
     sc.render.resolution_x, sc.render.resolution_y = (int(os.environ.get("RES_W", 960)), int(os.environ.get("RES_H") or _res_h(int(os.environ.get("RES_W", 960))))) if q == "draft" else (2880, _res_h(2880))
     sc.render.resolution_percentage = 100
     sc.view_settings.view_transform = "AgX"
-    sc.view_settings.exposure = a.ev if a.ev is not None else (1.0 if el > 20 else (0.8 if el > 3 else 1.8))
+    sys.path.insert(0, os.path.join(HERE, "exterior")); import nightsky
+    sc.view_settings.exposure = a.ev if a.ev is not None else nightsky.exposure(el)   # one curve with gpurender/timeofday (continuous; was 1.0 / 0.8 / 1.8 steps)
     if a.plan:
         plan_view(room, el, az, cam)
         sc.view_settings.view_transform = "Standard"

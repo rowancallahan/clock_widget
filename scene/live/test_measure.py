@@ -16,7 +16,7 @@ def measure(im, k):
     """clock angle (deg) of the hand/pendulum in im, from |im - ref| only: in its own dial plane (inverse homography), the ray from the pivot
     that collects most difference (0.25 deg steps; robust to the sprites' scattered crop noise), refined by the principal axis of the
     pixels within 2 px of that ray."""
-    L = M["layers"][k]; Hi = np.linalg.inv(np.array(L["H"])); d = np.abs(im - ref).sum(2); w = np.clip((d - 30) / 60, 0, 1)
+    L = M["layers"][k]; Hi = np.linalg.inv(np.array(L["H"])); d = np.abs(im - ref).sum(2); w = np.clip((d - 6) / 30, 0, 1)   # only the part differs (same app); thin hands on the silvered ring are faint
     ys, xs = np.nonzero(w); assert len(xs) > 10, f"{k}: no hand pixels"
     q = Hi @ np.stack([xs + 0.5, ys + 0.5, np.ones(len(xs))]); u, v = q[0] / q[2], q[1] / q[2]; wt = w[ys, xs]
     px1 = np.linalg.norm((Hi @ [L["pivot"][0] + 1, L["pivot"][1], 1])[:2] / (Hi @ [L["pivot"][0] + 1, L["pivot"][1], 1])[2])   # plane units per pixel
@@ -44,7 +44,10 @@ for k, L in M["layers"].items():
     FR[k] = [st[:, i * fw:(i + 1) * fw] for i in range(n)]
 
 
-def template(im, k, raw):
+LAST = {}
+
+
+def template(im, k, raw, with_mask=False):
     """clock angle shown in im, by matching: Blender sprite i (known angle a_i) turned by d in its own dial plane (exact homography warp,
     bilinear) over the no-hands frame; best (i, d) minimises the mean |difference| over the part's region. raw (axis method) picks candidates."""
     L = M["layers"][k]; Hm = np.array(L["H"]); Hi = np.linalg.inv(Hm); a = np.array(L["angles"], float); x0, y0, x1, y1 = L["box"]
@@ -56,13 +59,16 @@ def template(im, k, raw):
         q = [P[j, 0] * xx + P[j, 1] * yy + P[j, 2] for j in range(3)]; sx, sy = q[0] / q[2] - x0 - 0.5, q[1] / q[2] - y0 - 0.5
         f = FR[k][i]; h, w = f.shape[:2]; ok = (sx >= 0) & (sy >= 0) & (sx < w - 1) & (sy < h - 1)
         ix, iy = np.clip(sx.astype(int), 0, w - 2), np.clip(sy.astype(int), 0, h - 2); fx, fy = (sx - ix)[..., None], (sy - iy)[..., None]
-        v = f[iy, ix] * (1 - fx) * (1 - fy) + f[iy, ix + 1] * fx * (1 - fy) + f[iy + 1, ix] * (1 - fx) * fy + f[iy + 1, ix + 1] * fx * fy
-        al = np.where(ok, v[..., 3] / 255, 0)[..., None]; return np.abs(R * (1 - al) + v[..., :3] * al - T).mean()
+        fp = np.concatenate([f[..., :3] * f[..., 3:] / 255, f[..., 3:]], -1)   # premultiplied, like the canvas' bilinear drawImage
+        v = fp[iy, ix] * (1 - fx) * (1 - fy) + fp[iy, ix + 1] * fx * (1 - fy) + fp[iy + 1, ix] * (1 - fx) * fy + fp[iy + 1, ix + 1] * fx * fy
+        al = np.where(ok, v[..., 3] / 255, 0)[..., None]; LAST["al"] = al; return np.abs(R * (1 - al) + np.where(ok[..., None], v[..., :3], 0) - T).mean()
     x = wrap(raw - 180) if k == "pendulum" else raw
     cand = [i for i in range(len(a)) if abs(wrap(a[i] - x)) <= 1.5 * step]; assert cand, (k, raw)
     best = min((comp(i, d), i, d) for i in cand for d in np.arange(-step / 2 - 0.3, step / 2 + 0.31, 0.1))
     best = min((comp(best[1], d), best[1], d) for d in np.arange(best[2] - 0.1, best[2] + 0.101, 0.01))
-    ang = a[best[1]] + best[2]; return (180 + ang) % 360 if k == "pendulum" else ang % 360
+    ang = a[best[1]] + best[2]; ang = (180 + ang) % 360 if k == "pendulum" else ang % 360
+    if not with_mask: return ang
+    comp(best[1], best[2]); return ang, LAST["al"][..., 0], (X0, Y0, X1, Y1)
 
 
 # .ics: the sector lands in the 09:00-10:00 wedge (270-300 deg) and nowhere else
@@ -71,6 +77,54 @@ ys, xs = np.nonzero(np.abs(on - off).max(2) > 12); Hi = np.linalg.inv(np.array(M
 th = np.degrees(np.arctan2(q[0] / q[2], q[1] / q[2])) % 360; inw = ((th > 268) & (th < 302)).mean()
 print(f"ics: {len(xs)} px changed by the .ics event, {inw:.1%} of them in the 09:00-10:00 wedge")
 assert len(xs) > (20 if W_ >= 1000 else 3) and inw > 0.9, "ics event sector misplaced"
+PO = {s["name"]: s for s in R["shots"] if s["kind"] == "pomo"}
+if PO:   # Pomodoro (minute scale): wedge angles from the drawn coverage mask vs the minute hand and the end minute; meetings untouched elsewhere
+    from zoneinfo import ZoneInfo; import datetime as dt
+    def mdeg(ms):   # minute scale: the minute hand's angle at ms (6 deg per minute)
+        d = dt.datetime.fromtimestamp(ms / 1000, ZoneInfo("Europe/Rome")); return (d.minute + (d.second + d.microsecond / 1e6) / 60) * 6
+    Hi = np.linalg.inv(np.array(M["dial"]["H"]))
+    def wedge(st):   # drawn coverage mask -> (a0, a1): each edge angle = centre of the angles whose 4x4-subsample rasterisation reproduces the mask there
+        x0, y0, x1, y1 = st["pomo"]["box"]; w, h = x1 - x0, y1 - y0; m = np.array(st["mask"]).reshape(h, w); R0, R1 = st["pomo"]["r"], M["dial"]["r1"]
+        yy, xx = np.mgrid[0:h, 0:w]; TH, RB = [], []
+        for k in range(16):   # the page's subsample positions
+            X_, Y_ = x0 + xx + (k % 4 + 0.5) / 4, y0 + yy + (k // 4 + 0.5) / 4; q = [Hi[i, 0] * X_ + Hi[i, 1] * Y_ + Hi[i, 2] for i in range(3)]
+            u, v = q[0] / q[2], q[1] / q[2]; TH.append(np.degrees(np.arctan2(u, v)) % 360); RB.append((np.hypot(u, v) >= R0) & (np.hypot(u, v) < R1))
+        TH, RB = np.stack(TH, -1), np.stack(RB, -1); a_, s_ = st["pomo"]["a0"], st["pomo"]["span"]   # the page's numbers: only to pick the search windows
+        def fit(edge):
+            near = (np.abs(wrap(TH - edge)) < 2).any(-1) & RB.any(-1); best = []
+            for c in np.arange(edge - 1, edge + 1, 0.002):
+                lo, sp = (c, a_ + s_ - c) if edge == a_ else (a_, c - a_)
+                mod = (RB & (((TH - lo) % 360) < sp)).mean(-1); e = np.abs(mod - m)[near].max()
+                best.append((e, c))
+            emin = min(b[0] for b in best); cs = [c for e, c in best if e <= emin + 1e-9]
+            assert emin < 1e-6, f"no edge angle reproduces the drawn mask (max diff {emin})"
+            return (min(cs) + max(cs)) / 2
+        return fit(a_), fit(a_ + s_), m, (x0, y0, x1, y1)
+    on = PO["pomo_on"]
+    for nm in ("pomo_on", "pomo_on36"):
+        st = PO[nm]["state"]; a0, a1, _, _ = wedge(st); w0, w1 = mdeg(st["pomo"]["at"]), mdeg(PO[nm]["end"])
+        print(f"pomodoro {nm}: drawn edges {a0 % 360:.3f}..{a1 % 360:.3f} deg (span {a1 - a0:.2f}), minute hand {w0:.3f}, end minute {w1:.3f}: errors {abs(wrap(a0 - w0)):.3f} / {abs(wrap(a1 - w1)):.3f} deg")
+        if W_ >= 1000: assert abs(wrap(a0 - w0)) < 0.1 and abs(wrap(a1 - w1)) < 0.1, "Pomodoro wedge angles"   # tiny: the band is ~1 px wide
+    _, _, m, (x0, y0, x1, y1) = wedge(on["state"]); w, h = x1 - x0, y1 - y0
+    off, onim = img(PO["pomo_off"]["file"]), img(on["file"]); dil = np.pad(m > 0, 2)
+    dil = np.any([dil[2 + dy:2 + dy + h, 2 + dx:2 + dx + w] for dy in range(-2, 3) for dx in range(-2, 3)], axis=0)   # mask grown by 2 px
+    keep = np.ones(off.shape[:2], bool); keep[y0:y1, x0:x1] = ~dil
+    d_out = np.abs(onim - off)[keep].max(); d_in = np.abs(onim - off)[y0:y1, x0:x1][m > 0.5].mean()
+    print(f"pomodoro: on vs off outside the wedge max {d_out:.0f}/255 (meetings untouched), inside {d_in:.1f}/255 mean (drawn)")
+    assert d_out <= 1 and (d_in > 3 or W_ < 1000), "Pomodoro changed pixels outside its wedge, or drew nothing"   # tiny: band ~1 px, its relight noise
+    for a_, b_ in (("pomo_stopped", "pomo_off"), ("pomo_expired", "pomo_expired_ref")):
+        dd = np.abs(img(PO[a_]["file"]) - img(PO[b_]["file"])).max(); print(f"pomodoro: {a_} vs {b_} max {dd:.0f}/255"); assert dd == 0, a_
+SKS = [s for s in R["shots"] if s["kind"] == "spritekey"]
+if SKS:   # each light key: the part in the app (key strip over that key's background) vs the key's own render of it, mean brightness in the part's mask
+    lum = lambda a: a[..., :3] @ [0.2126, 0.7152, 0.0722]; KD = os.path.join(os.path.dirname(spr), "sprites_k")
+    idx = {"hour": 12, "minute": 0, "second": 1, "pendulum": 0}   # 03:00:01.5: hour 90 deg, minute 0, second 6 deg, pendulum -amp
+    for s in SKS:
+        k, kn = s["layer"], s["key"]; x0, y0, x1, y1 = M["layers"][k]["box"]; kd = spr if kn == "1500" else f"{KD}/{kn}"
+        ref_ = np.asarray(Image.open(f"{kd}/{k}_{idx[k]:03d}.png")).astype(np.float64); o15 = np.asarray(Image.open(f"{spr}/{k}_{idx[k]:03d}.png")).astype(np.float64)
+        mk = ref_[..., 3] >= 250; app = img(s["file"])[y0:y0 + ref_.shape[0], x0:x0 + ref_.shape[1]]
+        e, e15 = abs(lum(app)[mk].mean() - lum(ref_)[mk].mean()), abs(lum(o15)[mk].mean() - lum(ref_)[mk].mean())
+        print(f"sprite key {kn} {k:8s}: app vs key render {e:.2f}/255 mean brightness in the mask ({mk.sum()} px); 15:00 sprite there would be off by {e15:.2f}")
+        assert mk.sum() > 3 and e < 3.0, f"key {kn} {k}: sprite brightness off by {e:.2f}/255"
 MS = [s for s in R["shots"] if s["kind"] == "movie"]
 if MS:   # background = the movie frame at frame times, the linear-light blend between them, outside the dial box and the notes
     md = os.path.join(os.path.dirname(spr), "movie", "png8"); dec = lambda v: np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
@@ -96,8 +150,16 @@ for s in [s for s in R["shots"] if s["kind"] == "hand"]:
     im = img(s["file"]); phi = measure(im, k); got = template(im, k, phi); e = abs(wrap(got - want))
     rows.append(f"  {k:6s} {s['local']} {s.get('note', ''):32s} true {want:8.3f}  measured {got:8.3f} (axis method {phi:8.3f})  err {e:.3f}")
     assert abs(wrap(phi - got)) < 5, "axis and template methods disagree: " + rows[-1]
-    if e >= 0.5: fails.append(rows[-1])
-print("hands (deg, clockwise from 12; tolerance 0.5):"); print("\n".join(rows))
+    if e >= 0.25: fails.append(rows[-1])
+print("hands (deg, clockwise from 12; tolerance 0.25):"); print("\n".join(rows))
+# hand vs dial contrast on the composite (real light, sample meetings): display luminance of the hand's solid pixels vs the same pixels without it
+lumd = lambda a: (a / 255) @ [0.2126, 0.7152, 0.0722]
+for s in [s for s in R["shots"] if s["kind"] == "contrast"]:
+    k = s["layer"]; im, rf = img(s["file"]), img(s["ref"]); ref_ = ref; ref = rf   # this shot's own no-hands frame (same time, light, meetings)
+    ang, al, (X0, Y0, X1, Y1) = template(im, k, measure(im, k), True); ref = ref_
+    sol = al > 0.9; c = np.abs(lumd(im[Y0:Y1, X0:X1]) - lumd(rf[Y0:Y1, X0:X1]))[sol]
+    print(f"contrast {s['local']} {k:6s}: hand vs dial behind it {c.mean():.3f} mean display luminance over {sol.sum()} solid px (10th pct {np.percentile(c, 10):.3f})")
+    assert sol.sum() > 10 and c.mean() >= 0.15, f"{k} at {s['local']}: hand contrast {c.mean():.3f} < 0.15"
 # pendulum: angle series, sine fit (period, amplitude), continuity, phase vs the designed amp*sin(pi*t)
 P = [s for s in R["shots"] if s["kind"] == "pend"]; t = np.array([s["t_ms"] for s in P]) / 1000.0
 a = np.array([wrap(template(im, "pendulum", measure(im, "pendulum")) - 180) for im in (img(s["file"]) for s in P)]); tt = t - t[0]

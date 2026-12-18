@@ -13,6 +13,19 @@ for k, L in M["layers"].items():
     assert all(f.shape == fr[0].shape and f.shape[2] == 4 for f in fr), k
     Image.fromarray(np.concatenate(fr, axis=1)).save(f"{o}/sprites/{k}.png", optimize=True)
     L.update(G["layers"][k])
+KD = os.path.join(os.path.dirname(os.path.abspath(d)), "sprites_k")   # light-key sprite sets (run.sh SPRITE_KEYS): same crops, other light
+SK = [("1500", d)] + ([(k, f"{KD}/{k}") for k in sorted(os.listdir(KD))] if os.path.isdir(KD) else [])
+if len(SK) > 1:   # strips as data-URL scripts: the app reads their pixels to blend two keys in linear light
+    os.makedirs(f"{o}/sprites/keys", exist_ok=True)
+    for kn, kd in SK:
+        Mk = json.load(open(f"{kd}/meta.json"))
+        for k, L in M["layers"].items():
+            assert Mk["layers"][k]["box"] == L["box"] and Mk["layers"][k]["angles"] == L["angles"], f"key {kn} {k}: boxes/angles differ from 15:00"
+            st = np.concatenate([np.asarray(Image.open(f"{kd}/{k}_{i:03d}.png")) for i in range(len(L["angles"]))], axis=1); assert st.shape[2] == 4
+            import io; b = io.BytesIO(); Image.fromarray(st).save(b, "PNG", optimize=True)
+            open(f"{o}/sprites/keys/{kn}_{k}.js", "w").write(f"window.SPRITE_STRIPS['{kn}_{k}']='data:image/png;base64,{base64.b64encode(b.getvalue()).decode()}';\n")
+    M["sprite_keys"] = sorted(({"name": kn, "t": int(kn[:2]) * 60 + int(kn[2:])} for kn, _ in SK), key=lambda x: x["t"])
+    print("sprite light keys:", [x["name"] for x in M["sprite_keys"]])
 M["dial"], M["notes"] = G["dial"], G["notes"]; M["notes"]["inkmul"] = json.load(open(f"{d}/notes_ink.json"))
 json.dump(M, open(f"{o}/sprites/meta.json", "w"), indent=1)
 open(f"{o}/sprites/meta.js", "w").write("window.META=" + json.dumps(M) + ";\n")
