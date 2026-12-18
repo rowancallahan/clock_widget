@@ -6,13 +6,20 @@
 // Time: hour/minute/second hands step with the escapement tick (whole local seconds); pendulum = amp * sin(pi * t), t = epoch seconds,
 // i.e. a seconds pendulum (period 2 s, through the centre on every tick). Hands between sprite angles: the nearest sprite turned by the
 // residual in its own dial plane (affine at the pivot of the plane homography, sprite.angle step / 2 at most).
-// URL (tests): hands=0, only=<layer>, light=HH:MM (sector lighting time), notes=0, sectors=0.
+// URL (tests): hands=0, only=<layer>, light=HH:MM (sector lighting and movie background time), notes=0, sectors=0.
 "use strict";
 const assert = (c, m) => { if (!c) throw new Error("assert: " + m); };
 const M = window.META, D = window.DIAL, Q = new URLSearchParams(location.search), RAD = Math.PI / 180;
 assert(M && D && M.layers && D.keys.length, "meta.js / dial.js");
-const CAL = window.CALENDAR_OVERRIDE || window.CALENDAR, TODOS = window.TODOS;
+let CAL = window.CALENDAR_OVERRIDE || window.CALENDAR; const TODOS = window.TODOS;
 assert(Array.isArray(CAL), "calendar.js must set window.CALENDAR = [...]");
+window.setCalendarICS = text => {   // the macOS app downloads the .ics and hands the text here (today and tomorrow, timed events only)
+  const a = new Date(); a.setHours(0, 0, 0, 0);
+  CAL = icsParse(text, a.getTime(), a.getTime() + 48 * 3600e3).filter(e => !e.allDay)
+    .map(e => ({title: e.title, start: new Date(e.start).toISOString(), end: new Date(e.end).toISOString(), color: e.color}));
+  lastMin = -1; if (!timer && !building && !document.hidden) frame();   // rebuild the sectors now
+  return CAL.length;
+};
 assert(TODOS && Object.keys(M.notes.quads).every(k => typeof TODOS[k] === "string"), "todos.js must give a text for every note");
 const W = M.W, H = M.H, C = document.getElementById("c"), X = C.getContext("2d"); C.width = W; C.height = H;
 const ORDER = ["pendulum", "hour", "minute", "second"];
@@ -142,8 +149,43 @@ function buildNotes() {   // the to-dos in Caveat on the paper texture (build.ad
   }
   return c;
 }
-function buildBg(ms) {
-  G.globalCompositeOperation = "source-over"; G.drawImage(base, 0, 0);
+// ---- movie background (sprites/movie.js + one script per frame, data: URLs so a file:// page may read the pixels): the two frames around the
+// minute, crossfaded in linear light (frames.json blend table when the whole movie is there, else linear in time between the frames present)
+const MV = window.MOVIE || null, DEC8 = Float32Array.from({length: 256}, (_, i) => dec(i / 255)), ENC = Uint8Array.from({length: 4097}, (_, i) => Math.round(enc(i / 4096) * 255));
+const frameData = new Map();
+const loadScript = src => new Promise((ok, no) => { const e = document.createElement("script"); e.onload = ok; e.onerror = () => no(new Error("missing " + src)); e.src = src; document.head.appendChild(e); });
+async function movieFrame(name) {   // -> ImageData of frame HHMM (keeps the last 3)
+  if (!frameData.has(name)) {
+    window.MOVIE_FRAMES = window.MOVIE_FRAMES || {}; await loadScript(`sprites/movie/${name}.js`);
+    const im = await load(window.MOVIE_FRAMES[name]); delete window.MOVIE_FRAMES[name]; assert(im.width === W && im.height === H, "movie frame size " + name);
+    const c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d", {willReadFrequently: true}); g.drawImage(im, 0, 0);
+    if (frameData.size > 2) frameData.delete(frameData.keys().next().value); frameData.set(name, g.getImageData(0, 0, W, H));
+  }
+  return frameData.get(name);
+}
+function movieBlend(tm) {   // minute of day -> [frame a, frame b, w]
+  const hm = m => String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(Math.floor(m % 60)).padStart(2, "0");
+  if (MV.blend) { const e = MV.blend[hm(tm)]; assert(e, "blend table has no " + hm(tm)); return [e[0].replace(":", ""), e[1].replace(":", ""), e[2]]; }
+  const f = MV.frames; let a = f.length - 1; for (let i = 0; i < f.length; i++) if (f[i].t <= tm) a = i;
+  const b = (a + 1) % f.length, span = ((f[b].t - f[a].t) % 1440 + 1440) % 1440 || 1440;
+  return [f[a].name, f[b].name, f.length === 1 ? 0 : (((tm - f[a].t) % 1440 + 1440) % 1440) / span];
+}
+let movieKey = "";
+async function background(ms) {   // the room at this minute into G (no sectors, no notes)
+  if (!MV) { G.drawImage(base, 0, 0); return; }
+  const d = new Date(ms), lt = Q.get("light"), tm = lt ? +lt.slice(0, 2) * 60 + +lt.slice(3) : d.getHours() * 60 + d.getMinutes(), [a, b, w] = movieBlend(tm), key = `${a}|${b}|${w.toFixed(4)}`;
+  if (key === movieKey && movieC) { G.drawImage(movieC, 0, 0); return; }
+  const A = await movieFrame(a), B = w > 0 ? await movieFrame(b) : A, out = new ImageData(W, H), o = out.data, pa = A.data, pb = B.data;
+  for (let i = 0; i < o.length; i += 4) {
+    for (let ch = 0; ch < 3; ch++) o[i + ch] = ENC[Math.round((DEC8[pa[i + ch]] * (1 - w) + DEC8[pb[i + ch]] * w) * 4096)];
+    o[i + 3] = 255;
+  }
+  movieC = movieC || document.createElement("canvas"); movieC.width = W; movieC.height = H; movieC.getContext("2d").putImageData(out, 0, 0);
+  movieKey = key; live.movie = key; G.drawImage(movieC, 0, 0);
+}
+let movieC = null;
+async function buildBg(ms) {
+  G.globalCompositeOperation = "source-over"; await background(ms);
   sectorC = buildSectors(ms); if (sectorC) G.drawImage(sectorC, D.box[0], D.box[1]);
   if (notesC) { G.globalCompositeOperation = "multiply"; G.drawImage(notesC, 0, 0); G.globalCompositeOperation = "source-over"; }
 }
@@ -176,11 +218,16 @@ function paintOverlay(o) {   // bg slice + the overlay's parts, in the frame's c
 }
 function update(keys, st) { for (const k of keys) cur[k] = pose(k, st[k]); for (const o of OV) if (o.keys.some(k => keys.includes(k))) paintOverlay(o); }
 const PEND_MS = 125;   // pendulum at 8 fps: each frame costs ~4 ms CPU in headless Chromium whatever its size; 10 fps measured 2.8-3.3 s CPU/min at 1440
-let lastSec = -1, lastMin = -1, lastPend = -1e9, timer = 0;
+let lastSec = -1, lastMin = -1, lastPend = -1e9, timer = 0, building = false;
 function frame() {
-  timer = 0; if (document.hidden) return;
+  timer = 0; if (document.hidden || building) return;
   const ms = Date.now(), st = clockState(ms), sec = Math.floor(ms / 1000), min = Math.floor(ms / 60000);
-  if (min !== lastMin) { lastMin = min; buildBg(ms); live.sectorBuilds++; X.drawImage(bg, 0, 0); update(ORDER, st); lastSec = sec; lastPend = ms; }
+  if (min !== lastMin) {   // new minute: rebuild the background (async: movie frames load on demand), then continue
+    lastMin = min; building = live.building = true;
+    buildBg(ms).then(() => { building = live.building = false; live.sectorBuilds++; X.drawImage(bg, 0, 0); update(ORDER, clockState(Date.now()));
+      lastSec = Math.floor(Date.now() / 1000); lastPend = Date.now(); if (!document.hidden) timer = setTimeout(frame, 0); });
+    return;
+  }
   if (sec !== lastSec) { lastSec = sec; update(["hour", "minute", "second"], st); }
   if (show("pendulum") && ms - lastPend >= PEND_MS - 5) { lastPend = ms; update(["pendulum"], st); }
   const next = show("pendulum") ? PEND_MS - ms % PEND_MS : 1000 - ms % 1000;
@@ -198,5 +245,6 @@ const load = src => new Promise((ok, no) => { const i = new Image(); i.onload = 
     assert(window.CAVEAT_B64, "font.js"); const ff = new FontFace("Caveat", `url(data:font/ttf;base64,${window.CAVEAT_B64})`);
     document.fonts.add(await ff.load()); assert(document.fonts.check(`${M.notes.size}px Caveat`), "Caveat not loaded"); notesC = buildNotes();
   }
-  frame(); document.documentElement.dataset.ready = "1";
+  const ms0 = Date.now(); lastMin = Math.floor(ms0 / 60000); await buildBg(ms0); live.sectorBuilds++; X.drawImage(bg, 0, 0); update(ORDER, clockState(ms0));
+  lastSec = Math.floor(ms0 / 1000); lastPend = ms0; frame(); document.documentElement.dataset.ready = "1";
 })();

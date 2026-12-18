@@ -888,7 +888,8 @@ def add_note_text(m, i, col):
         print(f"note {i}: blank (NOTE_TEXT=0)", flush=True)
         return
     W_, H_ = 432, 558
-    im = Image.new("RGB", (W_, H_), tuple(int(c * 255) for c in col)); d = ImageDraw.Draw(im)
+    enc = lambda c: 12.92 * c if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055   # the PNG is read as sRGB: encode the linear paper colour
+    im = Image.new("RGB", (W_, H_), tuple(round(enc(c) * 255) for c in col)); d = ImageDraw.Draw(im)
     f_ = ImageFont.truetype(os.path.join(HERE, "overlay", "Caveat.ttf"), 156)   # widest line ~70 % of the sheet width, centred
     lines = NOTE_TODO[i].split("\n")
     ln_h = 135

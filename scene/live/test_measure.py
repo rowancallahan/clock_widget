@@ -91,6 +91,12 @@ e_all, e_s = E[disc].mean(), E[sect].mean()
 print(f"sectors: app vs real sector render {e_all:.3f}/255 mean over the dial disc ({disc.sum()} px of the {x1 - x0}x{y1 - y0} box), {e_s:.3f}/255 on the {sect.sum()} sector pixels, {E.mean():.3f} over the whole box")
 Image.fromarray(np.concatenate([rr, app, np.clip(np.abs(app - rr) * 8, 0, 255)], 1).astype(np.uint8)).save(f"{sd}/sectors_compare.png")
 assert e_all < 2.0, f"sector composite differs by {e_all:.2f}/255 (max 2)"
+# .ics: the sector lands in the 09:00-10:00 wedge (270-300 deg) and nowhere else
+on, off = (img(next(s["file"] for s in R["shots"] if s["name"] == n)) for n in ("ics_on", "ics_off"))
+ys, xs = np.nonzero(np.abs(on - off).max(2) > 12); Hi = np.linalg.inv(np.array(M["dial"]["H"])); q = Hi @ np.stack([xs + 0.5, ys + 0.5, np.ones(len(xs))])
+th = np.degrees(np.arctan2(q[0] / q[2], q[1] / q[2])) % 360; inw = ((th > 268) & (th < 302)).mean()
+print(f"ics: {len(xs)} px changed by the .ics event, {inw:.1%} of them in the 09:00-10:00 wedge")
+assert len(xs) > 20 and inw > 0.9, "ics event sector misplaced"
 # notes: ink of the app text vs ink of the NOTE_TEXT=1 render, subpixel shift by brute-force search
 B = json.load(open(f"{spr}/notes/ref.json"))["box"]; x0, y0, x1, y1 = B
 blank = img(next(s["file"] for s in R["shots"] if s["name"] == "notes_blank"))[y0:y1, x0:x1]
@@ -108,6 +114,18 @@ print(f"notes: app ink vs NOTE_TEXT=1 render: best shift ({dx:+.2f}, {dy:+.2f}) 
       f"ink mass app/render {ia.sum() / ir.sum():.2f}")
 Image.fromarray(np.concatenate([nr, na, np.clip(255 - np.abs(ia - ir) * 4, 0, 255)[..., None].repeat(3, 2)], 1).astype(np.uint8)).save(f"{sd}/notes_compare.png")
 assert math.hypot(dx, dy) < 2.0 and sc > 0.5, "notes placement"   # ink mass is not compared: NOTE_TEXT=1 paper renders darker (build.add_note_text writes the linear paper colour into an sRGB PNG)
+MS = [s for s in R["shots"] if s["kind"] == "movie"]
+if MS:   # background = the movie frame at frame times, the linear-light blend between them, outside the dial box and the notes
+    md = os.path.join(os.path.dirname(spr), "movie", "png8"); dec = lambda v: np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+    enc = lambda v: np.where(v <= 0.0031308, v * 12.92, 1.055 * np.clip(v, 0, 1) ** (1 / 2.4) - 0.055)
+    fr = {f[6:10]: img(f"{md}/{f}") for f in os.listdir(md)}; mk = np.ones((H_, W_), bool)
+    for x0, y0, x1, y1 in (M["dial"]["box"], json.load(open(f"{spr}/notes/ref.json"))["box"]): mk[y0:y1, x0:x1] = False
+    for s in MS:
+        n = s["local"].replace(":", ""); ft = sorted(fr); tm = int(n[:2]) * 60 + int(n[2:]); mins = [int(f[:2]) * 60 + int(f[2:]) for f in ft]
+        a = max(i for i in range(len(ft)) if mins[i] <= tm); b = (a + 1) % len(ft); w = (tm - mins[a]) / ((mins[b] - mins[a]) % 1440 or 1440)
+        want = np.round(enc(dec(fr[ft[a]] / 255) * (1 - w) + dec(fr[ft[b]] / 255) * w) * 255); e = np.abs(img(s["file"]) - want)[mk].mean()
+        print(f"movie background {s['local']}: frames {ft[a]}/{ft[b]} w {w:.3f}, app vs linear-light blend {e:.3f}/255 mean (outside dial box and notes)")
+        assert e < 1.5, f"movie background at {s['local']} off by {e:.2f}/255"
 if "cpu" in R:
     print(f"power: {R['cpu']['seconds_per_minute']:.2f} CPU s per minute (all Chromium processes), {R['cpu']['paints_per_minute']} repaints/min")
     assert R["cpu"]["seconds_per_minute"] < 3.0, "CPU budget 3 s/min"

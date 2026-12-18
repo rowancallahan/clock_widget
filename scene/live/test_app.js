@@ -22,7 +22,10 @@ async function open(browser, q, {tz = "Europe/Rome", time, cal} = {}) {
   assert(!errs.length, "page errors: " + errs.join(" | "));
   return {ctx, page, errs};
 }
-async function shot(page, name, extra) {
+async function shot(page, name, extra) {   // after any background rebuild (movie frames load as real I/O, outside the mocked clock)
+  let waited = false;
+  for (let i = 0; await page.evaluate(() => window.__live.building); i++) { assert(i < 3000, "background rebuild stuck"); await page.waitForTimeout(20); waited = true; }
+  if (waited) await page.clock.runFor(1);   // the rebuild's follow-up tick
   const f = path.join(out, name + ".png"); await page.screenshot({path: f}); R.shots.push({name, file: f, ...extra});
 }
 (async () => {
@@ -75,6 +78,14 @@ async function shot(page, name, extra) {
       end: `${String(Math.floor(h1)).padStart(2, "0")}:${String(Math.round(h1 % 1 * 60)).padStart(2, "0")}`, albedo: c}));
     const {ctx, page} = await open(browser, `only=none&light=${T.light}`, {time: Date.parse("2026-07-15T08:00:00+02:00"), cal});
     await shot(page, "sectors_test", {kind: "sectors", box: T.box}); await ctx.close(); }
+  // 4b) the macOS path: a FAKE .ics handed to setCalendarICS (one timed event 09:00-10:00, one all-day event that must not show)
+  { const ics = ["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:a", "DTSTART:20260715T090000", "DTEND:20260715T100000", "SUMMARY:Standup", "END:VEVENT",
+      "BEGIN:VEVENT", "UID:b", "DTSTART;VALUE=DATE:20260715", "DTEND;VALUE=DATE:20260716", "SUMMARY:Holiday", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+    for (const [q, name] of [["only=none&notes=0&light=15:00", "ics_on"], ["only=none&notes=0&light=15:00&sectors=0", "ics_off"]]) {
+      const {ctx, page} = await open(browser, q, {time: Date.parse("2026-07-15T08:00:00+02:00")});
+      const n = await page.evaluate(t => window.setCalendarICS(t), ics); assert(n === 1, "setCalendarICS kept " + n + " events (want 1)");
+      await page.clock.runFor(1100); await shot(page, name, {kind: "ics"}); await ctx.close(); }
+  }
   // 5) notes: app text vs the NOTE_TEXT=1 render; blank = notes off
   for (const q of ["only=none&sectors=0", "only=none&sectors=0&notes=0"]) {
     const {ctx, page} = await open(browser, q, {time: Date.parse("2026-07-15T15:00:00+02:00")});
@@ -83,6 +94,14 @@ async function shot(page, name, extra) {
   for (const hm of ["08:15", "11:50", "15:20", "18:40"]) {
     const {ctx, page} = await open(browser, "", {time: Date.parse(`2026-07-15T${hm}:07+02:00`)});
     await page.clock.runFor(1000); await shot(page, `walk_${hm.replace(":", "")}`, {kind: "walk", local: hm}); await ctx.close(); }
+  // 6b) movie background (when the build has one): the room alone at frame times and between two frames, and the whole app there
+  if (!/window\.MOVIE=null/.test(fs.readFileSync(path.join(web, "sprites/movie.js"), "utf8"))) {
+    for (const hm of ["06:00", "09:00", "12:00", "20:30"]) {
+      for (const [q, kind] of [["only=none&sectors=0&notes=0", "movie"], ["", "movie_app"]]) {
+        const {ctx, page} = await open(browser, q, {time: Date.parse(`2026-07-15T${hm}:07+02:00`)});
+        await shot(page, `${kind}_${hm.replace(":", "")}`, {kind, local: hm}); await ctx.close(); }
+    }
+  }
   // 7) power: real time, everything on, CPU seconds of all Chromium processes over 60 s
   if (cpuArg === "cpu") {
     const {ctx, page} = await open(browser, "");

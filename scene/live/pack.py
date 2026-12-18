@@ -1,7 +1,8 @@
 # Pack the live layers into the web/app build: one horizontal strip per sprite layer, base.jpg, meta.json + meta.js (sprite boxes/angles,
 # pivots and plane homographies, dial and note geometry, ink multipliers), dial.js, font.js (Caveat), the app (index.html + app.js),
 # a SAMPLE calendar.js (fake events; the macOS app/bridge replaces it with the user's calendar, nothing is fetched) and todos.js.
-# usage: python3 pack.py spritedir outdir
+# usage: python3 pack.py spritedir outdir [moviedir]   (moviedir default: <spritedir>/../movie; its png8/frame_HHMM.png become the background,
+#        crossfaded by the app with frames.json's blend table when every frame it names is there, else linearly between the frames present)
 import base64, json, sys, os, shutil, numpy as np
 from PIL import Image
 d, o = sys.argv[1], sys.argv[2]; os.makedirs(f"{o}/sprites", exist_ok=True); HERE = os.path.dirname(os.path.abspath(__file__))
@@ -19,6 +20,26 @@ shutil.copy(f"{d}/dial.js", f"{o}/sprites/dial.js")
 font = base64.b64encode(open(os.path.join(os.path.dirname(HERE), "overlay", "Caveat.ttf"), "rb").read()).decode()
 open(f"{o}/sprites/font.js", "w").write(f"window.CAVEAT_B64='{font}';\n")
 shutil.copy(f"{HERE}/app.html", f"{o}/index.html"); shutil.copy(f"{HERE}/app.js", f"{o}/app.js"); shutil.copy(f"{HERE}/player.html", f"{o}/fx.html")
+MD = sys.argv[3] if len(sys.argv) > 3 else os.path.join(os.path.dirname(os.path.abspath(d)), "movie")
+mv = sorted(f for f in os.listdir(f"{MD}/png8") if f.startswith("frame_") and f.endswith(".png")) if os.path.isdir(f"{MD}/png8") else []
+MOVIE = None
+if mv:
+    os.makedirs(f"{o}/sprites/movie", exist_ok=True); fr = []
+    for f in mv:
+        n = f[6:10]; im = Image.open(f"{MD}/png8/{f}").convert("RGB"); assert im.size == (M["W"], M["H"]), (f, im.size)
+        import io; b = io.BytesIO(); im.save(b, "JPEG", quality=95)
+        open(f"{o}/sprites/movie/{n}.js", "w").write(f"window.MOVIE_FRAMES['{n}']='data:image/jpeg;base64,{base64.b64encode(b.getvalue()).decode()}';\n")
+        fr.append({"name": n, "t": int(n[:2]) * 60 + int(n[2:])})
+    J = json.load(open(f"{MD}/frames.json")); bl = J["blend"]; have = {x["name"] for x in fr}
+    full = all(a.replace(":", "") in have and b.replace(":", "") in have for a, b, _ in bl.values()) and len(bl) == 1440
+    MOVIE = {"frames": fr, "blend": bl if full else None}
+    print(f"movie: {len(fr)} frames from {MD}" + ("" if full else f" (blend table needs {len({x for v in bl.values() for x in v[:2]})}: linear crossfade between the {len(fr)} present)"))
+open(f"{o}/sprites/movie.js", "w").write("window.MOVIE=" + json.dumps(MOVIE) + ";   // null: no movie, the static base frame\n")
+src = open(os.path.join(os.path.dirname(os.path.dirname(HERE)), "web", "src", "ical.js")).read()   # the existing .ics parser: pure functions only (no fetch)
+ics = src[src.index("function icsParse"):src.index("let icalTimer")]; assert "fetch" not in ics and "localStorage" not in ics
+PAL = ["#c8553d", "#3c8dad", "#6a994e", "#b07aa1", "#d4a03a", "#5b6abf"]   # sector colours for .ics events (in order of start)
+open(f"{o}/ics.js", "w").write("// .ics parser from web/src/ical.js (icsParse); used by app.js setCalendarICS(text). Nothing here downloads anything.\n"
+                               f"const PAL={json.dumps(PAL)};\n" + ics)
 CAL = [{"title": "Standup", "start": "09:30", "end": "09:45", "color": "#c8553d"}, {"title": "Lunch", "start": "12:30", "end": "13:30", "color": "#3c8dad"},
        {"title": "Review", "start": "16:00", "end": "17:00", "color": "#6a994e"}]
 open(f"{o}/calendar.js", "w").write("// SAMPLE calendar (fake). The app writes the user's events here: HH:MM (today) or ISO date-times, colour #rrggbb.\n"
