@@ -588,11 +588,12 @@ def apply(B, room, el, az):
         trunk=simple_mat(B, "VineTrunk", (0.10, 0.075, 0.055), 0.85, 0.3, 30.0, shade=False),
         rose=leaf_mat(B, "VineRoseLeaf", (0.025, 0.07, 0.012), (0.05, 0.12, 0.01), veins=True),
         flower=simple_mat(B, "VineRoseFlower", (1, 1, 1), 0.5, 0.05, 5.0, spec=0.4),
+        leafy=leaf_mat(B, "VineLeafYellow", (0.11, 0.10, 0.012), (0.24, 0.22, 0.03), veins=True),   # mid-July: a few older leaves yellowing
         ground=ground_mat(B),
         grass=grass_mat(B),
         clod=simple_mat(B, "VineClod", (0.20, 0.13, 0.075), 0.95, 0.25, 40.0, spec=0.1),
     )
-    G, H, Lf, Gr, Tr, Po, Wi, Ro, Fl, Gs, Cl = (Acc() for _ in range(11))
+    G, H, Lf, Gr, Tr, Po, Wi, Ro, Fl, Gs, Cl, Ly = (Acc() for _ in range(12))
 
     # ---- ground strips (one quad per alley and sample, vertices duplicated for the across coordinate)
     gv, gc, gf, ge = [], [], [], []
@@ -791,8 +792,12 @@ def apply(B, room, el, az):
                         C, outp, side, hgt, lat_k, pf_k = C[kp], outp[kp], side[kp], hgt[kp], lat_[kp], pf[pi_][kp]
                         inner = np.where(np.abs(lat_k) < 0.15, 0.45, 1.0)              # deep shadow inside the canopy
                         sh = ((0.65 + 0.6 * rng.random(len(C))) * pf_k * inner)[:, None].repeat(3, 1) * (0.8 + 0.3 * (hgt[:, None] / 1.9))
-                        Vl, Flf, cl_ = leaves(C, outp, rng.uniform(0.10, 0.16, len(C)), rng, sh)
+                        yel = (rng.random(len(C)) < np.where(hgt < 1.3, 0.07, 0.025))      # older, lower leaves yellow first
+                        szl = rng.uniform(0.10, 0.16, len(C))
+                        Vl, Flf, cl_ = leaves(C[~yel], outp[~yel], szl[~yel], rng, sh[~yel])
                         Lf.add(Vl, Flf, cl_)
+                        Vl, Flf, cl_ = leaves(C[yel], outp[yel], szl[yel], rng, sh[yel])
+                        Ly.add(Vl, Flf, cl_)
                         # unruly vertical shoots poking 20-40 cm above the top wire (1.95 m)
                         nu = n_ * 2
                         ui = rng.integers(0, n_, nu)
@@ -911,6 +916,7 @@ def apply(B, room, el, az):
     assert nrow > 20 and nplant > 100 and nend > 4
     H.build(B, "VineRows_Hedge", room, mats["hedge"], smooth=False)
     Lf.build(B, "VineRows_Leaves", room, mats["leaf"], smooth=False)
+    Ly.build(B, "VineRows_LeavesYellow", room, mats["leafy"], smooth=False)
     Gr.build(B, "VineRows_Grapes", room, mats["grape"])
     Tr.build(B, "VineRows_Trunks", room, mats["trunk"])
     Po.build(B, "VineRows_Posts", room, mats["wood"], smooth=False)
