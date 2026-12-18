@@ -1051,11 +1051,5 @@ def apply(B, room, el, az):
             out_[i0:i0 + 64] = np.degrees(np.arctan2(zz - oz_, rg[None])).max(1)
         return out_
     me_.skyline_deg = skyline_deg
-    if not os.environ.get("CAM_POSE") and os.environ.get("LADDER_CHECK", "1") == "1":      # main camera: assert the ladder in the finished render
-        def _ladder_written(scene, *a):
-            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-            import ladder_check
-            ladder_check.check(bpy.path.abspath(scene.render.filepath))
-        bpy.app.handlers.render_write.append(_ladder_written)
     print(f"HillsNear: {nr}x{nc} = {nr * nc / 1e6:.2f} M verts, {len(qd)} quads kept of {(nr - 1) * (nc - 1)}")
     return o

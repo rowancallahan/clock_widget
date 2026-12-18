@@ -2304,6 +2304,8 @@ def main():
         t1 = _time.time()
         bpy.ops.render.render(write_still=True)
         print(f"render {_time.time() - t1:.0f}s -> {a.out}")
+        if "hills" in a.ext.split(",") and HEADON2 and not os.environ.get("CAM_POSE") and os.environ.get("LADDER_CHECK", "1") == "1":   # main-camera ridge ladder: asserts on the finished render
+            sys.path.insert(0, os.path.join(HERE, "exterior")); import ladder_check; ladder_check.check(a.out)
 
 
 if __name__ == "__main__":
