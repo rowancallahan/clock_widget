@@ -888,7 +888,8 @@ def add_note_text(m, i, col):
         print(f"note {i}: blank (NOTE_TEXT=0)", flush=True)
         return
     W_, H_ = 432, 558
-    im = Image.new("RGB", (W_, H_), tuple(int(c * 255) for c in col)); d = ImageDraw.Draw(im)
+    enc = lambda c: 12.92 * c if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055   # the PNG is read as sRGB: encode the linear paper colour
+    im = Image.new("RGB", (W_, H_), tuple(round(enc(c) * 255) for c in col)); d = ImageDraw.Draw(im)
     f_ = ImageFont.truetype(os.path.join(HERE, "overlay", "Caveat.ttf"), 156)   # widest line ~70 % of the sheet width, centred
     lines = NOTE_TODO[i].split("\n")
     ln_h = 135
@@ -900,27 +901,36 @@ def add_note_text(m, i, col):
     nt.links.new(t.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
 
 
-def add_dial_events(clock_root):
-    """3 sample event sectors: coloured glaze pie slices on the dial face (just in front of the glass, under the hands)."""
+DIAL_EV = [(9.0, 10.5, (0.85, 0.30, 0.22)), (13.0, 14.0, (0.15, 0.55, 0.65)), (16.0, 17.5, (0.40, 0.62, 0.25))]   # (h0, h1, linear albedo)
+DIAL_DY, DIAL_R0, DIAL_R1, DIAL_CZ, DIAL_ALPHA = -0.1215, 0.07, 0.128, 1.732, 0.75   # sector plane (clock local), radii, centre height, glaze alpha
+
+
+def add_dial_events(clock_root, EV=None):
+    """Sample event sectors: coloured glaze pie slices on the dial face (just in front of the glass, under the hands).
+    DIAL_EVENTS=0 (run.sh default): clean dial, the app draws the live sectors (live/dial.py relight layers)."""
     import bmesh
-    EV = [(9.0, 10.5, (0.85, 0.30, 0.22)), (13.0, 14.0, (0.15, 0.55, 0.65)), (16.0, 17.5, (0.40, 0.62, 0.25))]
-    DY = -0.1215
+    if EV is None and os.environ.get("DIAL_EVENTS", "1") == "0":
+        print("dial events: none (DIAL_EVENTS=0)", flush=True)
+        return None
+    EV = DIAL_EV if EV is None else EV
+    DY = DIAL_DY
     bm = bmesh.new()
     for k_, (h0, h1, col) in enumerate(EV):
         a0, a1 = (h0 % 12) * 30, (h1 % 12) * 30
         n = max(2, int((a1 - a0) / 3)); ring = []
         for j in range(n + 1):
             a = math.radians(a0 + (a1 - a0) * j / n)
-            for r in (0.07, 0.128):
-                ring.append(bm.verts.new((r * math.sin(a), DY, 1.732 + r * math.cos(a))))
+            for r in (DIAL_R0, DIAL_R1):
+                ring.append(bm.verts.new((r * math.sin(a), DY, DIAL_CZ + r * math.cos(a))))
         for j in range(n):
             f = bm.faces.new((ring[2 * j], ring[2 * j + 1], ring[2 * j + 3], ring[2 * j + 2])); f.material_index = k_
     me = bpy.data.meshes.new("Events"); bm.to_mesh(me); bm.free()
     ev = bpy.data.objects.new("Events", me); bpy.context.scene.collection.objects.link(ev); ev.parent = clock_root
     for h0, h1, col in EV:
         m = bpy.data.materials.new("Ev"); m.use_nodes = True; bs = m.node_tree.nodes["Principled BSDF"]
-        bs.inputs["Base Color"].default_value = (*col, 1); bs.inputs["Roughness"].default_value = 0.6; bs.inputs["Alpha"].default_value = 0.75
+        bs.inputs["Base Color"].default_value = (*col, 1); bs.inputs["Roughness"].default_value = 0.6; bs.inputs["Alpha"].default_value = DIAL_ALPHA
         me.materials.append(m)
+    return ev
 
 
 def build_furniture(room, mats):

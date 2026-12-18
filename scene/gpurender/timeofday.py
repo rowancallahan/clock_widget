@@ -42,8 +42,10 @@ def blend_weight(el_t, el_a, el_b, min_t, a_min, b_min):
     return min(max(w, 0.0), 1.0)
 
 
-def apply(S, p):
-    """p: sun.position() dict (or 'HH:MM'). Returns the state written to frames.json."""
+def apply(S, p, interior_only=False):
+    """p: sun.position() dict (or 'HH:MM'). Returns the state written to frames.json.
+    interior_only: the scene may have no B.hazify haze (exterior/aerial.py strips it and bakes its own airlight for the build time);
+    only for renders of the room (live/dial.py relight layers), never for plates."""
     p = sun.at(p) if isinstance(p, str) else p
     az, el = p["az"], p["el"]
     f = sky_fade(el)
@@ -57,7 +59,7 @@ def apply(S, p):
             elif n.bl_idname == "ShaderNodeEmission" and n.inputs["Color"].links and n.inputs["Color"].links[0].from_node.bl_idname == "ShaderNodeTexSky":
                 k = n.as_pointer(); b = _orig.setdefault(k, n.inputs["Strength"].default_value)   # hazify() distance haze
                 n.inputs["Strength"].default_value = b * f; nhaze += 1
-    assert nsky >= 2 and nhaze >= 1, (nsky, nhaze)
+    assert nsky >= 2 and (nhaze >= 1 or interior_only), (nsky, nhaze)
     bg = S.world.node_tree.nodes["Background"]; b = _orig.setdefault(bg.as_pointer(), bg.inputs["Strength"].default_value); bg.inputs["Strength"].default_value = b * f
     # one night model: Background x f scales the world light (room fill, ground); the camera-ray sky and the sun aureole get nf / f on top, so camera sky = base x nf
     nf = nightsky.night_fade(el); wn = S.world.node_tree.nodes

@@ -273,8 +273,8 @@ def paper(m, tx):
     if bp is not None and bp.bl_idname == "ShaderNodeBump": t.nt.links.new(nm, bp.inputs["Normal"])
     else: t.put(b.inputs["Normal"], nm)
     t.put(b.inputs["Roughness"], t.rng(t.sep(t.img(tx["Rough"], mp.outputs[0], True))[0], 0.0, 1.0, 0.78, 0.95))
-    if not b.inputs["Base Color"].links:                                                                 # plain desk paper: add the sheet's fibre tone
-        t.put(b.inputs["Base Color"], t.mul(tuple(b.inputs["Base Color"].default_value), t.img(tx["Diffuse"], mp.outputs[0]), 0.35))
+    bc = b.inputs["Base Color"]   # the sheet's fibre tone over the paper colour, or over the to-do text texture (NOTE_TEXT=1: same paper as blank notes)
+    t.put(bc, t.mul(bc.links[0].from_socket if bc.links else tuple(bc.default_value), t.img(tx["Diffuse"], mp.outputs[0]), 0.35))
 
 
 def curl(scene):

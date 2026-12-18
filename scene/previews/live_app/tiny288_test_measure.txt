@@ -1,0 +1,9 @@
+ics: 6 px changed by the .ics event, 100.0% of them in the 09:00-10:00 wedge
+movie frame 2030: packed JPEG vs png8 1.488/255 mean
+movie frame 1200: packed JPEG vs png8 1.372/255 mean
+movie frame 0600: packed JPEG vs png8 1.572/255 mean
+movie background 06:00: frames 0600/1200 w 0.000, app vs linear-light blend 0.000/255 mean (outside dial box and notes)
+movie background 09:00: frames 0600/1200 w 0.500, app vs linear-light blend 0.068/255 mean (outside dial box and notes)
+movie background 12:00: frames 1200/2030 w 0.000, app vs linear-light blend 0.000/255 mean (outside dial box and notes)
+movie background 20:30: frames 2030/0600 w 0.000, app vs linear-light blend 0.000/255 mean (outside dial box and notes)
+tiny build (288 px wide): movie background and .ics checks only; hands, pendulum, sectors and notes not measured (use W >= 1440)

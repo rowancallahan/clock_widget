@@ -1,0 +1,119 @@
+// Browser test of the live app (headless Chromium, file:// like the WKWebView/screensaver). Captures screenshots with a mocked clock;
+// live/test_measure.py measures them (hand angles from pixels, sectors and notes against the renders) and asserts.
+// usage: node test_app.js WEBDIR OUTDIR [cpu]      (cpu: also the 60 s real-time CPU measurement)
+"use strict";
+const {chromium} = require("playwright"), fs = require("fs"), path = require("path");
+const assert = (c, m) => { if (!c) throw new Error("assert: " + m); };
+const [web, out, cpuArg] = process.argv.slice(2); fs.mkdirSync(out, {recursive: true});
+const M = JSON.parse(fs.readFileSync(path.join(web, "sprites/meta.json"))), W = M.W, H = M.H, url = "file://" + path.resolve(web, "index.html");
+const T = JSON.parse(fs.readFileSync(path.join(path.dirname(path.resolve(web)), "sprites/dial/test_ref.json")));
+const R = {W, H, shots: []}, blocked = [];
+async function open(browser, q, {tz = "Europe/Rome", time, cal} = {}) {
+  const ctx = await browser.newContext({viewport: {width: W, height: H}, deviceScaleFactor: 1, timezoneId: tz});
+  const page = await ctx.newPage(); const errs = [];
+  page.on("pageerror", e => errs.push(e.message)); page.on("console", m => m.type() === "error" && errs.push(m.text()));
+  await page.route("**/*", r => r.request().url().startsWith("file:") ? r.continue() : (blocked.push(r.request().url()), r.abort()));
+  if (cal) await page.addInitScript(c => { window.CALENDAR_OVERRIDE = c; }, cal);
+  if (time !== undefined) { await page.clock.install({time}); await page.clock.pauseAt(time + 1); }   // paused: time moves only with runFor
+  await page.goto(url + "?" + q);
+  const ready = () => page.evaluate(() => document.documentElement.dataset.ready === "1");
+  if (time !== undefined) { for (let i = 0; !(await ready()); i++) { assert(i < 600, "app not ready"); await page.clock.runFor(20); await page.waitForTimeout(50); } }
+  else await page.waitForFunction(() => document.documentElement.dataset.ready === "1", null, {timeout: 120000});
+  assert(!errs.length, "page errors: " + errs.join(" | "));
+  return {ctx, page, errs};
+}
+async function shot(page, name, extra) {   // after any background rebuild (movie frames load as real I/O, outside the mocked clock)
+  let waited = false;
+  for (let i = 0; await page.evaluate(() => window.__live.building); i++) { assert(i < 3000, "background rebuild stuck"); await page.waitForTimeout(20); waited = true; }
+  if (waited) await page.clock.runFor(1);   // the rebuild's follow-up tick
+  const f = path.join(out, name + ".png"); await page.screenshot({path: f}); R.shots.push({name, file: f, ...extra});
+}
+(async () => {
+  const browser = await chromium.launch();
+  // 1) static reference: nothing drawn but the base (+ notes), no sectors
+  { const {ctx, page} = await open(browser, "only=none&sectors=0&light=15:00", {time: Date.parse("2026-07-15T08:00:00+02:00")});
+    await shot(page, "ref_nohands", {kind: "ref"}); await ctx.close(); }
+  // 2) hand angles at fixed local times (Europe/Rome, July: +02:00), each hand alone; a DST spring-forward and fall-back crossing
+  const TIMES = [["2026-07-15T03:00:00+02:00", "03:00:00"], ["2026-07-15T09:41:30+02:00", "09:41:30"], ["2026-07-15T12:00:00+02:00", "12:00:00"],
+    ["2026-07-15T15:15:45+02:00", "15:15:45"], ["2026-07-15T23:59:59+02:00", "23:59:59"]];
+  for (const k of ["hour", "minute", "second"]) {
+    const {ctx, page} = await open(browser, `only=${k}&sectors=0&light=15:00`, {time: Date.parse("2026-07-15T02:59:58+02:00")});
+    for (const [iso, hms] of TIMES) {
+      await page.clock.setSystemTime(Date.parse(iso) - 1300); await page.clock.runFor(1400);   // a jump in Date: the app's pending tick (<= 1 s) repaints, then the full second
+      await shot(page, `${k}_${hms.replace(/:/g, "")}`, {kind: "hand", layer: k, local: hms});
+    }
+    // minute (and hour) rollover: 10:59:59 -> 11:00:00 -> 11:00:01, timers running
+    await page.clock.setSystemTime(Date.parse("2026-07-15T10:59:57.700+02:00")); await page.clock.runFor(1500);
+    await shot(page, `${k}_105959`, {kind: "hand", layer: k, local: "10:59:59"});
+    await page.clock.runFor(1000); await shot(page, `${k}_110000`, {kind: "hand", layer: k, local: "11:00:00"});
+    await page.clock.runFor(1000); await shot(page, `${k}_110001`, {kind: "hand", layer: k, local: "11:00:01"});
+    // sleep / wake: hidden page (no repaints), the machine sleeps 2 h 13 min 17.4 s (Date jumps, no timers), then it is shown again
+    const p0 = await page.evaluate(() => { Object.defineProperty(document, "hidden", {configurable: true, get: () => true});
+      document.dispatchEvent(new Event("visibilitychange")); return window.__live.paints; });
+    await page.clock.runFor(5000);
+    const p1 = await page.evaluate(() => window.__live.paints); assert(p1 === p0, `${k}: repainted while hidden (${p0} -> ${p1})`);
+    await page.clock.setSystemTime(Date.parse("2026-07-15T13:13:18.500+02:00"));   // 10:59:61 + 2:13:17.4 + 0.1
+    await page.evaluate(() => { Object.defineProperty(document, "hidden", {configurable: true, get: () => false}); document.dispatchEvent(new Event("visibilitychange")); });
+    await page.clock.runFor(100); await shot(page, `${k}_wake_131318`, {kind: "hand", layer: k, local: "13:13:18"});
+    await ctx.close();
+    // DST: Europe/Rome spring forward 2026-03-29 02:00 CET -> 03:00 CEST, fall back 2026-10-25 03:00 CEST -> 02:00 CET
+    const d = await open(browser, `only=${k}&sectors=0&light=15:00`, {time: Date.parse("2026-03-29T00:59:57Z")});
+    await d.page.clock.runFor(1200); await shot(d.page, `${k}_dst_015958`, {kind: "hand", layer: k, local: "01:59:58", note: "2026-03-29 CET"});
+    await d.page.clock.runFor(3000); await shot(d.page, `${k}_dst_030001`, {kind: "hand", layer: k, local: "03:00:01", note: "2026-03-29 CEST after spring forward"});
+    await d.page.clock.setSystemTime(Date.parse("2026-10-25T00:59:57.700Z")); await d.page.clock.runFor(1500);
+    await shot(d.page, `${k}_dst_025959`, {kind: "hand", layer: k, local: "02:59:59", note: "2026-10-25 CEST"});
+    await d.page.clock.runFor(2000); await shot(d.page, `${k}_dst_020001`, {kind: "hand", layer: k, local: "02:00:01", note: "2026-10-25 CET after fall back"});
+    await d.ctx.close();
+  }
+  // 3) pendulum: one sample per app frame (8 fps, 125 ms) over 5 s, across a minute boundary (16:59:58 -> 17:00:03)
+  { const t0 = Date.parse("2026-07-15T16:59:58+02:00"), {ctx, page} = await open(browser, "only=pendulum&sectors=0&light=15:00", {time: t0 - 1000});
+    await page.clock.runFor(1000);
+    for (let i = 0; i <= 40; i++) {
+      const t = await page.evaluate(() => Date.now()); await shot(page, `pend_${String(i).padStart(2, "0")}`, {kind: "pend", t_ms: t});
+      await page.clock.runFor(125);
+    }
+    await ctx.close(); }
+  // 4) lit sectors: the 3 sample events (real albedos) at the test render's lighting, no hands, vs dial/test_ref.png
+  { const cal = T.events.map(([h0, h1, c], i) => ({title: "Sample " + i, start: `${String(Math.floor(h0)).padStart(2, "0")}:${String(Math.round(h0 % 1 * 60)).padStart(2, "0")}`,
+      end: `${String(Math.floor(h1)).padStart(2, "0")}:${String(Math.round(h1 % 1 * 60)).padStart(2, "0")}`, albedo: c}));
+    const {ctx, page} = await open(browser, `only=none&light=${T.light}`, {time: Date.parse("2026-07-15T08:00:00+02:00"), cal});
+    await shot(page, "sectors_test", {kind: "sectors", box: T.box}); await ctx.close(); }
+  // 4b) the macOS path: a FAKE .ics handed to setCalendarICS (one timed event 09:00-10:00, one all-day event that must not show)
+  { const ics = ["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:a", "DTSTART:20260715T090000", "DTEND:20260715T100000", "SUMMARY:Standup", "END:VEVENT",
+      "BEGIN:VEVENT", "UID:b", "DTSTART;VALUE=DATE:20260715", "DTEND;VALUE=DATE:20260716", "SUMMARY:Holiday", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+    for (const [q, name] of [["only=none&notes=0&light=15:00", "ics_on"], ["only=none&notes=0&light=15:00&sectors=0", "ics_off"]]) {
+      const {ctx, page} = await open(browser, q, {time: Date.parse("2026-07-15T08:00:00+02:00")});
+      const n = await page.evaluate(t => window.setCalendarICS(t), ics); assert(n === 1, "setCalendarICS kept " + n + " events (want 1)");
+      await page.clock.runFor(1100); await shot(page, name, {kind: "ics"}); await ctx.close(); }
+  }
+  // 5) notes: app text vs the NOTE_TEXT=1 render; blank = notes off
+  for (const q of ["only=none&sectors=0", "only=none&sectors=0&notes=0"]) {
+    const {ctx, page} = await open(browser, q, {time: Date.parse("2026-07-15T15:00:00+02:00")});
+    await shot(page, q.includes("notes=0") ? "notes_blank" : "notes_app", {kind: "notes"}); await ctx.close(); }
+  // 6) walkthrough: the whole app with the SAMPLE calendar at 4 times of day
+  for (const hm of ["08:15", "11:50", "15:20", "18:40"]) {
+    const {ctx, page} = await open(browser, "", {time: Date.parse(`2026-07-15T${hm}:07+02:00`)});
+    await page.clock.runFor(1000); await shot(page, `walk_${hm.replace(":", "")}`, {kind: "walk", local: hm}); await ctx.close(); }
+  // 6b) movie background (when the build has one): the room alone at frame times and between two frames, and the whole app there
+  if (!/window\.MOVIE=null/.test(fs.readFileSync(path.join(web, "sprites/movie.js"), "utf8"))) {
+    for (const hm of ["06:00", "09:00", "12:00", "20:30"]) {
+      for (const [q, kind] of [["only=none&sectors=0&notes=0", "movie"], ["", "movie_app"]]) {
+        const {ctx, page} = await open(browser, q, {time: Date.parse(`2026-07-15T${hm}:07+02:00`)});
+        await shot(page, `${kind}_${hm.replace(":", "")}`, {kind, local: hm}); await ctx.close(); }
+    }
+  }
+  // 7) power: real time, everything on, CPU seconds of all Chromium processes over 60 s
+  if (cpuArg === "cpu") {
+    const {ctx, page} = await open(browser, "");
+    await page.waitForTimeout(3000);
+    const tick = () => require("child_process").execSync("cat /proc/[0-9]*/stat 2>/dev/null; true", {encoding: "utf8"}).split("\n")   // utime + stime of every chrome process
+      .filter(l => /\((chrome|headless_shell|chromium)[^)]*\)/.test(l)).reduce((s, l) => { const f = l.slice(l.lastIndexOf(")") + 2).split(" "); return s + (+f[11] + +f[12]); }, 0);
+    const c0 = tick(), p0 = await page.evaluate(() => window.__live.paints); await page.waitForTimeout(60000);
+    const cpu = (tick() - c0) / 100, paints = await page.evaluate(() => window.__live.paints) - p0;   // USER_HZ = 100
+    R.cpu = {seconds_per_minute: cpu, paints_per_minute: paints}; console.log(`CPU: ${cpu.toFixed(2)} s per minute (all Chromium processes), ${paints} repaints/min`);
+    await ctx.close();
+  }
+  await browser.close();
+  assert(!blocked.length, "network requests (must be none): " + blocked.join(", "));
+  fs.writeFileSync(path.join(out, "shots.json"), JSON.stringify(R, null, 1)); console.log("shots:", R.shots.length, "->", out);
+})();

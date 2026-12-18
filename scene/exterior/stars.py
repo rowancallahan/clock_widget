@@ -40,7 +40,8 @@ def _fetch(url, name, sha=None):
     os.makedirs(CACHE, exist_ok=True)
     p = os.path.join(CACHE, name)
     if not os.path.exists(p):
-        open(p, "wb").write(urllib.request.urlopen(url, timeout=120).read())
+        rq = urllib.request.Request(url, headers={"User-Agent": "clock-widget-scene-build/1.0 (urllib)"})   # Wikimedia answers 403 to urllib's default agent
+        open(p, "wb").write(urllib.request.urlopen(rq, timeout=120).read())
     if sha:
         assert hashlib.sha256(open(p, "rb").read()).hexdigest() == sha, f"{p}: sha256 mismatch"
     return p
