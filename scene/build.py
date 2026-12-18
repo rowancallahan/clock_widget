@@ -63,7 +63,7 @@ assert EXT_QUALITY in ("preview", "final"), EXT_QUALITY
 def tag_exterior(before):
     """Mark every object created since `before` (a set of names) as exterior: the split render (gpurender/split.py) hides these from
     camera/transmission rays in the interior pass and renders only them in the plate pass."""
-    new = [o for o in bpy.data.objects if o.name not in before]
+    new = [o for o in bpy.data.objects if o.name not in before and o.type != "LIGHT"]   # lights light every pass (splitlib.groups asserts none are tagged)
     for o in new:
         o["exterior"] = 1
     return new

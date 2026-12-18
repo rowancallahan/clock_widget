@@ -404,7 +404,7 @@ def glass_mats():
     reach = ti.m_("ADD", 0.0112, ti.m_("MULTIPLY", ti.rng(ti.noise(pi, 9.0, 3.0), 0.45, 0.75), 0.003))
     slop = ti.rng(ti.m_("SUBTRACT", reach, ti.attr("edged")), 0.0, 0.0003)
     paint = ti.n("ShaderNodeBsdfPrincipled", {"Base Color": (0.74, 0.72, 0.65, 1), "Roughness": 0.45})
-    mxi = ti.n("ShaderNodeMixShader", {0: slop, 1: ti.b.outputs[0], 2: paint.outputs[0]})
+    mxi = ti.n("ShaderNodeMixShader", {0: slop, 1: ti.b.outputs[0], 2: paint.outputs[0]}); mxi.name = "GlassDirt"   # splitlib.make_matte blackens input 2 of every GlassDirt mix
     inner.node_tree.links.new(mxi.outputs[0], inner.node_tree.nodes["Material Output"].inputs["Surface"])
     t = T(outer); p = t.room_pos()
     nt = outer.node_tree; out = nt.nodes["Material Output"]
@@ -423,7 +423,7 @@ def glass_mats():
     drop = t.m_("MULTIPLY", t.rng(vo.outputs["Distance"], rad, t.m_("MULTIPLY", rad, 0.55)), keep)   # soft disc, no rim
     fac = t.m_("ADD", t.m_("MULTIPLY", t.m_("ADD", t.m_("MULTIPLY", marks, 0.10), film), low), t.m_("MULTIPLY", drop, 0.22), clamp=True)
     dust = t.n("ShaderNodeBsdfPrincipled", {"Base Color": (0.55, 0.50, 0.42, 1), "Roughness": 0.8})
-    mx = t.n("ShaderNodeMixShader", {0: fac, 1: t.b.outputs[0], 2: dust.outputs[0]})
+    mx = t.n("ShaderNodeMixShader", {0: fac, 1: t.b.outputs[0], 2: dust.outputs[0]}); mx.name = "GlassDirt"
     nt.links.new(mx.outputs[0], out.inputs["Surface"])
     return inner, outer
 

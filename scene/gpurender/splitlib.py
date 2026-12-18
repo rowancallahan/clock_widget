@@ -128,6 +128,11 @@ def make_matte(S):
                     if n.bl_idname == "GeometryNodeSetMaterial":
                         n.inputs["Material"].default_value = black
     for g in glass:   # keep the glass transmission, blacken the dirt layer (second shader of the mix)
+        mats = {sl.material for sl in g.material_slots if sl.material}
+        dirt = [(m.node_tree, n) for m in mats for n in m.node_tree.nodes if n.name.startswith("GlassDirt")]   # lookdev/farm.py cylinder glass: named dirt / paint-slop mixes
+        if dirt:
+            for nt, n in dirt: nt.links.new(emission(nt, 0.0), n.inputs[2])
+            continue
         nt = g.active_material.node_tree; mx = [n for n in nt.nodes if n.bl_idname == "ShaderNodeMixShader"]
         assert len(mx) == 1, g.name
         nt.links.new(emission(nt, 0.0), mx[0].inputs[2])
