@@ -1,5 +1,17 @@
 # Exterior Fable: findings outside scene/exterior/polish_ext.py (not applied)
 
+0. **TOP: `--grime` dusts the landscape** (scene/lookdev/grime.py, line 12). `EXTERIOR` still lists the old `"Terrain"`; the objects are now
+   `Hills` / `HillsNear`, so the interior pass mixes up to 40 % `GRIME_COL` + 40 % `DUST_COL` into the Hills base colour, links dust sheen
+   (tint `DUST_COL`, up to 0.5) and pushes roughness. Measured on the 20:30 window crop (2880 px, 96 spp): with grime on, the hills are a pale
+   blue-grey wash (mean 124, high-pass std 0.82) and the polish_ext detail, which sits upstream of the grime mix, is erased (0.84). With the
+   grime nodes bypassed on Hills the drape colours and ridge layers return (mean 93, std 1.15; 1.24 with polish_ext). This is the main cause
+   of "the far hills fade too flatly". See previews/fable_ext/04_contact_sheet.png rows A-D. Patch:
+   ```python
+   EXTERIOR = ("Terrain", "Hills", "VineRows", ...)      # object-name prefixes; Hills covers HillsNear
+   ```
+   Only Hills was verified. grime reported 153 materials, so check the other exterior objects too (meadow, vineyard, settlements, alps
+   object names against `EXTERIOR`); a geometric test (object reaches > 1 m outside the window wall, as aerial.py classifies) is safer than names.
+0b. **15:00 hills are whited out** (aerial.py / exposure): row E of the same sheet shows no hill structure at all at 15:00.
 1. **Haze slab between the horizon and the Alps base** (aerial.py / alps.py). From the headon2 camera the Alps sit at about +5.5..+7.7 deg;
    0..+5.5 deg is one featureless haze tone (`T_alps_base=0.17`). It is the largest flat area in the window. Options: lower the Alps
    (apparent scale 1.1-1.25x per the brief, not more), or give the slab a vertical gradient (airlight darker and bluer toward the horizon).
