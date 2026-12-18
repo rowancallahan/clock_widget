@@ -76,7 +76,7 @@ case $1 in
     [ "${VIEWPOST:-1}" = 0 ] || $PY scene/live/viewpost_sprites.py $O/sprites.blend $O/sprites   # EXR -> the app's viewing post (asserts crop == full frame)
     $PY scene/live/post.py $O/sprites
     $PY scene/live/geo_live.py $O/sprites.blend $O/sprites                       # pivots, plane homographies, dial box, note meshes
-    $PY scene/live/dial.py $O/sprites.blend $O/sprites ${DIAL_N:-$((N / 4 > 0 ? N / 4 : 1))} ${DIAL_KEYS:-${KEYS[@]}}   # dial relight layers per key (+ the sample-sector test render)
+    $PY scene/live/dial.py $O/sprites.blend $O/sprites ${DIAL_N:-$N} ${DIAL_KEYS:-${KEYS[@]}}   # dial relight layers per key (+ the sample-sector test render)
     $PY scene/live/dial_post.py $O/sprites                                       # -> dial.js (+ LUT), asserts composite vs the real sector render
     $PY scene/live/notes_ref.py $O/sprites.blend $O/sprites $((N / 4 > 0 ? N / 4 : 1))   # NOTE_TEXT=1 board crop (test reference) + ink colours
     $PY scene/live/pack.py $O/sprites $O/web ;;

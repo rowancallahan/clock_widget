@@ -1,0 +1,45 @@
+hands (deg, clockwise from 12; tolerance 0.5):
+  hour   03:00:00                                  true   90.000  measured   90.020 (axis method   89.894)  err 0.020
+  hour   09:41:30                                  true  290.750  measured  290.790 (axis method  288.908)  err 0.040
+  hour   12:00:00                                  true    0.000  measured    0.020 (axis method    0.064)  err 0.020
+  hour   15:15:45                                  true   97.875  measured   97.860 (axis method   97.454)  err 0.015
+  hour   23:59:59                                  true  359.992  measured    0.020 (axis method    0.061)  err 0.028
+  hour   10:59:59                                  true  329.992  measured  330.020 (axis method  328.631)  err 0.028
+  hour   11:00:00                                  true  330.000  measured  330.020 (axis method  328.635)  err 0.020
+  hour   11:00:01                                  true  330.008  measured  330.020 (axis method  328.637)  err 0.012
+  hour   13:13:18                                  true   36.650  measured   36.650 (axis method   36.921)  err 0.000
+  hour   01:59:58 2026-03-29 CET                   true   59.983  measured   60.020 (axis method   60.376)  err 0.037
+  hour   03:00:01 2026-03-29 CEST after spring forward true   90.008  measured   90.020 (axis method   89.895)  err 0.012
+  hour   02:59:59 2026-10-25 CEST                  true   89.992  measured   90.020 (axis method   89.892)  err 0.028
+  hour   02:00:01 2026-10-25 CET after fall back   true   60.008  measured   60.020 (axis method   60.363)  err 0.012
+  minute 03:00:00                                  true    0.000  measured  359.990 (axis method    0.391)  err 0.010
+  minute 09:41:30                                  true  249.000  measured  249.010 (axis method  248.062)  err 0.010
+  minute 12:00:00                                  true    0.000  measured  359.990 (axis method    0.391)  err 0.010
+  minute 15:15:45                                  true   94.500  measured   94.480 (axis method   94.568)  err 0.020
+  minute 23:59:59                                  true  359.900  measured  359.940 (axis method    0.325)  err 0.040
+  minute 10:59:59                                  true  359.900  measured  359.940 (axis method    0.325)  err 0.040
+  minute 11:00:00                                  true    0.000  measured  359.990 (axis method    0.391)  err 0.010
+  minute 11:00:01                                  true    0.100  measured    0.080 (axis method    0.461)  err 0.020
+  minute 13:13:18                                  true   79.800  measured   79.820 (axis method   79.997)  err 0.020
+  minute 01:59:58 2026-03-29 CET                   true  359.800  measured  359.840 (axis method    0.263)  err 0.040
+  minute 03:00:01 2026-03-29 CEST after spring forward true    0.100  measured    0.080 (axis method    0.461)  err 0.020
+  minute 02:59:59 2026-10-25 CEST                  true  359.900  measured  359.940 (axis method    0.325)  err 0.040
+  minute 02:00:01 2026-10-25 CET after fall back   true    0.100  measured    0.080 (axis method    0.461)  err 0.020
+  second 03:00:00                                  true    0.000  measured  359.990 (axis method  358.149)  err 0.010
+  second 09:41:30                                  true  180.000  measured  179.990 (axis method  178.476)  err 0.010
+  second 12:00:00                                  true    0.000  measured  359.990 (axis method  358.149)  err 0.010
+  second 15:15:45                                  true  270.000  measured  269.990 (axis method  269.117)  err 0.010
+  second 23:59:59                                  true  354.000  measured  353.990 (axis method  354.339)  err 0.010
+  second 10:59:59                                  true  354.000  measured  353.990 (axis method  354.339)  err 0.010
+  second 11:00:00                                  true    0.000  measured  359.990 (axis method  358.149)  err 0.010
+  second 11:00:01                                  true    6.000  measured    5.990 (axis method    6.603)  err 0.010
+  second 13:13:18                                  true  108.000  measured  107.990 (axis method  107.642)  err 0.010
+  second 01:59:58 2026-03-29 CET                   true  348.000  measured  347.990 (axis method  348.824)  err 0.010
+  second 03:00:01 2026-03-29 CEST after spring forward true    6.000  measured    5.990 (axis method    6.603)  err 0.010
+  second 02:59:59 2026-10-25 CEST                  true  354.000  measured  353.990 (axis method  354.339)  err 0.010
+  second 02:00:01 2026-10-25 CET after fall back   true    6.000  measured    5.990 (axis method    6.603)  err 0.010
+pendulum: period 2.000 s (design 2.000, seconds-beating), amplitude 4.00 deg (design 4.0), max |measured - amp*sin(pi t)| 0.020 deg, max step per 125 ms 1.53 deg (continuous if <= 1.87), 41 samples across 1784127598001..1784127603001 ms (minute boundary inside)
+sectors: app vs real sector render 1.024/255 mean over the dial disc (3854 px of the 90x88 box), 5.781/255 on the 1662 sector pixels, 1.769 over the whole box
+notes: app ink vs NOTE_TEXT=1 render: best shift (+0.25, -0.25) px, |shift| 0.35 px, NCC 0.849 (at 0: 0.837), ink mass app/render 0.44
+power: 2.32 CPU s per minute (all Chromium processes), 540 repaints/min
+live app test ok

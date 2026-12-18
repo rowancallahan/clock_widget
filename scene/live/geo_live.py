@@ -62,7 +62,8 @@ for k, nm in (("hour", "Clock_HourHand"), ("minute", "Clock_MinuteHand"), ("seco
 # dial sectors: the plane of build.add_dial_events (clock-local y = DIAL_DY), centred on the dial; radii in clock-local units
 dc = K.matrix_world @ Vector((0, B.DIAL_DY, B.DIAL_CZ)); hd = homography(dc)
 ring = np.array([px(dc + (ex * math.sin(a) + ez * math.cos(a)) * B.DIAL_R1 * 1.06) for a in np.radians(np.arange(0, 360, 2))])
-box = [int(max(0, ring[:, 0].min() - 3)), int(max(0, ring[:, 1].min() - 3)), int(min(W, ring[:, 0].max() + 4)), int(min(H, ring[:, 1].max() + 4))]
+FE = 6 + 3   # the app's feather into the base (dial_post.FEATHER) + margin: the dial disc itself is drawn fully from the relight layers
+box = [int(max(0, ring[:, 0].min() - FE)), int(max(0, ring[:, 1].min() - FE)), int(min(W, ring[:, 0].max() + FE + 1)), int(min(H, ring[:, 1].max() + FE + 1))]
 hp = O["Clock_HourHand"].matrix_world.translation; assert np.abs(px(hp) - hd[:2, 2]).max() < 0.02 * W, "dial centre is not at the hand pivot"
 G["dial"] = {"H": hd.round(8).tolist(), "r0": B.DIAL_R0, "r1": B.DIAL_R1, "alpha": B.DIAL_ALPHA, "box": box}
 # notes: every vertex in pixels with its UV, faces (quads); the baked to-do layout (build.add_note_text) for the app's Caveat text

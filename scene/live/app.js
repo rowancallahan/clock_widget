@@ -1,6 +1,8 @@
-// Live wallpaper / screensaver player: pre-rendered base + clock sprites + lit meeting sectors + to-do notes. Works from file:// (data comes
+// Live wallpaper / screensaver player: pre-rendered base + clock sprites + lit meeting sectors + to-do notes. The dial box is always drawn
+// from the relight layers (sectors or not), feathered into the base over D.feather px. Works from file:// (data comes
 // in as scripts: sprites/meta.js, sprites/dial.js, sprites/font.js, calendar.js, todos.js; images are only drawn, never read back).
-// Low power: one timer, repaints only changed rects: pendulum at 10 fps, hands once a second (on the tick), sectors once a minute; stops while hidden.
+// Low power: one timer; pendulum at 8 fps and hands once a second (on the tick) on small overlay canvases, background + sectors once a
+// minute; stops while hidden.
 // Time: hour/minute/second hands step with the escapement tick (whole local seconds); pendulum = amp * sin(pi * t), t = epoch seconds,
 // i.e. a seconds pendulum (period 2 s, through the centre on every tick). Hands between sprite angles: the nearest sprite turned by the
 // residual in its own dial plane (affine at the pivot of the plane homography, sprite.angle step / 2 at most).
@@ -54,6 +56,7 @@ const half = (() => { const t = new Float32Array(65536); for (let h = 0; h < 655
   t[h] = s * (e === 0 ? f * 2 ** -24 : e === 31 ? (f ? NaN : Infinity) : (1 + f / 1024) * 2 ** (e - 15)); } return t; })();
 const b64u8 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const f16 = s => { const u = new Uint16Array(b64u8(s).buffer), o = new Float32Array(u.length); for (let i = 0; i < u.length; i++) o[i] = half[u[i]]; assert(o.every(Number.isFinite), "dial layer not finite"); return o; };
+assert(D.keys.every((k, i) => !i || D.keys[i - 1].t < k.t), "dial keys must be sorted by time");
 const LUT = new Uint16Array(b64u8(D.lut.data).buffer); assert(LUT.length === D.lut.n ** 3 * 3, "lut size");
 const enc = v => v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055, dec = v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
 function lut(r, g, b, out) {   // exposed linear Rec.709 -> display-linear Rec.709 (AgX, Display P3 -> sRGB gamut), trilinear in log2
@@ -92,7 +95,6 @@ function buildSectors(ms) {   // L = none + m (d0 + c d1), keys blended in linea
   const ks = D.keys.map(k => k.t); let a = ks.length - 1, b = 0;   // keys around tm (wrapping midnight)
   for (let i = 0; i < ks.length; i++) if (ks[i] <= tm) a = i;
   b = (a + 1) % ks.length; const span = ((ks[b] - ks[a]) % 1440 + 1440) % 1440 || 1440, wt = ks.length === 1 ? 0 : (((tm - ks[a]) % 1440 + 1440) % 1440) / span;
-  if (!ev.length) return null;
   const A = keyData(a), B = wt > 0 ? keyData(b) : A, Hi = inv(D.H), c = document.createElement("canvas"); c.width = w; c.height = h;
   const g = c.getContext("2d"), im = g.createImageData(w, h), px = im.data, o = [0, 0, 0];
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -102,18 +104,14 @@ function buildSectors(ms) {   // L = none + m (d0 + c d1), keys blended in linea
       const th = ((Math.atan2((Hi[0][0] * X_ + Hi[0][1] * Y_ + Hi[0][2]) / q, (Hi[1][0] * X_ + Hi[1][1] * Y_ + Hi[1][2]) / q) / RAD) % 360 + 360) % 360;
       for (const e of ev) if (((th - e.a0) % 360 + 360) % 360 < e.span) { m += 1 / 16; cr += e.c[0] / 16; cg += e.c[1] / 16; cb += e.c[2] / 16; }
     }
-    if (m <= 0) continue;
-    const X_ = bx0 + x + 0.5, Y_ = by0 + y + 0.5, q = Hi[2][0] * X_ + Hi[2][1] * Y_ + Hi[2][2];
-    const r = Math.hypot((Hi[0][0] * X_ + Hi[0][1] * Y_ + Hi[0][2]) / q, (Hi[1][0] * X_ + Hi[1][1] * Y_ + Hi[1][2]) / q);
-    if (r <= 0.85 * D.r0 || r >= 1.06 * D.r1) continue;
-    const cc = [cr / m, cg / m, cb / m], mm = Math.min(m, 1), p = (y * w + x) * 3, lin = [0, 0, 0];
+    const cc = m > 0 ? [cr / m, cg / m, cb / m] : [0, 0, 0], mm = Math.min(m, 1), p = (y * w + x) * 3, lin = [0, 0, 0];
     for (let ch = 0; ch < 3; ch++) {
       const v = j => A[j][p + ch] * (1 - wt) + B[j][p + ch] * wt;
       lin[ch] = v("none") + mm * (v("d0") + cc[ch] * v("d1"));
     }
     lut(lin[0], lin[1], lin[2], o); const vg = vig(bx0 + x, by0 + y), q4 = (y * w + x) * 4;
     for (let ch = 0; ch < 3; ch++) px[q4 + ch] = Math.round(Math.min(Math.max(enc(o[ch] * vg), 0), 1) * 255);
-    px[q4 + 3] = 255;
+    px[q4 + 3] = Math.round(Math.min(Math.max((Math.min(x, w - 1 - x, y, h - 1 - y) + 0.5) / D.feather, 0), 1) * 255);   // feather into the base
   }
   g.putImageData(im, 0, 0); return c;
 }
@@ -124,17 +122,21 @@ function buildNotes() {   // the to-dos in Caveat on the paper texture (build.ad
     const k = N.inkmul[nm]; assert(k && k.length === 3, "ink multiplier " + nm);
     tg.fillStyle = `rgb(${k.map(v => Math.round(v * 255)).join(",")})`; tg.font = `${N.size}px Caveat`; tg.textAlign = "center"; tg.textBaseline = "alphabetic";
     const lines = TODOS[nm].split("\n"), y0 = Math.floor((th - N.line * lines.length) / 2) - N.lift;
-    lines.forEach((ln, i) => tg.fillText(ln, tw / 2, y0 + i * N.line + N.ascent));
+    lines.forEach((ln, i) => tg.fillText(ln, tw / 2, y0 + i * N.line + tg.measureText(ln).actualBoundingBoxAscent));   // PIL anchor "mt": y = top of the line's ink
+    let src = t, sw = tw, sh = th;   // pre-minify by halving (smoothed) to ~2x the note's screen width: one bilinear step would drop thin strokes
+    const scr = Math.hypot(q.px[1][0] - q.px[0][0], q.px[1][1] - q.px[0][1]);
+    while (sw / 2 >= 2 * scr) { const h2 = document.createElement("canvas"); h2.width = Math.round(sw / 2); h2.height = Math.round(sh / 2);
+      const hg = h2.getContext("2d"); hg.imageSmoothingQuality = "high"; hg.drawImage(src, 0, 0, h2.width, h2.height); src = h2; sw = h2.width; sh = h2.height; }
     const ink = document.createElement("canvas"); ink.width = W; ink.height = H; const ig = ink.getContext("2d");
     for (const f of q.faces) for (const tri of [[f[0], f[1], f[2]], [f[0], f[2], f[3]]]) {
-      const s = tri.map(i => [q.uv[i][0] * tw, (1 - q.uv[i][1]) * th]), d = tri.map(i => q.px[i]);
+      const s = tri.map(i => [q.uv[i][0] * sw, (1 - q.uv[i][1]) * sh]), d = tri.map(i => q.px[i]);
       const [[u0, v0], [u1, v1], [u2, v2]] = s, [[x0, y0_], [x1, y1], [x2, y2]] = d, det = (u1 - u0) * (v2 - v0) - (u2 - u0) * (v1 - v0);
       if (Math.abs(det) < 1e-9) continue;
       const a = ((x1 - x0) * (v2 - v0) - (x2 - x0) * (v1 - v0)) / det, cc = ((x2 - x0) * (u1 - u0) - (x1 - x0) * (u2 - u0)) / det;
       const b = ((y1 - y0_) * (v2 - v0) - (y2 - y0_) * (v1 - v0)) / det, dd = ((y2 - y0_) * (u1 - u0) - (y1 - y0_) * (u2 - u0)) / det;
       const cx = (x0 + x1 + x2) / 3, cy = (y0_ + y1 + y2) / 3, grow = p => [p[0] + Math.sign(p[0] - cx) * 0.5, p[1] + Math.sign(p[1] - cy) * 0.5];
       ig.save(); ig.beginPath(); d.map(grow).forEach(([x, y], j) => j ? ig.lineTo(x, y) : ig.moveTo(x, y)); ig.closePath(); ig.clip();
-      ig.setTransform(a, b, cc, dd, x0 - a * u0 - cc * v0, y0_ - b * u0 - dd * v0); ig.drawImage(t, 0, 0); ig.restore();
+      ig.setTransform(a, b, cc, dd, x0 - a * u0 - cc * v0, y0_ - b * u0 - dd * v0); ig.drawImage(src, 0, 0); ig.restore();
     }
     g.save(); g.globalCompositeOperation = "source-over"; g.drawImage(ink, 0, 0); g.restore();
   }
@@ -146,29 +148,42 @@ function buildBg(ms) {
   if (notesC) { G.globalCompositeOperation = "multiply"; G.drawImage(notesC, 0, 0); G.globalCompositeOperation = "source-over"; }
 }
 
-// ---- painting: dirty rects only
+// ---- painting. The big canvas holds the background (repainted once a minute); the moving parts live on two small overlay canvases
+// (dial hands, pendulum) placed over it, so a 10 fps pendulum update re-rasters a few thousand pixels, not the whole frame.
 const cur = {}, live = window.__live = {paints: 0, pixels: 0, sectorBuilds: 0};
 const uni = (a, b) => !a ? b : !b ? a : [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
 const hit = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
-function paint(R) {
-  const x0 = Math.max(0, R[0]), y0 = Math.max(0, R[1]), x1 = Math.min(W, R[2]), y1 = Math.min(H, R[3]); if (x1 <= x0 || y1 <= y0) return;
-  X.save(); X.beginPath(); X.rect(x0, y0, x1 - x0, y1 - y0); X.clip(); X.drawImage(bg, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
-  for (const k of ORDER) {
-    const p = cur[k]; if (!p || !show(k) || !hit(p.b, [x0, y0, x1, y1])) continue;
-    const l = L[k], [bx0, by0, bx1, by1] = l.box; X.setTransform(...p.T);
-    X.drawImage(l.img, p.i * l.fw, 0, l.fw, l.img.height, bx0, by0, bx1 - bx0, by1 - by0);
-  }
-  X.restore(); live.paints++; live.pixels += (x1 - x0) * (y1 - y0);
+const stage = document.getElementById("stage"); stage.style.width = W + "px"; stage.style.height = H + "px";
+function fit() { const s = Math.max(innerWidth / W, innerHeight / H); stage.style.transform = `translate(${(innerWidth - W * s) / 2}px,${(innerHeight - H * s) / 2}px) scale(${s})`; }
+addEventListener("resize", fit); fit();
+function overlay(keys, angles) {   // the union of every pose the parts can take (+2 px), clipped to the frame
+  let R = null; for (const k of keys) for (const a of angles(k)) R = uni(R, pose(k, a).b);
+  const r = [Math.max(0, R[0]), Math.max(0, R[1]), Math.min(W, R[2]), Math.min(H, R[3])], c = document.createElement("canvas");
+  c.width = r[2] - r[0]; c.height = r[3] - r[1]; Object.assign(c.style, {position: "absolute", left: r[0] + "px", top: r[1] + "px"}); stage.appendChild(c);
+  return {keys, r, g: c.getContext("2d")};
 }
-function update(keys, st) { if (!keys.length) return; let R = null; for (const k of keys) { const p = pose(k, st[k]); R = uni(R, uni(cur[k] && cur[k].b, p.b)); cur[k] = p; } paint(R); }
+const ANG = k => k === "pendulum" ? Array.from({length: 81}, (_, i) => M.amp * (i / 40 - 1)) : Array.from({length: 720}, (_, i) => i / 2);
+let OV = [overlay(["hour", "minute", "second"], ANG), overlay(["pendulum"], ANG)];
+if (hit(OV[0].r, OV[1].r)) { for (const o of OV) o.g.canvas.remove(); OV = [overlay(ORDER, ANG)]; }   // tiny frames: the paddings overlap, one overlay keeps the draw order
+function paintOverlay(o) {   // bg slice + the overlay's parts, in the frame's coordinates shifted by the overlay origin
+  const g = o.g, [x0, y0, x1, y1] = o.r; g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(bg, x0, y0, x1 - x0, y1 - y0, 0, 0, x1 - x0, y1 - y0);
+  for (const k of ORDER) {
+    const p = cur[k]; if (!p || !show(k) || !o.keys.includes(k)) continue;
+    const l = L[k], [bx0, by0, bx1, by1] = l.box, T = p.T; g.setTransform(T[0], T[1], T[2], T[3], T[4] - x0, T[5] - y0);
+    g.drawImage(l.img, p.i * l.fw, 0, l.fw, l.img.height, bx0, by0, bx1 - bx0, by1 - by0);
+  }
+  live.paints++; live.pixels += (x1 - x0) * (y1 - y0);
+}
+function update(keys, st) { for (const k of keys) cur[k] = pose(k, st[k]); for (const o of OV) if (o.keys.some(k => keys.includes(k))) paintOverlay(o); }
+const PEND_MS = 125;   // pendulum at 8 fps: each frame costs ~4 ms CPU in headless Chromium whatever its size; 10 fps measured 2.8-3.3 s CPU/min at 1440
 let lastSec = -1, lastMin = -1, lastPend = -1e9, timer = 0;
 function frame() {
   timer = 0; if (document.hidden) return;
   const ms = Date.now(), st = clockState(ms), sec = Math.floor(ms / 1000), min = Math.floor(ms / 60000);
-  if (min !== lastMin) { lastMin = min; buildBg(ms); live.sectorBuilds++; for (const k of ORDER) cur[k] = pose(k, st[k]); paint([0, 0, W, H]); lastSec = sec; lastPend = ms; }
-  if (sec !== lastSec) { lastSec = sec; update(["hour", "minute", "second"].filter(show), st); }
-  if (show("pendulum") && ms - lastPend >= 95) { lastPend = ms; update(["pendulum"], st); }
-  const next = show("pendulum") ? 100 - ms % 100 : 1000 - ms % 1000;
+  if (min !== lastMin) { lastMin = min; buildBg(ms); live.sectorBuilds++; X.drawImage(bg, 0, 0); update(ORDER, st); lastSec = sec; lastPend = ms; }
+  if (sec !== lastSec) { lastSec = sec; update(["hour", "minute", "second"], st); }
+  if (show("pendulum") && ms - lastPend >= PEND_MS - 5) { lastPend = ms; update(["pendulum"], st); }
+  const next = show("pendulum") ? PEND_MS - ms % PEND_MS : 1000 - ms % 1000;
   timer = setTimeout(frame, Math.max(5, next));
 }
 document.addEventListener("visibilitychange", () => {

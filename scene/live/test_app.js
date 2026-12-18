@@ -14,7 +14,7 @@ async function open(browser, q, {tz = "Europe/Rome", time, cal} = {}) {
   page.on("pageerror", e => errs.push(e.message)); page.on("console", m => m.type() === "error" && errs.push(m.text()));
   await page.route("**/*", r => r.request().url().startsWith("file:") ? r.continue() : (blocked.push(r.request().url()), r.abort()));
   if (cal) await page.addInitScript(c => { window.CALENDAR_OVERRIDE = c; }, cal);
-  if (time !== undefined) await page.clock.install({time});
+  if (time !== undefined) { await page.clock.install({time}); await page.clock.pauseAt(time + 1); }   // paused: time moves only with runFor
   await page.goto(url + "?" + q);
   const ready = () => page.evaluate(() => document.documentElement.dataset.ready === "1");
   if (time !== undefined) { for (let i = 0; !(await ready()); i++) { assert(i < 600, "app not ready"); await page.clock.runFor(20); await page.waitForTimeout(50); } }
@@ -28,19 +28,19 @@ async function shot(page, name, extra) {
 (async () => {
   const browser = await chromium.launch();
   // 1) static reference: nothing drawn but the base (+ notes), no sectors
-  { const {ctx, page} = await open(browser, "only=none&sectors=0", {time: Date.parse("2026-07-15T08:00:00+02:00")});
+  { const {ctx, page} = await open(browser, "only=none&sectors=0&light=15:00", {time: Date.parse("2026-07-15T08:00:00+02:00")});
     await shot(page, "ref_nohands", {kind: "ref"}); await ctx.close(); }
   // 2) hand angles at fixed local times (Europe/Rome, July: +02:00), each hand alone; a DST spring-forward and fall-back crossing
   const TIMES = [["2026-07-15T03:00:00+02:00", "03:00:00"], ["2026-07-15T09:41:30+02:00", "09:41:30"], ["2026-07-15T12:00:00+02:00", "12:00:00"],
     ["2026-07-15T15:15:45+02:00", "15:15:45"], ["2026-07-15T23:59:59+02:00", "23:59:59"]];
   for (const k of ["hour", "minute", "second"]) {
-    const {ctx, page} = await open(browser, `only=${k}&sectors=0`, {time: Date.parse("2026-07-15T02:59:58+02:00")});
+    const {ctx, page} = await open(browser, `only=${k}&sectors=0&light=15:00`, {time: Date.parse("2026-07-15T02:59:58+02:00")});
     for (const [iso, hms] of TIMES) {
-      await page.clock.setSystemTime(Date.parse(iso) - 300); await page.clock.runFor(400);   // the tick at the full second repaints
+      await page.clock.setSystemTime(Date.parse(iso) - 1300); await page.clock.runFor(1400);   // a jump in Date: the app's pending tick (<= 1 s) repaints, then the full second
       await shot(page, `${k}_${hms.replace(/:/g, "")}`, {kind: "hand", layer: k, local: hms});
     }
     // minute (and hour) rollover: 10:59:59 -> 11:00:00 -> 11:00:01, timers running
-    await page.clock.setSystemTime(Date.parse("2026-07-15T10:59:58.700+02:00")); await page.clock.runFor(500);
+    await page.clock.setSystemTime(Date.parse("2026-07-15T10:59:57.700+02:00")); await page.clock.runFor(1500);
     await shot(page, `${k}_105959`, {kind: "hand", layer: k, local: "10:59:59"});
     await page.clock.runFor(1000); await shot(page, `${k}_110000`, {kind: "hand", layer: k, local: "11:00:00"});
     await page.clock.runFor(1000); await shot(page, `${k}_110001`, {kind: "hand", layer: k, local: "11:00:01"});
@@ -54,20 +54,20 @@ async function shot(page, name, extra) {
     await page.clock.runFor(100); await shot(page, `${k}_wake_131318`, {kind: "hand", layer: k, local: "13:13:18"});
     await ctx.close();
     // DST: Europe/Rome spring forward 2026-03-29 02:00 CET -> 03:00 CEST, fall back 2026-10-25 03:00 CEST -> 02:00 CET
-    const d = await open(browser, `only=${k}&sectors=0`, {time: Date.parse("2026-03-29T00:59:57Z")});
+    const d = await open(browser, `only=${k}&sectors=0&light=15:00`, {time: Date.parse("2026-03-29T00:59:57Z")});
     await d.page.clock.runFor(1200); await shot(d.page, `${k}_dst_015958`, {kind: "hand", layer: k, local: "01:59:58", note: "2026-03-29 CET"});
     await d.page.clock.runFor(3000); await shot(d.page, `${k}_dst_030001`, {kind: "hand", layer: k, local: "03:00:01", note: "2026-03-29 CEST after spring forward"});
-    await d.page.clock.setSystemTime(Date.parse("2026-10-25T00:59:58.700Z")); await d.page.clock.runFor(500);
+    await d.page.clock.setSystemTime(Date.parse("2026-10-25T00:59:57.700Z")); await d.page.clock.runFor(1500);
     await shot(d.page, `${k}_dst_025959`, {kind: "hand", layer: k, local: "02:59:59", note: "2026-10-25 CEST"});
     await d.page.clock.runFor(2000); await shot(d.page, `${k}_dst_020001`, {kind: "hand", layer: k, local: "02:00:01", note: "2026-10-25 CET after fall back"});
     await d.ctx.close();
   }
-  // 3) pendulum: 10 Hz samples over 4.2 s, across a minute boundary (16:59:58 -> 17:00:02)
-  { const t0 = Date.parse("2026-07-15T16:59:58+02:00"), {ctx, page} = await open(browser, "only=pendulum&sectors=0", {time: t0 - 1000});
+  // 3) pendulum: one sample per app frame (8 fps, 125 ms) over 5 s, across a minute boundary (16:59:58 -> 17:00:03)
+  { const t0 = Date.parse("2026-07-15T16:59:58+02:00"), {ctx, page} = await open(browser, "only=pendulum&sectors=0&light=15:00", {time: t0 - 1000});
     await page.clock.runFor(1000);
-    for (let i = 0; i <= 42; i++) {
+    for (let i = 0; i <= 40; i++) {
       const t = await page.evaluate(() => Date.now()); await shot(page, `pend_${String(i).padStart(2, "0")}`, {kind: "pend", t_ms: t});
-      await page.clock.runFor(100);
+      await page.clock.runFor(125);
     }
     await ctx.close(); }
   // 4) lit sectors: the 3 sample events (real albedos) at the test render's lighting, no hands, vs dial/test_ref.png

@@ -5,8 +5,9 @@
 # Diffuse light is linear in albedo, so a sector of linear albedo c renders as black + c x (white - black) (live/dial_post.py, the app).
 # Plus, at the sprite time, "test": the 3 sample sectors with their real colours (the reference the app composite is checked against).
 # usage: python dial.py sprites.blend spritedir spp HH:MM ...      -> spritedir/dial/<HHMM>_{none,black,white}.exr, test.exr, dial.json
-# The scene was built at 15:00; other keys move sun, sky, lamp and exposure (gpurender/timeofday.py, interior_only; no rebuild). Same samples,
-# seed and denoiser as the base frame (run.sh passes N/4 like sprites.py): the noise of none/black/white/test is correlated with the base.
+# The scene was built at 15:00; other keys move sun, sky, lamp and exposure (gpurender/timeofday.py, interior_only; no rebuild). The scene's
+# seed, no adaptive sampling: none/black/white/test share one sampling pattern (correlated noise). The app draws the whole dial box from
+# these layers (feathered into the base at the box edge), so they can have more samples than the base (run.sh: DIAL_N = N, base N/4).
 import bpy, sys, os, json
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
 import build as B
@@ -20,7 +21,8 @@ G = json.load(open(f"{d}/live_geo.json")); x0, y0, x1, y1 = G["dial"]["box"]; W,
 assert (W, H) == (G["W"], G["H"]), ((W, H), G["W"])
 assert "Events" not in O, "sprites.blend has baked sample sectors: build it with DIAL_EVENTS=0"
 T0 = os.environ.get("SPRITE_TIME", "15:00")   # the time sprites.blend was built for (base frame, test render)
-S.cycles.samples = N; assert not S.cycles.use_animated_seed   # seed, adaptive sampling, denoiser: as the base frame (sprites.py), so "none" == base
+S.cycles.samples = N; S.cycles.use_adaptive_sampling = False; assert not S.cycles.use_animated_seed   # one sampling pattern for none/black/white/test
+S.cycles.use_denoising = False   # the denoiser is not linear in albedo (it broke black + c (white - black)); converge with samples instead
 S.render.use_persistent_data = True; S.render.film_transparent = False
 I = S.render.image_settings; I.media_type = "IMAGE"; I.file_format = "OPEN_EXR"; I.color_depth = "32"; I.color_mode = "RGBA"; I.exr_codec = "ZIP"
 S.render.use_border = True; S.render.use_crop_to_border = True

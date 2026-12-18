@@ -4,7 +4,7 @@
 #   L = none + m (d0 + c d1)    (c = linear albedo of the event colour), then a 3D LUT of the AgX view (built here with Blender's OCIO), vignette.
 # usage: python dial_post.py spritedir      -> spritedir/dial.js, spritedir/dial/test_ref.png (+ .json)
 # Asserts: the LUT reproduces the direct AgX chain on the test crop within 0.6/255 mean; the composite of the 3 sample sectors from the
-# layers matches the real render of those sectors (dial.py "test") within 2/255 mean over the dial box (the browser test repeats this on the app).
+# layers matches the real render of those sectors (dial.py "test") within 2/255 mean over the dial disc (r <= 1.06 R1) (the browser test repeats this on the app).
 import base64, json, math, os, sys
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
@@ -26,6 +26,7 @@ for k in D["keys"]:
     if k["t"] == D["sprite_time"]: none = none + delta[y0:y0 + h, x0:x0 + w]
     hh, mm = map(int, k["t"].split(":")); keys.append({"t": hh * 60 + mm, "ev": k["exposure"], "none": none, "d0": blk - none, "d1": wht - blk})
     print(f"dial key {k['t']}: d1 (sector irradiance) mean {(wht - blk).mean():.4f}, d0 mean {(blk - none).mean():+.4f}")
+keys.sort(key=lambda k: k["t"])   # the app looks up the keys around the current minute in this order
 # ---- 3D LUT: exposed linear Rec.709 (log2 domain) -> display-linear Rec.709 after AgX/P3, stored sRGB-encoded as uint16
 NL, LO, HI = 64, -15.0, 4.0
 g = 2.0 ** np.linspace(LO, HI, NL, dtype=np.float32)
@@ -45,7 +46,10 @@ def lut_apply(x):   # == the app's lut() (trilinear in log2 input, sRGB-encoded 
     return VP._dec(o)
 
 
-def coverage(events):   # == the app's sector mask: 4x4 subsamples through the inverse dial homography; returns (m, c, draw)
+FEATHER = 6.0   # px
+
+
+def coverage(events):   # == the app's sector mask: 4x4 subsamples through the inverse dial homography; returns (m, c, feather alpha)
     Hi = np.linalg.inv(np.array(G["dial"]["H"])); r0, r1 = G["dial"]["r0"], G["dial"]["r1"]
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float64); m = np.zeros((h, w)); c = np.zeros((h, w, 3))
     for sy in range(4):
@@ -56,9 +60,8 @@ def coverage(events):   # == the app's sector mask: 4x4 subsamples through the i
             for h0, h1, col in events:
                 a0 = (h0 % 12) * 30; inn = ((th - a0) % 360) < (h1 - h0) * 30
                 m += inn / 16; c += inn[..., None] * np.array(col) / 16
-    X, Y = x0 + xx + 0.5, y0 + yy + 0.5; u, v, q = (Hi[i, 0] * X + Hi[i, 1] * Y + Hi[i, 2] for i in range(3)); r = np.hypot(u / q, v / q)
-    draw = (m > 0) & (r > 0.85 * r0) & (r < 1.06 * r1)
-    return np.minimum(m, 1), c / np.maximum(m, 1e-9)[..., None], draw
+    fe = np.clip((np.minimum(np.minimum(xx, w - 1 - xx), np.minimum(yy, h - 1 - yy)) + 0.5) / FEATHER, 0, 1)   # the box blends into the base
+    return np.minimum(m, 1), c / np.maximum(m, 1e-9)[..., None], fe
 
 
 vig = VP.vignette_mask(H, W)[y0:y0 + h, x0:x0 + w][..., None]
@@ -70,18 +73,22 @@ dl_direct = VP._dec(VP.agx_p3(test, look)) * vig
 ref8 = np.clip(np.round(VP._enc(np.clip(dl_direct @ VP.P3_TO_709.T, 0, 1)) * 255 + VP.dither_field(H, W)[y0:y0 + h, x0:x0 + w]), 0, 255).astype(np.uint8)
 e_lut = np.abs(enc8(lut_apply(test) * vig) - enc8(np.clip(dl_direct @ VP.P3_TO_709.T, 0, 1))).mean()
 print(f"LUT vs direct AgX on the test crop: {e_lut:.3f}/255 mean"); assert e_lut < 0.6, e_lut
-m, c, draw = coverage(D["test_events"])
+m, c, fe = coverage(D["test_events"])
 lin = k0["none"] + m[..., None] * (k0["d0"] + c * k0["d1"])
 base8 = np.asarray(Image.open(f"{d}/base.png").convert("RGB")).astype(float)[y0:y0 + h, x0:x0 + w]
-app8 = np.where(draw[..., None], enc8(lut_apply(lin) * vig), base8)
-err = np.abs(app8 - ref8).mean(); err_s = np.abs(app8 - ref8)[draw].mean()
-print(f"layer composite vs real sector render: {err:.3f}/255 mean over the dial box, {err_s:.3f}/255 over the sector pixels")
+app8 = np.round(fe[..., None] * enc8(lut_apply(lin) * vig) + (1 - fe[..., None]) * base8)
+Hi = np.linalg.inv(np.array(G["dial"]["H"])); yy, xx = np.mgrid[0:h, 0:w] + 0.5
+q = [Hi[i, 0] * (x0 + xx) + Hi[i, 1] * (y0 + yy) + Hi[i, 2] for i in range(3)]; disc = np.hypot(q[0] / q[2], q[1] / q[2]) <= 1.06 * G["dial"]["r1"]
+assert (fe[disc] == 1).all(), "the feather band reaches into the dial disc"
+E = np.abs(app8 - ref8); err, err_s, err_b = E[disc].mean(), E[m > 0].mean(), E.mean()
+print(f"layer composite vs real sector render: {err:.3f}/255 mean over the dial disc ({disc.sum()} px), {err_s:.3f} over the sector pixels, {err_b:.3f} over the whole box (incl. the feather band into the base)")
 if w >= 48: assert err < 2.0, f"dial composite differs from the sector render by {err:.2f}/255 (max 2)"
 else: print(f"WARNING: dial crop {w}x{h} px is too small for the 2/255 check (needs >= 48 px wide, e.g. W >= 1440): not asserted")
 Image.fromarray(ref8).save(f"{d}/dial/test_ref.png")
+Image.fromarray(disc.astype(np.uint8) * 255).save(f"{d}/dial/test_disc.png")
 json.dump({"box": list(rect), "events": D["test_events"], "light": D["sprite_time"], "py_err": round(float(err), 4)}, open(f"{d}/dial/test_ref.json", "w"))
 # ---- the app's data, as a script (file:// pages cannot fetch or read back image pixels)
-J = {"box": list(rect), "H": G["dial"]["H"], "r0": G["dial"]["r0"], "r1": G["dial"]["r1"], "W": W, "Hf": H, "vig": VP.VIG_CORNER,
+J = {"box": list(rect), "feather": FEATHER, "H": G["dial"]["H"], "r0": G["dial"]["r0"], "r1": G["dial"]["r1"], "W": W, "Hf": H, "vig": VP.VIG_CORNER,
      "lut": {"n": NL, "lo": LO, "hi": HI, "data": base64.b64encode(lut.tobytes()).decode()},
      "keys": [{"t": k["t"], "ev": k["ev"], "none": b64(k["none"]), "d0": b64(k["d0"]), "d1": b64(k["d1"])} for k in keys]}
 open(f"{d}/dial.js", "w").write("window.DIAL=" + json.dumps(J) + ";\n")
