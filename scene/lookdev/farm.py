@@ -404,7 +404,7 @@ def glass_mats():
     reach = ti.m_("ADD", 0.0112, ti.m_("MULTIPLY", ti.rng(ti.noise(pi, 9.0, 3.0), 0.45, 0.75), 0.003))
     slop = ti.rng(ti.m_("SUBTRACT", reach, ti.attr("edged")), 0.0, 0.0003)
     paint = ti.n("ShaderNodeBsdfPrincipled", {"Base Color": (0.74, 0.72, 0.65, 1), "Roughness": 0.45})
-    mxi = ti.n("ShaderNodeMixShader", {0: slop, 1: ti.b.outputs[0], 2: paint.outputs[0]})
+    mxi = ti.n("ShaderNodeMixShader", {0: slop, 1: ti.b.outputs[0], 2: paint.outputs[0]}); mxi.name = "GlassDirt"   # splitlib.make_matte blackens input 2 of every GlassDirt mix
     inner.node_tree.links.new(mxi.outputs[0], inner.node_tree.nodes["Material Output"].inputs["Surface"])
     t = T(outer); p = t.room_pos()
     nt = outer.node_tree; out = nt.nodes["Material Output"]
@@ -423,7 +423,7 @@ def glass_mats():
     drop = t.m_("MULTIPLY", t.rng(vo.outputs["Distance"], rad, t.m_("MULTIPLY", rad, 0.55)), keep)   # soft disc, no rim
     fac = t.m_("ADD", t.m_("MULTIPLY", t.m_("ADD", t.m_("MULTIPLY", marks, 0.10), film), low), t.m_("MULTIPLY", drop, 0.22), clamp=True)
     dust = t.n("ShaderNodeBsdfPrincipled", {"Base Color": (0.55, 0.50, 0.42, 1), "Roughness": 0.8})
-    mx = t.n("ShaderNodeMixShader", {0: fac, 1: t.b.outputs[0], 2: dust.outputs[0]})
+    mx = t.n("ShaderNodeMixShader", {0: fac, 1: t.b.outputs[0], 2: dust.outputs[0]}); mx.name = "GlassDirt"
     nt.links.new(mx.outputs[0], out.inputs["Surface"])
     return inner, outer
 
@@ -806,3 +806,26 @@ def reveal_chips(B):
             es = o.modifiers.new("es", "EDGE_SPLIT"); es.split_angle = math.radians(40)
     assert rep > 100 and sil > 50, (rep, sil)
     print(f"farm reveal_chips: {rep} plaster verts, {sil} sill verts chipped")
+
+
+def bounce_fills(room, dial_w=6.0, spine_w=8.0):
+    """Stand-ins for light the 20:30 window throws back off the sunlit sill, reveal and floor: two warm, soft, camera/glossy-invisible
+    area lights aimed at the clock dial and into the bookcase under the window. No new visible source; they only lift what the
+    real bounce would (the path tracer at preview sample counts under-resolves it). Placed from the scene objects, asserted."""
+    Mi = room.matrix_world.inverted()
+    def bbox(prefix):
+        obs = [o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith(prefix) and not o.hide_render]
+        assert obs, prefix
+        pts = [Mi @ (o.matrix_world @ Vector(c)) for o in obs for c in o.bound_box]
+        return Vector([min(p[k] for p in pts) for k in range(3)]), Vector([max(p[k] for p in pts) for k in range(3)])
+    clo, chi = bbox("Clock_Body"); dial = Vector((chi.x, (clo.y + chi.y) / 2, 1.70))
+    blo, bhi = bbox("BkUnder"); bk = Vector((bhi.x - 0.12, (blo.y + bhi.y) / 2, (blo.z + bhi.z) / 2))
+    for nm, tgt, frm, size, w, spread in (("BounceDial", dial, dial + Vector((1.1, 0.12, 0.12)), (0.40, 0.30), dial_w, 30.0),
+                                          ("BounceShelf", bk, bk + Vector((0.95, 0.0, -0.25)), (bhi.y - blo.y, 0.25), spine_w, 40.0)):
+        ld = bpy.data.lights.new(nm, "AREA"); ld.shape, ld.size, ld.size_y = "RECTANGLE", size[0], size[1]
+        ld.energy, ld.color, ld.spread = w, (1.0, 0.80, 0.62), __import__("math").radians(spread)
+        o = bpy.data.objects.new(nm, ld); bpy.context.scene.collection.objects.link(o); o.parent = room
+        o.location = frm; o.rotation_euler = (tgt - frm).to_track_quat("-Z", "Y").to_euler()
+        o.visible_camera = o.visible_transmission = False
+        o.visible_glossy = nm == "BounceDial"   # the dial is part metal: in reality it mirrors the bright window/sill, so it may reflect this
+    print(f"farm bounce_fills: dial {dial_w} W, shelf {spine_w} W")

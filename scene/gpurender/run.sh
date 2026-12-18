@@ -10,7 +10,7 @@
 #   bash scene/gpurender/run.sh verify      # assert every expected output exists with the right size
 #   bash scene/gpurender/run.sh upload      # S3_URI=s3://bucket/key.tgz -> aws s3 cp; otherwise prints the scp command
 # Env: BUDGET_H=5 GPU-hours for the one-time render (preflight turns it into spp per frame), SCHED=B|A, TILES=3x2, NP/NI/MS/SS plate/interior/matte spp and plate supersampling (default: scene/out/budget.json written by preflight), EXT=a,b,c exterior modules, N=sprites spp base, W=2880 H=1864, GPU=1 (0 = CPU), LAYOUT=headon2, CAM_POSE (default = approved pose in build.py),
-#      KEYS_LIMIT=8 (render only the first k key times), O=scene/out/gpu, S3_URI.
+#      KEYS_LIMIT=8 (render only the first k key times), O=scene/out/gpu, S3_URI, VIEWPOST=1 (0: old compositor post for keys/sprites/movie).
 # Resumable: finished frames and sprite crops are skipped; progress is appended to $O/progress.log.
 # CPU dry run: W=288 H=186 GPU=0 N=4 NP=4 NI=4 MS=4 SS=1 KEYS_LIMIT=1 bash scene/gpurender/run.sh all
 set -euo pipefail
@@ -73,6 +73,7 @@ case $1 in
       $PY scene/gpurender/setres.py $O/sprites.part.blend $W $H; mv $O/sprites.part.blend $O/sprites.blend   # blend appears only when complete
     fi
     mkdir -p $O/sprites; $PY scene/live/sprites.py $O/sprites.blend $O/sprites $((N / 4 > 0 ? N / 4 : 1)) ${QUICK:+quick}
+    [ "${VIEWPOST:-1}" = 0 ] || $PY scene/live/viewpost_sprites.py $O/sprites.blend $O/sprites   # EXR -> the app's viewing post (asserts crop == full frame)
     $PY scene/live/post.py $O/sprites && $PY scene/live/pack.py $O/sprites $O/web ;;
   verify) $PY scene/gpurender/verify.py ;;
   all) bash "$0" keys; bash "$0" sprites; bash "$0" verify

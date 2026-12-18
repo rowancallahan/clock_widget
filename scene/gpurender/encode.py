@@ -3,9 +3,14 @@
 import json, os, subprocess, sys
 O = sys.argv[1]; F = json.load(open(f"{O}/frames.json"))["frames"]
 order = sorted(F.values(), key=lambda f: f["video_index"]); assert [f["video_index"] for f in order] == list(range(len(order)))
-lst = f"{O}/png16/list.txt"
+lst = f"{O}/png8/list.txt"   # the 8-bit sRGB frames (viewpost fallback): the bt709 / sRGB tags below are then correct
 open(lst, "w").write("".join(f"file '{os.path.basename(f['file']).replace('.exr', '.png')}'\nduration 1\n" for f in order))
-assert all(os.path.exists(f"{O}/png16/" + os.path.basename(f["file"]).replace(".exr", ".png")) for f in order), "post stage incomplete"
+assert all(os.path.exists(f"{O}/png8/" + os.path.basename(f["file"]).replace(".exr", ".png")) for f in order), "post stage incomplete (png8/)"
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from gpurender import viewpost as VP
+SRGB = VP._icc("srgb_rec709_display.icc")
+for f in order:   # every input frame must be 8-bit and carry the sRGB profile, or the video's colour tags would lie
+    dep, icc = VP.png_info(f"{O}/png8/" + os.path.basename(f["file"]).replace(".exr", ".png")); assert dep == 8 and icc == SRGB, (f["file"], dep)
 vf = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p10le"; tag = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "iec61966-2-1"]   # PNGs are sRGB display-referred
 base = ["ffmpeg", "-y", "-v", "error", "-r", "24", "-f", "concat", "-safe", "0", "-i", lst, "-vf", vf, *tag]
 HERE = os.path.dirname(os.path.abspath(__file__))

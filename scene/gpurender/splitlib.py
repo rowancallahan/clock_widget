@@ -128,7 +128,12 @@ def make_matte(S):
                     if n.bl_idname == "GeometryNodeSetMaterial":
                         n.inputs["Material"].default_value = black
     for g in glass:   # keep the glass transmission, blacken the dirt layer (second shader of the mix)
-        nt = g.active_material.node_tree; mx = [n for n in nt.nodes if n.bl_idname == "ShaderNodeMixShader" and n.name != "ShadowTransmit"]   # ShadowTransmit (walls: glass shadow transmission) is not the dirt layer
+        mats = {sl.material for sl in g.material_slots if sl.material}
+        dirt = [(m.node_tree, n) for m in mats for n in m.node_tree.nodes if n.name.startswith("GlassDirt")]   # lookdev/farm.py cylinder glass: named dirt / paint-slop mixes
+        if dirt:
+            for nt, n in dirt: nt.links.new(emission(nt, 0.0), n.inputs[2])
+            continue
+        nt = g.active_material.node_tree; mx = [n for n in nt.nodes if n.bl_idname == "ShaderNodeMixShader" and n.name != "ShadowTransmit"]   # fallback: older glass without named dirt mixes
         assert len(mx) == 1, g.name
         nt.links.new(emission(nt, 0.0), mx[0].inputs[2])
     hide_exterior_view(S, ext, 1.0)   # the white exterior is seen by camera / transmission rays only, so it lights nothing

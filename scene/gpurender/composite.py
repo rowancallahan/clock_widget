@@ -48,7 +48,13 @@ class Post:
 
 
 def post(blend, lin, png):
-    """lin: linear RGBA array. Same scene colour settings and node chain as a normal render of `blend`."""
+    """lin: linear RGBA array. Default (VIEWPOST != 0): the app's viewing post (gpurender/viewpost.py) -> png = 16-bit Display P3,
+    plus <name>.srgb8.png (8-bit sRGB fallback). VIEWPOST=0: the old compositor chain + view transform of `blend` (8-bit sRGB)."""
+    if os.environ.get("VIEWPOST", "1") != "0":
+        from gpurender import viewpost as VP
+        bpy.ops.wm.open_mainfile(filepath=blend); v = bpy.context.scene.view_settings
+        VP.run(lin, v.exposure, None if v.look in ("None", "") else v.look, png, png.replace(".part.png", ".png")[:-4] + ".srgb8.png")
+        return
     Post(blend, lin.shape[1], lin.shape[0]).run(lin, png)
 
 
