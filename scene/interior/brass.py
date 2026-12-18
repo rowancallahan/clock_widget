@@ -55,8 +55,39 @@ def apply(B, room, el=None, az=None):
     # the metal map covers the whole dial: gold-saturated diffuse = brass (spandrels, boss, bezel); white/black = silvered chapter ring + numerals
     hsv = nt.nodes.new("ShaderNodeSeparateColor"); hsv.mode = "HSV"; nt.links.new(dif, hsv.inputs[0])
     gold = mr(nt, hsv.outputs[1], 0.22, 0.38, 0.0, 1.0); mtl = mr(nt, metal, 0.4, 0.6, 0.0, 1.0)
-    polish(cb, "Y", M(nt, "MULTIPLY", mtl, gold), seed=3)                                    # brass polish only on the gold parts
-    silver = M(nt, "MULTIPLY", mtl, M(nt, "SUBTRACT", 1.0, gold))
-    nt.links.new(M(nt, "MULTIPLY", metal, gold), bs.inputs["Metallic"])                       # silvered ring: frosted white paint, not a mirror
-    nt.links.new(mixc_val(nt, silver, bs.inputs["Roughness"].links[0].from_socket, 0.45), bs.inputs["Roughness"])
-    print("brass: polished Clock_Brass, Brass (lamp, pen cap, ferrules), clock-body metal regions")
+    # matted (frosted) silvered centre: the gold disc inside the chapter ring, measured from the hand pivot in Clock_Body space (dial plane XZ);
+    # the centre boss (r < RB) and everything outside the ring's mid radius (spandrels, bezel) stay brass
+    body, hh = bpy.data.objects["Clock_Body"], bpy.data.objects["Clock_HourHand"]
+    bpy.context.view_layer.update(); Bi = body.matrix_world.inverted(); Hw = hh.matrix_world
+    pv = Bi @ Hw.translation; n = (Bi.to_3x3() @ Hw.to_3x3().col[1]).normalized()          # pivot + dial normal (hands turn about local Y)
+    f = (Bi.to_3x3() @ Hw.to_3x3().col[0].normalized()).length * 0.958                      # asset units -> Clock_Body local (build: dial-plane scale 2.10/2.191)
+    RB, RO = 0.011 * f, 0.125 * f                                                           # asset units: ring inner edge ~0.09, outer ~0.16
+    tc = nt.nodes.new("ShaderNodeTexCoord"); tc.object = body
+    def V(op, a, b=None):
+        v = nt.nodes.new("ShaderNodeVectorMath"); v.operation = op
+        for i, x in enumerate((a, b)):
+            if x is None: continue
+            if isinstance(x, tuple): v.inputs[i].default_value = x
+            else: nt.links.new(x, v.inputs[i])
+        return v.outputs["Value" if op in ("LENGTH", "DOT_PRODUCT") else "Vector"]
+    d = V("SUBTRACT", tc.outputs["Object"], tuple(pv)); dn = V("DOT_PRODUCT", d, tuple(n))
+    r = M(nt, "SQRT", M(nt, "MAXIMUM", M(nt, "SUBTRACT", M(nt, "POWER", V("LENGTH", d), 2.0), M(nt, "POWER", dn, 2.0)), 0.0))   # distance from the arbor in the dial plane
+    centre = M(nt, "MULTIPLY", M(nt, "MULTIPLY", mr(nt, r, RB, RB + 0.002, 0.0, 1.0), mr(nt, r, RO - 0.004, RO, 1.0, 0.0)), M(nt, "MULTIPLY", mtl, gold))
+    brass = M(nt, "MULTIPLY", M(nt, "MULTIPLY", mtl, gold), M(nt, "SUBTRACT", 1.0, centre))
+    polish(cb, "Y", brass, seed=3)                                                          # brass polish only on the gold parts outside the centre
+    silver = M(nt, "SUBTRACT", mtl, brass)                                                  # ring, numerals, centre: silvered paint, not a mirror
+    nt.links.new(M(nt, "MULTIPLY", metal, brass), bs.inputs["Metallic"])
+    # matting: fine granular frost (roughness + a faint stipple bump); the texture's engraving survives as a +-12 % tone in the silver
+    P = tc.outputs["Object"]; grain = noise(nt, P, 2400, 2, 0.6)
+    eng = mr(nt, hsv.outputs[2], 0.25, 0.75, 0.88, 1.06)
+    mcol = nt.nodes.new("ShaderNodeMix"); mcol.data_type = "RGBA"; mcol.blend_type = "MULTIPLY"; mcol.inputs[0].default_value = 1.0
+    mcol.inputs[6].default_value = (0.62, 0.62, 0.60, 1.0); nt.links.new(M(nt, "MULTIPLY", eng, mr(nt, grain, 0.3, 0.7, 0.96, 1.03)), mcol.inputs[7])
+    nt.links.new(mixc(nt, centre, bs.inputs["Base Color"].links[0].from_socket, mcol.outputs[2]), bs.inputs["Base Color"])
+    rough = mixc_val(nt, silver, bs.inputs["Roughness"].links[0].from_socket, 0.45)
+    nt.links.new(mixc_val(nt, centre, rough, 0.62), bs.inputs["Roughness"])
+    nb = bs.inputs["Normal"].links[0].from_socket; bp = nt.nodes.new("ShaderNodeBump"); bp.inputs["Distance"].default_value = 0.00002
+    nt.links.new(M(nt, "MULTIPLY", grain, centre), bp.inputs["Height"]); nt.links.new(nb, bp.inputs["Normal"]); nt.links.new(bp.outputs[0], bs.inputs["Normal"])
+    # second hand: blued steel (was red), dark with a slight sheen like the blackened hour/minute hands
+    rs = mats["Clock_RedSteel"].node_tree.nodes["Principled BSDF"]
+    rs.inputs["Base Color"].default_value = (0.010, 0.016, 0.040, 1.0); rs.inputs["Metallic"].default_value = 0.7; rs.inputs["Roughness"].default_value = 0.35
+    print("brass: polished Clock_Brass, Brass (lamp, pen cap, ferrules), clock-body brass; matted silvered dial centre; blued second hand")
