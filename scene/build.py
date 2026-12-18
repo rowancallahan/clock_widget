@@ -63,7 +63,7 @@ assert EXT_QUALITY in ("preview", "final"), EXT_QUALITY
 def tag_exterior(before):
     """Mark every object created since `before` (a set of names) as exterior: the split render (gpurender/split.py) hides these from
     camera/transmission rays in the interior pass and renders only them in the plate pass."""
-    new = [o for o in bpy.data.objects if o.name not in before]
+    new = [o for o in bpy.data.objects if o.name not in before and o.type not in ("LIGHT", "CAMERA")]   # exterior-only lights (SunExt, SkyFillExt, SunFog) are light-linked to exterior objects and stay on in every split pass
     for o in new:
         o["exterior"] = 1
     return new
@@ -2276,8 +2276,11 @@ def main():
         alps(room, el)
         # Exterior swarm: each --ext name is scene/exterior/<name>.py with apply(B, room, el, az); B is this module.
         for nm_ in [n for n in a.ext.split(",") if n]:
+            if os.environ.get("FINAL_ONLY"):   # piecemeal test: final quality for these modules only (comma list), preview for the rest
+                assert EXT_QUALITY == "preview", "FINAL_ONLY is a test of single modules: leave EXT_QUALITY unset"
+                os.environ["EXT_QUALITY"] = "final" if nm_ in os.environ["FINAL_ONLY"].split(",") else "preview"
             sys.path.insert(0, os.path.join(HERE, "exterior")); __import__(nm_).apply(sys.modules[__name__], room, el, az)
-            print("ext", nm_, flush=True)
+            print("ext", nm_, "quality", getattr(sys.modules[nm_], "QUALITY", "-"), flush=True)
         if HEADON2 and "meadow" in a.ext.split(","): farm.luserna_sill()   # post-pass: outer sill in worn Luserna grey
         tag_exterior(_before)
     if "clouds" in parts and os.environ.get("CLOUDS_3D", "0") == "1":  # mesh clouds off: haze + shader sky only

@@ -12,11 +12,18 @@ ss = int(sys.argv[7]) if len(sys.argv) > 7 else 1
 assert part in ("plate", "interior", "matte", "full") and n > 0 and w > 0 and h > 0 and ss in (1, 2, 3, 4)
 assert part == "plate" or ss == 1, "supersampling is for the plate"
 bpy.ops.wm.open_mainfile(filepath=blend); S = bpy.context.scene
+_miss = [i.filepath for i in bpy.data.images if i.source == "FILE" and i.packed_file is None and not os.path.exists(bpy.path.abspath(i.filepath))]
+assert not _miss, f"{len(_miss)} missing textures (blend moved? paths are relative): {_miss[:3]}"
 if os.environ.get("TOD"):   # move the scene (built once) to another time of day: the same code path as the movie render
     from gpurender import timeofday; timeofday.apply(S, os.environ["TOD"])
 if os.environ.get("GPU") == "1":
     from gpurender import gpu; gpu.enable(S)
 S.render.resolution_x, S.render.resolution_y, S.render.resolution_percentage = w * ss, h * ss, 100
+if os.environ.get("LITE") == "1":   # test-only (small RAM boxes): same final scene and code paths, Blender Simplify at render time
+    assert os.environ.get("GPU") != "1", "LITE is for CPU tests, never the GPU render"
+    S.render.use_simplify = True; S.render.simplify_subdivision_render = 0; S.render.simplify_child_particles_render = 0.1
+    S.cycles.texture_limit_render = "512"; S.cycles.dicing_rate = 8.0; S.cycles.offscreen_dicing_scale = 16.0
+    print("LITE: simplify on (subdiv 0, children 0.1, textures 512, dicing 8)", flush=True)
 S.cycles.samples = n; S.cycles.seed = int(os.environ.get("SEED", 0)); S.cycles.use_animated_seed = False
 S.cycles.use_denoising = os.environ.get("DENOISE", "1") == "1" and part != "matte"
 S.cycles.use_adaptive_sampling = os.environ.get("ADAPTIVE", "1") == "1" and part != "matte"

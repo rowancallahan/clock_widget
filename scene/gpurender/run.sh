@@ -12,7 +12,7 @@
 # Env: BUDGET_H=5 GPU-hours for the one-time render (preflight turns it into spp per frame), SCHED=B|A, TILES=3x2, NP/NI/MS/SS plate/interior/matte spp and plate supersampling (default: scene/out/budget.json written by preflight), EXT=a,b,c exterior modules, N=sprites spp base, W=2880 H=1864, GPU=1 (0 = CPU), LAYOUT=headon2, CAM_POSE (default = approved pose in build.py),
 #      KEYS_LIMIT=8 (render only the first k key times), O=scene/out/gpu, S3_URI.
 # Resumable: finished frames and sprite crops are skipped; progress is appended to $O/progress.log.
-# CPU dry run: W=288 H=186 GPU=0 N=4 KEYS_LIMIT=1 bash scene/gpurender/run.sh all
+# CPU dry run: W=288 H=186 GPU=0 N=4 NP=4 NI=4 MS=4 SS=1 KEYS_LIMIT=1 bash scene/gpurender/run.sh all
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 PY=${PY:-$HOME/bpyenv/bin/python}; N=${N:-${2:-1024}}; W=${W:-2880}; H=${H:-1864}; O=${O:-scene/out/gpu}
@@ -36,11 +36,11 @@ frame() {  # $1 = HH:MM. Split render: exterior plate (95 % of the GPU time) + i
   mkdir -p $O/parts
   [ -f "$F.part.blend" ] || EXT_QUALITY=final $PY scene/build.py --time "$1" --quality final --clouds 1 --approved --no-render --out "$F.part.png"
   local t0=$(date +%s)
-  [ -f $P.plate.exr ] || { $PY scene/gpurender/split.py plate "$F.part.blend" $P.plate.part.exr $NP $W $H $SS && mv $P.plate.part.exr $P.plate.exr; }
+  if [ ! -f $P.plate.exr ]; then $PY scene/gpurender/split.py plate "$F.part.blend" $P.plate.part.exr $NP $W $H $SS; mv $P.plate.part.exr $P.plate.exr; fi   # plain statements: set -e ignores failures left of &&
   local t1=$(date +%s)
-  [ -f $P.matte.exr ] || { $PY scene/gpurender/split.py matte "$F.part.blend" $P.matte.part.exr $MS $W $H && mv $P.matte.part.exr $P.matte.exr; }
-  [ -f $P.interior.exr ] || { $PY scene/gpurender/split.py interior "$F.part.blend" $P.interior.part.exr $NI $W $H \
-      && mv $P.interior.part_beauty.exr $P.interior_beauty.exr && mv $P.interior.part.exr $P.interior.exr; }
+  if [ ! -f $P.matte.exr ]; then $PY scene/gpurender/split.py matte "$F.part.blend" $P.matte.part.exr $MS $W $H; mv $P.matte.part.exr $P.matte.exr; fi
+  if [ ! -f $P.interior.exr ]; then $PY scene/gpurender/split.py interior "$F.part.blend" $P.interior.part.exr $NI $W $H
+    mv $P.interior.part_beauty.exr $P.interior_beauty.exr; mv $P.interior.part.exr $P.interior.exr; fi
   local t2=$(date +%s)
   log "$1 plate $((t1-t0))s interior+matte $((t2-t1))s (plate share $(( 100*(t1-t0)/(t2-t0) ))%)"
   $PY scene/gpurender/composite.py "$F.part.blend" $P.plate.exr $P.interior_beauty.exr $P.matte.exr "$F.part.png" "$P.beauty.exr"

@@ -128,7 +128,7 @@ def make_matte(S):
                     if n.bl_idname == "GeometryNodeSetMaterial":
                         n.inputs["Material"].default_value = black
     for g in glass:   # keep the glass transmission, blacken the dirt layer (second shader of the mix)
-        nt = g.active_material.node_tree; mx = [n for n in nt.nodes if n.bl_idname == "ShaderNodeMixShader"]
+        nt = g.active_material.node_tree; mx = [n for n in nt.nodes if n.bl_idname == "ShaderNodeMixShader" and n.name != "ShadowTransmit"]   # ShadowTransmit (walls: glass shadow transmission) is not the dirt layer
         assert len(mx) == 1, g.name
         nt.links.new(emission(nt, 0.0), mx[0].inputs[2])
     hide_exterior_view(S, ext, 1.0)   # the white exterior is seen by camera / transmission rays only, so it lights nothing
