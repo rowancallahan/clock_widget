@@ -8,8 +8,14 @@ from PIL import Image
 d, o = sys.argv[1], sys.argv[2]; os.makedirs(f"{o}/sprites", exist_ok=True); HERE = os.path.dirname(os.path.abspath(__file__))
 M, G = json.load(open(f"{d}/meta.json")), json.load(open(f"{d}/live_geo.json")); assert (M["W"], M["H"]) == (G["W"], G["H"])
 Image.open(f"{d}/base.png").convert("RGB").save(f"{o}/sprites/base.jpg", quality=95)
+def frames(kd, Mk, k, L):   # the strip frames; a --contrast-only set (meta "only") leaves the angles it did not render transparent
+    if "only" not in Mk: return [np.asarray(Image.open(f"{kd}/{k}_{i:03d}.png")) for i in range(len(L["angles"]))]
+    x0, y0, x1, y1 = L["box"]; got = {i: np.asarray(Image.open(f"{kd}/{k}_{i:03d}.png")) for i in Mk["only"][k]}
+    shp = next(iter(got.values())).shape if got else (y1 - y0, x1 - x0, 4)
+    print(f"WARNING {kd} {k}: contrast-only set, {len(L['angles']) - len(got)} of {len(L['angles'])} frames empty")
+    return [got.get(i, np.zeros(shp, np.uint8)) for i in range(len(L["angles"]))]
 for k, L in M["layers"].items():
-    fr = [np.asarray(Image.open(f"{d}/{k}_{i:03d}.png")) for i in range(len(L["angles"]))]
+    fr = frames(d, M, k, L)
     assert all(f.shape == fr[0].shape and f.shape[2] == 4 for f in fr), k
     Image.fromarray(np.concatenate(fr, axis=1)).save(f"{o}/sprites/{k}.png", optimize=True)
     L.update(G["layers"][k])
@@ -21,7 +27,7 @@ if len(SK) > 1:   # strips as data-URL scripts: the app reads their pixels to bl
         Mk = json.load(open(f"{kd}/meta.json"))
         for k, L in M["layers"].items():
             assert Mk["layers"][k]["box"] == L["box"] and Mk["layers"][k]["angles"] == L["angles"], f"key {kn} {k}: boxes/angles differ from 15:00"
-            st = np.concatenate([np.asarray(Image.open(f"{kd}/{k}_{i:03d}.png")) for i in range(len(L["angles"]))], axis=1); assert st.shape[2] == 4
+            st = np.concatenate(frames(kd, Mk, k, L), axis=1); assert st.shape[2] == 4
             import io; b = io.BytesIO(); Image.fromarray(st).save(b, "PNG", optimize=True)
             open(f"{o}/sprites/keys/{kn}_{k}.js", "w").write(f"window.SPRITE_STRIPS['{kn}_{k}']='data:image/png;base64,{base64.b64encode(b.getvalue()).decode()}';\n")
     M["sprite_keys"] = sorted(({"name": kn, "t": int(kn[:2]) * 60 + int(kn[2:])} for kn, _ in SK), key=lambda x: x["t"])

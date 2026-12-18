@@ -6,7 +6,7 @@ from PIL import Image
 d = sys.argv[1]; M = json.load(open(f"{d}/meta.json")); base = np.asarray(Image.open(f"{d}/base.png").convert("RGB")).astype(np.float32)
 for k, L in M["layers"].items():
     x0, y0, x1, y1 = L["box"]; b = base[y0:y1, x0:x1]
-    for i in range(len(L["angles"])):
+    for i in (M["only"][k] if "only" in M else range(len(L["angles"]))):   # --contrast-only sets: the rendered angles
         f = f"{d}/{k}_{i:03d}.png"; im = np.asarray(Image.open(f).convert("RGB")).astype(np.float32)
         # Cycles' border crop can round to 1 px more/less than the box: take the crop's own size, anchored at the box
         assert abs(im.shape[0] - b.shape[0]) <= 1 and abs(im.shape[1] - b.shape[1]) <= 1, (f, im.shape, b.shape)
