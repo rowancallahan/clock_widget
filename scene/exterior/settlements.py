@@ -646,16 +646,18 @@ def apply(B, room, el, az):
     cs = []
     for k, (tb, r0) in enumerate([(-21.0, 1050.0), (-5.0, 700.0), (6.0, 1050.0), (13.0, 650.0), (-27.0, 650.0)]):
         best = None
-        for R in np.arange(r0, r0 + 201.0, 50.0):
-            for th in np.arange(tb - 2.5, tb + 2.6, 0.5):
+        for R in np.arange(r0, r0 + 801.0, 50.0):   # widened (was +200 m): the lower near ground hides some of the old sites
+            for th in np.arange(tb - 8.0, tb + 8.1, 1.0):
                 u, v = R * math.cos(math.radians(th)), R * math.sin(math.radians(th))
                 z = ground(u, v)
                 ring = np.mean([ground(u + 80 * math.cos(a), v + 80 * math.sin(a)) for a in np.arange(0, 6.3, 0.785)])
-                if z - ring > 0 and visible(u, v, z) and (best is None or z - ring > best[0]):
+                if z - ring > -2.0 and visible(u, v, z) and (best is None or z - ring > best[0]):
                     best = (z - ring, u, v)
         if best:
             cs.append((best[1], best[2], k))
     assert len(cs) >= 3, cs
+    assert min(math.hypot(u, v) for u, v, _ in cs) >= 600.0, cs
+    print('settlements: cascine', [(round(u), round(v)) for u, v, _ in cs], flush=True)
     # roads: contour-following strade bianche from the foreground crossroads (with pilone) up to the village and out to the farms
     X = (430.0, -140.0)
     foot = (UC0 - 80, VC + 30)

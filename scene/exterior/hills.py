@@ -28,7 +28,7 @@ FIN = QUALITY == "final"
 GROUND_TEX = {"grass": "aerial_grass_rock", "wood": "forest_floor"}   # Poly Haven, CC0
 EXAG, BASE = 1.15, 200.0
 RMAX = float(os.environ.get('HILLS_RMAX', 60000.0))   # mesh ends here (real DEM: Langhe, Roero, the Cuneo plain); the Alps skyline above it belongs to the alps module
-NEAR_SLOPE = float(os.environ.get("HILLS_NEAR_SLOPE", 0.09))   # >0: designed near profile (rise/run) instead of the DROP bench below
+NEAR_SLOPE = float(os.environ.get("HILLS_NEAR_SLOPE", 0.04))   # >0: designed near profile (rise/run) instead of the DROP bench below
 BAND_ALB = tuple(float(v) for v in os.environ.get("HILLS_BAND_ALB", "1,1,1,1,1,1,1").split(","))   # per-ridge-band albedo multiplier (same band edges as aerial RIDGE_BANDS), art direction for the value ladder
 BAND_W = 60.0
 DROP, DROP_SLOPE = float(os.environ.get("HILLS_DROP", 14.0)), float(os.environ.get("HILLS_DROP_SLOPE", 0.14))                             # m the near ground is lowered at slope 0.45 from 8 m (a bench at 40 m) from the house (ridge-crest cascina)                 # Langhe relief stretch about BASE m a.s.l.
@@ -993,7 +993,8 @@ def apply(B, room, el, az):
     nr, nc = hit_r.shape
     ii = np.arange(nr * nc).reshape(nr, nc)
     qd = np.stack([ii[:-1, :-1], ii[:-1, 1:], ii[1:, 1:], ii[1:, :-1]], -1)[keep]
-    assert len(qd) > 50000, len(qd)
+    print(f"hills near grid: {len(qd)} quads", flush=True)
+    assert len(qd) > 37000, len(qd)   # 0.9 x 41471 measured at NEAR_SLOPE 0.04
     # analytic normals from the (micro-free) DEM gradient, step growing with distance
     hs_ = np.clip(0.004 * r_, 3.0, 40.0)
     gx = (terrain_height(hx + hs_, hy, micro=False) - terrain_height(hx - hs_, hy, micro=False)) / (2 * hs_)
