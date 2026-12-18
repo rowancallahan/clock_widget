@@ -15,8 +15,8 @@ from mathutils.bvhtree import BVHTree
 TOL = 0.001
 ALLOW = [   # (pattern a, pattern b): intended contacts / embeds, matched both ways
     ("CottoFloor", "*"), ("Floor", "*"), ("Ceiling", "*"),          # tiles sit in the mortar bed; feet stand 1-4 mm into hand-made tiles
-    ("Plank_*", "Beam_*"), ("Plank_*", "Plank_*"), ("CeilNails", "*"), ("Plank_*", "Shell_*"), ("Plank_*", "PlasterUp_*"),
-    ("Plank_*", "Pan*"), ("Plank_*", "Rail_*"),   # beam/plank ends are built into the walls
+    ("Plank_*", "Beam_*"), ("Plank_*", "Plank_*"), ("CeilNails", "*"), 
+    # (no beam/plank-wall entries: beams sit in pockets, planks stop 2 mm short of the walls over the lowered plaster)
     ("Shell_*", "PlasterUp_*"), ("Shell_*", "PanSlab_*"), ("Shell_*", "Rail_*"), ("Shell_*", "Stile_*"), ("Shell_*", "Pan*"), ("PlasterUp_*", "*Slab*"), ("PlasterUp_*", "PlasterUp_*"),   # welded reveal shell laps the wall layers
     ("Pan*", "Pan*"), ("Pan*", "Rail_*"), ("Pan*", "Stile_*"), ("Rail_*", "Stile_*"), ("Rail_*", "Rail_*"), ("Stile_*", "Stile_*"), ("Rail_*", "PlasterUp_*"), ("Stile_*", "PlasterUp_*"), ("Pan*", "PlasterUp_*"),   # joinery is built from overlapping parts
     ("Win_*", "Win_*"), ("Win2_*", "Win2_*"), ("Win*_Glass", "*"), ("Putty_*", "*"), ("HW_*", "*"), ("Win*_Sill", "Shell_*"), ("Win_*", "Shell_*"), ("Win2_*", "Shell_*"),
