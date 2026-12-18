@@ -73,7 +73,7 @@ async function shot(page, name, extra) {   // after any background rebuild (movi
       await shot(page, `key_${sk.name}_${k}`, {kind: "spritekey", key: sk.name, layer: k}); await ctx.close(); }
   }
   // 2c) hand contrast and face composites at 08:50 and 03:00, real light and the sample calendar: each hand alone + its no-hands frame, and the whole app
-  for (const hm of ["08:50", "03:00"]) {
+  for (const hm of (process.env.CONTRAST_TIMES || "08:50 03:00").split(" ")) {   // CONTRAST_TIMES="12:00 20:30 23:30": at the light keys
     const t = Date.parse(`2026-07-15T${hm}:00+02:00`), n = hm.replace(":", "");
     let r = await open(browser, "only=none&notes=0", {time: t - 500}); await r.page.clock.runFor(600); await shot(r.page, `contrast_ref_${n}`, {kind: "contrast_ref"}); await r.ctx.close();
     for (const k of ["hour", "minute", "second"]) {
