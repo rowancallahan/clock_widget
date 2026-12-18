@@ -110,7 +110,10 @@ def wavy_plaster(o):
         up = max(0.0, (p.z - (B.H - 0.7)) / 0.7)
         for c in beam_y: w += 0.003 * up * math.exp(-((p.y - c) / 0.25) ** 2)
         for c in beam_x: w += 0.003 * up * math.exp(-((p.x - c) / 0.25) ** 2)
-        return nrm * w
+        if ax is None: return nrm * w
+        d = Vector((0, 0, 0)); d[ax] = w * (1.0 if nrm[ax] > 0 else -1.0) if abs(nrm[ax]) > 0.3 else 0.0   # along the wall normal only: shared
+        return d                                                                                        # edges of adjacent pieces stay together (no hairline seams)
+    ax = min(range(3), key=lambda i: o.dimensions[i]) if o.name.startswith("PlasterUp_") else None   # flat wall pieces; the welded shells keep vertex normals
     process(o, EDGE_PLASTER, fn)
 
 
