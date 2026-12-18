@@ -31,6 +31,8 @@ if os.path.isdir(f"{O}/web"):
     S = f"{O}/web/sprites"; M = json.load(open(f"{S}/meta.json")); assert (M["W"], M["H"]) == (W, H), M["W"]
     assert {k: len(L["angles"]) for k, L in M["layers"].items()} == {"pendulum": 16, "hour": 48, "minute": 60, "second": 60} or not full, "crop counts"
     size(f"{S}/base.jpg", 300_000); size(f"{O}/web/index.html", 1000)
+    for f in open(os.path.join(os.path.dirname(__file__), "web_files.txt")).read().split():   # shared with mac/install.sh
+        size(f"{O}/web/{f}", 1)
     for k, L in M["layers"].items():
         x0, y0, x1, y1 = L["box"]; n = len(L["angles"]); im = Image.open(f"{S}/{k}.png")
         assert im.size == ((x1 - x0) * n, y1 - y0) and im.mode == "RGBA", (k, im.size, im.mode); size(f"{S}/{k}.png", 10_000)
