@@ -1,2 +1,3 @@
 20:30 plate    ev 0.80  movie-direct mean  0.01 p99   0.1 | noise floor mean  5.18 p99  52.9 /255  PASS
 20:30 interior ev 0.80  movie-direct mean  0.64 p99   6.0 | noise floor mean  2.74 p99  22.2 /255  PASS
+06:00 plate    ev 1.75  movie-direct mean  0.00 p99   0.0 | noise floor mean  2.63 p99  23.4 /255  PASS
