@@ -806,3 +806,26 @@ def reveal_chips(B):
             es = o.modifiers.new("es", "EDGE_SPLIT"); es.split_angle = math.radians(40)
     assert rep > 100 and sil > 50, (rep, sil)
     print(f"farm reveal_chips: {rep} plaster verts, {sil} sill verts chipped")
+
+
+def bounce_fills(room, dial_w=6.0, spine_w=8.0):
+    """Stand-ins for light the 20:30 window throws back off the sunlit sill, reveal and floor: two warm, soft, camera/glossy-invisible
+    area lights aimed at the clock dial and into the bookcase under the window. No new visible source; they only lift what the
+    real bounce would (the path tracer at preview sample counts under-resolves it). Placed from the scene objects, asserted."""
+    Mi = room.matrix_world.inverted()
+    def bbox(prefix):
+        obs = [o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith(prefix) and not o.hide_render]
+        assert obs, prefix
+        pts = [Mi @ (o.matrix_world @ Vector(c)) for o in obs for c in o.bound_box]
+        return Vector([min(p[k] for p in pts) for k in range(3)]), Vector([max(p[k] for p in pts) for k in range(3)])
+    clo, chi = bbox("Clock_Body"); dial = Vector((chi.x, (clo.y + chi.y) / 2, 1.70))
+    blo, bhi = bbox("BkUnder"); bk = Vector((bhi.x - 0.12, (blo.y + bhi.y) / 2, (blo.z + bhi.z) / 2))
+    for nm, tgt, frm, size, w, spread in (("BounceDial", dial, dial + Vector((1.1, 0.12, 0.12)), (0.40, 0.30), dial_w, 30.0),
+                                          ("BounceShelf", bk, bk + Vector((0.95, 0.0, -0.25)), (bhi.y - blo.y, 0.25), spine_w, 40.0)):
+        ld = bpy.data.lights.new(nm, "AREA"); ld.shape, ld.size, ld.size_y = "RECTANGLE", size[0], size[1]
+        ld.energy, ld.color, ld.spread = w, (1.0, 0.80, 0.62), __import__("math").radians(spread)
+        o = bpy.data.objects.new(nm, ld); bpy.context.scene.collection.objects.link(o); o.parent = room
+        o.location = frm; o.rotation_euler = (tgt - frm).to_track_quat("-Z", "Y").to_euler()
+        o.visible_camera = o.visible_transmission = False
+        o.visible_glossy = nm == "BounceDial"   # the dial is part metal: in reality it mirrors the bright window/sill, so it may reflect this
+    print(f"farm bounce_fills: dial {dial_w} W, shelf {spine_w} W")

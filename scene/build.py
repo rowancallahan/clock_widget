@@ -2265,6 +2265,7 @@ def main():
         assert a.quality == "final", "--atmos is final only"
         build_atmos(room, el)
     lamp_light(room, el)
+    if HEADON2 and "furniture" in parts: farm.bounce_fills(room, 0.04, 0.13)   # window bounce onto the clock dial and into the bookcase (scene/check_regions.py)
     q = a.quality
     sc.render.engine = "CYCLES"
     cy = sc.cycles
