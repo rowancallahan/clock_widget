@@ -80,3 +80,9 @@ if __name__ == "__main__":
                             f"{sum(a <= m <= b for m in fr for a, b in LOW_SUN[:1])} (05:50-08:00 per minute) + {sum(a <= m <= b for m in fr for a, b in LOW_SUN[1:])} (19:00-21:15 per minute) "
                             f"+ {sum(8 * 60 + 10 <= m < 19 * 60 for m in fr)} (every 10 min) + {len(NIGHT)} night; interior keys {len(interior_keys(fr))}")
     budget.show_plans({(o, k): plan(H, option=o, kind=k) for o in ("B", "A") for k in budget.PRICE}, H, sizes)
+    # live clock sprites (outside the plate/interior budget): one set = 184 crops = 1.12 full frames of pixels (measured on the 1440 meta), at N/4 spp,
+    # rendered per light key (run.sh SPRITE_KEYS, default DIAL_KEYS); interior-like scene, so the interior rate per sample at 1x (it is quoted at INT_SS=2)
+    n_keys = len(os.environ.get("SPRITE_KEYS", "06:00 12:00 20:30 23:30").split()) + 1; spp = int(os.environ.get("N", 1024)) // 4
+    per_set = 1.12 * spp * budget.ASSUMED_L4_SEC_PER_SPP["interior"] / 4 + 184 * budget.OVH_INT_S
+    print(f"sprites: {n_keys} light keys x 184 crops at {spp} spp: {per_set / 60:.1f} min per key, {n_keys * per_set / 60:.0f} min total on an L4 "
+          f"(+{(n_keys - 1) * per_set / 60:.0f} min for the {n_keys - 1} keys beyond 15:00; ASSUMED rate and 2 s/crop overhead, not measured)")

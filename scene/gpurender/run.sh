@@ -82,6 +82,11 @@ case $1 in
     mkdir -p $O/sprites; $PY scene/live/sprites.py $O/sprites.blend $O/sprites $((N / 4 > 0 ? N / 4 : 1)) ${QUICK:+quick}
     [ "${VIEWPOST:-1}" = 0 ] || $PY scene/live/viewpost_sprites.py $O/sprites.blend $O/sprites   # EXR -> the app's viewing post (asserts crop == full frame)
     $PY scene/live/post.py $O/sprites
+    for K in ${SPRITE_KEYS:-${DIAL_KEYS:-${KEYS[@]}}}; do   # the same 184 crops lit at each light key (lamp at dusk/night), blended by the app like the dial
+      [ "$K" = 15:00 ] && continue; KD=$O/sprites_k/${K/:/}; mkdir -p $KD
+      SPRITE_KEY=$K $PY scene/live/sprites.py $O/sprites.blend $KD $((N / 4 > 0 ? N / 4 : 1)) ${QUICK:+quick}
+      $PY scene/live/viewpost_sprites.py $O/sprites.blend $KD; $PY scene/live/post.py $KD
+    done
     $PY scene/live/geo_live.py $O/sprites.blend $O/sprites                       # pivots, plane homographies, dial box, note meshes
     $PY scene/live/dial.py $O/sprites.blend $O/sprites ${DIAL_N:-$N} ${DIAL_KEYS:-${KEYS[@]}}   # dial relight layers per key (+ the sample-sector test render)
     $PY scene/live/dial_post.py $O/sprites                                       # -> dial.js (+ LUT), asserts composite vs the real sector render
