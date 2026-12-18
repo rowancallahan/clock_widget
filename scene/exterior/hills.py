@@ -104,6 +104,65 @@ def _s2_sample(center, E, N):
     return c[..., :3], ok
 
 
+S2F_BOX, S2F_PX = (335000, 4915000, 436000, 5000000), 40          # Sentinel-2 over the whole far wedge (to ~60 km) at 40 m/px (COG overview, averaged)
+S2F_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cache", "s2", f"far_{S2_DATE}_{S2_FILL}_E{S2F_BOX[0]}_N{S2F_BOX[1]}_{S2F_PX}m.png")
+
+
+def _s2f_fetch():
+    """Same cloud-masked two-date TCI mosaic as _s2_fetch, over S2F_BOX at S2F_PX m/px (rasterio reads the COG overviews, averaged)."""
+    import rasterio
+    from rasterio.enums import Resampling
+    from rasterio.windows import from_bounds
+    from PIL import Image
+    nx_, ny_ = (S2F_BOX[2] - S2F_BOX[0]) // S2F_PX, (S2F_BOX[3] - S2F_BOX[1]) // S2F_PX
+
+    def grab(date, band, bands, rs):
+        out = np.zeros((ny_, nx_, bands), np.uint8)
+        for tile in ("LQ", "MQ"):
+            u = f"https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/32/T/{tile}/2024/7/S2A_32T{tile}_{date}_0_L2A/{band}.tif"
+            with rasterio.open(u) as r:
+                x0_, x1_ = max(S2F_BOX[0], r.bounds.left), min(S2F_BOX[2], r.bounds.right)
+                a = r.read(window=from_bounds(x0_, S2F_BOX[1], x1_, S2F_BOX[3], r.transform), out_shape=(bands, ny_, int(round((x1_ - x0_) / S2F_PX))), resampling=rs)
+                c0 = int(round((x0_ - S2F_BOX[0]) / S2F_PX))
+                out[:, c0:c0 + a.shape[2]] = np.moveaxis(a, 0, 2)
+        return out
+
+    def good(date):
+        tci, scl = grab(date, "TCI", 3, Resampling.average), grab(date, "SCL", 1, Resampling.nearest)[..., 0]
+        bad = np.isin(scl, (0, 1, 3, 8, 9, 10, 11)) | (tci.min(-1) > 0.72 * 255)
+        from numpy.lib.stride_tricks import sliding_window_view
+        bad = sliding_window_view(np.pad(bad, 2, mode="edge"), (5, 5)).any(axis=(-1, -2))
+        return tci, ~bad
+    t1, g1 = good(S2_DATE)
+    t2, g2 = good(S2_FILL)
+    tci = np.where(g1[..., None], t1, t2)
+    ok = g1 | g2
+    os.makedirs(os.path.dirname(S2F_FILE), exist_ok=True)
+    Image.fromarray(np.concatenate([tci, (ok * 255).astype(np.uint8)[..., None]], -1), "RGBA").save(S2F_FILE)
+    print(f"s2 far: {g1.mean():.3f} clear on {S2_DATE}, {(~g1 & g2).mean():.3f} filled from {S2_FILL}, {(~ok).mean():.4f} unusable")
+
+
+def _s2f_sample(center, E, N):
+    """sRGB of the far Sentinel-2 mosaic at ENU offsets -> (rgb, valid)."""
+    from pyproj import Transformer
+    if "s2f" not in _CACHE:
+        if not os.path.exists(S2F_FILE):
+            _s2f_fetch()
+        from PIL import Image
+        _CACHE["s2f"] = np.asarray(Image.open(S2F_FILE).convert("RGBA"), np.float32) / 255.0
+        _CACHE.setdefault("tr", Transformer.from_crs(4326, 32632, always_xy=True))
+    img = _CACHE["s2f"]
+    lat = center[0] + N / dem.M_LAT
+    lon = center[1] + E / (dem.M_LAT * np.cos(np.radians(lat)))
+    ux, uy = _CACHE["tr"].transform(lon, lat)
+    px, py = (ux - S2F_BOX[0]) / S2F_PX - 0.5, (S2F_BOX[3] - uy) / S2F_PX - 0.5
+    ok0 = (px >= 0) & (py >= 0) & (px < img.shape[1] - 1.001) & (py < img.shape[0] - 1.001)
+    i0, j0 = np.floor(np.where(ok0, py, 0)).astype(int), np.floor(np.where(ok0, px, 0)).astype(int)
+    ty, tx = np.where(ok0, py - i0, 0)[..., None], np.where(ok0, px - j0, 0)[..., None]
+    c = img[i0, j0] * (1 - ty) * (1 - tx) + img[i0, j0 + 1] * (1 - ty) * tx + img[i0 + 1, j0] * ty * (1 - tx) + img[i0 + 1, j0 + 1] * ty * tx
+    return c[..., :3], ok0 & (c[..., 3] > 0.5)
+
+
 def _s2_class(c):
     """Cover weights from true colour: (woods, tilled/hay field, cloud). Woods are dark; dry fields are bright with red > green."""
     lum = 0.3 * c[..., 0] + 0.59 * c[..., 1] + 0.11 * c[..., 2]
@@ -155,6 +214,21 @@ def _ortho_mosaic(center, box_latlon):
                 open(fn, "wb").write(r.content)
             mos[ty * TH_:(ty + 1) * TH_, tx * TW:(tx + 1) * TW] = np.asarray(Image.open(fn).convert("RGB"))
     return mos, lat1, lon0, dlat, dlon
+
+
+def _radial_blur(a, u, h=450.0, px_ang=0.0005):
+    """Variable box blur along axis 0 (rows = distance u from the window, ascending). At grazing angles one screen pixel covers u^2 * px_ang / h metres
+    along the view direction, so a map sampled at 7-40 m aliases into horizontal streaks; averaging over half that footprint removes them."""
+    u = np.asarray(u, float)
+    step = u[1] - u[0]
+    r = np.clip(0.5 * px_ang * u ** 2 / h / step, 0, 90).astype(int)
+    i = np.arange(len(u))
+    lo, hi = np.clip(i - r, 0, len(u) - 1), np.clip(i + r, 0, len(u) - 1)
+    out = np.empty(a.shape, np.float32)
+    for c in range(a.shape[-1]):
+        cs = np.concatenate([np.zeros((1,) + a.shape[1:-1]), np.cumsum(a[..., c].astype(np.float64), axis=0)], 0)
+        out[..., c] = ((cs[hi + 1] - cs[lo]) / (hi - lo + 1).reshape((-1,) + (1,) * (a.ndim - 2))).astype(np.float32)
+    return out
 
 
 def _box_blur(a, rad):
@@ -226,7 +300,9 @@ def apply(B, room, el, az):
         lat = _vnoise(E, N, 2600.0, 41)
         for rk, ang_k, wk in RIDGES:
             zt = 1.4 + rk * math.tan(math.radians(ang_k)) * (1.0 - 0.0)
-            z = z + np.exp(-(((d - rk) / wk) ** 2)) * np.maximum(0.0, zt - z) * (0.85 + 0.15 * _vnoise(E + 900 * rk, N, 1500.0, int(rk) % 97))
+            dw = d + 1.1 * wk * (_vnoise(E, N, 5000.0, 80 + int(rk) % 53) - 0.5) * 2.0                      # curved, broken ridges (not straight horizontal bands)
+            seg = 0.55 + 0.45 * np.clip((_vnoise(E, N, 6500.0, 90 + int(rk) % 41) - 0.25) / 0.2, 0, 1)
+            z = z + np.exp(-(((dw - rk) / wk) ** 2)) * np.maximum(0.0, zt - z) * seg * (0.85 + 0.15 * _vnoise(E + 900 * rk, N, 1500.0, int(rk) % 97))
         return z
 
     def terrain_height(x, y, micro=True):
@@ -289,7 +365,7 @@ def apply(B, room, el, az):
     U, V = RR * np.cos(TH), RR * np.sin(TH)                              # outward from the wall, lateral
     X = x0 - U
     Z = terrain_height(X, V)
-    Z = Z - 0.6 * st_(RR, 200.0, 350.0) * (1 - st_(RR, 5000.0, 5300.0))   # underlay beneath the screen-space grid (HillsNear) built below
+    Z = Z - 0.12 * st_(RR, 200.0, 350.0) * (1 - st_(RR, 5000.0, 5300.0))   # underlay beneath the screen-space grid (HillsNear) built below
     E, N, D = enu(X, V)
     hh = raw_h(E, N)
     sl, south = slope_aspect(X, V)
@@ -433,6 +509,8 @@ def apply(B, room, el, az):
             c_, w_, v_, f_, hz_ = cm_[0], cm_[1], cm_[2], cm_[3], cm_[9]
             mc[r0:r0 + 192, :, :3] = c_; mc[r0:r0 + 192, :, 3] = 1
             mw[r0:r0 + 192, :, 0], mw[r0:r0 + 192, :, 1], mw[r0:r0 + 192, :, 2], mw[r0:r0 + 192, :, 3] = w_, v_, f_, hz_
+        mc = _radial_blur(mc, us_)
+        mw = _radial_blur(mw, us_)
         for fn_, arr_ in ((f_col, mc), (f_cov, mw)):
             im_ = bpy.data.images.new("tmp", MW, MH, alpha=True, float_buffer=True)
             im_.colorspace_settings.name = "Non-Color"; im_.pixels.foreach_set(arr_.ravel()); im_.filepath_raw = fn_; im_.file_format = "OPEN_EXR"; im_.save(); bpy.data.images.remove(im_)
@@ -482,6 +560,7 @@ def apply(B, room, el, az):
         loc = _box_blur(lin, 24)                                           # about 30 m neighbourhood
         lin = np.minimum(lin, loc * 1.10 + 0.004)                          # no bright smears: value capped at the local field mean +10%
         lin = np.minimum(lin, 0.14)
+        lin = _radial_blur(lin, usx)
         out[..., :3] = np.clip((lin ** (1 / 2.2)) * 255, 0, 255).astype(np.uint8)
         Image.fromarray(out, "RGBA").save(f_ortho)
         print("hills: ortho map written", f_ortho, out.shape)
@@ -521,8 +600,24 @@ def apply(B, room, el, az):
             town = np.array([0.20, 0.145, 0.115])
             pc = pc * (1 - tw[..., None]) + town * tw[..., None]
             col_f = col_f * (1 - flatw[..., None]) + pc * flatw[..., None]
+            # real land cover: Sentinel-2 (40 m) classes, graded like the near drape: woods dark, stubble warm straw, urban grey-terracotta, water dark
+            rgb_f, ok_f = _s2f_sample(center, Eg, Ng)
+            wd_f, fl_f, cl_f = _s2_class(rgb_f)
+            lum_f = 0.3 * rgb_f[..., 0] + 0.59 * rgb_f[..., 1] + 0.11 * rgb_f[..., 2]
+            urb = np.clip((lum_f - 0.25) / 0.08, 0, 1) * np.clip(1 - (np.abs(rgb_f[..., 0] - rgb_f[..., 1]) + np.abs(rgb_f[..., 1] - rgb_f[..., 2])) / 0.10, 0, 1) * (1 - wd_f)
+            wat = np.clip((rgb_f[..., 2] - rgb_f[..., 0] - 0.01) / 0.03, 0, 1) * np.clip((0.20 - lum_f) / 0.06, 0, 1)
+            ln = np.clip(rgb_f, 0, 1) ** 2.2
+            ln = 0.55 * ln / (1.0 + 4.0 * ln)
+            Yf = (0.3 * ln[..., 0] + 0.59 * ln[..., 1] + 0.11 * ln[..., 2])[..., None]
+            ln = ln * (1 - 0.35 * fl_f[..., None]) + 0.35 * fl_f[..., None] * Yf * np.array([1.15, 1.0, 0.6])
+            ln = np.minimum(ln, 0.115) * (1 - 0.4 * wd_f[..., None])
+            ln = ln * (1 - urb[..., None] * 0.8) + np.array([0.19, 0.145, 0.12]) * urb[..., None] * 0.8
+            ln = ln * (1 - wat[..., None]) + np.array([0.030, 0.042, 0.046]) * wat[..., None]
+            wS_ = (ok_f * (1 - cl_f) * 0.85)[..., None]
+            col_f = col_f * (1 - wS_) + ln * wS_
             col_f, _rw = river_overlay(col_f, Eg, Ng, Dg)
             mf[r0:r0 + 128, :, :3] = col_f; mf[r0:r0 + 128, :, 3] = 1
+        mf = _radial_blur(mf, fu_)
         im_ = bpy.data.images.new("tmp", FW, FH, alpha=True, float_buffer=True)
         im_.colorspace_settings.name = "Non-Color"; im_.pixels.foreach_set(mf.ravel()); im_.filepath_raw = f_far; im_.file_format = "OPEN_EXR"; im_.save(); bpy.data.images.remove(im_)
         print("hills: far map written", f_far)
@@ -541,6 +636,14 @@ def apply(B, room, el, az):
     me.polygons.foreach_set("loop_total", np.full(len(quad), 4, np.int32))
     me.polygons.foreach_set("use_smooth", np.ones(len(quad), bool))
     me.update(calc_edges=True)
+    # analytic vertex normals from the (micro-free) height gradient: the long thin polar triangles otherwise streak along the rows
+    hs_n = np.clip(0.004 * RR, 2.0, 150.0)
+    gxn = (terrain_height(X + hs_n, V, micro=False) - terrain_height(X - hs_n, V, micro=False)) / (2 * hs_n)
+    gyn = (terrain_height(X, V + hs_n, micro=False) - terrain_height(X, V - hs_n, micro=False)) / (2 * hs_n)
+    nn_all = np.stack([-gxn, -gyn, np.ones_like(gxn)], -1)
+    nn_all /= np.linalg.norm(nn_all, axis=-1, keepdims=True)
+    me.normals_split_custom_set_from_vertices(nn_all.reshape(-1, 3).astype(np.float32).tolist())
+    del nn_all, gxn, gyn
     attr = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
     attr.data.foreach_set("color", np.concatenate([col.reshape(-1, 3), np.ones((ny * nx, 1))], -1).astype(np.float32).ravel())
     ca = me.color_attributes.new("Cover", "FLOAT_COLOR", "POINT")        # R = wood weight, G = bare rock/alpine, B = snow
