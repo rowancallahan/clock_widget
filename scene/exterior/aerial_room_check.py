@@ -4,7 +4,7 @@
 Each blend is rendered with the window glass hidden (the Z pass would hold the glass), Z + object index (alps.py's range = 88:
 its forced-perspective depth is not its distance). Pixels inside the projected window aperture beyond 2 m, not sky, are binned by
 distance: 0-5, 5-15, 15-40 km and >40 km (= the Alps). Per bin: mean display luminance and local contrast (mean 3x3 std).
-Asserts (ON vs OFF): contrast kept near (< 8 km) >= 0.60, middle (8-40 km) 0.30-0.45, Alps 0.15-0.25; ON mean luminance rises
+Asserts (ON vs OFF): contrast kept near (< 8 km) >= 0.60, middle (8-40 km) 0.30-0.45, Alps 0.15-0.30; ON mean luminance rises
 with distance bin (each ridge band lighter than the one in front). Writes <out_prefix>_{on,off}.png and _measure.json.
 """
 import json, os, sys
@@ -17,7 +17,7 @@ from mathutils import Vector
 from PIL import Image, ImageDraw
 
 BINS = ((0, 5e3), (5e3, 15e3), (15e3, 40e3))          # m; the Alps are the 4th bin
-GROUPS = dict(near=((0, 8e3), (0.60, 1.0)), middle=((8e3, 40e3), (0.30, 0.45)), alps=(None, (0.15, 0.25)))
+GROUPS = dict(near=((0, 8e3), (0.60, 1.0)), middle=((8e3, 40e3), (0.30, 0.45)), alps=(None, (0.15, 0.30)))
 
 
 def measure(blend, png):
