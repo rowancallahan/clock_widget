@@ -14,3 +14,8 @@ The mode is remembered (`UserDefaults` key `mode`). `main.swift` also asserts at
 
 **Untested:** none of the Swift here has been compiled or run (the sessions that wrote it ran on Linux without `swiftc`). It was checked by review only,
 until the user builds it on their Mac.
+
+`mac/sample/study_render_tiny288.tgz` (3 MB): the tiny 288×186 CPU dry-run web build (`web/`, with a 4-frame movie and 5 sprite light keys), in the
+layout of `run.sh all`'s tarball, to try the install flow before the GPU run. It is noisy (1–4 spp) and has no `frames/` keys.
+Calendar handoff to the screensaver: after each good download the app writes the .ics text to `~/Library/Application Support/Clock/calendar.ics`
+and to the same path under `~/Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data/` (macOS may ask once to allow access).

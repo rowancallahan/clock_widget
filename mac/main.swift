@@ -87,6 +87,14 @@ final class App: NSObject, NSApplicationDelegate {
             precondition(err == nil, "iCal download failed: \(err!)")
             precondition((resp as! HTTPURLResponse).statusCode == 200, "iCal link answered \((resp as! HTTPURLResponse).statusCode)")
             let text = String(data: data!, encoding: .utf8)!
+            // the last good calendar for the screensaver (scene-mac's .saver reads it, also when this app is not running):
+            // ~/Library/Application Support/Clock/calendar.ics and the same path inside legacyScreenSaver's sandbox container
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            for base in ["", "Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data/"] {
+                let d = home.appendingPathComponent(base + "Library/Application Support/Clock")
+                try! FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+                try! text.write(to: d.appendingPathComponent("calendar.ics"), atomically: true, encoding: .utf8)
+            }
             let js = try! JSONSerialization.data(withJSONObject: [text], options: [])
             let arg = String(data: js, encoding: .utf8)!.dropFirst().dropLast()
             DispatchQueue.main.async { self.webs.forEach { $0.evaluateJavaScript("setCalendarICS(\(arg))") } }
