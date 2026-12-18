@@ -30,7 +30,7 @@ EXAG, BASE = 1.15, 200.0
 RMAX = float(os.environ.get('HILLS_RMAX', 60000.0))   # mesh ends here (real DEM: Langhe, Roero, the Cuneo plain); the Alps skyline above it belongs to the alps module
 NEAR_SLOPE = float(os.environ.get("HILLS_NEAR_SLOPE", 0.09))   # >0: designed near profile (rise/run) instead of the DROP bench below
 DROP, DROP_SLOPE = float(os.environ.get("HILLS_DROP", 14.0)), float(os.environ.get("HILLS_DROP_SLOPE", 0.14))                             # m the near ground is lowered at slope 0.45 from 8 m (a bench at 40 m) from the house (ridge-crest cascina)                 # Langhe relief stretch about BASE m a.s.l.
-RIDGES = ((2600.0, -1.7, 450.0), (4500.0, -1.15, 600.0), (9000.0, -0.6, 1000.0), (14000.0, -0.1, 1500.0), (21000.0, 0.45, 2200.0))   # (distance m, crest elevation angle deg from the window, half width m): five stepped crests; the far ones are lifted above the geometric horizon on purpose (art-directed foothills) so they stand against the Alps curtain instead of sinking below it
+RIDGES = ((2600.0, -2.0, 450.0), (4500.0, -1.2, 600.0), (9000.0, -0.4, 1000.0), (14000.0, 0.4, 1500.0), (21000.0, 1.2, 2200.0))   # (distance m, crest elevation angle deg from the window, half width m): five stepped crests, 0.8 deg apart (about 11 px at the main 82 deg camera); the far ones are lifted above the geometric horizon on purpose (art-directed foothills)
 
 
 def _ex2(h):
@@ -1030,5 +1030,18 @@ def apply(B, room, el, az):
     nearest_crest = np.degrees(np.arctan2(terrain_height(cx_ + 0 * tt_[:1], cy_ + 0 * tt_[:1])[0] - cz_, 1.0))
     print(f"  top row of aperture elevation {np.degrees(np.arcsin(dvec[-1, :, 2])).mean():.2f} deg, bottom {np.degrees(np.arcsin(dvec[0, :, 2])).mean():.2f} deg")
     assert bins["8-40 km"] >= 0.03, bins
+    def skyline_deg(theta_deg, obs=None, rmax=30000.0):
+        """Elevation angle (deg, from the observer) of the terrain skyline at bearings theta_deg from the window normal (ladder crests included), for r <= rmax.
+        alps.py raises the base of its forced-perspective shell to this so the shell does not hide the ridge ladder."""
+        ox_, oy_, oz_ = (cp[0], cp[1], cp[2]) if obs is None else (obs[0], obs[1], obs[2])
+        th_ = np.radians(np.atleast_1d(np.asarray(theta_deg, float)))
+        rg = np.arange(150.0, rmax, 25.0)
+        out_ = np.empty(len(th_))
+        for i0 in range(0, len(th_), 64):
+            t_ = th_[i0:i0 + 64, None]
+            zz = terrain_height(ox_ - rg[None] * np.cos(t_), oy_ + rg[None] * np.sin(t_))
+            out_[i0:i0 + 64] = np.degrees(np.arctan2(zz - oz_, rg[None])).max(1)
+        return out_
+    me_.skyline_deg = skyline_deg
     print(f"HillsNear: {nr}x{nc} = {nr * nc / 1e6:.2f} M verts, {len(qd)} quads kept of {(nr - 1) * (nc - 1)}")
     return o
