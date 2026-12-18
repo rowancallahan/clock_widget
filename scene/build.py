@@ -54,7 +54,7 @@ CLOCK_Y = -1.52 if HEADON2 else -1.45            # clock centre along the window
 DOX, DOY = -(RX / 2 - 1.8), RY / 2 - 2.1   # shift of the desk-top props authored for the old 3.6 x 4.2 room
 RUG_W, RUG_D = 2.0, 3.0    # rug footprint (x, y), DIMENSIONS.md
 A = {}  # args
-APPROVED_EXT = "sky,hills,vineyard,trees,settlements,meadow,alps,coherence,polish_ext,aerial"
+APPROVED_EXT = "sky,hills,vineyard,trees,settlements,meadow,alps,coherence,polish_ext,aerial,stars"
 APPROVED_INT = "furniture,details,coherence,books,polish_int,rug,glass,brass,props"
 EXT_QUALITY = os.environ.get("EXT_QUALITY", "preview")   # read by scene/exterior/*.py: "preview" (fast) or "final" (plate render)
 assert EXT_QUALITY in ("preview", "final"), EXT_QUALITY
