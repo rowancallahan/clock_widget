@@ -1,10 +1,60 @@
 # Full-quality GPU render
 
 One run makes everything the live wallpaper needs. Later changes don't need another render:
-- **Beauty frames:** 2880×1864 (15" MacBook Air), 8 times of day, 1024 samples. Each is a PNG plus a multilayer EXR with relight passes: diffuse/glossy colour, direct and indirect light, normal, depth and Cryptomatte object IDs. Recolouring the dial sectors, notes or book spines later is pixel maths on those passes: `new = beauty + light × (new_albedo − old_albedo)`.
+- **Beauty frames:** 2880×1864 (15" MacBook Air), 8 times of day, rendered as a split (below). Each is a PNG plus a multilayer EXR with relight passes (interior only, the window shows black there): diffuse/glossy colour, direct and indirect light, normal, depth and Cryptomatte object IDs. Recolouring the dial sectors, notes or book spines later is pixel maths on those passes: `new = beauty + light × (new_albedo − old_albedo)`.
 - **Live clock layers:** the base plus 184 pendulum/hour/minute/second crops at the same resolution, packed for the web player.
 
 Defaults are the approved ones: `LAYOUT=headon2` (run.sh refuses anything else) and the fixed camera `CAM_POSE_DEFAULT` in `scene/build.py`. Don't set `CAM_POSE`.
+
+## The movie (one-time render, `BUDGET_H` GPU-hours, default 5)
+The background is a movie of path-traced frames, one per local clock time on 15 July 2026 (CEST), named `frame_HHMM.exr`. The live player puts clock hands, notes, dial sectors and beam dust on top.
+
+| | |
+|---|---|
+| **GPU choice** | preflight prints a memory budget per stage (measured peak VRAM + framebuffer estimate, peak RAM) and which of 24 / 48 / 80 GB fit. H100/B200 are in the table but have no ray-tracing cores, so Cycles runs slower there than the price suggests: prefer L40S / RTX 6000 Ada / A6000 / 4090-class. Spot is fine, every stage resumes. a 48 GB card (L40S or A6000, ≈ 0.8–1.6 $/h, ASSUMED) for the full exterior stack; preflight measures the plate's peak GPU memory and asserts < 85 % of the card, and asserts unique exterior mesh data ≤ 60 M polys (`MAX_UNIQUE_EXT_MPOLY`), i.e. scatter must be instanced. Auto-lowering module density (meadow K, vineyard LOD) needs those modules (other branch) and is not done. |
+| **Option B (default)** | per minute 05:50–08:00 and 19:00–21:15, every 10 min 08:10–18:50, two lamp-lit night frames (22:00, 00:00): **334 frames**. Other minutes are a crossfade of two frames (`frames.json` → `blend`: minute → `[a, b, w]`; linear in time by day, linear in sky radiance while the sky fades, so dusk does not stay too bright). |
+| Option A (comparison) | per minute 06:00–21:30: 931 frames, ≈ 18 s of plate time each in 5 h. `SCHED=A` renders it. |
+| Budget | `BUDGET_H=5` GPU-hours: 95 % exterior plates, 5 % interior keys + matte. `run.sh preflight` times the three parts on the GPU and prints spp, hours and $ for L4 (0.80 $/h) and 4090 (0.40–0.70 $/h; its speed is an assumption, `SPEED_4090`) for B and A, and writes `scene/out/budget.json`. `run.sh plan` prints the same with ASSUMED timings, no GPU needed. Sprites and relight passes are separate. |
+| Interior | not per frame: the room's lighting changes slowly, so it is rendered every 10 min (96 keys) and blended; the beam polygon in `frames.json` carries the fast part. The matte (window dirt + room volume transmittance) does not depend on the sun: **rendered once**. |
+
+Build once, change only sun and sky: `timeofday.py` moves the scene built at 15:00 to any time (sky/haze sun direction, Sun lamp power and colour, sun disc, ridge tint and glow, desk lamp below 8°, exposure; below −3° the sky, haze and ridges fade with `sky_fade(el)` so night is dark; exposure is a smooth curve instead of build.py's steps). The camera and geometry are never touched (asserted per frame; `frames.json.camera.sha1` is the same for all). Each stage is one Blender session with `use_persistent_data`.
+No shimmer: one fixed seed per pass for every frame (plate 1, interior 2, matte 3), no animated seed, adaptive sampling off (it would change the per-pixel sample count from frame to frame), static film grain image in the post chain.
+Sun: `sun.py` is the NOAA/Meeus solar calculator with refraction (apparent position is rendered); `python scene/gpurender/sun.py` checks it against pvlib's SPA (max 0.003°) — the old `docs/sun_langhe_2026-07-15.csv` differs by up to 0.2°. Sunrise 05:58, sunset 21:10.
+
+`run.sh movie [stage]` (stages: `frames matte interiors plates compose post encode`, default all; re-running resumes):
+1. build once (`base.blend`), `check_dims.py`, then the **quality gate**: `gate.py` calls `gpurender/quality_gate.run(scene)` when that module exists (branch `scene-object-audit`) and is a no-op otherwise; `preflight.py` calls it before timing too.
+2. `frames.json`: time → `file`, `sun` az/el, `beam.polygons` (screen-space hull of the sunlight entering each window), `beam.patches`, `overlay.clock_face|board` (`mask` PNG in `masks/`, `lit` share, `lit_polygon`, `in_beam` share), `state` (exposure, lamp, sky fade), `video_index`; plus `camera`, `static` polygons (clock face, board, notes) and the `blend` table. Pixels, origin top-left, 2880×1864. Not modelled: shadows of exterior trees/terrain in the room; the sun is hidden below the ridge line of the distant backdrops.
+3. `plates`: each plate is rendered in 3×2 tiles over the window box (margin 48 px of denoiser context, cropped), each tile box-filtered from SS=2 to final size and written atomically — a preempted run loses at most one tile. Interiors and the matte checkpoint per key / once.
+4. `compose` → `exr/frame_HHMM.exr` (scene-linear half float, `interior + T × plate`), `post` → `png16/` (glare, vignette, grain, AgX, per-frame exposure), `encode` → `movie_hevc10.mp4`, `movie_av1_10.mp4` (10-bit, GOP 12). `run.sh movie-verify` asserts everything.
+
+Sizes (ESTIMATES, `schedule.py`; not measured): B ≈ 18 MB/frame EXR → 5.9 GB for 334 frames, 16-bit PNG 6.5 GB, HEVC 10-bit ≈ 17 MB, AV1 10-bit ≈ 12 MB (A: 16.5 GB EXR, 49 / 34 MB). Plates + parts on disk add ≈ 4 GB.
+
+`scene/previews/plate_split_check.png`: the production split (tiled plate + interior + matte at 20:30, a time the scene was not built for) against one full render, tiny CPU test (`python scene/gpurender/split_check.py`); numbers in `plate_split_check.json`.
+
+### Plan changes (from the research notes)
+- **No baked grain, dither in the player.** `Post(grain=False)` is the movie default (`GRAIN=1` keeps it for stills). `frames.json.meta.player` describes what the player adds after decode: the static grain image and a blue-noise dither (`assets/bluenoise_128.png`, `bluenoise.py`). `encode.py` lowers the CRF (HEVC 16→10, AV1 24→12) until `banding.py` passes: decoded sky pane, blue-noise dithered to 8 bit, row-averaged profile steps ≤ 1 code value (needs a cloud-free pane).
+- **Interior keys at SS=2**: rendered at 2× size (`INT_SS=2`), OIDN High + Accurate with albedo + normal *before* the box downsample, 15 % noisy blend-back (`BLEND_BACK`, compositor Mix of Image / Noisy Image). `budget.py` charges 4× pixels per interior spp and counts spp × SS² against the minimum. `flip_check.py` compares crops with FLIP (`pip install flip-evaluator`).
+- **Purkinje shift** only below −4° sun elevation (full at −12°), in the post stage, dark pixels only (`timeofday.purkinje`; unchanged at 20:30, asserted by a unit check). The linear EXR sequence stays physical.
+- **OSL**: `osl_parity.py cpu|gpu` renders a footprint (`area(P)`) shader on a plane at 2 m and 20 m, CPU vs OptiX, asserts mean diff < 0.5 % (bug #108372 would show as a distance-dependent difference). Only the CPU mode has run (no GPU here). If OSL on OptiX fails in the pip wheel, the fallback is a from-source Blender/Cycles build: roughly 1–2 h on a 16-core machine (my estimate, not measured), plus CUDA/OptiX SDK setup; not done.
+- **Memory**: preflight adds `EXT_EXTRA_GB` (trees, default 3) to the VRAM estimate and checks RAM against `STACK_RAM_GB` (default 50, the full exterior stack) on a 48 GB L40S.
+- **Visibility**: `visibility.py report|test` (see its header): walkable-volume ray casting with one mirror bounce, per-object/face hit report, `HIDDEN_LOD` decimation of never-hit objects, render-diff asserts on the default pose + 5 held-out poses.
+
+## Split render: exterior plate + interior (95 % / 5 % of the GPU time)
+The view out of the window never changes except with the time of day, so it gets almost all the samples. `build.py` tags every exterior object (terrain, trees, cedar, Alps, clouds, sun disc, distance haze, `--ext` modules) with `o["exterior"]`; `EXT_QUALITY=final` is exported for the exterior modules. Per key time, linear and before the compositor (glare, vignette, grain, AgX run once on the result):
+
+`frame = interior + T × plate`
+
+| part | `split.py` | what it renders |
+|---|---|---|
+| plate | `plate` | only the exterior, from the final camera, at W·SS × H·SS (SS=2 by default, box-filtered down). Glass and all interior objects are invisible to the camera but still cast shadows and bounce light, so the exterior is lit as in the full scene. Only the bounding box of the glass opening is rendered (`use_border`). RGBA EXR: straight colour, alpha = glass aperture as seen by the camera (not occlusion by furniture; the matte handles that). |
+| interior | `interior` | the whole scene at moderate spp, plus the relight passes. Exterior surfaces, sky and haze evaluate to black for camera and transmission rays (Light Path node) but light the room normally. Glass dirt, reflections and the room volume stay. `<name>_beauty.exr` is the plain linear RGBA. |
+| matte | `matte` | T: transmittance of glass dirt and room volume towards the exterior (1 where the exterior is seen cleanly, 0 where the room occludes). Emission only, no lights, 64 spp. |
+
+`composite.py` does `interior + clamp(T,0,1) × plate` and then runs `build.build_compositor` (the same node chain as a normal render) and the view transform. Holdout and indirect-only flags don't work here: they only affect camera rays, and the view through the glass is a transmission ray.
+
+**Check:** `python scene/gpurender/split_check.py 360 64` (CPU, about 5 min) renders the scene whole and split with identical settings (no denoise, no adaptive sampling, same seed) and writes `scene/previews/plate_split_check.png`: full, composite, difference ×8, and the noise floor (two full renders with different seeds). Result at 360 px, 64 spp: split vs full max 101/255 (single noisy pixels), mean 2.6/255; the noise floor between two full renders is max 142, mean 12.0. So the split is within render noise. Known small bias: a ray that scatters in the room's sunbeam volume (~2 % of camera rays) and then looks out of the window is also blackened in the interior pass; this shows as a faint blue deficit in the difference image.
+
+**Budget:** `preflight` times plate, interior and matte (16 vs 48 spp, slope), then `budget.py` gives each key frame 95 % of its GPU time for the plate and 5 % for interior + matte, and prints the estimate for an L4 ($0.80/h) and an RTX 4090 ($0.55/h) at `BUDGET=5` dollars. It writes `scene/out/budget.json` (`NP`, `NI`, `MS`, `SS`), which `run.sh keys` reads (env `NP/NI/MS/SS` override; `run.sh` refuses to render without them). The 4090 figure scales the L4 time by an assumed 3× speed (`SPEED_4090=` overrides); only the machine you run preflight on is measured. The sprites (live clock crops) are not part of the 95/5 split and cost extra.
 
 ## GPU support (checked)
 The PyPI `bpy==5.3.1` wheel (cp313, manylinux_2_28) contains `kernel_optix*.ptx` and CUDA cubins `kernel_sm_50…sm_120` (sm_86 runs on the L4 and RTX 4090, both sm_89), plus OIDN's CUDA denoiser. No Blender tarball is needed. Python must be 3.13 (setup.sh uses uv). `setup.sh` ends by asserting Cycles sees the GPU.
@@ -37,18 +87,20 @@ The PyPI `bpy==5.3.1` wheel (cp313, manylinux_2_28) contains `kernel_optix*.ptx`
    Check the download locally: `tar tzf study_render.tgz | wc -l` (≥ 200 entries) and `ls -l` the size matches the instance.
 
 ## Commands
-Env: `N` samples (default 1024; a positional arg also works), `W`/`H` size, `GPU=0` for CPU, `KEYS_LIMIT=k`, `O` output dir, `QUICK=1` (sprites: every 4th angle).
+Env: `NP`/`NI`/`MS`/`SS` (plate, interior, matte spp, plate supersampling; default from preflight), `EXT=a,b` exterior modules, `N` sprite samples base (default 1024), `W`/`H` size, `GPU=0` for CPU, `KEYS_LIMIT=k`, `O` output dir, `QUICK=1` (sprites: every 4th angle).
 
 | command | what |
 |---|---|
-| `run.sh preflight` | checks + 1 test render + estimate |
-| `run.sh keys` | 8 times of day, beauty + EXR passes |
+| `run.sh preflight` | checks + timed test renders of the three parts + spp split and $ estimate |
+| `run.sh keys` | 8 times of day: plate + interior + matte, composite, EXR passes (`out/gpu/parts/` holds the parts and `<k>.beauty.exr`, the linear composite for relighting) |
 | `run.sh sprites` | live clock layers at 15:00 (N/4 samples each crop) |
 | `run.sh all` | keys + sprites + verify + `~/study_render.tgz` |
-| `run.sh day` | every 10 min of daylight (102 frames; many hours) |
+| `run.sh plan` | frame schedule + spp / hours / $ for L4 and 4090, option B vs A (`BUDGET_H=5`) |
+| `run.sh movie [stage]` | the movie (above) |
+| `run.sh day` | (old) every 10 min of daylight, one full split render each (102 frames; many hours) |
 | `run.sh verify` / `upload` | see above |
 
 Resumable: finished frames and crops are skipped; partial renders are written as `.part` and renamed when complete.
 
 ## CPU dry run (no GPU)
-`W=288 H=186 GPU=0 N=4 KEYS_LIMIT=1 PY=<python with bpy> O=/tmp/gpu bash scene/gpurender/run.sh all` takes about 4 min on 4 cores.
+`W=288 H=186 GPU=0 N=4 NP=8 NI=8 MS=8 KEYS_LIMIT=1 PY=<python with bpy> O=/tmp/gpu bash scene/gpurender/run.sh all` takes a few minutes on 4 cores.

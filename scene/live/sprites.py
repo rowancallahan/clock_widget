@@ -9,6 +9,10 @@ if os.environ.get("GPU") == "1":
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")); from gpurender import gpu; gpu.enable(S)
 W, H = S.render.resolution_x, S.render.resolution_y; assert W > 0 and H > 0
 S.cycles.samples = N; S.render.use_persistent_data = True
+VP = os.environ.get("VIEWPOST", "1") != "0"   # default: linear EXR out; live/viewpost_sprites.py runs the app's viewing post (AgX -> P3 + vignette)
+EXT = ".exr" if VP else ".png"
+if VP:
+    I = S.render.image_settings; I.media_type = "IMAGE"; I.file_format = "OPEN_EXR"; I.color_depth = "32"; I.color_mode = "RGBA"; I.exr_codec = "ZIP"
 O = bpy.data.objects
 MOV = ["Clock_Pendulum", "Clock_HourHand", "Clock_MinuteHand", "Clock_SecondHand"]
 REST = {"Clock_HourHand": 226.8, "Clock_MinuteHand": 0.0, "Clock_SecondHand": 0.0, "Clock_Pendulum": 0.0}
@@ -40,12 +44,12 @@ def done(f): return os.path.getsize(f) > 0 if os.path.exists(f) else False
 def shoot(f):
     global NEW
     if done(f): return
-    S.render.filepath = f[:-4] + ".part.png"; bpy.ops.render.render(write_still=True); os.replace(S.render.filepath, f); NEW += 1
+    S.render.filepath = f[:-4] + ".part" + EXT; bpy.ops.render.render(write_still=True); os.replace(S.render.filepath, f); NEW += 1
 TOTAL = 1 + sum(len(a) for _, a in LAYERS.values()); DONE = 0
 def prog(what):
     el = time.time() - T0; eta = el / NEW * (TOTAL - DONE) if NEW else 0
     print(f"[{DONE}/{TOTAL}] {what} | elapsed {el/60:.1f}m | ETA {eta/60:.1f}m", flush=True)
-shoot(f"{od}/base.png"); DONE = 1; prog("base")
+shoot(f"{od}/base{EXT}"); DONE = 1; prog("base")
 # 2) sprites: full scene with only this moving part; alpha comes later from the difference to base (post.py)
 S.render.use_border = True; S.render.use_crop_to_border = True
 for k, (nm, angs) in LAYERS.items():
@@ -54,7 +58,7 @@ for k, (nm, angs) in LAYERS.items():
     S.render.border_min_x, S.render.border_max_x = x0 / W, x1 / W
     S.render.border_min_y, S.render.border_max_y = 1 - y1 / H, 1 - y0 / H
     for i, a in enumerate(angs):
-        setang(nm, a); shoot(f"{od}/{k}_{i:03d}.png"); DONE += 1
+        setang(nm, a); shoot(f"{od}/{k}_{i:03d}{EXT}"); DONE += 1
         if i % 10 == 9: prog(f"{k} {i+1}/{len(angs)}")
     prog(f"layer {k} done")
 json.dump(meta, open(f"{od}/meta.json", "w"), indent=1)

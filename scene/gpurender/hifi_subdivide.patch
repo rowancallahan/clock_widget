@@ -1,0 +1,20 @@
+diff --git a/scene/lookdev/hifi.py b/scene/lookdev/hifi.py
+index 0756674..d71f946 100644
+--- a/scene/lookdev/hifi.py
++++ b/scene/lookdev/hifi.py
+@@ -16,12 +16,13 @@ def fbm(p, s, o=0.0, k=3):
+ 
+ 
+ def subdivide(bm, L):
+-    for _ in range(8):
++    for _ in range(14):
+         long = [e for e in bm.edges if e.calc_length() > L]
+         if not long:
+             return
+         bmesh.ops.subdivide_edges(bm, edges=long, cuts=1, use_grid_fill=True)
+-    assert False, "subdivision did not converge"
++    left = [e.calc_length() for e in bm.edges if e.calc_length() > L]
++    assert not left, f"subdivision did not converge after 14 passes: {len(left)} edges > {L} m, longest {max(left):.4f} m"
+ 
+ 
+ def process(o, L, fn):
