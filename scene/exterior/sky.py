@@ -516,6 +516,31 @@ def _darken_ground(factor):
         m.node_tree.links.new(mx.outputs[2], inp)
 
 
+def _light_params(el, az):
+    """Energies / colour of the exterior lights at sun elevation el (one source for the build and gpurender/timeofday.apply)."""
+    low = 1.0 - _ss((el + 2) / 22.0); hi = _ss(el / 35.0); wl = 1.0 - _ss(el / 45.0)
+    return dict(
+        sunext_e=((5.4 * (1 - low) * (1 + 2.2 * hi) + 20.0 * low * float(os.environ.get("SUN_EXT", 4.8))) if el > 0 else 0.0) * _expo(el, az),
+        sunext_c=_lerp(_lerp((1.0, 0.95, 0.88), (1.0, 0.70, 0.46), 0.85 * wl), (1.0, 0.44, 0.11), low),
+        fill_e=(2.2 * (0.5 + 0.5 * low) if el > 0 else 2.2 * 0.5 * _ss((el + 7.0) / 7.0)) * _expo(el, az),
+        cedar_leaf=0.5 * _expo(el, az), cedar_trunk=0.25 * _expo(el, az), expo=_expo(el, az))
+
+
+def retime(S, el, az, sun_energy):
+    """Movie path: re-set the exterior lights, the interior Sun x _expo and the cedar emission for a scene built at another time (SunExt / SkyFillExt / SunFog / Sun)."""
+    p = _light_params(el, az)
+    ext = S.objects["SunExt"].data; ext.energy = p["sunext_e"]; ext.color = p["sunext_c"]
+    S.objects["SunExt"].rotation_euler = S.objects["Sun"].rotation_euler
+    S.objects["SkyFillExt"].data.energy = p["fill_e"]
+    S.objects["Sun"].data.energy = sun_energy * p["expo"]
+    fg = S.objects["SunFog"]; fg.data.energy = sun_energy * p["expo"]; fg.data.color = S.objects["Sun"].data.color; fg.rotation_euler = S.objects["Sun"].rotation_euler
+    for m in bpy.data.materials:
+        if m.name.startswith("CedarFoliage") and m.use_nodes:
+            m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = p["cedar_leaf"]
+        elif m.name.startswith("CedarTrunk") and m.use_nodes:
+            m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = p["cedar_trunk"]
+
+
 def _golden_sun(B, room, el, az):
     """Keep the approved interior lamp, but light the outside with a second, much stronger warm sun (transmittance at the
     low elevation: airmass ~9 -> T = 0.16/0.06/0.012 in R/G/B), linked so each sun only lights its own side."""
@@ -530,14 +555,14 @@ def _golden_sun(B, room, el, az):
     low = 1.0 - _ss((el + 2) / 22.0)
     ld = bpy.data.lights.new("SunExt", "SUN"); ld.angle = math.radians(0.53)
     hi = _ss(el / 35.0)
-    ld.energy = ((5.4 * (1 - low) * (1 + 2.2 * hi) + 20.0 * low * float(os.environ.get("SUN_EXT", 4.8))) if el > 0 else 0.0) * _expo(el, az)   # day: harsher than the room sun (lit:shadow 5-8:1)
-    wl = 1.0 - _ss(el / 45.0)   # morning/evening golden, noon neutral
-    ld.color = _lerp(_lerp((1.0, 0.95, 0.88), (1.0, 0.70, 0.46), 0.85 * wl), (1.0, 0.44, 0.11), low)   # ~2500 K at sunset
+    lp_ = _light_params(el, az)
+    ld.energy = lp_["sunext_e"]   # day: harsher than the room sun (lit:shadow 5-8:1)
+    ld.color = lp_["sunext_c"]    # ~2500 K at sunset
     so = bpy.data.objects.new("SunExt", ld); bpy.context.scene.collection.objects.link(so)
     so.rotation_euler = old.rotation_euler
     so.light_linking.receiver_collection = ce
     # blue-violet shade: a soft sky-blue fill that lights only the exterior
-    fl = bpy.data.lights.new("SkyFillExt", "SUN"); fl.angle = math.radians(70); fl.energy = (2.2 * (0.5 + 0.5 * low) if el > 0 else 2.2 * 0.5 * _ss((el + 7.0) / 7.0)) * _expo(el, az)   # dusk: fades out by -7 deg
+    fl = bpy.data.lights.new("SkyFillExt", "SUN"); fl.angle = math.radians(70); fl.energy = lp_["fill_e"]   # dusk: fades out by -7 deg
     fl.color = (0.30, 0.45, 1.0)
     fo = bpy.data.objects.new("SkyFillExt", fl); bpy.context.scene.collection.objects.link(fo)
     fo.rotation_euler = (math.radians(15), 0, 0)
