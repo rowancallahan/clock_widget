@@ -664,7 +664,7 @@ def build_room(room, mats):
         op = win if k == "W" else (win2 if k == "S" else None)
         L = 2 * w.half
         if HEADON2 and WAINSCOT == "a":   # no panelling: limewashed plaster from the floor (dado band painted in the material)
-            for i, (t0, t1, a, b) in enumerate(lap_cut(-w.half, w.half, 0, H, op, k)):
+            for i, (t0, t1, a, b) in enumerate(lap_cut(-w.half, w.half, 0, H - (farm.PLANK_T + farm.PLASTER_TOP_GAP if HEADON2 else 0.0), op, k)):
                 w.box(f"PlasterUp_{k}{i}", t0, t1, a, b, 0, PAN, mats["plasterup"], room)
             continue
         opp = (op[0] - 0.045, op[1] + 0.045, op[2] - 0.05, op[3]) if HEADON2 and op else op   # stiles/panels stop 0.05 under the stone sill and clear its 0.04 ears
@@ -678,7 +678,7 @@ def build_room(room, mats):
                  "chaircap": (DADO + 0.015, DADO + 0.03, 0.03), "top": (2.42, 2.5, 0.03)}
         if HEADON2:   # wainscot only: no top rail, plaster above the dado
             rails.pop("top")
-            for i, (t0, t1, a, b) in enumerate(lap_cut(-w.half, w.half, DADO + 0.03, H, op, k)):
+            for i, (t0, t1, a, b) in enumerate(lap_cut(-w.half, w.half, DADO + 0.03, H - (farm.PLANK_T + farm.PLASTER_TOP_GAP if HEADON2 else 0.0), op, k)):
                 w.box(f"PlasterUp_{k}{i}", t0, t1, a, b, 0, PAN, mats["plasterup"], room)
         for rn, (z0, z1, dep) in rails.items():
             for i, (t0, t1, a, b) in enumerate(cut(-w.half, w.half, z0, z1, op)):
@@ -1089,10 +1089,10 @@ def build_furniture(room, mats):
     ld = bpy.data.lights.new("CeilingLight", "AREA"); ld.shape = "SQUARE"; ld.energy, ld.size = 15.0 * RX * RY / 15.12, 3.0 * RX / 3.6
     ld.color = (1.0, 0.78, 0.55)   # ~3500 K
     ld.spread = math.radians(180)
-    if HEADON2:   # a one-sided area sheet under the beams left the wall above its plane unlit: a hard-edged dark band ("pasted rectangles")
-        bpy.data.lights.remove(ld); ld = bpy.data.lights.new("CeilingLight", "POINT"); ld.energy, ld.shadow_soft_size = 15.0 * RX * RY / 15.12 * 1.6, 0.6
-        ld.color = (1.0, 0.78, 0.55)
-    new_obj("CeilingLight", ld, room, (0.0, 0.0, H - (0.8 if HEADON2 else 0.14)))   # headon2: soft omni fill in the room volume, no plane boundary   # points down (default -Z)
+    if HEADON2:   # fill panel just under the plank soffit: only the 3 cm plank band is above it, so no hard boundary on the walls (an area
+        # sheet under the beams left a dark band above it; an omni at 2.3 m over-lit the upper walls, which then mirrored in the glass)
+        ld.shape, ld.size, ld.size_y = "RECTANGLE", RX - 0.3, RY - 0.3
+    new_obj("CeilingLight", ld, room, (0.0, 0.0, H - (farm.PLANK_T + 0.006 if HEADON2 else 0.14)))   # points down (default -Z)
     hh, mh, sh_ = [bpy.data.objects.get(n) for n in ("Clock_HourHand", "Clock_MinuteHand", "Clock_SecondHand")]
     h, mi = int(A["time"][:2]) % 12, int(A["time"][3:])
     t = h * 3600 + mi * 60

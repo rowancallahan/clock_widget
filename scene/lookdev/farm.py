@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import nodes as TL  # noqa: E402
 
 BEAM_END, POCKET, FILLET, BED_GAP = 0.015, 0.03, 0.019, 0.007   # beam end: in front of the wall plane; pocket margin round the section; fillet clearance to the beam
+PLANK_CLR, PLASTER_TOP_GAP = 0.002, 0.010   # plank ends short of the wall planes; plaster top under the plank soffit (the wall-side rows sag <= 6 mm between beams)
 PLANK_T = 0.03                       # plank (asse) thickness; planks rest on the beams
 BEAM_W, BEAM_D = 0.18, 0.22          # main chestnut beams (trave), DIMENSIONS.md
 BEAM_Y = (-1.38, -0.46, 0.46, 1.38)  # 4 beams spanning the 3.4 m depth, ~0.92 m centres
@@ -130,13 +131,13 @@ def ceiling(B, room):
         B.box(f"Beam_{i}", (0, y, zb), (B.RX - 2 * BEAM_END, BEAM_W, BEAM_D), bm_, room)   # ends sit in plaster pockets, BEAM_END in front of the wall plane
     rnd = random.Random(11)
     # planks run along y (perpendicular to the beams, which run along x); widths vary along x instead
-    x, rows = -hx - 0.03, []
-    while x < hx + 0.03:
-        w = rnd.uniform(0.17, 0.29); rows.append((x, min(x + w, hx + 0.03))); x += w + rnd.uniform(0.003, 0.009)
+    x, rows = -hx + PLANK_CLR, []   # boards stop PLANK_CLR short of the wall planes; they bear on the wall over the lowered plaster
+    while x < hx - PLANK_CLR:
+        w = rnd.uniform(0.17, 0.29); rows.append((x, min(x + w, hx - PLANK_CLR))); x += w + rnd.uniform(0.003, 0.009)
     nails = bmesh.new()
     k = 0
     for x0, x1 in rows:
-        cuts = [-hy - 0.04, hy + 0.04]
+        cuts = [-hy + PLANK_CLR, hy - PLANK_CLR]
         if rnd.random() < 0.6: cuts.insert(1, rnd.choice(BEAM_Y) + rnd.uniform(-0.03, 0.03))   # butt joint over a beam
         for y0, y1 in zip(cuts, cuts[1:]):
             gap = 0.002 if y0 > -hy else 0.0
@@ -415,9 +416,9 @@ def glass_mats():
     vo = t.n("ShaderNodeTexVoronoi", {"Vector": p, "Scale": 300.0, "Randomness": 1.0}, voronoi_dimensions="3D")   # one candidate drop per ~3 mm cell
     rgb = t.n("ShaderNodeSeparateColor", {0: vo.outputs["Color"]}).outputs
     rad = t.m_("ADD", 0.09, t.m_("MULTIPLY", t.m_("POWER", rgb[0], 3.0), 0.51))       # radius 0.3-2 mm (x300 cell units), skewed small: log-normal-like
-    edge = t.rng(t.attr("edged"), 0.05, 0.0)                                           # clustered toward the pane edges ...
+    edge = t.m_("POWER", t.rng(t.attr("edged"), 0.06, 0.0), 1.5)                                           # clustered toward the pane edges ...
     corner = t.m_("MULTIPLY", edge, t.rng(z, B_LOW[0] - 0.25, B_LOW[0] - 0.55, 0.0, 1.0))   # ... and the lower corners
-    dens = t.m_("ADD", 0.05, t.m_("ADD", t.m_("MULTIPLY", edge, 0.22), t.m_("MULTIPLY", corner, 0.25)))
+    dens = t.m_("ADD", 0.008, t.m_("ADD", t.m_("MULTIPLY", edge, 0.30), t.m_("MULTIPLY", corner, 0.30)))   # open pane nearly clean
     keep = t.rng(rgb[1], t.m_("SUBTRACT", 1.0, dens), t.m_("SUBTRACT", 1.005, dens))
     drop = t.m_("MULTIPLY", t.rng(vo.outputs["Distance"], rad, t.m_("MULTIPLY", rad, 0.55)), keep)   # soft disc, no rim
     fac = t.m_("ADD", t.m_("MULTIPLY", t.m_("ADD", t.m_("MULTIPLY", marks, 0.10), film), low), t.m_("MULTIPLY", drop, 0.22), clamp=True)
@@ -469,7 +470,8 @@ def glass_panes(B, room, w, lights, dmid, prefix, seed):
         bb.inputs["Base Color"].default_value = (0.16, 0.26, 0.20, 1); bb.inputs["Roughness"].default_value = 0.45
         bb.inputs["Transmission Weight"].default_value = 0.6; bb.inputs["IOR"].default_value = 1.52
     o = B.new_obj(f"{prefix}_Glass", me, room); o.data.materials.append(gin); o.data.materials.append(gout); o.data.materials.append(ge)
-    o.visible_shadow = o.visible_diffuse = False     # sun and sky reach the room unfiltered (glazing bars still cast); camera/glossy/transmission see real refraction
+    o.visible_diffuse = False   # sky light reaches the room unscattered; shadow rays see each face as 0.958 transparent (2 faces ~ 0.92, Fresnel loss)
+    for m in (gin, gout, ge): shadow_transmit(m)
     assert all(0.0005 <= a <= 0.0015 and 0.05 <= l <= 0.15 for a, l in amps)
     return o
 
@@ -738,3 +740,14 @@ def beam_bearings(B, room):
             for j, (a0, a1, b0, b1) in enumerate(((t0, it0, z0, z1), (it1, t1, z0, z1), (it0, it1, z0, iz0))):   # sides + under; planks above
                 o = w.box(f"BeamBed_{k}{i}{j}", a0, a1, b0, b1 - 0.045 if j < 2 else b1, 0.001, B.PAN - 0.008, m, room); n += 1   # clear of plank sag
     assert n == 24, n
+
+
+def shadow_transmit(m, t=0.958):
+    """Shadow rays: a flat transparent filter of t per face instead of refracting (no caustics); camera/glossy rays keep the real glass."""
+    nt = m.node_tree; out = nt.nodes["Material Output"]
+    if any(n.name == "ShadowTransmit" for n in nt.nodes): return
+    src = out.inputs["Surface"].links[0].from_socket
+    lp = nt.nodes.new("ShaderNodeLightPath"); tr = nt.nodes.new("ShaderNodeBsdfTransparent"); tr.inputs["Color"].default_value = (t, t, t, 1)
+    mx = nt.nodes.new("ShaderNodeMixShader"); mx.name = "ShadowTransmit"
+    nt.links.new(lp.outputs["Is Shadow Ray"], mx.inputs[0]); nt.links.new(src, mx.inputs[1]); nt.links.new(tr.outputs[0], mx.inputs[2])
+    nt.links.new(mx.outputs[0], out.inputs["Surface"])
