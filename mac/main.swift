@@ -1,12 +1,23 @@
 // Clock: the pre-rendered study with the live grandfather clock as a desktop wallpaper (the web build of scene/gpurender/run.sh sprites,
-// bundled as Resources/web by build.sh). One borderless window per screen at wallpaper level (desktop icons stay on top, clicks go to the desktop).
+// bundled as Resources/web by build.sh). Menu-bar item: Desktop = one borderless window per screen at wallpaper level (desktop icons stay on top,
+// clicks go to the desktop); Full screen = a normal-level borderless window over the main screen, menu bar and Dock hidden, Esc back to Desktop.
 // Calendar (optional): put your secret iCal address in ~/Clock/ical.txt. No file, no calendar. The app downloads it every 5 min and hands the
 // text to the page (setCalendarICS): the page itself never touches the network.
 import Cocoa
 import WebKit
 import ServiceManagement
 
+// Borderless windows cannot become key by default: the full-screen one must, to get Esc.
+final class ClockWindow: NSWindow {
+    var onEscape: (() -> Void)?
+    override var canBecomeKey: Bool { true }
+    override func cancelOperation(_ sender: Any?) { onEscape?() }   // Esc
+    override func keyDown(with e: NSEvent) { if e.keyCode == 53 { onEscape?() } else { super.keyDown(with: e) } }
+}
+
 final class App: NSObject, NSApplicationDelegate {
+    var mode = Mode(rawValue: UserDefaults.standard.string(forKey: "mode") ?? "") ?? .desktop
+    var modeItems: [Mode: NSMenuItem] = [:]
     var windows: [NSWindow] = []
     var webs: [WKWebView] = []
     var item: NSStatusItem!
@@ -17,12 +28,21 @@ final class App: NSObject, NSApplicationDelegate {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button!.title = "🕰"
         let menu = NSMenu()
+        for m in Mode.allCases {   // Desktop (wallpaper) or Full screen (Esc returns to Desktop); both show the same web build
+            let it = NSMenuItem(title: m.title, action: #selector(pickMode(_:)), keyEquivalent: m == .fullscreen ? "f" : "")
+            it.representedObject = m.rawValue; it.target = self; menu.addItem(it); modeItems[m] = it
+        }
+        menu.addItem(.separator())
         let cal = NSMenuItem(title: "Calendar link…", action: #selector(editCalendar), keyEquivalent: ",")
         cal.target = self; menu.addItem(cal)
         let login = NSMenuItem(title: "Start at login", action: #selector(toggleLogin(_:)), keyEquivalent: "")
         login.target = self; login.state = SMAppService.mainApp.status == .enabled ? .on : .off; menu.addItem(login)
         menu.addItem(NSMenuItem(title: "Quit Clock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         item.menu = menu
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in   // Esc even when the web view is first responder
+            guard let self, e.keyCode == 53, self.mode == .fullscreen else { return e }
+            self.setMode(.desktop); return nil
+        }
         build()
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.build() }
         Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.calendar() }
@@ -30,19 +50,23 @@ final class App: NSObject, NSApplicationDelegate {
 
     func build() {
         windows.forEach { $0.close() }; windows = []; webs = []
-        for screen in NSScreen.screens {
-            let w = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
-            w.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)))
-            w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
-            w.ignoresMouseEvents = true
+        for (m, it) in modeItems { it.state = m == mode ? .on : .off }
+        NSApp.presentationOptions = mode == .fullscreen ? [.hideDock, .hideMenuBar] : []
+        let screens = mode == .fullscreen ? [NSScreen.main!] : NSScreen.screens   // full screen: the screen with the key window
+        for screen in screens {
+            let sp = spec(mode, screen: screen.frame)
+            let w = ClockWindow(contentRect: sp.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            w.level = sp.level; w.collectionBehavior = sp.behavior; w.ignoresMouseEvents = sp.ignoresMouse
             w.isReleasedWhenClosed = false
+            w.onEscape = { [weak self] in self?.setMode(.desktop) }
             w.backgroundColor = NSColor(srgbRed: 0.75, green: 0.65, blue: 0.52, alpha: 1)
             let cfg = WKWebViewConfiguration()
             let web = WKWebView(frame: w.contentView!.bounds, configuration: cfg)
             web.autoresizingMask = [.width, .height]
             w.contentView!.addSubview(web)
-            w.setFrame(screen.frame, display: true)
-            w.orderBack(nil)
+            w.setFrame(sp.frame, display: true)
+            if mode == .fullscreen { NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil) } else { w.orderBack(nil) }
+            precondition(w.level == sp.level && w.frame == sp.frame, "window level/frame differ from the \(mode) spec")
             windows.append(w); webs.append(web)
         }
         load()
@@ -89,6 +113,10 @@ final class App: NSObject, NSApplicationDelegate {
         try! link.write(to: icalFile, atomically: true, encoding: .utf8)
         load()
     }
+
+    @objc func pickMode(_ it: NSMenuItem) { setMode(Mode(rawValue: it.representedObject as! String)!) }
+
+    func setMode(_ m: Mode) { mode = m; UserDefaults.standard.set(m.rawValue, forKey: "mode"); build() }
 
     @objc func toggleLogin(_ m: NSMenuItem) {
         if SMAppService.mainApp.status == .enabled { try! SMAppService.mainApp.unregister(); m.state = .off }
