@@ -9,6 +9,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 if os.environ.get("GPU") == "1":
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")); from gpurender import gpu; gpu.enable(S)
 W, H = S.render.resolution_x, S.render.resolution_y; assert W > 0 and H > 0
+KEY = os.environ.get("SPRITE_KEY")   # HH:MM: the same crops lit at another time (sun, sky, lamp, exposure; timeofday interior_only, like live/dial.py)
+if KEY:
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")); from gpurender import timeofday as TOD, sun
+    TOD.apply(S, sun.at(KEY), interior_only=True)
 S.cycles.samples = N; S.render.use_persistent_data = True
 VP = os.environ.get("VIEWPOST", "1") != "0"   # default: linear EXR out; live/viewpost_sprites.py runs the app's viewing post (AgX -> P3 + vignette)
 EXT = ".exr" if VP else ".png"
@@ -34,7 +38,7 @@ LAYERS = {"pendulum": ("Clock_Pendulum", [-AMP + 2 * AMP * i / 15 for i in range
           "minute": ("Clock_MinuteHand", [i * 6.0 for i in range(60)]),
           "second": ("Clock_SecondHand", [i * 6.0 for i in range(60)])}
 if quick: LAYERS = {k: (n, a[::4]) for k, (n, a) in LAYERS.items()}
-meta = {"W": W, "H": H, "amp": AMP, "layers": {}}
+meta = {"W": W, "H": H, "amp": AMP, "layers": {}, "key": KEY, "exposure": S.view_settings.exposure}
 for k, (nm, angs) in LAYERS.items():
     meta["layers"][k] = {"box": box(nm, angs), "angles": angs}
 # 1) base: everything except the moving parts

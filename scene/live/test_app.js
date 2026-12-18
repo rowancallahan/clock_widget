@@ -65,6 +65,13 @@ async function shot(page, name, extra) {   // after any background rebuild (movi
     await d.page.clock.runFor(2000); await shot(d.page, `${k}_dst_020001`, {kind: "hand", layer: k, local: "02:00:01", note: "2026-10-25 CET after fall back"});
     await d.ctx.close();
   }
+  // 2b) clock sprites lit per key: at 03:00:01.5 every part sits on a sprite angle (pendulum at -amp); light pinned to each key
+  for (const sk of (M.sprite_keys || [])) {
+    const hm = sk.name.slice(0, 2) + ":" + sk.name.slice(2);
+    for (const k of ["hour", "minute", "second", "pendulum"]) {
+      const {ctx, page} = await open(browser, `only=${k}&sectors=0&notes=0&light=${hm}`, {time: Date.parse("2026-07-15T03:00:01.500+02:00")});
+      await shot(page, `key_${sk.name}_${k}`, {kind: "spritekey", key: sk.name, layer: k}); await ctx.close(); }
+  }
   // 3) pendulum: one sample per app frame (8 fps, 125 ms) over 5 s, across a minute boundary (16:59:58 -> 17:00:03)
   { const t0 = Date.parse("2026-07-15T16:59:58+02:00"), {ctx, page} = await open(browser, "only=pendulum&sectors=0&light=15:00", {time: t0 - 1000});
     await page.clock.runFor(1000);
@@ -96,7 +103,7 @@ async function shot(page, name, extra) {   // after any background rebuild (movi
     await page.clock.runFor(1000); await shot(page, `walk_${hm.replace(":", "")}`, {kind: "walk", local: hm}); await ctx.close(); }
   // 6b) movie background (when the build has one): the room alone at frame times and between two frames, and the whole app there
   if (!/window\.MOVIE=null/.test(fs.readFileSync(path.join(web, "sprites/movie.js"), "utf8"))) {
-    for (const hm of ["06:00", "09:00", "12:00", "20:30"]) {
+    for (const hm of ["06:00", "09:00", "12:00", "20:30", "23:30"]) {
       for (const [q, kind] of [["only=none&sectors=0&notes=0", "movie"], ["", "movie_app"]]) {
         const {ctx, page} = await open(browser, q, {time: Date.parse(`2026-07-15T${hm}:07+02:00`)});
         await shot(page, `${kind}_${hm.replace(":", "")}`, {kind, local: hm}); await ctx.close(); }

@@ -71,6 +71,17 @@ ys, xs = np.nonzero(np.abs(on - off).max(2) > 12); Hi = np.linalg.inv(np.array(M
 th = np.degrees(np.arctan2(q[0] / q[2], q[1] / q[2])) % 360; inw = ((th > 268) & (th < 302)).mean()
 print(f"ics: {len(xs)} px changed by the .ics event, {inw:.1%} of them in the 09:00-10:00 wedge")
 assert len(xs) > (20 if W_ >= 1000 else 3) and inw > 0.9, "ics event sector misplaced"
+SKS = [s for s in R["shots"] if s["kind"] == "spritekey"]
+if SKS:   # each light key: the part in the app (key strip over that key's background) vs the key's own render of it, mean brightness in the part's mask
+    lum = lambda a: a[..., :3] @ [0.2126, 0.7152, 0.0722]; KD = os.path.join(os.path.dirname(spr), "sprites_k")
+    idx = {"hour": 12, "minute": 0, "second": 1, "pendulum": 0}   # 03:00:01.5: hour 90 deg, minute 0, second 6 deg, pendulum -amp
+    for s in SKS:
+        k, kn = s["layer"], s["key"]; x0, y0, x1, y1 = M["layers"][k]["box"]; kd = spr if kn == "1500" else f"{KD}/{kn}"
+        ref_ = np.asarray(Image.open(f"{kd}/{k}_{idx[k]:03d}.png")).astype(np.float64); o15 = np.asarray(Image.open(f"{spr}/{k}_{idx[k]:03d}.png")).astype(np.float64)
+        mk = ref_[..., 3] > 128; app = img(s["file"])[y0:y0 + ref_.shape[0], x0:x0 + ref_.shape[1]]
+        e, e15 = abs(lum(app)[mk].mean() - lum(ref_)[mk].mean()), abs(lum(o15)[mk].mean() - lum(ref_)[mk].mean())
+        print(f"sprite key {kn} {k:8s}: app vs key render {e:.2f}/255 mean brightness in the mask ({mk.sum()} px); 15:00 sprite there would be off by {e15:.2f}")
+        assert mk.sum() > 3 and e < 3.0, f"key {kn} {k}: sprite brightness off by {e:.2f}/255"
 MS = [s for s in R["shots"] if s["kind"] == "movie"]
 if MS:   # background = the movie frame at frame times, the linear-light blend between them, outside the dial box and the notes
     md = os.path.join(os.path.dirname(spr), "movie", "png8"); dec = lambda v: np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)

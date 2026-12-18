@@ -96,12 +96,18 @@ function events(ms) {   // the next 12 hours of the calendar as dial arcs (deg) 
   }
   return out;
 }
+function lightMin(ms) {   // minute of day that sets the light (dial relight, clock sprites, movie); ?light=HH:MM pins it (tests)
+  const lt = Q.get("light"), d = new Date(ms); return lt ? +lt.slice(0, 2) * 60 + +lt.slice(3) : d.getHours() * 60 + d.getMinutes();
+}
+function keyPair(ts, tm) {   // sorted key minutes -> [a, b, w]: the keys around tm (wrapping midnight), linear in time; the dial, sprites and movie share it
+  assert(ts.length && ts.every((t, i) => !i || ts[i - 1] < t), "keys must be sorted");
+  let a = ts.length - 1; for (let i = 0; i < ts.length; i++) if (ts[i] <= tm) a = i;
+  const b = (a + 1) % ts.length, span = ((ts[b] - ts[a]) % 1440 + 1440) % 1440 || 1440;
+  return [a, b, ts.length === 1 ? 0 : (((tm - ts[a]) % 1440 + 1440) % 1440) / span];
+}
 function buildSectors(ms) {   // L = none + m (d0 + c d1), keys blended in linear light, then the LUT and the vignette
   const [bx0, by0, bx1, by1] = D.box, w = bx1 - bx0, h = by1 - by0, ev = Q.get("sectors") === "0" ? [] : events(ms);
-  const lt = Q.get("light"), d = new Date(ms), tm = lt ? +lt.slice(0, 2) * 60 + +lt.slice(3) : d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
-  const ks = D.keys.map(k => k.t); let a = ks.length - 1, b = 0;   // keys around tm (wrapping midnight)
-  for (let i = 0; i < ks.length; i++) if (ks[i] <= tm) a = i;
-  b = (a + 1) % ks.length; const span = ((ks[b] - ks[a]) % 1440 + 1440) % 1440 || 1440, wt = ks.length === 1 ? 0 : (((tm - ks[a]) % 1440 + 1440) % 1440) / span;
+  const [a, b, wt] = keyPair(D.keys.map(k => k.t), lightMin(ms));
   const A = keyData(a), B = wt > 0 ? keyData(b) : A, Hi = inv(D.H), c = document.createElement("canvas"); c.width = w; c.height = h;
   const g = c.getContext("2d"), im = g.createImageData(w, h), px = im.data, o = [0, 0, 0];
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -166,14 +172,12 @@ async function movieFrame(name) {   // -> ImageData of frame HHMM (keeps the las
 function movieBlend(tm) {   // minute of day -> [frame a, frame b, w]
   const hm = m => String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(Math.floor(m % 60)).padStart(2, "0");
   if (MV.blend) { const e = MV.blend[hm(tm)]; assert(e, "blend table has no " + hm(tm)); return [e[0].replace(":", ""), e[1].replace(":", ""), e[2]]; }
-  const f = MV.frames; let a = f.length - 1; for (let i = 0; i < f.length; i++) if (f[i].t <= tm) a = i;
-  const b = (a + 1) % f.length, span = ((f[b].t - f[a].t) % 1440 + 1440) % 1440 || 1440;
-  return [f[a].name, f[b].name, f.length === 1 ? 0 : (((tm - f[a].t) % 1440 + 1440) % 1440) / span];
+  const f = MV.frames, [a, b, w] = keyPair(f.map(x => x.t), tm); return [f[a].name, f[b].name, w];
 }
 let movieKey = "";
 async function background(ms) {   // the room at this minute into G (no sectors, no notes)
   if (!MV) { G.drawImage(base, 0, 0); return; }
-  const d = new Date(ms), lt = Q.get("light"), tm = lt ? +lt.slice(0, 2) * 60 + +lt.slice(3) : d.getHours() * 60 + d.getMinutes(), [a, b, w] = movieBlend(tm), key = `${a}|${b}|${w.toFixed(4)}`;
+  const [a, b, w] = movieBlend(lightMin(ms)), key = `${a}|${b}|${w.toFixed(4)}`;
   if (key === movieKey && movieC) { G.drawImage(movieC, 0, 0); return; }
   const A = await movieFrame(a), B = w > 0 ? await movieFrame(b) : A, out = new ImageData(W, H), o = out.data, pa = A.data, pb = B.data;
   for (let i = 0; i < o.length; i += 4) {
@@ -184,8 +188,34 @@ async function background(ms) {   // the room at this minute into G (no sectors,
   movieKey = key; live.movie = key; G.drawImage(movieC, 0, 0);
 }
 let movieC = null;
+// ---- clock sprites lit per key (M.sprite_keys, data-URL strips): the two keys around the minute blended in linear light, premultiplied
+const SKEYS = M.sprite_keys || null, stripData = new Map(); let spriteKey = "";
+async function strip(name, k) {   // -> ImageData of key `name`'s strip for layer k
+  const id = `${name}_${k}`;
+  if (!stripData.has(id)) {
+    window.SPRITE_STRIPS = window.SPRITE_STRIPS || {}; await loadScript(`sprites/keys/${id}.js`);
+    const im = await load(window.SPRITE_STRIPS[id]); delete window.SPRITE_STRIPS[id];
+    const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const g = c.getContext("2d", {willReadFrequently: true}); g.drawImage(im, 0, 0);
+    if (stripData.size > 3 * ORDER.length) stripData.delete(stripData.keys().next().value); stripData.set(id, g.getImageData(0, 0, im.width, im.height));
+  }
+  return stripData.get(id);
+}
+async function buildSprites(ms) {
+  if (!SKEYS) return;
+  const [a, b, w] = keyPair(SKEYS.map(x => x.t), lightMin(ms)), key = `${a}|${b}|${w.toFixed(4)}`; if (key === spriteKey) return;
+  for (const k of ORDER) {
+    const A = await strip(SKEYS[a].name, k), B = w > 0 ? await strip(SKEYS[b].name, k) : A, out = new ImageData(A.width, A.height), o = out.data, pa = A.data, pb = B.data;
+    assert(A.width === B.width && A.height === B.height && A.width === L[k].fw * L[k].angles.length, "strip size " + k);
+    for (let i = 0; i < o.length; i += 4) {
+      const aa = pa[i + 3] / 255 * (1 - w), ab = pb[i + 3] / 255 * w, al = aa + ab; o[i + 3] = Math.round(al * 255); if (al <= 0) continue;
+      for (let ch = 0; ch < 3; ch++) o[i + ch] = ENC[Math.round((DEC8[pa[i + ch]] * aa + DEC8[pb[i + ch]] * ab) / al * 4096)];
+    }
+    const c = document.createElement("canvas"); c.width = A.width; c.height = A.height; c.getContext("2d").putImageData(out, 0, 0); L[k].img = c;
+  }
+  spriteKey = key; live.spriteKey = key;
+}
 async function buildBg(ms) {
-  G.globalCompositeOperation = "source-over"; await background(ms);
+  G.globalCompositeOperation = "source-over"; await background(ms); await buildSprites(ms);
   sectorC = buildSectors(ms); if (sectorC) G.drawImage(sectorC, D.box[0], D.box[1]);
   if (notesC) { G.globalCompositeOperation = "multiply"; G.drawImage(notesC, 0, 0); G.globalCompositeOperation = "source-over"; }
 }
