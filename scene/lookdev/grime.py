@@ -114,16 +114,29 @@ def _wire(m, ng, strength, seed):
             rough_add(b, 0.25)
 
 
+ROOM_R = 4.5   # m from the room origin; the headon2 room is 3.4 x 3.8 x 3.1 centred on it
+
+
+def _outdoors(o):
+    from mathutils import Vector
+    c = o.matrix_world @ (sum((Vector(b) for b in o.bound_box), Vector()) / 8)
+    return c.length > ROOM_R
+
+
 def apply(scene, strength=1.0, seed=7):
     assert 0.0 < strength <= 2.0 and scene.render.engine == "CYCLES", "AO node needs Cycles"
     mats = {}
     for o in scene.objects:
         if o.type != "MESH" or o.hide_render or o.name.startswith(EXTERIOR): continue
+        if _outdoors(o): continue   # grime is an interior pass: anything centred outside the room (hills, meadow, settlements...) is skipped by position, not by name
         for sl in o.material_slots:
             m = sl.material
             if m and m.use_nodes and not m.name.startswith(SKIP) and any(n.bl_idname == "ShaderNodeBsdfPrincipled" for n in m.node_tree.nodes):
                 mats[m.name] = m
     assert mats
+    for nm in ("Hills", "HillsNear", "MeadowGround"):
+        o = scene.objects.get(nm)
+        assert o is None or _outdoors(o), f"grime would dust exterior {nm}"
     ng = _group()
     for m in mats.values(): _wire(m, ng, strength, float(seed))
     print(f"grime: {len(mats)} materials, strength={strength}, seed={seed}")

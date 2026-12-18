@@ -47,7 +47,7 @@ PAN = 0.03                 # panelling build-up from the wall surface (furniture
 CAM_BASE_INSET = 0.43      # base standing spot: this far from both walls of the SE corner (m)
 CAM_FWD = 1.4              # wanted walk toward the clock from the base spot (about 2 steps); reduced if the framing needs it
 CAM_YAW0, CAM_PITCH0 = 26.0, 6.0   # deg: base look (yaw from -X towards +Y, pitch down)
-CAM_POSE_DEFAULT = (1.62, -0.5, 1.40, 6.0, 0.0, 82.0) if HEADON2 else (-0.379, -1.583, 1.55, 45.36, 1.82, 88.0)   # room x, y, eye z, yaw, pitch(down), hfov
+CAM_POSE_DEFAULT = (3.85, -0.73, 1.40, 6.0, 0.0, 55.0) if HEADON2 else (-0.379, -1.583, 1.55, 45.36, 1.82, 88.0)   # room x, y, eye z, yaw, pitch(down), hfov
 EYE_Z = 1.62               # standing adult eye height (DIMENSIONS.md)
 HFOV_MIN, HFOV_MAX, PITCH_MAX = 65.0, 84.0, 8.0   # horizontal field of view limits (deg), max look-down (deg)
 CLOCK_Y = -1.52 if HEADON2 else -1.45            # clock centre along the window wall (left of the window)
@@ -1978,6 +1978,10 @@ def build_camera(room):
     assert HFOV_MIN <= hf <= HFOV_MAX or len(v_) == 6 or os.environ.get("CAM_MATCH_LIVE") or os.environ.get("CAM_POSE")
     cd = bpy.data.cameras.new("Cam")
     cd.lens, cd.sensor_width, cd.clip_end = 18.0 / math.tan(math.radians(hf / 2)), 36, 300000
+    if cx > RX / 2 - 0.05:   # eye behind the back wall: near plane 10 cm inside the room cuts the wall away from camera rays only
+        cd.clip_start = (cx - (RX / 2 - 0.10)) / (math.cos(math.radians(yaw)) - math.tan(math.radians(hf / 2)) * abs(math.sin(math.radians(yaw))))   # whole near plane (both frame edges, yawed) inside the room
+        assert 0.1 < cd.clip_start < 5.0, cd.clip_start
+        print(f"CAMERA behind back wall: clip_start {cd.clip_start:.2f} m")
     co = new_obj("Camera", cd, room, (cx, cy, ez))
     f, _, _ = _cam_basis(yaw, pit)
     co.rotation_euler = Vector(f).to_track_quat("-Z", "Y").to_euler()
