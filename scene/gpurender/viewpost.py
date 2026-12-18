@@ -145,6 +145,7 @@ def run(lin, ev, look, png16, png8, seed=0):
     off = (x @ LUM) <= 1.0
     if off.any():
         rel = np.abs(dg)[off].sum() / x[off].sum()   # energy-weighted mean change of the pixels at or below white
+        print(f"glare gate: below-white change {rel * 100:.3f} % (max 1.0 %)", flush=True)
         assert rel < 0.010, f"glare changes below-white pixels by {rel:.4f} on average (max 0.010)"   # 0.58-0.59 % at 15:00, 0.76 % at the 20:30 key (low sun through the window: physical)
     xc = x * np.minimum(1.0, 0.99 / np.maximum(x @ LUM, 1e-6))[..., None]   # same frame with nothing above white
     assert np.array_equal(glare(xc), xc), "glare must act only on pixels above display white"
