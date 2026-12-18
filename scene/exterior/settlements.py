@@ -115,6 +115,17 @@ def pyramid(m, t, w, d, z1, h, rc, ov=0.5, a0=0.0, b0=0.0):
         m.face([t(p[0], p[1], z1), t(q[0], q[1], z1), t(*ap)], tuple(np.array(rc) * (1.0, 0.92, 0.85, 0.95)[i]), 3)
 
 
+def lit_emission(el):
+    """Glow of the chosen lit windows: dusk and night only (sun below 9 deg). Also set per frame by gpurender/timeofday via retime()."""
+    return 5.0 if el < 9 else 0.0
+
+
+def retime(el):
+    for m in bpy.data.materials:
+        if m.name == "Settle_Lit" or m.name.startswith("Settle_Lit."):
+            m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = lit_emission(el)
+
+
 def wins(m, t, t0, t1, z0, floors, fh, pos, rnd, lit, door=False, ww=1.1, wh=1.7, pitch=3.0, hi_shutters=True):
     """Windows on one wall: pos(tc, z) -> (a, b, z) point on the wall plane (pushed 8 cm out). Dark glass in a pale frame with a
     stained sill streak; shutters closed over the glass, or open beside it (green/brown). At most C['lit_left'] windows glow warm."""
@@ -620,6 +631,7 @@ def mats_(B):
     tex(main, "plastered_wall_02", 0.35); tex(roof, "roof_tiles", 0.8, 2.2, sat=0.95, haze=0.0); tex(brick, "red_brick", 0.5, 2.0)
     dark = B.plain("Settle_Win", (0.02, 0.02, 0.025), 0.2)
     litm = B.plain("Settle_Lit", (1.0, 0.62, 0.3), 0.5, emit=5.0)
+    litm.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = lit_emission(C["el"])
     verge = B.plain("Settle_Verge", (0.17, 0.15, 0.115), 1.0); C["edge"] = verge
     ro = B.plain("Settle_Gravel", (0.13, 0.105, 0.075), 1.0)
     asp = B.plain("Settle_Asphalt", (0.06, 0.057, 0.052), 1.0)
@@ -636,7 +648,7 @@ def apply(B, room, el, az):
     import hills
     assert hasattr(hills, "terrain_height"), "run --ext hills before settlements"
     rnd = __import__("random").Random(7)
-    C.update(B=B, hills=hills, x0=-B.RX / 2 - B.WALL_T, lit=0.02 if el < 9 else 0.0, lit_left=3, walls=M(), cyp_pts=[], tree_pts=[])
+    C.update(B=B, hills=hills, x0=-B.RX / 2 - B.WALL_T, lit=0.02, el=el, lit_left=3, walls=M(), cyp_pts=[], tree_pts=[])
     B.EXTERIOR_OBJS = tuple(B.EXTERIOR_OBJS) + ("Settle",)   # keep the --quality final grunge pass off these
     mats, gravel, asphalt = mats_(B)
     C["mats"] = mats
