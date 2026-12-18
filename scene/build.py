@@ -2277,6 +2277,13 @@ def main():
     print(f"build {_time.time() - t0:.0f}s")
     if HEADON2 and "room" in parts:   # interpenetration check (scene/check_clip.py), after the save so a failing build leaves the .blend to inspect
         import check_clip; bad = check_clip.run(); assert not bad, f"{len(bad)} interpenetrations > 1 mm (see list above)"
+    if os.environ.get("CAM_CUTAWAY"):   # eye-matched A/B: camera stands behind the back wall; hide from camera rays only what lies wholly behind x = CAM_CUTAWAY (still casts light and reflects)
+        xc = float(os.environ["CAM_CUTAWAY"]); hid = 0
+        for o in sc.objects:
+            if o.type == "MESH" and min((o.matrix_world @ Vector(c)).x for c in o.bound_box) > xc:
+                o.visible_camera = False; hid += 1
+        assert hid > 0, "CAM_CUTAWAY hid nothing"
+        print(f"CAM_CUTAWAY x>{xc}: {hid} objects hidden from camera")
     if not a.no_render:
         sc.render.filepath = os.path.abspath(a.out)
         sc.render.image_settings.file_format = "PNG"

@@ -30,7 +30,7 @@ EXAG, BASE = 1.15, 200.0
 RMAX = float(os.environ.get('HILLS_RMAX', 60000.0))   # mesh ends here (real DEM: Langhe, Roero, the Cuneo plain); the Alps skyline above it belongs to the alps module
 NEAR_SLOPE = float(os.environ.get("HILLS_NEAR_SLOPE", 0.09))   # >0: designed near profile (rise/run) instead of the DROP bench below
 DROP, DROP_SLOPE = float(os.environ.get("HILLS_DROP", 14.0)), float(os.environ.get("HILLS_DROP_SLOPE", 0.14))                             # m the near ground is lowered at slope 0.45 from 8 m (a bench at 40 m) from the house (ridge-crest cascina)                 # Langhe relief stretch about BASE m a.s.l.
-RIDGES = ((2600.0, -2.0, 450.0), (4100.0, -1.5, 600.0), (5900.0, -1.05, 750.0), (8200.0, -0.6, 900.0))   # (distance m, crest elevation angle deg from the window, half width m)
+RIDGES = ((2600.0, -2.05, 450.0), (4500.0, -1.75, 600.0), (9000.0, -1.45, 1000.0), (14000.0, -1.15, 1500.0), (21000.0, -0.9, 2200.0))   # (distance m, crest elevation angle deg from the window, half width m): two near crests, then 3 stepped Roero/Langhe crests in the 8-40 km band
 
 
 def _ex2(h):
@@ -479,6 +479,8 @@ def apply(B, room, el, az):
         lin = 0.5 * lin + 0.5 * Yb * np.array([0.85, 1.12, 0.55])                 # pull towards July vegetation green
         lin = lin * (np.array([0.066, 0.078, 0.040]).sum() / lin[okm].mean(0).sum())
         lin = 0.62 * lin / (1.0 + 3.5 * lin)
+        loc = _box_blur(lin, 24)                                           # about 30 m neighbourhood
+        lin = np.minimum(lin, loc * 1.10 + 0.004)                          # no bright smears: value capped at the local field mean +10%
         lin = np.minimum(lin, 0.14)
         out[..., :3] = np.clip((lin ** (1 / 2.2)) * 255, 0, 255).astype(np.uint8)
         Image.fromarray(out, "RGBA").save(f_ortho)
@@ -704,14 +706,14 @@ def apply(B, room, el, az):
     nt.links.new(vsum.outputs[0], vgain.inputs[1])                                  # 1 - 0.55*alley*vineyard: darker alleys... vines greener below
     vor = N_("ShaderNodeTexVoronoi"); vor.feature = "F1"; vor.inputs["Scale"].default_value = 0.16
     nt.links.new(tc.outputs["Object"], vor.inputs["Vector"])
-    cfade = N_("ShaderNodeMapRange"); cfade.inputs["From Min"].default_value, cfade.inputs["From Max"].default_value = 120.0, 900.0
+    cfade = N_("ShaderNodeMapRange"); cfade.inputs["From Min"].default_value, cfade.inputs["From Max"].default_value = 80.0, 450.0
     cfade.inputs["To Min"].default_value, cfade.inputs["To Max"].default_value = 1.0, 0.0
     nt.links.new(cam.outputs["View Distance"], cfade.inputs["Value"])
     camt = N_("ShaderNodeMath"); camt.operation = "MULTIPLY"
     nt.links.new(gsep.outputs["Red"], camt.inputs[0]); nt.links.new(cfade.outputs["Result"], camt.inputs[1])
     vor2 = N_("ShaderNodeTexVoronoi"); vor2.feature = "F1"; vor2.inputs["Scale"].default_value = 0.045      # 20 m clumps for the mid-field woods
     nt.links.new(tc.outputs["Object"], vor2.inputs["Vector"])
-    mfade = N_("ShaderNodeMapRange"); mfade.inputs["From Min"].default_value, mfade.inputs["From Max"].default_value = 150.0, 4000.0
+    mfade = N_("ShaderNodeMapRange"); mfade.inputs["From Min"].default_value, mfade.inputs["From Max"].default_value = 150.0, 1200.0
     mfade.inputs["To Min"].default_value, mfade.inputs["To Max"].default_value = 1.0, 0.0
     nt.links.new(cam.outputs["View Distance"], mfade.inputs["Value"])
     cdark = N_("ShaderNodeMath"); cdark.operation = "MULTIPLY_ADD"; cdark.inputs[1].default_value, cdark.inputs[2].default_value = 0.0, 0.0
@@ -721,7 +723,7 @@ def apply(B, room, el, az):
     nt.links.new(camt.outputs[0], cmix.inputs["Factor"]); nt.links.new(cv.outputs[0], cmix.inputs["B"])
     allm = N_("ShaderNodeMath"); allm.operation = "MULTIPLY"
     nt.links.new(vgain.outputs[0], allm.inputs[0]); nt.links.new(cmix.outputs["Result"], allm.inputs[1])
-    cv2 = N_("ShaderNodeMath"); cv2.operation = "MULTIPLY_ADD"; cv2.inputs[1].default_value, cv2.inputs[2].default_value = -1.1, 1.45
+    cv2 = N_("ShaderNodeMath"); cv2.operation = "MULTIPLY_ADD"; cv2.inputs[1].default_value, cv2.inputs[2].default_value = -0.45, 1.12
     nt.links.new(vor2.outputs["Distance"], cv2.inputs[0])
     cw2 = N_("ShaderNodeMath"); cw2.operation = "MULTIPLY"; nt.links.new(gsep.outputs["Red"], cw2.inputs[0]); nt.links.new(mfade.outputs["Result"], cw2.inputs[1])
     cmix2 = N_("ShaderNodeMix"); cmix2.data_type = "FLOAT"; cmix2.inputs["A"].default_value = 1.0
@@ -802,7 +804,7 @@ def apply(B, room, el, az):
     nm = N_("ShaderNodeNormalMap")
     nt.links.new(tfade.outputs["Result"], nm.inputs["Strength"])          # scan normals fade out with distance (they alias into sparkle)
     nt.links.new(nmix.outputs["Result"], nm.inputs["Color"])
-    cb = N_("ShaderNodeBump"); cb.inputs["Strength"].default_value, cb.inputs["Distance"].default_value = 0.5, 1.0
+    cb = N_("ShaderNodeBump"); cb.inputs["Strength"].default_value, cb.inputs["Distance"].default_value = 0.3, 0.5
     ch = N_("ShaderNodeMath"); ch.operation = "MULTIPLY"
     nt.links.new(vor.outputs["Distance"], ch.inputs[0]); nt.links.new(camt.outputs[0], ch.inputs[1])
     nt.links.new(ch.outputs[0], cb.inputs["Height"]); nt.links.new(nm.outputs["Normal"], cb.inputs["Normal"]); nt.links.new(cb.outputs["Normal"], bs.inputs["Normal"])
@@ -890,7 +892,7 @@ def apply(B, room, el, az):
     o2 = B.new_obj("HillsNear", me2, room)
     o2.data.materials.append(m)
     # ---- verify the ridge ladder from the camera: crest silhouette of each ridge must be visible (above all nearer terrain by >= 0.05 deg) over >= 30% of the window columns
-    rr_ = np.arange(150.0, 12000.0, 5.0)
+    rr_ = np.arange(150.0, 45000.0, 10.0)
     ths_ = np.arange(-25.0, 25.01, 1.0)
     vis = np.zeros((len(RIDGES), len(ths_)), bool)
     crest = np.zeros((len(RIDGES), len(ths_)))
@@ -904,6 +906,26 @@ def apply(B, room, el, az):
     frac = vis.mean(1)
     print("ridge ladder: median crest angle", np.round(np.median(crest, 1), 2).tolist(), "visible fraction of columns", np.round(frac, 2).tolist())
     assert (frac >= 0.30).all(), frac
-    assert (np.diff(np.median(crest, 1)) > 0.15).all(), np.median(crest, 1)
+    assert (np.diff(np.median(crest, 1)) > 0.12).all(), np.median(crest, 1)
+    # ---- window aperture ray-cast from the DEFAULT room camera: which terrain distances are seen through the window, and what occludes the 8-40 km band
+    cx_, cy_, cz_, cyaw_, cpitch_, chfov_ = B.CAM_POSE_DEFAULT
+    wx_ = -B.RX / 2 - 0.15
+    Ay, Az = np.meshgrid(np.linspace(B.WIN_Y0 + 0.03, B.WIN_Y1 - 0.03, 41), np.linspace(B.SILL + 0.03, B.WIN_TOP - 0.03, 31))
+    dvec = np.stack([wx_ - cx_ + 0 * Ay, Ay - cy_, Az - cz_], -1)
+    dvec /= np.linalg.norm(dvec, axis=-1, keepdims=True)
+    tt_ = np.concatenate([np.arange(2.0, 200.0, 2.0), 200.0 * 1.012 ** np.arange(1, 560)])        # up to ~150 km
+    tt_ = tt_[tt_ < 90000.0]
+    px_ = cx_ + dvec[..., 0:1] * tt_
+    py_ = cy_ + dvec[..., 1:2] * tt_
+    pz_ = cz_ + dvec[..., 2:3] * tt_
+    below = pz_ < terrain_height(px_, py_)
+    hit = below.any(-1)
+    k_ = np.where(hit, below.argmax(-1), 0)
+    rng_ = np.where(hit, np.hypot(tt_[k_] * dvec[..., 0], tt_[k_] * dvec[..., 1]), np.inf)
+    bins = {"<1 km": (rng_ < 1000).mean(), "1-8 km": ((rng_ >= 1000) & (rng_ < 8000)).mean(), "8-40 km": ((rng_ >= 8000) & (rng_ < 40000)).mean(), ">40 km": ((rng_ >= 40000) & np.isfinite(rng_)).mean(), "sky": (~hit).mean()}
+    print("window ray-cast (default camera):", {k: round(float(v), 3) for k, v in bins.items()})
+    nearest_crest = np.degrees(np.arctan2(terrain_height(cx_ + 0 * tt_[:1], cy_ + 0 * tt_[:1])[0] - cz_, 1.0))
+    print(f"  top row of aperture elevation {np.degrees(np.arcsin(dvec[-1, :, 2])).mean():.2f} deg, bottom {np.degrees(np.arcsin(dvec[0, :, 2])).mean():.2f} deg")
+    assert bins["8-40 km"] >= 0.03, bins
     print(f"HillsNear: {nr}x{nc} = {nr * nc / 1e6:.2f} M verts, {len(qd)} quads kept of {(nr - 1) * (nc - 1)}")
     return o

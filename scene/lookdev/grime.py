@@ -103,10 +103,11 @@ def _wire(m, ng, strength, seed):
         r = src(b.inputs["Roughness"])
         r = t.math("ADD", r, t.math("MULTIPLY", t.math("SUBTRACT", 0.9, r), t.math("MULTIPLY", dust, 0.6)), clamp=True)   # toward 0.9
         t.put(b.inputs["Roughness"], r)
-        assert not b.inputs["Sheen Weight"].links
-        t.put(b.inputs["Sheen Weight"], t.math("ADD", b.inputs["Sheen Weight"].default_value, t.math("MULTIPLY", dust, 0.5)))
-        b.inputs["Sheen Roughness"].default_value = 0.5
-        b.inputs["Sheen Tint"].default_value = DUST_COL
+        own_sheen = bool(b.inputs["Sheen Weight"].links)   # e.g. furniture2 wax: keep its sheen tint/roughness, only add dust on top
+        t.put(b.inputs["Sheen Weight"], t.math("ADD", src(b.inputs["Sheen Weight"]), t.math("MULTIPLY", dust, 0.5), clamp=True))
+        if not own_sheen:
+            b.inputs["Sheen Roughness"].default_value = 0.5
+            b.inputs["Sheen Tint"].default_value = DUST_COL
         if not b.inputs["Metallic"].links and b.inputs["Metallic"].default_value > 0.01:
             t.put(b.inputs["Metallic"], t.math("MULTIPLY", b.inputs["Metallic"].default_value, t.math("SUBTRACT", 1.0, t.math("MULTIPLY", dust, 0.5))))
         if "brass" in name:
