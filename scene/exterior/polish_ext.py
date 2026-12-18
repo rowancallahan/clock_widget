@@ -81,6 +81,10 @@ shader hills_fp(color Base = 0.2, color Cover = 0, float Dist = 0, vector Sun = 
 
     float m = mix(1.0, canopy, wood);
     m *= mix(1.0, fieldm, field * open) * mix(1.0, vinem, vine * open) * trees;
+    /* --- far field: land-use tone patches (150-900 m, on the ground) and a contrast lift against the haze, from 2.5 km out */
+    float far = smoothstep(2500.0, 7000.0, Dist);
+    m *= 1.0 + far * 0.16 * (oct(p, 170.0, fg) + oct(p + vector(50.0, 0, 0), 410.0, fg) + oct(p, 900.0, fg));
+    m = 1.0 + (m - 1.0) * (1.0 + 0.8 * far);
     float fade = smoothstep(Near0, Near1, Dist) * Gain;
     Mul = mix(1.0, max(m, 0.15), fade);
     Out = Base * Mul * mix(color(1.0), tint, fade);
