@@ -30,10 +30,10 @@ WEDGE = 27.0                    # deg: only the part of the terrain the window c
 NEAR_R, HEDGE_R, POST_R, WIRE_R, FAR_R = (90.0 if FINAL else 60.0), 700.0, 450.0, (150.0 if FINAL else 90.0), 650.0
 PSEG, WSEG = (10, 6) if FINAL else (6, 4)
 WIRES = (0.75, 1.15, 1.50, 1.95)
-PROF = np.array([(-.17, .60), (-.24, .78), (-.27, 1.2), (-.26, 1.6), (-.21, 1.9), (.21, 1.9), (.26, 1.6), (.27, 1.2), (.24, .78), (.17, .60)])
+PROF = np.array([(-.17, .60), (-.24, .78), (-.27, 1.2), (-.26, 1.5), (-.21, 1.68), (.21, 1.68), (.26, 1.5), (.27, 1.2), (.24, .78), (.17, .60)])   # VSP, topped at 1.68 m
 # (centre u, v, half length along rows, half width, fallback heading deg)
 FALL_LINE = (0, 2, 3)   # parcel indices whose rows run down the fall line
-PARCELS = [(62, -4, 90, 34, -6), (150, 20, 80, 42, -40), (215, -75, 120, 55, 12), (330, 60, 130, 70, -30),
+PARCELS = [(62, -4, 90, 34, -30), (150, 20, 80, 42, -40), (215, -75, 120, 55, 30), (330, 60, 130, 70, -30),
            (470, -150, 170, 90, 25), (520, 50, 170, 100, -5), (700, 160, 220, 120, 35), (760, -90, 230, 120, 70),
            (960, 40, 300, 160, -20)]
 
@@ -671,10 +671,10 @@ def apply(B, room, el, az):
                       m = len(ih_c)
                       sm = lambda w: np.convolve(rng.standard_normal(m + 8), np.ones(5) / 5, "same")[4:-4] * w
                       wj = np.clip(1 + sm(0.5), 0.75, 1.25)
-                      hj = 1.9 + np.clip(sm(0.2), -0.15, 0.15)
+                      hj = 1.68 + np.clip(sm(0.2), -0.08, 0.08)
                       dead = rng.random(m) < 0.10; hj[dead] = 1.3 + rng.uniform(0, 0.3, dead.sum())   # gaps 10%
                       lat = PROF[:, 0][None] * wj[:, None]
-                      hh = np.where(PROF[:, 1][None] > 1.85, hj[:, None], PROF[:, 1][None])
+                      hh = np.where(PROF[:, 1][None] > 1.65, hj[:, None], PROF[:, 1][None])
                       u_ = P3[:, 0, None] + lat * Nn[:, 0, None]; v_ = P3[:, 1, None] + lat * Nn[:, 1, None]
                       Vh = to_room(B, u_, v_, P3[:, 2, None] + hh).reshape(-1, 3)
                       NP_ = len(PROF)
@@ -781,7 +781,7 @@ def apply(B, room, el, az):
                         NLp = (np.where(rp < 28, 560, 330) * (1.5 if FINAL else 1.0)).astype(int)
                         pi_ = np.repeat(np.arange(n_), NLp); NLt = len(pi_)
                         sm1 = lambda w: np.convolve(rng.standard_normal(n_ + 8), np.ones(5) / 5, "same")[4:-4] * w   # smooth along the row
-                        hv = np.clip(sm1(0.25), -0.15, 0.15)[pi_]                    # canopy height varies +-15 cm along the row
+                        hv = np.clip(sm1(0.25), -0.08, 0.08)[pi_]                    # canopy height varies +-15 cm along the row
                         lean = np.clip(sm1(0.15), -0.06, 0.06)[pi_]                  # slight lean / sag between posts
                         pf = rng.uniform(0.8, 1.2, n_)                               # brightness per plant, not per row
                         thin = rng.random(n_) < 0.15                                 # thin or missing vines
@@ -789,7 +789,7 @@ def apply(B, room, el, az):
                         lat_ = np.where(side == 0, rng.uniform(-0.22, 0.22, NLt), side * np.where(rng.random(NLt) < 0.4, rng.uniform(0.0, 0.17, NLt), rng.uniform(0.17, 0.30, NLt)))   # 40% inside the canopy
                         h0 = rng.uniform(0.62, 1.92, NLt)
                         hgt = np.where(side == 0, rng.uniform(1.75, 1.95, NLt) + hv, 0.62 + (h0 - 0.62) * (1 + hv / 1.3))
-                        lat_ = lat_ + lean * (hgt / 1.9)
+                        lat_ = lat_ + lean * (hgt / 1.68)
                         gap = ((side != 0) & (hgt > 0.65) & (hgt < 1.2) & (rng.random(NLt) < 0.6)) | (rng.random(NLt) < 0.10) | (thin[pi_] & (hgt < 1.4) & (rng.random(NLt) < 0.8)) | ((hgt < 0.95) & (rng.random(NLt) < 0.3))   # fruit zone, random gaps, thin vines, thinner low down
                         al = rng.uniform(-0.5, 0.5, NLt)
                         Nx, Ny = -ty[pi_], tx[pi_]
@@ -905,7 +905,7 @@ def apply(B, room, el, az):
                         Tr_ = np.stack([-tx[si], ty[si], 0 * tx[si]], 1)        # along, room coords
                         dirh = sd[:, None] * Nr + 0.5 * rng.standard_normal((ns, 1)) * Tr_
                         dirh /= np.linalg.norm(dirh, axis=1, keepdims=True)
-                        st = to_room(B, pu[si], pv[si], pz[si] + rng.uniform(1.6, 1.9, ns)) + Nr * (sd * rng.uniform(0.0, 0.2, ns))[:, None]
+                        st = to_room(B, pu[si], pv[si], pz[si] + rng.uniform(1.45, 1.7, ns)) + Nr * (sd * rng.uniform(0.0, 0.2, ns))[:, None]
                         tt = np.linspace(0, 1, 6)[None, :, None]
                         Ls = rng.uniform(0.4, 0.9, ns)[:, None, None]
                         P6 = st[:, None] + dirh[:, None] * (Ls * tt) + np.array([0, 0, 1.0]) * (0.25 * np.sin(np.pi * 0.9 * tt) - 0.5 * Ls * tt ** 2)
