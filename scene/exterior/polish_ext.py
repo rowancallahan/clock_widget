@@ -203,7 +203,7 @@ def apply(B, room, el, az):
     fwd = room.matrix_world.to_3x3() @ Vector((-math.cos(yw), math.sin(yw), 0.0))      # same convention as view.py
     hills(B.A["sun_dir"], fwd)
     remove_geranium()
-    top_vines(room.matrix_world @ Vector(cp[:3]))
+    top_vines(room.matrix_world @ Vector((1.62, -0.5, 1.4)))   # fixed reference eye: the topping is a physical canopy height, tuned for the old in-room eye; the 55 deg eye sits 2.2 m further back at the same height
     clear_vine_strip()
 
 
