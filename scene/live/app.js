@@ -13,11 +13,12 @@ const M = window.META, D = window.DIAL, Q = new URLSearchParams(location.search)
 assert(M && D && M.layers && D.keys.length, "meta.js / dial.js");
 let CAL = window.CALENDAR_OVERRIDE || window.CALENDAR; const TODOS = window.TODOS;
 assert(Array.isArray(CAL), "calendar.js must set window.CALENDAR = [...]");
+const ready = () => document.documentElement.dataset.ready === "1";
 window.setCalendarICS = text => {   // the macOS app downloads the .ics and hands the text here (today and tomorrow, timed events only)
   const a = new Date(); a.setHours(0, 0, 0, 0);
   CAL = icsParse(text, a.getTime(), a.getTime() + 48 * 3600e3).filter(e => !e.allDay)
     .map(e => ({title: e.title, start: new Date(e.start).toISOString(), end: new Date(e.end).toISOString(), color: e.color}));
-  lastMin = -1; if (!timer && !building && !document.hidden) frame();   // rebuild the sectors now
+  lastMin = -1; if (ready() && !timer && !building && !document.hidden) frame();   // rebuild the sectors now (before load: the first build uses it)
   return CAL.length;
 };
 assert(TODOS && Object.keys(M.notes.quads).every(k => typeof TODOS[k] === "string"), "todos.js must give a text for every note");
@@ -105,8 +106,23 @@ function keyPair(ts, tm) {   // sorted key minutes -> [a, b, w]: the keys around
   const b = (a + 1) % ts.length, span = ((ts[b] - ts[a]) % 1440 + 1440) % 1440 || 1440;
   return [a, b, ts.length === 1 ? 0 : (((tm - ts[a]) % 1440 + 1440) % 1440) / span];
 }
+// ---- Pomodoro: state from the macOS app (setPomodoro), drawn like a meeting sector but only in the OUTER band of the sector annulus
+// (r from POMO_R to R1) and in its own colours, from now to the end (it shrinks as time passes); same relight layers, so it is lit like the dial.
+let POMO = null;
+const POMO_COL = {work: "#e0245e", break: "#8bd450", long: "#f2c14e"}, POMO_R = D.r0 + 0.6 * (D.r1 - D.r0);   // raspberry, lime, amber: outside the meeting palette (PAL)
+const clockDeg = t => { const d = new Date(t); return (d.getHours() % 12 + d.getMinutes() / 60 + (d.getSeconds() + d.getMilliseconds() / 1000) / 3600) * 30; };
+function pomoArc(ms) {   // -> {a0, span, c} or null. Running: [max(start, now), end]; paused: [now, now + remaining ms]
+  if (!POMO) return null;
+  const s = POMO.paused ? ms : Math.max(POMO.start, ms), e = POMO.paused ? ms + POMO.paused : POMO.end;
+  return e > s ? {a0: clockDeg(s), span: (e - s) / 3600e3 * 30, c: hexLin(POMO_COL[POMO.kind])} : null;
+}
+window.setPomodoro = p => {   // {start, end, kind: "work"|"break"|"long"} in epoch ms, or {kind, paused: remaining ms}, or null (stop)
+  assert(p === null || (POMO_COL[p.kind] && (p.paused > 0 ? p.paused <= 12 * 3600e3 : Number.isFinite(p.start) && p.end > p.start && p.end - p.start <= 12 * 3600e3)), "setPomodoro " + JSON.stringify(p));
+  POMO = p; lastMin = -1; if (ready() && !timer && !building && !document.hidden) frame();
+};
 function buildSectors(ms) {   // L = none + m (d0 + c d1), keys blended in linear light, then the LUT and the vignette
-  const [bx0, by0, bx1, by1] = D.box, w = bx1 - bx0, h = by1 - by0, ev = Q.get("sectors") === "0" ? [] : events(ms);
+  const [bx0, by0, bx1, by1] = D.box, w = bx1 - bx0, h = by1 - by0, ev = Q.get("sectors") === "0" ? [] : events(ms), pa = pomoArc(ms);
+  const pm = live.pomoMask = new Float32Array(w * h); live.pomo = pa && {a0: pa.a0, span: pa.span, r: POMO_R, box: [bx0, by0, bx1, by1], at: ms};
   const [a, b, wt] = keyPair(D.keys.map(k => k.t), lightMin(ms));
   const A = keyData(a), B = wt > 0 ? keyData(b) : A, Hi = inv(D.H), c = document.createElement("canvas"); c.width = w; c.height = h;
   const g = c.getContext("2d"), im = g.createImageData(w, h), px = im.data, o = [0, 0, 0];
@@ -114,7 +130,8 @@ function buildSectors(ms) {   // L = none + m (d0 + c d1), keys blended in linea
     let m = 0, cr = 0, cg = 0, cb = 0;
     for (let sy = 0; sy < 4; sy++) for (let sx = 0; sx < 4; sx++) {
       const X_ = bx0 + x + (sx + 0.5) / 4, Y_ = by0 + y + (sy + 0.5) / 4, q = Hi[2][0] * X_ + Hi[2][1] * Y_ + Hi[2][2];
-      const th = ((Math.atan2((Hi[0][0] * X_ + Hi[0][1] * Y_ + Hi[0][2]) / q, (Hi[1][0] * X_ + Hi[1][1] * Y_ + Hi[1][2]) / q) / RAD) % 360 + 360) % 360;
+      const u = (Hi[0][0] * X_ + Hi[0][1] * Y_ + Hi[0][2]) / q, v = (Hi[1][0] * X_ + Hi[1][1] * Y_ + Hi[1][2]) / q, th = ((Math.atan2(u, v) / RAD) % 360 + 360) % 360;
+      if (pa && Math.hypot(u, v) >= POMO_R && Math.hypot(u, v) < D.r1 && ((th - pa.a0) % 360 + 360) % 360 < pa.span) { m += 1 / 16; pm[y * w + x] += 1 / 16; cr += pa.c[0] / 16; cg += pa.c[1] / 16; cb += pa.c[2] / 16; continue; }
       for (const e of ev) if (((th - e.a0) % 360 + 360) % 360 < e.span) { m += 1 / 16; cr += e.c[0] / 16; cg += e.c[1] / 16; cb += e.c[2] / 16; }
     }
     const cc = m > 0 ? [cr / m, cg / m, cb / m] : [0, 0, 0], mm = Math.min(m, 1), p = (y * w + x) * 3, lin = [0, 0, 0];
@@ -248,12 +265,12 @@ function paintOverlay(o) {   // bg slice + the overlay's parts, in the frame's c
 }
 function update(keys, st) { for (const k of keys) cur[k] = pose(k, st[k]); for (const o of OV) if (o.keys.some(k => keys.includes(k))) paintOverlay(o); }
 const PEND_MS = 125;   // pendulum at 8 fps: each frame costs ~4 ms CPU in headless Chromium whatever its size; 10 fps measured 2.8-3.3 s CPU/min at 1440
-let lastSec = -1, lastMin = -1, lastPend = -1e9, timer = 0, building = false;
+let lastSec = -1, lastMin = -1, lastPend = -1e9, timer = 0, building = false, lastBuild = 0;
 function frame() {
   timer = 0; if (document.hidden || building) return;
   const ms = Date.now(), st = clockState(ms), sec = Math.floor(ms / 1000), min = Math.floor(ms / 60000);
-  if (min !== lastMin) {   // new minute: rebuild the background (async: movie frames load on demand), then continue
-    lastMin = min; building = live.building = true;
+  if (min !== lastMin || (live.pomo && (ms - lastBuild >= 12000 || (POMO && !POMO.paused && ms >= POMO.end)))) {   // new minute (or the Pomodoro moved 0.1 deg / ended): rebuild
+    lastMin = min; lastBuild = ms; building = live.building = true;
     buildBg(ms).then(() => { building = live.building = false; live.sectorBuilds++; X.drawImage(bg, 0, 0); update(ORDER, clockState(Date.now()));
       lastSec = Math.floor(Date.now() / 1000); lastPend = Date.now(); if (!document.hidden) timer = setTimeout(frame, 0); });
     return;
@@ -275,6 +292,6 @@ const load = src => new Promise((ok, no) => { const i = new Image(); i.onload = 
     assert(window.CAVEAT_B64, "font.js"); const ff = new FontFace("Caveat", `url(data:font/ttf;base64,${window.CAVEAT_B64})`);
     document.fonts.add(await ff.load()); assert(document.fonts.check(`${M.notes.size}px Caveat`), "Caveat not loaded"); notesC = buildNotes();
   }
-  const ms0 = Date.now(); lastMin = Math.floor(ms0 / 60000); await buildBg(ms0); live.sectorBuilds++; X.drawImage(bg, 0, 0); update(ORDER, clockState(ms0));
+  const ms0 = Date.now(); lastMin = Math.floor(ms0 / 60000); lastBuild = ms0; await buildBg(ms0); live.sectorBuilds++; X.drawImage(bg, 0, 0); update(ORDER, clockState(ms0));
   lastSec = Math.floor(ms0 / 1000); lastPend = ms0; frame(); document.documentElement.dataset.ready = "1";
 })();

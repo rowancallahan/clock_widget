@@ -1,4 +1,8 @@
 ics: 220 px changed by the .ics event, 100.0% of them in the 09:00-10:00 wedge
+pomodoro: drawn wedge 265.054..274.975 deg, expected 265.008 (now at the build) .. 275.000 (end): errors 0.046 / 0.025 deg
+pomodoro: on vs off outside the wedge max 0/255 (meetings untouched), inside 15.0/255 mean (drawn)
+pomodoro: pomo_stopped vs pomo_off max 0/255
+pomodoro: pomo_expired vs pomo_expired_ref max 0/255
 hands (deg, clockwise from 12; tolerance 0.5):
   hour   03:00:00                                  true   90.000  measured   90.020 (axis method   89.894)  err 0.020
   hour   09:41:30                                  true  290.750  measured  290.790 (axis method  288.908)  err 0.040
@@ -42,5 +46,4 @@ hands (deg, clockwise from 12; tolerance 0.5):
 pendulum: period 2.000 s (design 2.000, seconds-beating), amplitude 4.00 deg (design 4.0), max |measured - amp*sin(pi t)| 0.020 deg, max step per 125 ms 1.53 deg (continuous if <= 1.87), 41 samples across 1784127598001..1784127603001 ms (minute boundary inside)
 sectors: app vs real sector render 1.024/255 mean over the dial disc (3854 px of the 90x88 box), 5.781/255 on the 1662 sector pixels, 1.769 over the whole box
 notes: app ink vs NOTE_TEXT=1 render: best shift (+0.00, +0.00) px, |shift| 0.00 px, NCC 0.944 (at 0: 0.944), ink mass app/render 1.53
-power: 2.05 CPU s per minute (all Chromium processes), 539 repaints/min
 live app test ok

@@ -1,30 +1,36 @@
 ics: 6 px changed by the .ics event, 100.0% of them in the 09:00-10:00 wedge
-sprite key 0600 hour    : app vs key render 0.80/255 mean brightness in the mask (477 px); 15:00 sprite there would be off by 12.18
-sprite key 0600 minute  : app vs key render 0.93/255 mean brightness in the mask (175 px); 15:00 sprite there would be off by 14.71
-sprite key 0600 second  : app vs key render 1.34/255 mean brightness in the mask (288 px); 15:00 sprite there would be off by 14.67
-sprite key 0600 pendulum: app vs key render 1.40/255 mean brightness in the mask (438 px); 15:00 sprite there would be off by 10.68
-sprite key 1200 hour    : app vs key render 0.74/255 mean brightness in the mask (324 px); 15:00 sprite there would be off by 0.10
-sprite key 1200 minute  : app vs key render 1.25/255 mean brightness in the mask (203 px); 15:00 sprite there would be off by 1.62
-sprite key 1200 second  : app vs key render 0.70/255 mean brightness in the mask (192 px); 15:00 sprite there would be off by 0.20
-sprite key 1200 pendulum: app vs key render 1.22/255 mean brightness in the mask (199 px); 15:00 sprite there would be off by 0.04
-sprite key 1500 hour    : app vs key render 0.93/255 mean brightness in the mask (324 px); 15:00 sprite there would be off by 0.00
-sprite key 1500 minute  : app vs key render 0.74/255 mean brightness in the mask (129 px); 15:00 sprite there would be off by 0.00
-sprite key 1500 second  : app vs key render 0.87/255 mean brightness in the mask (188 px); 15:00 sprite there would be off by 0.00
-sprite key 1500 pendulum: app vs key render 1.86/255 mean brightness in the mask (400 px); 15:00 sprite there would be off by 0.00
-sprite key 2030 hour    : app vs key render 0.49/255 mean brightness in the mask (319 px); 15:00 sprite there would be off by 2.98
-sprite key 2030 minute  : app vs key render 0.90/255 mean brightness in the mask (138 px); 15:00 sprite there would be off by 4.21
-sprite key 2030 second  : app vs key render 2.64/255 mean brightness in the mask (80 px); 15:00 sprite there would be off by 3.24
-sprite key 2030 pendulum: app vs key render 1.17/255 mean brightness in the mask (149 px); 15:00 sprite there would be off by 4.11
-sprite key 2330 hour    : app vs key render 0.36/255 mean brightness in the mask (316 px); 15:00 sprite there would be off by 7.66
-sprite key 2330 minute  : app vs key render 0.73/255 mean brightness in the mask (193 px); 15:00 sprite there would be off by 13.74
-sprite key 2330 second  : app vs key render 1.74/255 mean brightness in the mask (210 px); 15:00 sprite there would be off by 12.08
-sprite key 2330 pendulum: app vs key render 0.63/255 mean brightness in the mask (228 px); 15:00 sprite there would be off by 12.62
-movie frame 2030: packed JPEG vs png8 1.488/255 mean
-movie frame 1200: packed JPEG vs png8 1.372/255 mean
-movie frame 0600: packed JPEG vs png8 1.572/255 mean
-movie frame 2330: packed JPEG vs png8 1.469/255 mean
+pomodoro: drawn wedge 266.053..274.947 deg, expected 265.008 (now at the build) .. 275.000 (end): errors 1.045 / 0.053 deg
+pomodoro: on vs off outside the wedge max 0/255 (meetings untouched), inside 0.0/255 mean (drawn)
+pomodoro: pomo_stopped vs pomo_off max 0/255
+pomodoro: pomo_expired vs pomo_expired_ref max 0/255
+sprite key 0600 hour    : app vs key render 0.88/255 mean brightness in the mask (477 px); 15:00 sprite there would be off by 12.18
+sprite key 0600 minute  : app vs key render 1.02/255 mean brightness in the mask (175 px); 15:00 sprite there would be off by 14.71
+sprite key 0600 second  : app vs key render 1.54/255 mean brightness in the mask (288 px); 15:00 sprite there would be off by 14.67
+sprite key 0600 pendulum: app vs key render 0.74/255 mean brightness in the mask (438 px); 15:00 sprite there would be off by 10.68
+sprite key 1200 hour    : app vs key render 0.80/255 mean brightness in the mask (324 px); 15:00 sprite there would be off by 0.10
+sprite key 1200 minute  : app vs key render 1.24/255 mean brightness in the mask (203 px); 15:00 sprite there would be off by 1.62
+sprite key 1200 second  : app vs key render 0.77/255 mean brightness in the mask (192 px); 15:00 sprite there would be off by 0.20
+sprite key 1200 pendulum: app vs key render 1.13/255 mean brightness in the mask (199 px); 15:00 sprite there would be off by 0.04
+sprite key 1500 hour    : app vs key render 0.99/255 mean brightness in the mask (324 px); 15:00 sprite there would be off by 0.00
+sprite key 1500 minute  : app vs key render 0.75/255 mean brightness in the mask (129 px); 15:00 sprite there would be off by 0.00
+sprite key 1500 second  : app vs key render 1.02/255 mean brightness in the mask (188 px); 15:00 sprite there would be off by 0.00
+sprite key 1500 pendulum: app vs key render 1.68/255 mean brightness in the mask (400 px); 15:00 sprite there would be off by 0.00
+sprite key 2030 hour    : app vs key render 0.53/255 mean brightness in the mask (319 px); 15:00 sprite there would be off by 2.98
+sprite key 2030 minute  : app vs key render 1.49/255 mean brightness in the mask (138 px); 15:00 sprite there would be off by 4.21
+sprite key 2030 second  : app vs key render 2.88/255 mean brightness in the mask (80 px); 15:00 sprite there would be off by 3.24
+sprite key 2030 pendulum: app vs key render 0.36/255 mean brightness in the mask (149 px); 15:00 sprite there would be off by 4.11
+sprite key 2330 hour    : app vs key render 0.43/255 mean brightness in the mask (316 px); 15:00 sprite there would be off by 7.66
+sprite key 2330 minute  : app vs key render 0.85/255 mean brightness in the mask (193 px); 15:00 sprite there would be off by 13.74
+sprite key 2330 second  : app vs key render 2.01/255 mean brightness in the mask (210 px); 15:00 sprite there would be off by 12.08
+sprite key 2330 pendulum: app vs key render 0.34/255 mean brightness in the mask (228 px); 15:00 sprite there would be off by 12.62
+movie frame 2200: packed JPEG vs png8 1.801/255 mean
+movie frame 2030: packed JPEG vs png8 2.221/255 mean
+movie frame 1200: packed JPEG vs png8 2.063/255 mean
+movie frame 0600: packed JPEG vs png8 2.243/255 mean
 movie background 06:00: frames 0600/1200 w 0.000, app vs linear-light blend 0.000/255 mean (outside dial box and notes)
-movie background 09:00: frames 0600/1200 w 0.500, app vs linear-light blend 0.068/255 mean (outside dial box and notes)
+movie background 09:00: frames 0600/1200 w 0.500, app vs linear-light blend 0.086/255 mean (outside dial box and notes)
 movie background 12:00: frames 1200/2030 w 0.000, app vs linear-light blend 0.000/255 mean (outside dial box and notes)
-movie background 20:30: frames 2030/2330 w 0.000, app vs linear-light blend 0.000/255 mean (outside dial box and notes)
+movie background 20:30: frames 2030/2200 w 0.000, app vs linear-light blend 0.000/255 mean (outside dial box and notes)
+movie background 22:00: frames 2200/0600 w 0.000, app vs linear-light blend 0.000/255 mean (outside dial box and notes)
+movie background 23:30: frames 2200/0600 w 0.188, app vs linear-light blend 0.069/255 mean (outside dial box and notes)
 tiny build (288 px wide): movie background and .ics checks only; hands, pendulum, sectors and notes not measured (use W >= 1440)

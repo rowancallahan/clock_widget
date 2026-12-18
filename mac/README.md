@@ -7,6 +7,7 @@
 Menu-bar item (🕰):
 - **Desktop**: one borderless window per screen at the desktop-window level (icons on top, clicks go to the desktop), on every Space.
 - **Full screen** (⌘F in the menu): a normal-level borderless window over the main screen, menu bar and Dock hidden; **Esc** returns to Desktop.
+- **Start 25 min / Break 5 min / Long break 15 min / Stop**: a Pomodoro, drawn on the dial as an outer-band wedge from now to its end (it shrinks); in full screen **P** starts/pauses, **B** starts a break, **Esc** stops it (Esc again leaves full screen). State in `UserDefaults` (`pomodoro`), handed to the page after every load (`setPomodoro`) and written to `pomodoro.json` next to `calendar.ics` for the saver; at the end a notification, the Glass sound and an offer of the break.
 - **Calendar link…**: secret iCal address in `~/Clock/ical.txt`; the app downloads it every 5 min and passes the text to the page (`setCalendarICS`).
 - **Start at login**, **Quit**.
 

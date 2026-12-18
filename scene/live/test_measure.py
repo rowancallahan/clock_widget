@@ -71,6 +71,30 @@ ys, xs = np.nonzero(np.abs(on - off).max(2) > 12); Hi = np.linalg.inv(np.array(M
 th = np.degrees(np.arctan2(q[0] / q[2], q[1] / q[2])) % 360; inw = ((th > 268) & (th < 302)).mean()
 print(f"ics: {len(xs)} px changed by the .ics event, {inw:.1%} of them in the 09:00-10:00 wedge")
 assert len(xs) > (20 if W_ >= 1000 else 3) and inw > 0.9, "ics event sector misplaced"
+PO = {s["name"]: s for s in R["shots"] if s["kind"] == "pomo"}
+if PO:   # Pomodoro: wedge angles from the drawn coverage mask (plane-area centroid + extent through the dial homography), meetings untouched elsewhere
+    from zoneinfo import ZoneInfo; import datetime as dt
+    def cdeg(ms):
+        d = dt.datetime.fromtimestamp(ms / 1000, ZoneInfo("Europe/Rome")); return ((d.hour % 12) + d.minute / 60 + (d.second + d.microsecond / 1e6) / 3600) * 30
+    on = PO["pomo_on"]; st = on["state"]; x0, y0, x1, y1 = st["pomo"]["box"]; w, h = x1 - x0, y1 - y0; m = np.array(st["mask"]).reshape(h, w)
+    Hi = np.linalg.inv(np.array(M["dial"]["H"])); yy, xx = np.mgrid[0:h, 0:w] + 0.5; X, Y = x0 + xx, y0 + yy
+    q = [Hi[i, 0] * X + Hi[i, 1] * Y + Hi[i, 2] for i in range(3)]; u, v = q[0] / q[2], q[1] / q[2]
+    e = 1e-3; uu = lambda X_, Y_: np.stack([(Hi[i, 0] * X_ + Hi[i, 1] * Y_ + Hi[i, 2]) for i in range(3)])
+    a = uu(X + e, Y); b = uu(X, Y + e); ua, va = a[0] / a[2], a[1] / a[2]; ub, vb = b[0] / b[2], b[1] / b[2]
+    J = np.abs((ua - u) * (vb - v) - (ub - u) * (va - v)) / e ** 2   # plane area of each pixel
+    A = (m * J).sum(); mid = math.degrees(math.atan2((m * J * u).sum(), (m * J * v).sum())) % 360
+    ext = A / ((M["dial"]["r1"] ** 2 - st["pomo"]["r"] ** 2) / 2 * math.pi / 180); a0, a1 = mid - ext / 2, mid + ext / 2
+    w0, w1 = cdeg(st["pomo"]["at"]), cdeg(on["end"])
+    print(f"pomodoro: drawn wedge {a0:.3f}..{a1:.3f} deg, expected {w0:.3f} (now at the build) .. {w1:.3f} (end): errors {abs(wrap(a0 - w0)):.3f} / {abs(wrap(a1 - w1)):.3f} deg")
+    if W_ >= 1000: assert abs(wrap(a0 - w0)) < 0.1 and abs(wrap(a1 - w1)) < 0.1, "Pomodoro wedge angles"   # tiny: the band is ~1 px wide
+    off, onim = img(PO["pomo_off"]["file"]), img(on["file"]); dil = np.pad(m > 0, 2)
+    dil = np.any([dil[2 + dy:2 + dy + h, 2 + dx:2 + dx + w] for dy in range(-2, 3) for dx in range(-2, 3)], axis=0)   # mask grown by 2 px
+    keep = np.ones(off.shape[:2], bool); keep[y0:y1, x0:x1] = ~dil
+    d_out = np.abs(onim - off)[keep].max(); d_in = np.abs(onim - off)[y0:y1, x0:x1][m > 0.5].mean()
+    print(f"pomodoro: on vs off outside the wedge max {d_out:.0f}/255 (meetings untouched), inside {d_in:.1f}/255 mean (drawn)")
+    assert d_out <= 1 and (d_in > 3 or W_ < 1000), "Pomodoro changed pixels outside its wedge, or drew nothing"   # tiny: band ~1 px, its relight noise
+    for a_, b_ in (("pomo_stopped", "pomo_off"), ("pomo_expired", "pomo_expired_ref")):
+        dd = np.abs(img(PO[a_]["file"]) - img(PO[b_]["file"])).max(); print(f"pomodoro: {a_} vs {b_} max {dd:.0f}/255"); assert dd == 0, a_
 SKS = [s for s in R["shots"] if s["kind"] == "spritekey"]
 if SKS:   # each light key: the part in the app (key strip over that key's background) vs the key's own render of it, mean brightness in the part's mask
     lum = lambda a: a[..., :3] @ [0.2126, 0.7152, 0.0722]; KD = os.path.join(os.path.dirname(spr), "sprites_k")
