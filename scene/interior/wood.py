@@ -68,7 +68,8 @@ def wood_mats(name, tint, tile=0.5, coat=0.0, bare=(1.0, 0.8, 0.62), grain_gain=
     """(side_grain, end_grain) materials: matte waxed wood. Poly Haven black_walnut_veneer_01 (CC0) tinted, re-seeded per object
     (Object Info Random: UV offset, grain scale, 4D streak noise, hue/value), TL_WoodPores darkening the pores, AO-darkened
     corners, lighter rubbed arrises ("edge"), lighter polished "wear" zones (faint coat there only when coat > 0), darker oily
-    "grime" zones. Roughness stays in 0.42..0.72. top=True adds water rings and scratches that raise roughness (desk top)."""
+    "grime" zones. Layered old wax: base roughness 0.55..0.75, thin coat 0.15..0.25 (0.35..0.45 rough) driven by use,
+    thinner at rubbed edges and capped at grazing by the facing ratio; faint sheen (dust adds sheen on low-use flats); anisotropy along U where hands rest. top=True adds water rings and scratches that raise roughness (desk top)."""
     TL = _texlab()
     maps = B.fetch.fetch_texture("black_walnut_veneer_01", B.A["quality"])
     m = bpy.data.materials.new(name); m.use_nodes = True
@@ -105,9 +106,8 @@ def wood_mats(name, tint, tile=0.5, coat=0.0, bare=(1.0, 0.8, 0.62), grain_gain=
     col = g.mix(g.m("MULTIPLY", E, 0.55), col, light)                                       # rubbed arrises: lighter, bare wood
     col = g.mix(g.m("MULTIPLY", Wr, 0.3), col, g.mul(col, 1.35))                             # rubbed/polished zones a touch lighter
     col = g.mul(col, g.m("MULTIPLY_ADD", Gr, -0.5, 1.0))                                    # hand/foot grime darker
-    rough = g.rng(rt.outputs["Color"], 0.0, 1.0, 0.52, 0.66)
-    rough = g.m("MULTIPLY_ADD", pores.outputs["Roughness"], 0.4, rough)
-    rough = g.m("MULTIPLY_ADD", Wr, -0.16, rough); rough = g.m("MULTIPLY_ADD", Gr, -0.1, rough); rough = g.m("MULTIPLY_ADD", E, -0.04, rough)
+    rough = g.rng(rt.outputs["Color"], 0.0, 1.0, 0.55, 0.65)                                  # base wood under the wax: matte
+    rough = g.m("MULTIPLY_ADD", pores.outputs["Roughness"], 0.3, rough)
     nrm = g.n("ShaderNodeNormalMap", {"Color": nm.outputs["Color"], "Strength": 0.11}).outputs[0]
     nrm = g.n("ShaderNodeBump", {"Height": pores.outputs["Height"], "Strength": 0.06, "Distance": 0.0005, "Normal": nrm}).outputs[0]
     if top:   # desk top: glass rings and scratches in Desk_Root-local coords (Object), all raise roughness
@@ -133,12 +133,24 @@ def wood_mats(name, tint, tile=0.5, coat=0.0, bare=(1.0, 0.8, 0.62), grain_gain=
         rough = g.m("MULTIPLY_ADD", halos, 0.14, g.m("MULTIPLY_ADD", ring, 0.3, rough)); rough = g.m("MULTIPLY_ADD", scr, 0.25, rough)
         nrm = g.n("ShaderNodeBump", {"Height": g.m("SUBTRACT", 0.5, g.m("MULTIPLY", scr, 0.5)), "Strength": 0.25, "Distance": 0.0003, "Normal": nrm}).outputs[0]
     g.link(col, bs.inputs["Base Color"])
-    g.link(g.m("MINIMUM", g.m("MAXIMUM", rough, 0.42), 0.72), bs.inputs["Roughness"])
+    g.link(g.m("MINIMUM", g.m("MAXIMUM", rough, 0.55), 0.75), bs.inputs["Roughness"])
     g.link(nrm, bs.inputs["Normal"])
-    if coat:
-        g.link(g.m("MULTIPLY", Wr, coat), bs.inputs["Coat Weight"]); bs.inputs["Coat Roughness"].default_value = 0.22
-    else:
-        bs.inputs["Coat Weight"].default_value = 0.0
+    bs.inputs["Specular IOR Level"].default_value = 0.42
+    # old wax, layered: thin coat (0.15..0.25) heavier where hands rest, thinner at rubbed edges, capped at grazing (facing ratio)
+    facing = g.n("ShaderNodeLayerWeight", {"Blend": 0.5}).outputs["Facing"]
+    use = g.m("MAXIMUM", Wr, Gr)
+    cw = g.m("MULTIPLY", g.m("MULTIPLY_ADD", use, 0.05 + coat * 0.05, 0.15), g.m("SUBTRACT", 1.0, g.m("MULTIPLY", E, 0.8)))
+    g.link(g.m("MULTIPLY", cw, g.rng(facing, 0.6, 1.0, 1.0, 0.45)), bs.inputs["Coat Weight"])
+    g.link(g.m("MULTIPLY_ADD", use, -0.1, 0.45), bs.inputs["Coat Roughness"])
+    # faint waxy/tacky sheen, plus sheen-borne dust on up-facing low-use areas
+    nz = g.n("ShaderNodeSeparateXYZ", {0: g.n("ShaderNodeNewGeometry").outputs["Normal"]}).outputs["Z"]
+    dust = g.m("MULTIPLY", g.m("MULTIPLY", g.rng(nz, 0.7, 0.95), g.m("SUBTRACT", 1.0, use)),
+               g.rng(g.n("ShaderNodeTexNoise", {"Vector": g.n("ShaderNodeTexCoord").outputs["Object"], "Scale": 25.0, "Detail": 5.0}).outputs["Fac"], 0.4, 0.65), clamp=True)
+    g.link(g.m("MULTIPLY_ADD", dust, 0.25, 0.14), bs.inputs["Sheen Weight"]); bs.inputs["Sheen Roughness"].default_value = 0.5
+    g.link(g.mix(dust, (0.55, 0.45, 0.32, 1), (0.62, 0.58, 0.52, 1)), bs.inputs["Sheen Tint"])
+    # micro-scratch anisotropy along the grain (UV U) where hands rest only
+    g.link(g.m("MULTIPLY", Wr, 0.45), bs.inputs["Anisotropic"])
+    g.link(g.n("ShaderNodeTangent", direction_type="UV_MAP", uv_map="UV").outputs[0], bs.inputs["Tangent"])
     # end grain: rings in the cross-section (re-seeded per object), darker, duller, no film
     e = bpy.data.materials.new(name + "_End"); e.use_nodes = True
     et = e.node_tree; ge = G(et); eb = et.nodes["Principled BSDF"]

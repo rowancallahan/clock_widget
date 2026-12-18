@@ -426,10 +426,10 @@ def apply(B, room, el, az):
     for k in ("oak", "hornbeam", "poplar", "hazel", "walnut", "hedge"):
         at = LT.atlas(k, Q["leaf_tile"])
         ac = LT.atlas(k + "_clump", Q["leaf_tile"])
-        leafm[k] = (leaf_material(B, f"TreeLeaf_{k}", at, (0.80, 0.85, 0.80), L_HAZE), leaf_material(B, f"TreeBlob_{k}", ac, (0.55, 0.60, 0.55), L_HAZE, "blob"),
-                    leaf_material(B, f"TreeClump_{k}", ac, (0.80, 0.85, 0.80), L_HAZE))
+        leafm[k] = (leaf_material(B, f"TreeLeaf_{k}", at, (1.2, 1.28, 1.2), L_HAZE, trans=0.5), leaf_material(B, f"TreeBlob_{k}", ac, (0.85, 0.92, 0.85), L_HAZE, "blob", trans=0.5),
+                    leaf_material(B, f"TreeClump_{k}", ac, (1.2, 1.28, 1.2), L_HAZE, trans=0.5))
     cat = LT.atlas("cedar", Q["cedar_tile"])
-    cedar_leaf = leaf_material(B, "CedarNeedles", cat, (0.55, 0.62, 0.64), L_HAZE, trans=0.2)
+    cedar_leaf = leaf_material(B, "CedarNeedles", cat, (0.85, 0.95, 0.9), L_HAZE, trans=0.35)
     cedar_blob = leaf_material(B, "CedarCore", cat, (0.30, 0.35, 0.35), L_HAZE, "blob", trans=0.2)
 
     # ---- prototypes (skeleton variants x LODs)
@@ -602,6 +602,6 @@ def apply(B, room, el, az):
     assert 23.0 < Vc[:, 2].max() < 27.5 and np.isfinite(Vc).all(), (Vc[:, 2].max(), "hero cedar height")
     me = to_mesh("CedarHero", acc)
     me.materials.append(barkm["cedar"]); me.materials.append(cedar_leaf); me.materials.append(cedar_blob)
-    B.new_obj("CedarHero", me, room, (x0 - u, v, z), (0, 0, 0.7))
+    B.new_obj("CedarHero", me, room, (x0 - u, v, z), (0.04, -0.035, 0.7))      # trunk leans ~3 deg
     print(f"trees: {sum(n.values())} instances LOD0/1/2 = {n[0]}/{n[1]}/{n[2]}  woods {n_wood} poplars {n_pop} hazel {n_haz} ({len(orch)} orchards) hedge {n_hedge}"
           f"  + hero cedar {len(me.polygons)} quads, {_t.time() - t0:.1f}s [{QUALITY}] peak RSS {__import__('resource').getrusage(__import__('resource').RUSAGE_SELF).ru_maxrss / 1e6:.1f} GB")

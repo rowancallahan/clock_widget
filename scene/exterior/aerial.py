@@ -301,6 +301,36 @@ def exterior_materials(B, room, alps_loaded):
     return [m for m in ext if m.use_nodes and m.node_tree.get_output_node("CYCLES") and m.node_tree.get_output_node("CYCLES").inputs["Surface"].links]
 
 
+BASE_T, BASE_FADE = 0.30, 0.6                        # Alps shell: lower rows (perspective fill) keep T >= BASE_T, faded out by Base = 0.6
+
+
+def alps_haze_d(ob):
+    """alps.py shell: per-vertex effective haze distance "haze_d" (m). The real slant range, but the lower rows of each column
+    (Base 0 .. BASE_FADE: perspective fill standing for low ground far away) are capped where T would fall below BASE_T, so
+    they keep detail; the crests keep their real range. Rewires the AerialExplicit Distance input to the attribute."""
+    me = ob.data; n = len(me.vertices)
+    dist = np.empty(n, np.float32); me.attributes["Dist"].data.foreach_get("value", dist)
+    base = np.empty(n, np.float32); me.attributes["Base"].data.foreach_get("value", base)
+    geo = np.empty(n * 4, np.float32); me.color_attributes["Geo"].data.foreach_get("color", geo)
+    d, dz = dist.astype(np.float64) * 1000.0, geo.reshape(-1, 4)[:, 0] * 1000.0 - Z_ASL0 - ZC
+    x = np.where(np.abs(dz / H) > 1e-3, dz / H, 1e-3)
+    k = sigma(ZC + Z_ASL0) * (1 - np.exp(-x)) / x * ALPS_TAU                   # tau per metre of range (ramp = 1 beyond 1 km)
+    d_cap = -np.log(BASE_T) / np.maximum(k, 1e-12)
+    w = np.clip(1 - base / BASE_FADE, 0, 1)
+    hd = d - w * np.maximum(d - d_cap, 0)
+    assert (np.exp(-k * hd)[base < 1e-3] >= BASE_T - 1e-3).all() and (hd <= d + 1e-6).all() and (hd[base > BASE_FADE] == d[base > BASE_FADE]).all()
+    a = me.attributes.get("haze_d") or me.attributes.new("haze_d", "FLOAT", "POINT")
+    a.data.foreach_set("value", hd.astype(np.float32))
+    n_wired = 0
+    for sl in ob.material_slots:
+        nt = sl.material.node_tree
+        for gn in [x_ for x_ in nt.nodes if x_.type == "GROUP" and x_.node_tree and x_.node_tree.name == "AerialExplicit"]:
+            at = nt.nodes.new("ShaderNodeAttribute"); at.attribute_name = "haze_d"
+            nt.links.new(at.outputs["Fac"], gn.inputs["Distance"]); n_wired += 1
+    assert n_wired >= 1, f"{ob.name}: no AerialExplicit node to feed"
+    return float((w * (d > d_cap)).mean()), float(np.exp(-k * hd).min())
+
+
 def alps_snow(el):
     """Snow on sky.py's Alps_Range skyline above ~3300 m asl, lit warm by a low sun. Returns the peak's world (horizontal distance, z)."""
     o = bpy.data.objects["Alps_Range"]
@@ -328,6 +358,9 @@ def apply(B, room, el, az):
     g = a_group(horizon, tuple(B.sun_vec(max(el, -3), az)))
     mats = exterior_materials(B, room, alps_loaded)
     assert not (alps_loaded and any(m.name.startswith("Alps_") for m in mats)), "alps.py materials must not be hazed twice"
+    for o in [o for o in bpy.data.objects if o.name.startswith("Alps_Real") and o.type == "MESH"]:
+        frac, tmin = alps_haze_d(o)
+        print(f"aerial: {o.name} haze_d: {frac:.0%} of vertices capped, min T {tmin:.2f}", flush=True)
     nh = 0
     for m in mats:
         nh += strip_hazify(m)
