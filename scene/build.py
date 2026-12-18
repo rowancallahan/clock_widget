@@ -72,6 +72,8 @@ room_ref = [None]
 
 # ----------------------------------------------------------------------------- helpers
 def sun_at(hhmm):
+    if os.environ.get("SUN_SRC") == "noaa":   # the movie pipeline's sun (gpurender/sun.py): lets a direct build and a timeofday-moved build see the identical sun
+        sys.path.insert(0, os.path.join(HERE, "gpurender" + "/..")); from gpurender import sun as _sun; p = _sun.at(hhmm); return p["el"], p["az"]
     rows = list(csv.reader(open(os.path.join(HERE, "..", "docs", "sun_langhe_2026-07-15.csv"))))[1:]
     tt = [int(r[0][:2]) * 60 + int(r[0][3:]) for r in rows]
     m = int(hhmm[:2]) * 60 + int(hhmm[3:])

@@ -273,6 +273,7 @@ _APPLIED = False
 
 def retime(B, el, az):
     """Movie path: rebuild the Alps material for the new sun (needs aerial.retime first: AerialExplicit). Returns the new material."""
+    import bpy
     o = bpy.data.objects["Alps_Real"]; old = o.data.materials[0]; old.name = "Alps_Real_old"
     new = make_material(B, el, az); o.data.materials[0] = new; bpy.data.materials.remove(old)
     return new

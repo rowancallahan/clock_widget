@@ -523,7 +523,7 @@ def _replace_sun_vectors(old, new):
     for nt in trees:
         for nd in nt.nodes:
             for s in nd.inputs:
-                if s.is_linked or not hasattr(s, "default_value") or not hasattr(s.default_value, "__len__") or len(s.default_value) != 3:
+                if s.is_linked or not hasattr(s, "default_value") or not hasattr(s.default_value, "__len__") or isinstance(s.default_value, str) or len(s.default_value) != 3:
                     continue
                 v = Vector(s.default_value)
                 if (v - old).length < 2e-4:
