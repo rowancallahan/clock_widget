@@ -9,7 +9,7 @@
 #   bash scene/gpurender/run.sh day         # (old) every 10 min while the sun is up, one full split render per frame
 #   bash scene/gpurender/run.sh verify      # assert every expected output exists with the right size
 #   bash scene/gpurender/run.sh upload      # S3_URI=s3://bucket/key.tgz -> aws s3 cp; otherwise prints the scp command
-# Env: BUDGET_H=5 GPU-hours for the one-time render (preflight turns it into spp per frame), SCHED=B|A, TILES=3x2, NP/NI/MS/SS plate/interior/matte spp and plate supersampling (default: scene/out/budget.json written by preflight), EXT=a,b,c exterior modules, N=sprites spp base, W=2880 H=1864, GPU=1 (0 = CPU), LAYOUT=headon2, CAM_POSE (default = approved pose in build.py),
+# Env: BUDGET_H=5 GPU-hours for the one-time render (preflight turns it into spp per frame), SCHED=B|A, TILES=3x2, NP/NI/MS/SS plate/interior/matte spp and plate supersampling (default: scene/out/budget.json written by preflight), EXT=a,b,c exterior modules, N=sprites spp base, W=2880 H=1864, GPU=1 (0 = CPU), LAYOUT=headon2, CAM_POSE (default = approved pose in build.py), TXCACHE=dir of the Cycles .tx texture cache (default scene/cache/tx, filled by txcache.py after each build), MEMCUT=0 skips the render-memory pass (scene/memcut.py; A/B only),
 #      KEYS_LIMIT=8 (render only the first k key times), O=scene/out/gpu, S3_URI, VIEWPOST=1 (0: old compositor post for keys/sprites/movie).
 # Resumable: finished frames and sprite crops are skipped; progress is appended to $O/progress.log.
 # CPU dry run: W=288 H=186 GPU=0 N=4 NP=4 NI=4 MS=4 SS=1 KEYS_LIMIT=1 bash scene/gpurender/run.sh all
@@ -34,7 +34,7 @@ frame() {  # $1 = HH:MM. Split render: exterior plate (95 % of the GPU time) + i
   local K=${1/:/} F=$O/frames/${1/:/}; local P=$O/parts/$K
   [ -f "$F.png" ] && [ -f "$F.exr" ] && { log "skip $1 (done)"; return; }
   mkdir -p $O/parts
-  [ -f "$F.part.blend" ] || EXT_QUALITY=final $PY scene/build.py --time "$1" --quality final --clouds 1 --approved --no-render --out "$F.part.png"
+  [ -f "$F.part.blend" ] || { EXT_QUALITY=final $PY scene/build.py --time "$1" --quality final --clouds 1 --approved --no-render --out "$F.part.png"; $PY scene/gpurender/txcache.py "$F.part.blend"; }
   local t0=$(date +%s)
   if [ ! -f $P.plate.exr ]; then $PY scene/gpurender/split.py plate "$F.part.blend" $P.plate.part.exr $NP $W $H $SS; mv $P.plate.part.exr $P.plate.exr; fi   # plain statements: set -e ignores failures left of &&
   local t1=$(date +%s)
@@ -56,6 +56,7 @@ case $1 in
       EXT_QUALITY=final $PY scene/build.py --time 15:00 --quality final --clouds 1 --approved --no-render --out $MV/base.part.png
       $PY scene/check_dims.py $MV/base.part.blend
       $PY scene/gpurender/gate.py $MV/base.part.blend    # quality gate hook: after build + check_dims, before any timing/rendering
+      $PY scene/gpurender/txcache.py $MV/base.part.blend
       mv $MV/base.part.blend $MV/base.blend
     fi
     log "movie plan: schedule $SCHED, plate $NP spp (SS=$SS, $TILES tiles), interior $NI spp, matte $MS spp, budget ${BUDGET_H:-5} GPU-h (from preflight; run.sh plan prints the $ for L4 / 4090)"
@@ -70,7 +71,7 @@ case $1 in
   sprites)
     if [ ! -f $O/sprites.blend ]; then
       $PY scene/build.py --time 15:00 --quality final --clouds 1 --approved --no-render --out $O/sprites.part.png
-      $PY scene/gpurender/setres.py $O/sprites.part.blend $W $H; mv $O/sprites.part.blend $O/sprites.blend   # blend appears only when complete
+      $PY scene/gpurender/setres.py $O/sprites.part.blend $W $H; $PY scene/gpurender/txcache.py $O/sprites.part.blend; mv $O/sprites.part.blend $O/sprites.blend   # blend appears only when complete
     fi
     mkdir -p $O/sprites; $PY scene/live/sprites.py $O/sprites.blend $O/sprites $((N / 4 > 0 ? N / 4 : 1)) ${QUICK:+quick}
     [ "${VIEWPOST:-1}" = 0 ] || $PY scene/live/viewpost_sprites.py $O/sprites.blend $O/sprites   # EXR -> the app's viewing post (asserts crop == full frame)

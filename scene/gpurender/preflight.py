@@ -14,6 +14,7 @@ run = lambda *a: subprocess.run([PY, *a], check=True, stdout=subprocess.DEVNULL 
 run(f"{R}/build.py", "--time", "15:00", "--quality", "final", "--clouds", "1", "--no-render", "--approved", "--out", f"{O}/t.png")
 assert os.path.getsize(f"{O}/t.blend") > 1_000_000
 run(f"{R}/check_dims.py", f"{O}/t.blend")
+run(f"{R}/gpurender/txcache.py", f"{O}/t.blend")   # split.py streams textures from the .tx cache
 run(f"{R}/gpurender/gate.py", f"{O}/t.blend")   # quality gate (no-op until gpurender/quality_gate.py exists), before any timing
 peak = {}   # part -> peak GPU memory GB
 # instancing check: exterior meshes must share data (collection instances / linked duplicates / geometry nodes), not be realised copies

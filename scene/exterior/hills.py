@@ -659,6 +659,7 @@ def apply(B, room, el, az):
     da = me.color_attributes.new("Dir", "FLOAT_COLOR", "POINT")
     da.data.foreach_set("color", np.concatenate([np.stack([0.5 + 0.5 * lx, 0.5 + 0.5 * ly, np.zeros_like(lx)], -1).reshape(-1, 3), np.ones((ny * nx, 1))], -1).astype(np.float32).ravel())
     o = B.new_obj("Hills", me, room)
+    o["polar"] = [ny, nx, x0]   # grid layout for memcut.thin_polar (render-memory pass in build.py)
     m = bpy.data.materials.new("Hills")
     m.use_nodes = True
     bs = m.node_tree.nodes["Principled BSDF"]
