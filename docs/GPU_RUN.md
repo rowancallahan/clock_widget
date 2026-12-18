@@ -72,6 +72,12 @@ scp -P <port> <user>@<host>:study_render.tgz .                                  
 ```
 Or on the box: `S3_URI=s3://<bucket>/study_render.tgz bash scene/gpurender/run.sh upload`.
 
+Then, on your Mac (needs only Apple's command line tools: `xcode-select --install`), from a checkout of this repo:
+```bash
+bash mac/install.sh ~/Downloads/study_render.tgz   # asserts the web build, installs ~/Applications/Clock.app (started) + ~/Library/Screen Savers/Clock.saver
+```
+It prints the remaining steps: pick "Clock" in System Settings > Screen Saver, put your iCal address in `~/Clock/ical.txt`, optionally Start at login.
+
 ## 7. If something fails
 
 Send back:
