@@ -1,0 +1,10 @@
+contrast 08:50 hour  : hand vs dial behind it 0.121 mean display luminance over 33 solid px (10th pct 0.075)
+contrast 08:50 minute: hand vs dial behind it 0.126 mean display luminance over 78 solid px (10th pct 0.054)
+contrast 08:50 second: hand vs dial behind it 0.106 mean display luminance over 52 solid px (10th pct 0.053)
+contrast 15:20 hour  : hand vs dial behind it 0.109 mean display luminance over 29 solid px (10th pct 0.061)
+contrast 15:20 minute: hand vs dial behind it 0.103 mean display luminance over 79 solid px (10th pct 0.033)
+contrast 15:20 second: hand vs dial behind it 0.102 mean display luminance over 52 solid px (10th pct 0.044)
+contrast 21:40 hour  : hand vs dial behind it 0.118 mean display luminance over 32 solid px (10th pct 0.064)
+contrast 21:40 minute: hand vs dial behind it 0.125 mean display luminance over 75 solid px (10th pct 0.044)
+contrast 21:40 second: hand vs dial behind it 0.118 mean display luminance over 40 solid px (10th pct 0.066)
+contrast test ok
