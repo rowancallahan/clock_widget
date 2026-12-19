@@ -92,6 +92,7 @@ def run(tol=TOL, verbose=True):
 
 
 if __name__ == "__main__":
+    assert os.environ.get("LAYOUT") and os.environ.get("WAINSCOT"), "set LAYOUT and WAINSCOT as for the build (room box comes from build.py); without them Shell_* walls fall inside the box and fail"
     bpy.ops.wm.open_mainfile(filepath=sys.argv[-1])
     bad = run()
     assert not bad, f"{len(bad)} interpenetrations > {TOL * 1000:.0f} mm"
