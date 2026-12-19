@@ -4,7 +4,8 @@ unless HH:MM is the build time. Display luminance: paper = median of each sheet'
 3rd percentile, cork = median outside both sheets (x1.15 margin).
 Default 2880: at 1440 the handwriting strokes are 1-2 px and anti-aliasing keeps the ink from its true value.
 Asserts (vs the scene before farm.bounce_fills got the note fills, same method, 2880/32 spp, NOTE_TEXT=1; --base prints those): paper >= 1.5x BASE and <= 0.85,
-cork <= 1.25x BASE, paper - ink >= 0.40 on each sheet. Writes out_prefix_HHMM.png (2x) and prints the numbers."""
+cork <= 1.10x BASE, paper - ink >= 0.40 on each sheet,
+corner patches (inset 10 %, paper pixels only) >= 0.85x the centre patch on each sheet (no spotlight pool). Writes out_prefix_HHMM.png (2x) and prints the numbers."""
 import os, sys, bpy, numpy as np
 from mathutils import Vector
 from bpy_extras.object_utils import world_to_camera_view as w2c
@@ -30,16 +31,21 @@ R.filepath = f"{pre}_{key.replace(':', '')}_raw.png"; bpy.ops.render.render(writ
 im = np.asarray(Image.open(R.filepath).convert("RGB")) / 255.; Y = im @ [0.2126, 0.7152, 0.0722]; h, w = Y.shape
 bx0, by0, sx, sy = R.border_min_x, R.border_min_y, R.border_max_x - R.border_min_x, R.border_max_y - R.border_min_y
 def px(x0, x1, y0, y1): return int((x0 - bx0) / sx * w), int((x1 - bx0) / sx * w), int(h - (y1 - by0) / sy * h), int(h - (y0 - by0) / sy * h)
-paper, ink, out = [], [], np.ones_like(Y, bool)
+paper, ink, uni, out = [], [], [], np.ones_like(Y, bool)
 for x0, x1, y0, y1 in boxes:
     cx, cy, hw, hh = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2
     X0, X1, Y0, Y1 = px(cx - 0.6 * hw, cx + 0.6 * hw, cy - 0.6 * hh, cy + 0.6 * hh); z = Y[Y0:Y1, X0:X1]; assert z.size > 200, z.shape
     paper.append(float(np.median(z))); ink.append(float(np.percentile(z, 3)))
+    def pm(fx0, fx1, fy0, fy1):   # paper-only median of a patch (fractions of the sheet box): pixels below 0.8x the patch's 90th percentile are ink
+        X0, X1, Y0, Y1 = px(x0 + fx0 * 2 * hw, x0 + fx1 * 2 * hw, y0 + fy0 * 2 * hh, y0 + fy1 * 2 * hh); q = Y[Y0:Y1, X0:X1]; assert q.size > 30, q.shape
+        return float(np.median(q[q >= 0.8 * np.percentile(q, 90)]))
+    cen = pm(0.4, 0.6, 0.4, 0.6); cor = float(np.median([pm(a, a + 0.15, b, b + 0.15) for a in (0.10, 0.75) for b in (0.10, 0.75)]))
+    uni.append(cor / cen)
     X0, X1, Y0, Y1 = px(cx - 1.15 * hw, cx + 1.15 * hw, cy - 1.15 * hh, cy + 1.15 * hh); out[max(Y0, 0):Y1, max(X0, 0):X1] = False
 assert out.sum() > 2000, out.sum()
 cork = float(np.median(Y[out])); (bp, bc) = ((paper[0], paper[1]), cork) if BASEMODE else BASE[key]
 rp = [p / b for p, b in zip(paper, bp)]; rc = cork / bc; con = [p - i for p, i in zip(paper, ink)]
-print(f"notes {key}: paper {paper[0]:.3f} {paper[1]:.3f} (x{rp[0]:.2f} x{rp[1]:.2f}, >= 1.5, <= 0.85), cork {cork:.3f} (x{rc:.2f}, <= 1.25), "
-      f"text contrast {con[0]:.3f} {con[1]:.3f} (>= 0.40)")
+print(f"notes {key}: paper {paper[0]:.3f} {paper[1]:.3f} (x{rp[0]:.2f} x{rp[1]:.2f}, >= 1.5, <= 0.85), cork {cork:.3f} (x{rc:.2f}, <= 1.10), "
+      f"text contrast {con[0]:.3f} {con[1]:.3f} (>= 0.40), corners/centre {uni[0]:.2f} {uni[1]:.2f} (>= 0.85)")
 Image.fromarray((np.clip(im, 0, 1) * 255).astype(np.uint8)).resize((w * 2, h * 2), Image.LANCZOS).save(f"{pre}_{key.replace(':', '')}.png")
-if ASSERT: assert min(rp) >= 1.5 and max(paper) <= 0.85 and rc <= 1.25 and min(con) >= 0.40, (rp, paper, rc, con)
+if ASSERT: assert min(rp) >= 1.5 and max(paper) <= 0.85 and rc <= 1.10 and min(con) >= 0.40 and min(uni) >= 0.85, (rp, paper, rc, con, uni)   # cork 1.10: a lit sheet, not a lit board; uni: no spot pool
