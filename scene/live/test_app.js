@@ -54,8 +54,19 @@ async function compositeShots(browser) {
     assert(!r.errs.length, "page errors: " + r.errs.join(" | ")); await r.ctx.close();
   }
 }
+async function paletteShots(browser) {
+  // 4a) sector readability: every palette colour (ics.js PAL) as a 1-hour meeting, 08:00..14:00, plus the bare dial, light 15:00, no hands
+  const PAL = JSON.parse(/const PAL=(\[[^\]]*\])/.exec(fs.readFileSync(path.join(web, "ics.js"), "utf8"))[1]);
+  const cal = PAL.map((c, i) => ({title: "Palette " + i, start: `${String(8 + i).padStart(2, "0")}:00`, end: `${String(9 + i).padStart(2, "0")}:00`, color: c}));
+  for (const [nm, q, c] of [["palette_on", "only=none&notes=0&light=15:00", cal], ["palette_off", "only=none&notes=0&light=15:00&sectors=0", cal]]) {
+    const {ctx, page} = await open(browser, q, {time: Date.parse("2026-07-15T07:30:00+02:00"), cal: c});
+    await shot(page, nm, {kind: "palette", pal: PAL}); await ctx.close(); }
+}
 (async () => {
   const browser = await chromium.launch();
+  if (process.env.TEST_ONLY === "palette") {   // palette tuning on a dial relight set: only the two palette shots
+    await paletteShots(browser); await browser.close(); fs.writeFileSync(path.join(out, "shots.json"), JSON.stringify(R, null, 1)); console.log("palette shots:", R.shots.length); return;
+  }
   if (process.env.TEST_ONLY === "composite") {
     await compositeShots(browser); await browser.close(); fs.writeFileSync(path.join(out, "shots.json"), JSON.stringify(R, null, 1)); console.log("composite shots:", R.shots.length); return;
   }
@@ -118,13 +129,7 @@ async function compositeShots(browser) {
       end: `${String(Math.floor(h1)).padStart(2, "0")}:${String(Math.round(h1 % 1 * 60)).padStart(2, "0")}`, albedo: c}));
     const {ctx, page} = await open(browser, `only=none&light=${T.light}`, {time: Date.parse("2026-07-15T08:00:00+02:00"), cal});
     await shot(page, "sectors_test", {kind: "sectors", box: T.box}); await ctx.close(); }
-  // 4a) sector readability: every palette colour (ics.js PAL) as a 1-hour meeting, 08:00..14:00, plus the bare dial, light 15:00, no hands
-  { const PAL = JSON.parse(/const PAL=(\[[^\]]*\])/.exec(fs.readFileSync(path.join(web, "ics.js"), "utf8"))[1]);
-    const cal = PAL.map((c, i) => ({title: "Palette " + i, start: `${String(8 + i).padStart(2, "0")}:00`, end: `${String(9 + i).padStart(2, "0")}:00`, color: c}));
-    for (const [nm, q, c] of [["palette_on", "only=none&notes=0&light=15:00", cal], ["palette_off", "only=none&notes=0&light=15:00&sectors=0", cal]]) {
-      const {ctx, page} = await open(browser, q, {time: Date.parse("2026-07-15T07:30:00+02:00"), cal: c});
-      await shot(page, nm, {kind: "palette", pal: PAL}); await ctx.close(); }
-  }
+  await paletteShots(browser);
   // 4b) the macOS path: a FAKE .ics handed to setCalendarICS (one timed event 09:00-10:00, one all-day event that must not show)
   { const ics = ["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:a", "DTSTART:20260715T090000", "DTEND:20260715T100000", "SUMMARY:Standup", "END:VEVENT",
       "BEGIN:VEVENT", "UID:b", "DTSTART;VALUE=DATE:20260715", "DTEND;VALUE=DATE:20260716", "SUMMARY:Holiday", "END:VEVENT", "END:VCALENDAR"].join("\r\n");

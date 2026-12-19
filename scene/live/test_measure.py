@@ -71,12 +71,6 @@ def template(im, k, raw, with_mask=False):
     comp(best[1], best[2]); return ang, LAST["al"][..., 0], (X0, Y0, X1, Y1)
 
 
-# .ics: the sector lands in the 09:00-10:00 wedge (270-300 deg) and nowhere else
-on, off = (img(next(s["file"] for s in R["shots"] if s["name"] == n)) for n in ("ics_on", "ics_off"))
-ys, xs = np.nonzero(np.abs(on - off).max(2) > 12); Hi = np.linalg.inv(np.array(M["dial"]["H"])); q = Hi @ np.stack([xs + 0.5, ys + 0.5, np.ones(len(xs))])
-th = np.degrees(np.arctan2(q[0] / q[2], q[1] / q[2])) % 360; inw = ((th > 268) & (th < 302)).mean()
-print(f"ics: {len(xs)} px changed by the .ics event, {inw:.1%} of them in the 09:00-10:00 wedge")
-assert len(xs) > (20 if W_ >= 1000 else 3) and inw > 0.9, "ics event sector misplaced"
 def contrast():   # hand vs dial contrast on the composite (real light, sample meetings): display luminance of the hand's solid pixels vs the same pixels without it
     global ref
     lumd = lambda a: (a / 255) @ [0.2126, 0.7152, 0.0722]
@@ -89,19 +83,30 @@ def contrast():   # hand vs dial contrast on the composite (real light, sample m
 
 
 if os.environ.get("ONLY") == "contrast": contrast(); print("contrast test ok"); sys.exit(0)   # suite.sh --contrast-only
-PA = {s["name"]: s for s in R["shots"] if s["kind"] == "palette"}
-if PA and W_ >= 1000:   # readability: each meeting colour vs the bare dial, in 4 radial zones of the band, colour distance (display RGB / 255) >= 0.12
-    on, off = img(PA["palette_on"]["file"]), img(PA["palette_off"]["file"]); x0, y0, x1, y1 = M["dial"]["box"]; Hi = np.linalg.inv(np.array(M["dial"]["H"]))
-    yy, xx = np.mgrid[y0:y1, x0:x1] + 0.5; q = [Hi[i, 0] * xx + Hi[i, 1] * yy + Hi[i, 2] for i in range(3)]; u, v = q[0] / q[2], q[1] / q[2]
-    r, th = np.hypot(u, v), np.degrees(np.arctan2(u, v)) % 360; r0, r1 = M["dial"]["r0"], M["dial"]["r1"]; dd = np.linalg.norm(on - off, axis=2)[y0:y1, x0:x1] / 255
-    worst = []
-    for i, c in enumerate(PA["palette_on"]["pal"]):
-        a0 = ((8 + i) % 12) * 30; z = []
-        for j in range(4):
-            m = (((th - a0 - 3) % 360) < 24) & (r > r0 + (r1 - r0) * (j + 0.15) / 4) & (r < r0 + (r1 - r0) * (j + 0.85) / 4)   # inside the wedge, off its edges
-            z.append(dd[m].mean())
-        worst.append(min(z)); print(f"palette {c}: colour distance to the bare dial by radial zone (inner..outer) " + " ".join(f"{x:.3f}" for x in z))
-    assert min(worst) >= 0.12, f"meeting colour {PA['palette_on']['pal'][int(np.argmin(worst))]} only {min(worst):.3f} from the bare dial somewhere in the band (min 0.12)"
+def palette():
+  PA = {s["name"]: s for s in R["shots"] if s["kind"] == "palette"}
+  if PA and W_ >= 1000:   # readability: each meeting colour vs the bare dial, in 4 radial zones of the band, colour distance (display RGB / 255) >= 0.12
+      on, off = img(PA["palette_on"]["file"]), img(PA["palette_off"]["file"]); x0, y0, x1, y1 = M["dial"]["box"]; Hi = np.linalg.inv(np.array(M["dial"]["H"]))
+      yy, xx = np.mgrid[y0:y1, x0:x1] + 0.5; q = [Hi[i, 0] * xx + Hi[i, 1] * yy + Hi[i, 2] for i in range(3)]; u, v = q[0] / q[2], q[1] / q[2]
+      r, th = np.hypot(u, v), np.degrees(np.arctan2(u, v)) % 360; r0, r1 = M["dial"]["r0"], M["dial"]["r1"]; dd = np.linalg.norm(on - off, axis=2)[y0:y1, x0:x1] / 255
+      worst = []
+      for i, c in enumerate(PA["palette_on"]["pal"]):
+          a0 = ((8 + i) % 12) * 30; z = []
+          for j in range(4):
+              m = (((th - a0 - 3) % 360) < 24) & (r > r0 + (r1 - r0) * (j + 0.15) / 4) & (r < r0 + (r1 - r0) * (j + 0.85) / 4)   # inside the wedge, off its edges
+              z.append(dd[m].mean())
+          worst.append(min(z)); print(f"palette {c}: colour distance to the bare dial by radial zone (inner..outer) " + " ".join(f"{x:.3f}" for x in z))
+      assert min(worst) >= 0.12, f"meeting colour {PA['palette_on']['pal'][int(np.argmin(worst))]} only {min(worst):.3f} from the bare dial somewhere in the band (min 0.12)"
+
+
+if os.environ.get("ONLY") == "palette": palette(); print("palette test ok"); sys.exit(0)   # TEST_ONLY=palette shots
+palette()
+# .ics: the sector lands in the 09:00-10:00 wedge (270-300 deg) and nowhere else
+on, off = (img(next(s["file"] for s in R["shots"] if s["name"] == n)) for n in ("ics_on", "ics_off"))
+ys, xs = np.nonzero(np.abs(on - off).max(2) > 12); Hi = np.linalg.inv(np.array(M["dial"]["H"])); q = Hi @ np.stack([xs + 0.5, ys + 0.5, np.ones(len(xs))])
+th = np.degrees(np.arctan2(q[0] / q[2], q[1] / q[2])) % 360; inw = ((th > 268) & (th < 302)).mean()
+print(f"ics: {len(xs)} px changed by the .ics event, {inw:.1%} of them in the 09:00-10:00 wedge")
+assert len(xs) > (20 if W_ >= 1000 else 3) and inw > 0.9, "ics event sector misplaced"
 PO = {s["name"]: s for s in R["shots"] if s["kind"] == "pomo"}
 if PO:   # Pomodoro (minute scale): wedge angles from the drawn coverage mask vs the minute hand and the end minute; meetings untouched elsewhere
     from zoneinfo import ZoneInfo; import datetime as dt
