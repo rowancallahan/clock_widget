@@ -2038,7 +2038,7 @@ def lamp_light(room, el):
 
 # ----------------------------------------------------------------------------- surface imperfection
 SKIP_MATS = ("Glass", "Cloud", "Sun", "Alps", "Terrain", "Vine", "Tree", "Cedar", "GroundNE", "Atmos", "Mote", "Bulb", "Lbl", "lbl", "Haze")
-EXTERIOR_OBJS = ("Terrain", "VineRows", "Trees", "Alps", "GroundNE", "Cloud", "Cedar", "Tree", "Sky", "Sun", "Mote", "Atmos", "Haze")
+EXTERIOR_OBJS = ("Terrain", "VineRows", "Trees", "Alps", "GroundNE", "Cloud", "Cedar", "Tree", "Sky", "Sun", "Mote", "Atmos", "Haze", "Hills", "Meadow")   # Hills/Meadow*: grunge gave the ground a noisy specular, "snow" in the window at --quality final
 
 
 def grunge(m, dirt=0.0, dust=0.0, rough_amp=1.0):
@@ -2130,7 +2130,7 @@ def finish_materials(room):
         for sl in o.material_slots:
             if sl.material and sl.material.use_nodes:
                 used[sl.material.name] = sl.material
-    n = 0
+    done = set()
     for name, m in used.items():
         if name.startswith(SKIP_MATS) or name.startswith(("NoteInk", "Rug", "lbl", "SunDisc")):
             continue
@@ -2138,8 +2138,17 @@ def finish_materials(room):
             continue
         dirt, dust, amp = GRUNGE.get(name.split(".")[0], (0.0, 0.35, 0.8))
         grunge(m, dirt, dust, amp)
-        n += 1
-    print(f"grunge on {n} materials")
+        done.add(name)
+    print(f"grunge on {len(done)} materials")
+    # no grunged material on a mesh wholly outside the room shell (room box + 0.65 m wall): a new exterior module must join EXTERIOR_OBJS
+    rot, out = Matrix.Rotation(-math.radians(ROOM_ROT), 4, "Z"), []
+    for o in bpy.data.objects:
+        if o.type != "MESH" or o.hide_render or not {sl.material.name for sl in o.material_slots if sl.material} & done:
+            continue
+        c = [rot @ o.matrix_world @ Vector(b) for b in o.bound_box]
+        if all(abs(p.x) > RX / 2 + 0.65 for p in c) or all(abs(p.y) > RY / 2 + 0.65 for p in c) or all(p.z > H + 0.65 for p in c):
+            out.append(o.name)
+    assert not out, f"grunge reached {len(out)} meshes outside the room (add their prefix to EXTERIOR_OBJS): {out[:12]}"
 
 
 # ----------------------------------------------------------------------------- plan view
