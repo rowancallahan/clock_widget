@@ -81,7 +81,7 @@ def apply(B, room, el=None, az=None):
     P = tc.outputs["Object"]; grain = noise(nt, P, 2400, 2, 0.6)
     eng = mr(nt, hsv.outputs[2], 0.25, 0.75, 0.88, 1.06)
     mcol = nt.nodes.new("ShaderNodeMix"); mcol.data_type = "RGBA"; mcol.blend_type = "MULTIPLY"; mcol.inputs[0].default_value = 1.0
-    mcol.inputs[6].default_value = (0.62, 0.62, 0.60, 1.0); nt.links.new(M(nt, "MULTIPLY", eng, mr(nt, grain, 0.3, 0.7, 0.96, 1.03)), mcol.inputs[7])
+    mcol.inputs[6].default_value = (0.70, 0.70, 0.68, 1.0); nt.links.new(M(nt, "MULTIPLY", eng, mr(nt, grain, 0.3, 0.7, 0.96, 1.03)), mcol.inputs[7])
     nt.links.new(mixc(nt, centre, bs.inputs["Base Color"].links[0].from_socket, mcol.outputs[2]), bs.inputs["Base Color"])
     rough = mixc_val(nt, silver, bs.inputs["Roughness"].links[0].from_socket, 0.45)
     nt.links.new(mixc_val(nt, centre, rough, 0.62), bs.inputs["Roughness"])
