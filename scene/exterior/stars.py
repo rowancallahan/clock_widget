@@ -40,7 +40,7 @@ def _fetch(url, name, sha=None):
     p = os.path.join(CACHE, name)
     if not os.path.exists(p):
         rq = urllib.request.Request(url, headers={"User-Agent": "clock-widget-scene-build/1.0 (urllib)"})   # Wikimedia answers 403 to urllib's default agent
-        open(p, "wb").write(urllib.request.urlopen(rq, timeout=120).read())
+        b = urllib.request.urlopen(rq, timeout=120).read(); open(p, "wb").write(b)   # read first: a failed request must not leave an empty cache file
     if sha:
         assert hashlib.sha256(open(p, "rb").read()).hexdigest() == sha, f"{p}: sha256 mismatch"
     return p

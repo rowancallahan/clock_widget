@@ -2318,7 +2318,7 @@ def main():
         build_atmos(room, el)
         tag_exterior(_before | {"AtmosRoom", "Motes"})   # distance haze is exterior; the room volume and dust are interior
     lamp_light(room, el)
-    if HEADON2 and "furniture" in parts: farm.bounce_fills(room, 0.04, 0.13)   # window bounce onto the clock dial and into the bookcase (scene/check_regions.py)
+    if HEADON2 and "furniture" in parts: farm.bounce_fills(room, 0.13, 0.13)   # dial 0.13 W (was 0.04: hands under 0.15 contrast, test_measure); window bounce onto the clock dial and into the bookcase (scene/check_regions.py)
     q = a.quality
     sc.render.engine = "CYCLES"
     cy = sc.cycles
