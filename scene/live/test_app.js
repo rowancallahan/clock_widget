@@ -44,6 +44,8 @@ async function compositeShots(browser) {
   const bx = Object.values(M.layers).map(l => l.box), p = 24;
   const x0 = Math.max(0, Math.min(...bx.map(b => b[0])) - p), y0 = Math.max(0, Math.min(...bx.map(b => b[1])) - p);
   const clip = {x: x0, y: y0, width: Math.min(W, Math.max(...bx.map(b => b[2])) + p) - x0, height: Math.min(H, Math.max(...bx.map(b => b[3])) + p) - y0};
+  const nb = JSON.parse(fs.readFileSync(path.join(web, "..", "sprites", "notes", "ref.json"), "utf8")).box;   // the notes board (notes_ref crop) at 2x too
+  const board = {x: Math.max(0, nb[0] - p), y: Math.max(0, nb[1] - p), width: Math.min(W, nb[2] + p) - Math.max(0, nb[0] - p), height: Math.min(H, nb[3] + p) - Math.max(0, nb[1] - p)};
   for (const hm of (process.env.CONTRAST_TIMES || "08:50").split(" ")) {
     const t = Date.parse(`2026-07-19T${hm}:00+02:00`), n = hm.replace(":", "");
     const r = await open(browser, "", {time: t - 3000, dsf: 2}); await r.page.clock.runFor(600);
@@ -51,6 +53,7 @@ async function compositeShots(browser) {
     const st = await r.page.evaluate(() => ({pomo: !!window.__live.pomo, mask: window.__live.pomoMask.reduce((a, b) => a + b, 0)})); assert(st.pomo && st.mask > 0, "no Pomodoro drawn at " + hm);
     await shot(r.page, `app_${n}`, {kind: "app", local: hm});
     const f = path.join(out, `app_${n}_face2x.png`); await r.page.screenshot({path: f, clip}); R.shots.push({name: `app_${n}_face2x`, file: f, kind: "face2x", clip});
+    const fb = path.join(out, `app_${n}_board2x.png`); await r.page.screenshot({path: fb, clip: board}); R.shots.push({name: `app_${n}_board2x`, file: fb, kind: "board2x", clip: board});
     assert(!r.errs.length, "page errors: " + r.errs.join(" | ")); await r.ctx.close();
   }
 }
