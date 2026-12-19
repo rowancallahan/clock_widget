@@ -185,6 +185,7 @@ for s in [s for s in R["shots"] if s["kind"] == "hand"]:
 print("hands (deg, clockwise from 12; tolerance 0.25):"); print("\n".join(rows))
 # pendulum: angle series, sine fit (period, amplitude), continuity, phase vs the designed amp*sin(pi*t)
 P = [s for s in R["shots"] if s["kind"] == "pend"]; t = np.array([s["t_ms"] for s in P]) / 1000.0
+assert all(s["t_ms"] % 125 == 0 for s in P), "pendulum shots off the 125 ms frame grid: " + str([s["t_ms"] % 125 for s in P])
 a = np.array([wrap(template(im, "pendulum", measure(im, "pendulum")) - 180) for im in (img(s["file"]) for s in P)]); tt = t - t[0]
 best = min(((np.linalg.lstsq(np.c_[np.sin(2 * np.pi * tt / p), np.cos(2 * np.pi * tt / p)], a, rcond=None)[1].sum(), p) for p in np.arange(1.5, 2.5, 0.0005)))
 p = best[1]; cs = np.linalg.lstsq(np.c_[np.sin(2 * np.pi * tt / p), np.cos(2 * np.pi * tt / p)], a, rcond=None)[0]; amp = math.hypot(*cs)

@@ -124,7 +124,8 @@ async function paletteShots(browser) {
   await contrastShots(browser);
   // 3) pendulum: one sample per app frame (8 fps, 125 ms) over 5 s, across a minute boundary (16:59:58 -> 17:00:03)
   { const t0 = Date.parse("2026-07-15T16:59:58+02:00"), {ctx, page} = await open(browser, "only=pendulum&sectors=0&light=15:00", {time: t0 - 1000});
-    await page.clock.runFor(1000);
+    const now = await page.evaluate(() => Date.now()); assert(now < t0, "app load ran past t0");
+    await page.clock.runFor(t0 - now);   // land on t0 exactly: shots on the 125 ms frame grid, whatever the load time
     for (let i = 0; i <= 40; i++) {
       const t = await page.evaluate(() => Date.now()); await shot(page, `pend_${String(i).padStart(2, "0")}`, {kind: "pend", t_ms: t});
       await page.clock.runFor(125);
