@@ -3,6 +3,7 @@
 # usage: PY=<python with bpy> bash scene/live/suite.sh [--contrast-only] OUTDIR W H [KEYS]     e.g.  bash scene/live/suite.sh scene/out/d2 1440 932 "12:00 20:30 23:30"
 #   --contrast-only (the dial iteration loop, ~30-40 min at 1440 on 4 cores): only the hour/minute/second sprite angles shown at CONTRAST_TIMES
 #   (default 08:50 03:00), at 15:00 and each KEY; dial relight at DIAL_N=128; then only the hand-contrast shots and check.
+#   SPRITE_EXTRA (with --contrast-only): more SPRITE_ONLY entries, e.g. all 16 pendulum angles for TEST_ONLY=composite shots.
 #   KEYS: light keys for the dial relight AND the clock sprites (besides the 15:00 build), also the times of the hand-contrast check.
 #   W >= 1440 for the accuracy checks (hands, pendulum, sectors, notes, contrast); the 288 build checks only the movie and .ics paths.
 #   N (default 32) sets the spp (sprites N/4, dial layers DIAL_N, default 256). CPU ~ 2-3 h at 1440 with 3 keys; reruns resume.
@@ -15,6 +16,7 @@ if [ $QUICK_C = 1 ]; then   # sprite angle indices the app picks at those times 
 import sys; t = [tuple(map(int, x.split(':'))) for x in sys.argv[1:]]
 h = sorted({round(((a % 12) + b / 60) * 30 / 7.5) % 48 for a, b in t}); m = sorted({round(b * 6 / 6) % 60 for a, b in t})
 print(f\"hour={','.join(map(str, h))} minute={','.join(map(str, m))} second=0\")" $CT)
+  [ -z "${SPRITE_EXTRA:-}" ] || SPRITE_ONLY="$SPRITE_ONLY $SPRITE_EXTRA"   # e.g. SPRITE_EXTRA="pendulum=0,1,...,15" for the app composite shots (test_app.js TEST_ONLY=composite)
   DIAL_N=${DIAL_N:-128}; echo "contrast-only: SPRITE_ONLY=$SPRITE_ONLY DIAL_N=$DIAL_N at $CT"
 fi
 for i in 1 2 3 4 5 6; do   # sprites.py can be OOM-killed at 1440 on 16 GB; every stage resumes
