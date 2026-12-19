@@ -808,7 +808,7 @@ def reveal_chips(B):
     print(f"farm reveal_chips: {rep} plaster verts, {sil} sill verts chipped")
 
 
-def bounce_fills(room, dial_w=6.0, spine_w=8.0):
+def bounce_fills(room, dial_w=6.0, spine_w=8.0, note_w=(0.3, 0.45)):
     """Stand-ins for light the 20:30 window throws back off the sunlit sill, reveal and floor: two warm, soft, camera/glossy-invisible
     area lights aimed at the clock dial and into the bookcase under the window. No new visible source; they only lift what the
     real bounce would (the path tracer at preview sample counts under-resolves it). Placed from the scene objects, asserted."""
@@ -828,4 +828,15 @@ def bounce_fills(room, dial_w=6.0, spine_w=8.0):
         o.location = frm; o.rotation_euler = (tgt - frm).to_track_quat("-Z", "Y").to_euler()
         o.visible_camera = o.visible_transmission = False
         o.visible_glossy = False   # a fill, not a source: on the dial it drew a specular sheet over the chapter ring
-    print(f"farm bounce_fills: dial {dial_w} W, shelf {spine_w} W")
+    # the two pinned to-do notes: small frontal fills (12 x 15 cm, 8 deg) so the paper reads lit at every time of day while the cork
+    # around stays near its own light (cork <= 1.25x, paper >= 1.5x; scene/check_notes.py). Same at every key: static, like the fills above.
+    notes = sorted((o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("Note_") and not o.hide_render), key=lambda o: o.name)
+    assert len(notes) == len(note_w), [o.name for o in notes]
+    for o, w in zip(notes, note_w):
+        c = sum((Mi @ (o.matrix_world @ Vector(v)) for v in o.bound_box), Vector()) / 8; frm = c + Vector((0.0, -1.0, 0.05))   # notes face -Y
+        ld = bpy.data.lights.new(f"NoteFill_{o.name}", "AREA"); ld.shape, ld.size, ld.size_y = "RECTANGLE", 0.12, 0.15
+        ld.energy, ld.color, ld.spread = w, (1.0, 0.86, 0.72), math.radians(8.0)
+        lo = bpy.data.objects.new(ld.name, ld); bpy.context.scene.collection.objects.link(lo); lo.parent = room
+        lo.location = frm; lo.rotation_euler = (c - frm).to_track_quat("-Z", "Y").to_euler()
+        lo.visible_camera = lo.visible_transmission = lo.visible_glossy = False
+    print(f"farm bounce_fills: dial {dial_w} W, shelf {spine_w} W, notes {note_w} W")
