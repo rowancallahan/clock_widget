@@ -58,7 +58,7 @@ function pose(k, deg) {   // nearest sprite + affine canvas transform for the re
 
 // ---- background: base + lit sectors + notes (rebuilt when the minute, the calendar or the to-dos change)
 const bg = document.createElement("canvas"), G = bg.getContext("2d"); bg.width = W; bg.height = H;
-let base, sectorC = null, notesC = null;
+let base, sectorC = null, notesC = null, notesOn = false, notesKey = "";
 const half = (() => { const t = new Float32Array(65536); for (let h = 0; h < 65536; h++) {
   const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, f = h & 1023;
   t[h] = s * (e === 0 ? f * 2 ** -24 : e === 31 ? (f ? NaN : Infinity) : (1 + f / 1024) * 2 ** (e - 15)); } return t; })();
@@ -175,11 +175,16 @@ function pomoTick(ms) {   // re-shade the band pixels whose Pomodoro coverage ch
   G.drawImage(SEC.c, x0, y0, x1 - x0, y1 - y0, bx + x0, by + y0, x1 - x0, y1 - y0);
   X.drawImage(bg, bx + x0, by + y0, x1 - x0, y1 - y0, bx + x0, by + y0, x1 - x0, y1 - y0); live.pomoTicks = (live.pomoTicks || 0) + 1;
 }
-function buildNotes() {   // the to-dos in Caveat on the paper texture (build.add_note_text layout), warped onto each Note_* mesh, ink multiplied
+function inkAt(ms) {   // -> [note -> display-space ink multiplier, key]: per movie frame (notes_ref), blended like the movie frames (movieBlend); no movie: the base frame's
+  const N = M.notes; if (!MV) return [N.inkmul, "base"];
+  const [a, b, w] = movieBlend(lightMin(ms)), A = N.inkkeys[a], B = N.inkkeys[b]; assert(A && B, `no ink multiplier for movie frame ${a}/${b}`);
+  return [Object.fromEntries(Object.keys(N.quads).map(nm => [nm, A[nm].map((v, i) => v * (1 - w) + B[nm][i] * w)])), `${a}|${b}|${w.toFixed(3)}`];
+}
+function buildNotes(inks) {   // the to-dos in Caveat on the paper texture (build.add_note_text layout), warped onto each Note_* mesh, ink multiplied
   const N = M.notes, [tw, th] = N.tex, c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d");
   for (const [nm, q] of Object.entries(N.quads)) {
     const t = document.createElement("canvas"); t.width = tw; t.height = th; const tg = t.getContext("2d");
-    const k = N.inkmul[nm]; assert(k && k.length === 3, "ink multiplier " + nm);
+    const k = inks[nm]; assert(k && k.length === 3, "ink multiplier " + nm);
     tg.fillStyle = `rgb(${k.map(v => Math.round(v * 255)).join(",")})`; tg.font = `${N.size}px Caveat`; tg.textAlign = "center"; tg.textBaseline = "alphabetic";
     const lines = TODOS[nm].split("\n"), y0 = Math.floor((th - N.line * lines.length) / 2) - N.lift;
     lines.forEach((ln, i) => tg.fillText(ln, tw / 2, y0 + i * N.line + tg.measureText(ln).actualBoundingBoxAscent));   // PIL anchor "mt": y = top of the line's ink
@@ -264,6 +269,7 @@ async function buildSprites(ms) {
 async function buildBg(ms) {
   G.globalCompositeOperation = "source-over"; await background(ms); await buildSprites(ms);
   sectorC = buildSectors(ms); if (sectorC) G.drawImage(sectorC, D.box[0], D.box[1]);
+  if (notesOn) { const [ik, key] = inkAt(ms); if (key !== notesKey) { notesC = buildNotes(ik); notesKey = live.notesKey = key; } }   // the ink follows the light (movie frames)
   if (notesC) { G.globalCompositeOperation = "multiply"; G.drawImage(notesC, 0, 0); G.globalCompositeOperation = "source-over"; }
 }
 
@@ -320,7 +326,7 @@ const load = src => new Promise((ok, no) => { const i = new Image(); i.onload = 
   for (const k of ORDER) { const l = L[k]; l.img = await load(`sprites/${k}.png`); l.fw = l.img.width / l.angles.length; assert(Number.isInteger(l.fw), "strip " + k); }
   if (Q.get("notes") !== "0") {
     assert(window.CAVEAT_B64, "font.js"); const ff = new FontFace("Caveat", `url(data:font/ttf;base64,${window.CAVEAT_B64})`);
-    document.fonts.add(await ff.load()); assert(document.fonts.check(`${M.notes.size}px Caveat`), "Caveat not loaded"); notesC = buildNotes();
+    document.fonts.add(await ff.load()); assert(document.fonts.check(`${M.notes.size}px Caveat`), "Caveat not loaded"); notesOn = true;
   }
   const ms0 = Date.now(); lastMin = Math.floor(ms0 / 60000); lastBuild = ms0; await buildBg(ms0); live.sectorBuilds++; X.drawImage(bg, 0, 0); update(ORDER, clockState(ms0));
   lastSec = Math.floor(ms0 / 1000); lastPend = ms0; frame(); document.documentElement.dataset.ready = "1";

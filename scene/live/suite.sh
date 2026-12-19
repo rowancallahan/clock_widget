@@ -4,7 +4,8 @@
 #   --contrast-only (the dial iteration loop, ~30-40 min at 1440 on 4 cores): only the hour/minute/second sprite angles shown at CONTRAST_TIMES
 #   (default 08:50 03:00), at 15:00 and each KEY; dial relight at DIAL_N=128; then only the hand-contrast shots and check.
 #   SPRITE_EXTRA (with --contrast-only): more SPRITE_ONLY entries, e.g. all 16 pendulum angles for TEST_ONLY=composite shots.
-#   KEYS: light keys for the dial relight AND the clock sprites (besides the 15:00 build), also the times of the hand-contrast check.
+#   KEYS: light keys for the dial relight AND the clock sprites (besides the 15:00 build), also the times of the hand-contrast check
+#   and of the per-key notes ink test (notes_keys.py renders the board at each key, +2 renders per key).
 #   W >= 1440 for the accuracy checks (hands, pendulum, sectors, notes, contrast); the 288 build checks only the movie and .ics paths.
 #   N (default 32) sets the spp (sprites N/4, dial layers DIAL_N, default 256). CPU ~ 2-3 h at 1440 with 3 keys; reruns resume.
 set -euo pipefail
@@ -30,4 +31,12 @@ if [ $QUICK_C = 1 ]; then
 else
   CONTRAST_TIMES="$CT" node scene/live/test_app.js $O/web $O/shots cpu
   python3 scene/live/test_measure.py $O/web $O/shots | tee $O/test_measure.txt
+  if [ -n "$KEYS" ]; then   # notes ink per light key: the board rendered at each key -> a test movie -> per-frame ink (notes_ref) -> app vs render
+    NK=$O/sprites/notes_k; SPP=$(( ${N:-32} / 4 > 0 ? ${N:-32} / 4 : 1 ))
+    $PY scene/live/notes_keys.py $O/sprites.blend $O/sprites $SPP $NK 15:00 $KEYS
+    $PY scene/live/notes_night.py $O/sprites $NK $O/movie_night
+    $PY scene/live/notes_ref.py $O/sprites.blend $O/sprites $SPP $O/movie_night && python3 scene/live/pack.py $O/sprites $O/web_night $O/movie_night
+    rm -rf $O/shots_night; NOTES_TIMES="15:00 $KEYS" TEST_ONLY=notesnight node scene/live/test_app.js $O/web_night $O/shots_night
+    python3 scene/live/test_notes_night.py $O/web_night $O/shots_night $O/sprites $NK $O/movie_night | tee $O/test_notes_night.txt
+  fi
 fi

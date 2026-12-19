@@ -33,8 +33,6 @@ if len(SK) > 1:   # strips as data-URL scripts: the app reads their pixels to bl
     M["sprite_keys"] = sorted(({"name": kn, "t": int(kn[:2]) * 60 + int(kn[2:])} for kn, _ in SK), key=lambda x: x["t"])
     print("sprite light keys:", [x["name"] for x in M["sprite_keys"]])
 M["dial"], M["notes"] = G["dial"], G["notes"]; M["notes"]["inkmul"] = json.load(open(f"{d}/notes_ink.json"))
-json.dump(M, open(f"{o}/sprites/meta.json", "w"), indent=1)
-open(f"{o}/sprites/meta.js", "w").write("window.META=" + json.dumps(M) + ";\n")
 shutil.copy(f"{d}/dial.js", f"{o}/sprites/dial.js")
 font = base64.b64encode(open(os.path.join(os.path.dirname(HERE), "overlay", "Caveat.ttf"), "rb").read()).decode()
 open(f"{o}/sprites/font.js", "w").write(f"window.CAVEAT_B64='{font}';\n")
@@ -52,8 +50,13 @@ if mv:
     J = json.load(open(f"{MD}/frames.json")); bl = J["blend"]; have = {x["name"] for x in fr}
     full = all(a.replace(":", "") in have and b.replace(":", "") in have for a, b, _ in bl.values()) and len(bl) == 1440
     MOVIE = {"frames": fr, "blend": bl if full else None}
+    IK = json.load(open(f"{d}/notes_ink_movie.json")); used = have | ({x.replace(":", "") for v in bl.values() for x in v[:2]} if full else set())
+    assert used <= set(IK), f"notes ink: no multiplier for movie frames {sorted(used - set(IK))} (rerun notes_ref.py with this movie)"
+    M["notes"]["inkkeys"] = {n: IK[n] for n in sorted(used)}
     print(f"movie: {len(fr)} frames from {MD}" + ("" if full else f" (blend table needs {len({x for v in bl.values() for x in v[:2]})}: linear crossfade between the {len(fr)} present)"))
 open(f"{o}/sprites/movie.js", "w").write("window.MOVIE=" + json.dumps(MOVIE) + ";   // null: no movie, the static base frame\n")
+json.dump(M, open(f"{o}/sprites/meta.json", "w"), indent=1)   # after the movie: notes.inkkeys
+open(f"{o}/sprites/meta.js", "w").write("window.META=" + json.dumps(M) + ";\n")
 src = open(os.path.join(os.path.dirname(os.path.dirname(HERE)), "web", "src", "ical.js")).read()   # the existing .ics parser: pure functions only (no fetch)
 ics = src[src.index("function icsParse"):src.index("let icalTimer")]; assert "fetch" not in ics and "localStorage" not in ics
 PAL = ["#c8553d", "#3c8dad", "#6a994e", "#7b3f8c", "#d4a03a", "#5b6abf"]   # sector colours for .ics events (in order of start); #7b3f8c replaced mauve #b07aa1 (0.137 from the v2 silvered dial vs 0.275, test_measure palette >= 0.12)

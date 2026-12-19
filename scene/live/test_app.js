@@ -79,6 +79,13 @@ async function paletteShots(browser) {
   if (process.env.TEST_ONLY === "composite") {
     await compositeShots(browser); await browser.close(); fs.writeFileSync(path.join(out, "shots.json"), JSON.stringify(R, null, 1)); console.log("composite shots:", R.shots.length); return;
   }
+  if (process.env.TEST_ONLY === "notesnight") {   // notes ink per light key on the notes_night.py test movie: app with and without the notes at NOTES_TIMES
+    for (const hm of (process.env.NOTES_TIMES || "15:00").split(" ")) for (const q of ["only=none&sectors=0", "only=none&sectors=0&notes=0"]) {
+      const {ctx, page} = await open(browser, `${q}&light=${hm}`, {time: Date.parse("2026-07-15T15:00:00+02:00")});
+      await shot(page, `${q.includes("notes=0") ? "notes_blank" : "notes_app"}_${hm.replace(":", "")}`, {kind: "notesnight", light: hm,
+        notesKey: await page.evaluate(() => window.__live.notesKey || null)}); await ctx.close(); }
+    await browser.close(); fs.writeFileSync(path.join(out, "shots.json"), JSON.stringify(R, null, 1)); console.log("notes night shots:", R.shots.length); return;
+  }
   if (process.env.TEST_ONLY === "contrast") {   // suite.sh --contrast-only
     await contrastShots(browser); await browser.close(); fs.writeFileSync(path.join(out, "shots.json"), JSON.stringify(R, null, 1)); console.log("contrast shots:", R.shots.length); return;
   }
