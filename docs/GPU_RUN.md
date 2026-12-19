@@ -28,7 +28,7 @@ BRANCH=scene-layout bash scene/gpurender/setup.sh
 ## 3. Preflight (≈ 1 h): go / no-go
 
 ```bash
-BUDGET_H=5 bash scene/gpurender/run.sh preflight 2>&1 | tee preflight.log
+BUDGET_H=8 bash scene/gpurender/run.sh preflight 2>&1 | tee preflight.log
 ```
 `BUDGET_H` = GPU-hours for the movie. For a 10 h rental use `BUDGET_H=8` (keys, sprites, verify and slack need the rest).
 
