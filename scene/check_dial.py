@@ -1,7 +1,7 @@
 """Clock-dial legibility on the approved stack, 55 deg frame: python scene/check_dial.py scene.blend out_prefix [W] [spp] [--assert]
 Cycles render of the dial region (border, scene view transform, 16-bit PNG) + the clock's diffuse map rendered as emission (albedo, Standard view).
 Chapter ring = bright, unsaturated albedo; numerals = dark albedo enclosed by the ring (closing of the ring mask).
-Asserts: ring mean display luminance >= 1.8x the numerals'; dial peak (3x3 box) display luminance < 0.9 (no hot specular sheet).
+Asserts: ring mean display luminance >= 1.8x the numerals'; centre (matted silver) >= 0.75x the ring; dial peak (3x3 box) display luminance < 0.9 (no hot specular sheet).
 Writes out_prefix.png (beauty | albedo classes, 2x) and prints the numbers."""
 import os, sys, bpy, numpy as np
 from mathutils import Vector
@@ -51,8 +51,11 @@ assert ring_c.sum() > 200 and num.sum() > 50, (ring_c.sum(), num.sum())
 dial = ndi.binary_fill_holes(cl)                                                    # ring + centre: the whole dial face
 peak = ndi.uniform_filter(Yb, 3)[dial].max()
 ratio = Yb[ring_c].mean() / Yb[num].mean()
-print(f"dial: ring {Yb[ring_c].mean():.3f} ({ring_c.sum()} px), numerals {Yb[num].mean():.3f} ({num.sum()} px), ratio {ratio:.2f} (>= 1.8), peak {peak:.3f} (< 0.9)")
+cen = ndi.binary_erosion(dial & ~cl, iterations=6)                                  # the centre inside the ring, off its edge (hands included: small share)
+assert cen.sum() > 200, cen.sum()
+cr = Yb[cen].mean() / Yb[ring_c].mean()
+print(f"dial: ring {Yb[ring_c].mean():.3f} ({ring_c.sum()} px), numerals {Yb[num].mean():.3f} ({num.sum()} px), ratio {ratio:.2f} (>= 1.8), peak {peak:.3f} (< 0.9), centre {Yb[cen].mean():.3f} ({cen.sum()} px), centre/ring {cr:.2f} (>= 0.75)")
 cls = np.zeros_like(B); cls[ring] = (0.9, 0.9, 0.9); cls[num] = (0.9, 0.2, 0.1)
 im = (np.clip(np.concatenate([B, np.ones((B.shape[0], 4, 3)), cls], 1), 0, 1) * 255).astype(np.uint8)
 Image.fromarray(im).resize((im.shape[1] * 2, im.shape[0] * 2), Image.LANCZOS).save(pre + ".png")
-if ASSERT: assert ratio >= 1.8 and peak < 0.9, (ratio, peak)
+if ASSERT: assert ratio >= 1.8 and peak < 0.9 and cr >= 0.75, (ratio, peak, cr)   # cr: matted silvered centre, not dark brass (hands must read on it)
