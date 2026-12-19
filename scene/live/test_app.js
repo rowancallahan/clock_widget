@@ -8,8 +8,8 @@ const [web, out, cpuArg] = process.argv.slice(2); fs.mkdirSync(out, {recursive: 
 const M = JSON.parse(fs.readFileSync(path.join(web, "sprites/meta.json"))), W = M.W, H = M.H, url = "file://" + path.resolve(web, "index.html");
 const T = JSON.parse(fs.readFileSync(path.join(path.dirname(path.resolve(web)), "sprites/dial/test_ref.json")));
 const R = {W, H, shots: []}, blocked = [];
-async function open(browser, q, {tz = "Europe/Rome", time, cal} = {}) {
-  const ctx = await browser.newContext({viewport: {width: W, height: H}, deviceScaleFactor: 1, timezoneId: tz});
+async function open(browser, q, {tz = "Europe/Rome", time, cal, dsf = 1} = {}) {
+  const ctx = await browser.newContext({viewport: {width: W, height: H}, deviceScaleFactor: dsf, timezoneId: tz});
   const page = await ctx.newPage(); const errs = [];
   page.on("pageerror", e => errs.push(e.message)); page.on("console", m => m.type() === "error" && errs.push(m.text()));
   await page.route("**/*", r => r.request().url().startsWith("file:") ? r.continue() : (blocked.push(r.request().url()), r.abort()));
@@ -39,8 +39,26 @@ async function contrastShots(browser) {
     r = await open(browser, "", {time: t - 500}); await r.page.clock.runFor(600); await shot(r.page, `face_${n}`, {kind: "face", local: hm}); await r.ctx.close();
   }
 }
+async function compositeShots(browser) {
+  // TEST_ONLY=composite: the whole app (sample meetings, a running 25-min Pomodoro) at CONTRAST_TIMES, full frame + the clock face at 2x
+  const bx = Object.values(M.layers).map(l => l.box), p = 24;
+  const x0 = Math.max(0, Math.min(...bx.map(b => b[0])) - p), y0 = Math.max(0, Math.min(...bx.map(b => b[1])) - p);
+  const clip = {x: x0, y: y0, width: Math.min(W, Math.max(...bx.map(b => b[2])) + p) - x0, height: Math.min(H, Math.max(...bx.map(b => b[3])) + p) - y0};
+  for (const hm of (process.env.CONTRAST_TIMES || "08:50").split(" ")) {
+    const t = Date.parse(`2026-07-19T${hm}:00+02:00`), n = hm.replace(":", "");
+    const r = await open(browser, "", {time: t - 3000, dsf: 2}); await r.page.clock.runFor(600);
+    await r.page.evaluate(q => window.setPomodoro(q), {start: t - 5 * 60e3, end: t + 20 * 60e3, kind: "work"}); await r.page.clock.runFor(2400);   // lands on hh:mm:00: second sprite 0
+    const st = await r.page.evaluate(() => ({pomo: !!window.__live.pomo, mask: window.__live.pomoMask.reduce((a, b) => a + b, 0)})); assert(st.pomo && st.mask > 0, "no Pomodoro drawn at " + hm);
+    await shot(r.page, `app_${n}`, {kind: "app", local: hm});
+    const f = path.join(out, `app_${n}_face2x.png`); await r.page.screenshot({path: f, clip}); R.shots.push({name: `app_${n}_face2x`, file: f, kind: "face2x", clip});
+    assert(!r.errs.length, "page errors: " + r.errs.join(" | ")); await r.ctx.close();
+  }
+}
 (async () => {
   const browser = await chromium.launch();
+  if (process.env.TEST_ONLY === "composite") {
+    await compositeShots(browser); await browser.close(); fs.writeFileSync(path.join(out, "shots.json"), JSON.stringify(R, null, 1)); console.log("composite shots:", R.shots.length); return;
+  }
   if (process.env.TEST_ONLY === "contrast") {   // suite.sh --contrast-only
     await contrastShots(browser); await browser.close(); fs.writeFileSync(path.join(out, "shots.json"), JSON.stringify(R, null, 1)); console.log("contrast shots:", R.shots.length); return;
   }
