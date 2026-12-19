@@ -83,24 +83,25 @@ def contrast():   # hand vs dial contrast on the composite (real light, sample m
 
 
 if os.environ.get("ONLY") == "contrast": contrast(); print("contrast test ok"); sys.exit(0)   # suite.sh --contrast-only
-def palette():
+def palette():   # readability: each meeting colour vs the bare dial, in 4 radial zones of the band, colour distance (display RGB / 255) >= 0.12, at every light shot
   PA = {s["name"]: s for s in R["shots"] if s["kind"] == "palette"}
-  if PA and W_ >= 1000:   # readability: each meeting colour vs the bare dial, in 4 radial zones of the band, colour distance (display RGB / 255) >= 0.12
-      on, off = img(PA["palette_on"]["file"]), img(PA["palette_off"]["file"]); x0, y0, x1, y1 = M["dial"]["box"]; Hi = np.linalg.inv(np.array(M["dial"]["H"]))
-      yy, xx = np.mgrid[y0:y1, x0:x1] + 0.5; q = [Hi[i, 0] * xx + Hi[i, 1] * yy + Hi[i, 2] for i in range(3)]; u, v = q[0] / q[2], q[1] / q[2]
-      r, th = np.hypot(u, v), np.degrees(np.arctan2(u, v)) % 360; r0, r1 = M["dial"]["r0"], M["dial"]["r1"]; dd = np.linalg.norm(on - off, axis=2)[y0:y1, x0:x1] / 255
-      worst = []
-      for i, c in enumerate(PA["palette_on"]["pal"]):
-          a0 = ((8 + i) % 12) * 30; z = []
-          for j in range(4):
-              m = (((th - a0 - 3) % 360) < 24) & (r > r0 + (r1 - r0) * (j + 0.15) / 4) & (r < r0 + (r1 - r0) * (j + 0.85) / 4)   # inside the wedge, off its edges
-              z.append(dd[m].mean())
-          worst.append(min(z)); print(f"palette {c}: colour distance to the bare dial by radial zone (inner..outer) " + " ".join(f"{x:.3f}" for x in z))
-      assert min(worst) >= 0.12, f"meeting colour {PA['palette_on']['pal'][int(np.argmin(worst))]} only {min(worst):.3f} from the bare dial somewhere in the band (min 0.12)"
+  if not PA or W_ < 1000: return
+  x0, y0, x1, y1 = M["dial"]["box"]; Hi = np.linalg.inv(np.array(M["dial"]["H"]))
+  yy, xx = np.mgrid[y0:y1, x0:x1] + 0.5; q = [Hi[i, 0] * xx + Hi[i, 1] * yy + Hi[i, 2] for i in range(3)]; u, v = q[0] / q[2], q[1] / q[2]
+  r, th = np.hypot(u, v), np.degrees(np.arctan2(u, v)) % 360; r0, r1 = M["dial"]["r0"], M["dial"]["r1"]
+  lights = sorted({s["light"] for s in PA.values()}); assert lights, "palette shots without a light"; worst = []
+  for lt in lights:
+    n = lt.replace(":", ""); son = PA[f"palette_on_{n}"]; dd = np.linalg.norm(img(son["file"]) - img(PA[f"palette_off_{n}"]["file"]), axis=2)[y0:y1, x0:x1] / 255
+    for i, c in enumerate(son["pal"]):
+      a0 = ((8 + i) % 12) * 30; z = []
+      for j in range(4):
+        m = (((th - a0 - 3) % 360) < 24) & (r > r0 + (r1 - r0) * (j + 0.15) / 4) & (r < r0 + (r1 - r0) * (j + 0.85) / 4)   # inside the wedge, off its edges
+        z.append(dd[m].mean())
+      worst.append((min(z), c, lt)); print(f"palette {lt} {c}: colour distance to the bare dial by radial zone (inner..outer) " + " ".join(f"{x:.3f}" for x in z))
+  w = min(worst); assert w[0] >= 0.12, f"meeting colour {w[1]} only {w[0]:.3f} from the bare dial at light {w[2]} somewhere in the band (min 0.12)"
 
 
 if os.environ.get("ONLY") == "palette": palette(); print("palette test ok"); sys.exit(0)   # TEST_ONLY=palette shots
-palette()
 # .ics: the sector lands in the 09:00-10:00 wedge (270-300 deg) and nowhere else
 on, off = (img(next(s["file"] for s in R["shots"] if s["name"] == n)) for n in ("ics_on", "ics_off"))
 ys, xs = np.nonzero(np.abs(on - off).max(2) > 12); Hi = np.linalg.inv(np.array(M["dial"]["H"])); q = Hi @ np.stack([xs + 0.5, ys + 0.5, np.ones(len(xs))])
@@ -182,9 +183,9 @@ for s in [s for s in R["shots"] if s["kind"] == "hand"]:
     assert abs(wrap(phi - got)) < 5, "axis and template methods disagree: " + rows[-1]
     if e >= 0.25: fails.append(rows[-1])
 print("hands (deg, clockwise from 12; tolerance 0.25):"); print("\n".join(rows))
-contrast()
 # pendulum: angle series, sine fit (period, amplitude), continuity, phase vs the designed amp*sin(pi*t)
 P = [s for s in R["shots"] if s["kind"] == "pend"]; t = np.array([s["t_ms"] for s in P]) / 1000.0
+assert all(s["t_ms"] % 125 == 0 for s in P), "pendulum shots off the 125 ms frame grid: " + str([s["t_ms"] % 125 for s in P])
 a = np.array([wrap(template(im, "pendulum", measure(im, "pendulum")) - 180) for im in (img(s["file"]) for s in P)]); tt = t - t[0]
 best = min(((np.linalg.lstsq(np.c_[np.sin(2 * np.pi * tt / p), np.cos(2 * np.pi * tt / p)], a, rcond=None)[1].sum(), p) for p in np.arange(1.5, 2.5, 0.0005)))
 p = best[1]; cs = np.linalg.lstsq(np.c_[np.sin(2 * np.pi * tt / p), np.cos(2 * np.pi * tt / p)], a, rcond=None)[0]; amp = math.hypot(*cs)
@@ -221,4 +222,6 @@ if "cpu" in R:
     print(f"power: {R['cpu']['seconds_per_minute']:.2f} CPU s per minute (all Chromium processes), {R['cpu']['paints_per_minute']} repaints/min")
     assert R["cpu"]["seconds_per_minute"] < 3.0, "CPU budget 3 s/min"
 assert not fails, "hand angles off:\n" + "\n".join(fails)
+print("accuracy checks ok (hands, pendulum, sectors, notes, ics, Pomodoro); readability next")
+palette(); contrast()   # design targets (meeting colours, hand contrast) last: a failing one does not hide the accuracy results
 print("live app test ok")

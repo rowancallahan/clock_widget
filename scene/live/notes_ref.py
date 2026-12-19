@@ -29,7 +29,9 @@ for nm in Q:
     i = int(nm.split("_")[1]); m = O[nm].material_slots[0].material; bs = m.node_tree.nodes["Principled BSDF"]
     lk = bs.inputs["Base Color"].links; assert len(lk) == 1 and lk[0].from_node.bl_idname == "ShaderNodeMix", f"{nm}: expected lookdev's blank-paper fibre mix (NOTE_TEXT=0)"
     mx = lk[0].from_node; assert not mx.inputs[6].links, f"{nm}: fibre mix already has a texture (sprites.blend must be NOTE_TEXT=0)"
-    cols[nm] = list(bs.inputs["Base Color"].default_value[:3]); B.add_note_text(m, i, cols[nm])   # links the text texture to Base Color
+    cols[nm] = list(mx.inputs[6].default_value[:3])   # the paper albedo that renders (fibre mix A), read from the scene: the live ink follows any paper change
+    assert max(abs(u - v) for u, v in zip(cols[nm], bs.inputs["Base Color"].default_value[:3])) < 1e-6, f"{nm}: paper colour differs between the fibre mix {cols[nm]} and Base Color {list(bs.inputs['Base Color'].default_value[:3])}: set both"
+    print(f"{nm}: paper albedo (linear) {[round(v, 4) for v in cols[nm]]}"); B.add_note_text(m, i, cols[nm])   # links the text texture to Base Color
     tx = bs.inputs["Base Color"].links[0].from_socket; m.node_tree.links.new(tx, mx.inputs[6]); m.node_tree.links.new(mx.outputs[2], bs.inputs["Base Color"])   # = a NOTE_TEXT=1 build: fibre tone over the text texture
 f = f"{d}/notes/ref.exr"; shoot(f)
 ev = S.view_settings.exposure; look = None if S.view_settings.look in ("None", "") else S.view_settings.look

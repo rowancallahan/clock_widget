@@ -56,7 +56,7 @@ if mv:
 open(f"{o}/sprites/movie.js", "w").write("window.MOVIE=" + json.dumps(MOVIE) + ";   // null: no movie, the static base frame\n")
 src = open(os.path.join(os.path.dirname(os.path.dirname(HERE)), "web", "src", "ical.js")).read()   # the existing .ics parser: pure functions only (no fetch)
 ics = src[src.index("function icsParse"):src.index("let icalTimer")]; assert "fetch" not in ics and "localStorage" not in ics
-PAL = ["#c8553d", "#3c8dad", "#6a994e", "#b07aa1", "#d4a03a", "#5b6abf"]   # sector colours for .ics events (in order of start)
+PAL = ["#c8553d", "#3c8dad", "#6a994e", "#7b3f8c", "#d4a03a", "#5b6abf"]   # sector colours for .ics events (in order of start); #7b3f8c replaced mauve #b07aa1 (0.137 from the v2 silvered dial vs 0.275, test_measure palette >= 0.12)
 open(f"{o}/ics.js", "w").write("// .ics parser from web/src/ical.js (icsParse); used by app.js setCalendarICS(text). Nothing here downloads anything.\n"
                                f"const PAL={json.dumps(PAL)};\n" + ics)
 CAL = [{"title": "Standup", "start": "09:30", "end": "09:45", "color": "#c8553d"}, {"title": "Lunch", "start": "12:30", "end": "13:30", "color": "#3c8dad"},

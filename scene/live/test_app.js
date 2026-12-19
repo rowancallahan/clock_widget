@@ -55,12 +55,18 @@ async function compositeShots(browser) {
   }
 }
 async function paletteShots(browser) {
-  // 4a) sector readability: every palette colour (ics.js PAL) as a 1-hour meeting, 08:00..14:00, plus the bare dial, light 15:00, no hands
-  const PAL = JSON.parse(/const PAL=(\[[^\]]*\])/.exec(fs.readFileSync(path.join(web, "ics.js"), "utf8"))[1]);
+  // 4a) sector readability: every palette colour (ics.js PAL) as a 1-hour meeting, 08:00..14:00, plus the bare dial, at each PALETTE_LIGHTS light, no hands
+  const PAL = process.env.PALETTE ? JSON.parse(process.env.PALETTE)   // PALETTE='["#...",...]': try candidate colours (up to 12, one per hour from 08:00) without editing ics.js
+    : JSON.parse(/const PAL=(\[[^\]]*\])/.exec(fs.readFileSync(path.join(web, "ics.js"), "utf8"))[1]);
+  assert(PAL.length >= 1 && PAL.length <= 12, "PALETTE: 1..12 colours");
   const cal = PAL.map((c, i) => ({title: "Palette " + i, start: `${String(8 + i).padStart(2, "0")}:00`, end: `${String(9 + i).padStart(2, "0")}:00`, color: c}));
-  for (const [nm, q, c] of [["palette_on", "only=none&notes=0&light=15:00", cal], ["palette_off", "only=none&notes=0&light=15:00&sectors=0", cal]]) {
-    const {ctx, page} = await open(browser, q, {time: Date.parse("2026-07-15T07:30:00+02:00"), cal: c});
-    await shot(page, nm, {kind: "palette", pal: PAL}); await ctx.close(); }
+  for (const lt of (process.env.PALETTE_LIGHTS || "15:00 20:30 23:30").split(" ")) {   // the wedges must read in day and night light (dimmer dial)
+    const n = lt.replace(":", "");
+    const dk = await (async () => { const r = await open(browser, "only=none&notes=0"); const k = await r.page.evaluate(() => window.DIAL.keys.map(k => k.t)); await r.ctx.close(); return k; })();
+    assert(dk.includes(+lt.slice(0, 2) * 60 + +lt.slice(3)), `palette light ${lt} is not a dial relight key of this set (${dk}): it would only repeat another key's light`);
+    for (const [nm, q] of [[`palette_on_${n}`, `only=none&notes=0&light=${lt}`], [`palette_off_${n}`, `only=none&notes=0&light=${lt}&sectors=0`]]) {
+      const {ctx, page} = await open(browser, q, {time: Date.parse("2026-07-15T07:30:00+02:00"), cal});
+      await shot(page, nm, {kind: "palette", pal: PAL, light: lt}); await ctx.close(); } }
 }
 (async () => {
   const browser = await chromium.launch();
@@ -118,7 +124,8 @@ async function paletteShots(browser) {
   await contrastShots(browser);
   // 3) pendulum: one sample per app frame (8 fps, 125 ms) over 5 s, across a minute boundary (16:59:58 -> 17:00:03)
   { const t0 = Date.parse("2026-07-15T16:59:58+02:00"), {ctx, page} = await open(browser, "only=pendulum&sectors=0&light=15:00", {time: t0 - 1000});
-    await page.clock.runFor(1000);
+    const now = await page.evaluate(() => Date.now()); assert(now < t0, "app load ran past t0");
+    await page.clock.runFor(t0 - now);   // land on t0 exactly: shots on the 125 ms frame grid, whatever the load time
     for (let i = 0; i <= 40; i++) {
       const t = await page.evaluate(() => Date.now()); await shot(page, `pend_${String(i).padStart(2, "0")}`, {kind: "pend", t_ms: t});
       await page.clock.runFor(125);
