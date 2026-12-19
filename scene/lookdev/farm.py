@@ -808,7 +808,7 @@ def reveal_chips(B):
     print(f"farm reveal_chips: {rep} plaster verts, {sil} sill verts chipped")
 
 
-def bounce_fills(room, dial_w=6.0, spine_w=8.0, note_w=(0.3, 0.45)):
+def bounce_fills(room, dial_w=6.0, spine_w=8.0, note_w=(0.25, 0.5)):
     """Stand-ins for light the 20:30 window throws back off the sunlit sill, reveal and floor: two warm, soft, camera/glossy-invisible
     area lights aimed at the clock dial and into the bookcase under the window. No new visible source; they only lift what the
     real bounce would (the path tracer at preview sample counts under-resolves it). Placed from the scene objects, asserted."""

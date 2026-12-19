@@ -997,7 +997,7 @@ def build_furniture(room, mats):
         rnd.uniform(-0.03, 0.03); rnd.uniform(-0.03, 0.03)
     # 4 sheets of US Letter paper (0.216 x 0.279 m, portrait), pinned at the top, gently curled; UV "UV" 0..1, V up
     note_pos = [(-0.22, 0.02, 0.0), (0.20, -0.01, 0.0)]
-    note_col = [(0.80, 0.77, 0.66), (0.82, 0.72, 0.42), (0.58, 0.68, 0.74), (0.80, 0.60, 0.56)]   # warm white, legal yellow
+    note_col = [(0.80, 0.77, 0.66), (0.86, 0.80, 0.52), (0.58, 0.68, 0.74), (0.80, 0.60, 0.56)]   # warm white, pale legal yellow (fresh sheet: luminance 0.79, was 0.72 at (0.82, 0.72, 0.42); check_notes.py)
     PIN_COLS = [(0.75, 0.08, 0.06), (0.10, 0.25, 0.65), (0.90, 0.75, 0.10), (0.12, 0.50, 0.20), (0.92, 0.92, 0.88), (0.85, 0.35, 0.60), (0.95, 0.45, 0.10), (0.08, 0.08, 0.08)]
     pin_ms = [plain(f"PinHead{n_}", c_, 0.3) for n_, c_ in enumerate(PIN_COLS)]
     def pin_at(nm_, x_, z_, surf_y, ci_):
