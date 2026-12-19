@@ -808,7 +808,7 @@ def reveal_chips(B):
     print(f"farm reveal_chips: {rep} plaster verts, {sil} sill verts chipped")
 
 
-def bounce_fills(room, dial_w=6.0, spine_w=8.0, note_w=(0.25, 0.5)):
+def bounce_fills(room, dial_w=6.0, spine_w=8.0, note_w=(0.025, 0.022)):
     """Stand-ins for light the 20:30 window throws back off the sunlit sill, reveal and floor: two warm, soft, camera/glossy-invisible
     area lights aimed at the clock dial and into the bookcase under the window. No new visible source; they only lift what the
     real bounce would (the path tracer at preview sample counts under-resolves it). Placed from the scene objects, asserted."""
@@ -833,7 +833,11 @@ def bounce_fills(room, dial_w=6.0, spine_w=8.0, note_w=(0.25, 0.5)):
     notes = sorted((o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("Note_") and not o.hide_render), key=lambda o: o.name)
     assert len(notes) == len(note_w), [o.name for o in notes]
     for o, w in zip(notes, note_w):
-        c = sum((Mi @ (o.matrix_world @ Vector(v)) for v in o.bound_box), Vector()) / 8; frm = c + Vector((0.0, -1.0, 0.05))   # notes face -Y
+        c = sum((Mi @ (o.matrix_world @ Vector(v)) for v in o.bound_box), Vector()) / 8
+        n = (Mi.to_3x3() @ o.matrix_world.to_3x3() @ sum((p.normal for p in o.data.polygons), Vector())).normalized()
+        cam = Mi @ bpy.context.scene.camera.matrix_world.translation; n = n if n.dot(cam - c) > 0 else -n
+        assert abs(n.z) < 0.2, n                                                    # a sheet on the wall: the fill faces it head-on, 1 m out
+        frm = c + n * 1.0 + Vector((0.0, 0.0, 0.05))
         ld = bpy.data.lights.new(f"NoteFill_{o.name}", "AREA"); ld.shape, ld.size, ld.size_y = "RECTANGLE", 0.12, 0.15
         ld.energy, ld.color, ld.spread = w, (1.0, 0.86, 0.72), math.radians(8.0)
         lo = bpy.data.objects.new(ld.name, ld); bpy.context.scene.collection.objects.link(lo); lo.parent = room
