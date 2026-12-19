@@ -255,7 +255,7 @@ def pbr(name, tex_id=None, scale=1.0, tint=(1, 1, 1), rough=0.6, color=(0.5, 0.5
                 dp = img_node(nt, maps["Displacement"], True)
                 nt.links.new(mp.outputs[0], dp.inputs["Vector"])
                 dn = nt.nodes.new("ShaderNodeDisplacement")
-                dn.inputs["Scale"].default_value = 0.02
+                dn.inputs["Scale"].default_value, dn.inputs["Midlevel"].default_value = 0.006, 1.0   # relief only goes INTO the surface (0..-6 mm): wall-hung paper (calendar 2.5 mm off) and wiring are never swallowed
                 nt.links.new(dp.outputs["Color"], dn.inputs["Height"])
                 nt.links.new(dn.outputs[0], nt.nodes["Material Output"].inputs["Displacement"])
                 m.displacement_method = "BOTH"
