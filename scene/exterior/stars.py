@@ -1,14 +1,15 @@
-"""Night sky objects (--ext stars): Yale BSC5 stars, the Moon and Venus/Mars/Jupiter/Saturn at their true places on 15 July 1974.
+"""Night sky objects (--ext stars): Yale BSC5 stars and Venus/Mars/Jupiter/Saturn at their true places on Friday 19 July 1974 (new moon:
+0.3 % lit and below the horizon all night at the site, asserted; no Moon object is drawn).
 
-ADDS only (nothing is removed): objects named Stars*, MoonDisc, all tagged exterior by build.main (created inside apply). They sit on a
+ADDS only (nothing is removed): objects named Stars*, all tagged exterior by build.main (created inside apply). They sit on a
 far dome (R = 150 km, inside the camera clip) in WORLD axes (+Y north, +X east), so the room rotation does not matter. Camera rays and
 window-transmission rays see them; diffuse / glossy / shadow rays do not (they never light the room).
 
-Astronomy (numpy only, no ephemeris download): BSC5 J2000 positions + proper motion to 1974.54, IAU-1976 precession, GMST, Saemundsson
+Astronomy (numpy only, no ephemeris download): BSC5 J2000 positions + proper motion to 1974.545, IAU-1976 precession, GMST, Saemundsson
 refraction (P 960 hPa, 10 C), Kasten-Young airmass with k = 0.28 mag/airmass. Not modelled: nutation, aberration, parallax (< 20 arcsec).
-Moon: Meeus ch. 47 main terms (50 lon / 14 lat / 14 dist) + topocentric parallax. Planets: JPL/Standish "approximate positions" Keplerian
+Moon (only to assert it is down at night): Meeus ch. 47 main terms (50 lon / 14 lat / 14 dist) + topocentric parallax. Planets: JPL/Standish "approximate positions" Keplerian
 elements, 1800-2050 (arcminute level) -- NOT Meeus's tables. Both checked at import time against PyEphem/libastro numbers (REF below).
-Time: 1974-07-15 local clock = CEST (UTC+2): Italy had summer time in 1974 (tzdata Europe/Rome, asserted).
+Time: 1974-07-19 local clock = CEST (UTC+2): Italy had summer time in 1974 (tzdata Europe/Rome, asserted).
 
 Visibility: contrast-threshold model. Sky luminance behind each star = f(sun elevation, star altitude, azimuth from the sun), from a table of
 zenith luminance vs solar depression (rough fit, order-of-magnitude exact) plus a horizon-brightening term towards the sun and a rural
@@ -18,18 +19,16 @@ Look: each star is a camera-facing quad carrying a Gaussian (sigma 0.55 output p
 Pogson's law, colour from B-V (Kim et al. Planckian locus, 65 % saturation). Quads are transparent outside the Gaussian.
 
 Not done: Milky Way. No CC-licensed all-sky photometric map was reachable (ESA/Gaia, NASA SVS, ESO hosts are blocked here and Wikimedia
-Commons rate-limited the API), and a hand-drawn band would look fake. The Moon texture is the NASA Clementine albedo map Clementine_albedo_simp750.jpg (Wikimedia Commons, file page states public domain), cached in scene/cache/stars."""
+Commons rate-limited the API), and a hand-drawn band would look fake. No Moon texture is needed (new moon, below the horizon at night)."""
 import datetime as dt, hashlib, json, math, os, re, urllib.request
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, "..", "cache", "stars")
 BSC_URL, BSC_SHA = "https://raw.githubusercontent.com/brettonw/YaleBrightStarCatalog/master/bsc5.json", "08b019f560a20fdf67565604b2ad04c3e40938f71a4a7c187af2b88fad1a6e8b"
-MOON_URL = "https://upload.wikimedia.org/wikipedia/commons/e/ea/Clementine_albedo_simp750.jpg"   # File:Clementine_albedo_simp750.jpg, Commons licence "Public domain" (NASA Clementine UVVIS albedo, 1080x540 equirectangular)
-MOON_SHA = "fa15f4ea38c825578b7d1906b92fca06513dca2f8824e39756828cdc2ce58560"   # sha256 of the cached file
 LAT, LON, ELEV = 44.6, 8.0, 400.0
-DATE = dt.date(1974, 7, 15)
-EPOCH = 1974.54
+DATE = dt.date(1974, 7, 19)   # Friday, new moon (moonless night)
+EPOCH = 1974 + (DATE - dt.date(1974, 1, 1)).days / 365.25   # 1974.545
 DOME = 150000.0                      # star dome radius (m); the Moon sits at 0.93 of it
 K_EXT, SAT, V0 = 0.28, 0.65, float(os.environ.get("STARS_V0", 0.05))   # extinction mag/airmass, colour saturation, flux of a mag-6 star in output-pixel units
 RAD = math.pi / 180
@@ -281,14 +280,14 @@ def _precess_arr(ra, dec, T):
     return np.arctan2(w[1], w[0]) % (2 * math.pi), np.arcsin(w[2])
 
 
-# ----------------------------------------------------------------------------- reference checks (PyEphem / libastro, 1974-07-15 21:30 UT, 44.6 N 8.0 E, no refraction)
-REF = {"Moon": (-20.907, 22.552), "Venus": (-23.140, 0.711), "Mars": (-8.322, 300.848), "Jupiter": (-0.955, 97.510), "Saturn": (-21.076, 342.844), "Sun": (-18.118, 329.740)}   # alt, az deg
-REF_MOON_FRAC = 17.78                                                                                                           # PyEphem %
-PUBLISHED_MOON = {"almanac.com Mesa AZ": 18.7, "almanac.com San Francisco": 21.4, "mooninfo.org Cusco": 16.0}                   # % on 1974-07-15, time of day not stated by the pages
+# ----------------------------------------------------------------------------- reference checks (PyEphem 4.2 / libastro, 1974-07-19 21:30 UT, 44.6 N 8.0 E, 400 m, no refraction)
+REF = {"Moon": (-21.905, 322.758), "Venus": (-22.823, 359.473), "Mars": (-9.910, 301.467), "Jupiter": (1.849, 100.413), "Saturn": (-21.757, 346.130), "Sun": (-18.720, 329.384)}   # alt, az deg
+REF_MOON_FRAC = 0.34                                                                                                            # PyEphem % (new moon)
+REF_MOON_MAX_NIGHT = -6.21   # PyEphem: highest Moon altitude 21:30-05:30 CEST (19:30-03:30 UT), 10-min steps
 
 
 def check_astronomy():
-    utc = dt.datetime(1974, 7, 15, 21, 30); jd = jd_of(utc); lst = lst_of(jd); T = (jd - 2451545.0) / 36525
+    utc = dt.datetime(1974, 7, 19, 21, 30); jd = jd_of(utc); lst = lst_of(jd); T = (jd - 2451545.0) / 36525
     got = {}
     a, z, frac, *_ = moon_state(jd, lst); got["Moon"] = (math.degrees(a), math.degrees(z))
     for n in ("Venus", "Mars", "Jupiter", "Saturn"):
@@ -300,15 +299,26 @@ def check_astronomy():
         d = math.hypot(a - ra_, ((z - rz_ + 180) % 360 - 180) * math.cos(math.radians(a)))
         print(f"  check {n:8s} mine alt {a:8.3f} az {z:8.3f}   ref alt {ra_:8.3f} az {rz_:8.3f}   off {d:.3f} deg")
         assert d < (1.2 if n == "Moon" else 0.15), f"{n} off by {d:.3f} deg"   # ephem Moon is topocentric incl. refraction-free parallax ~0.9 deg at low alt: tolerance covers diurnal-parallax approximations
-    f19 = moon_state(jd_of(dt.datetime(1974, 7, 15, 19, 0)), lst_of(jd_of(dt.datetime(1974, 7, 15, 19, 0))))[2] * 100
-    print(f"  Moon illuminated fraction 1974-07-15 21:30 UT: mine {frac * 100:.2f} %  PyEphem {REF_MOON_FRAC:.2f} %  (19:00 UT: mine {f19:.2f} %)")
-    print("  published (time basis not stated): " + ", ".join(f"{k} {v}%" for k, v in PUBLISHED_MOON.items()))
+    print(f"  Moon illuminated fraction 1974-07-19 21:30 UT: mine {frac * 100:.2f} %  PyEphem {REF_MOON_FRAC:.2f} %")
     assert abs(frac * 100 - REF_MOON_FRAC) < 0.5, "moon fraction vs PyEphem"
-    assert min(PUBLISHED_MOON.values()) - 2.0 <= frac * 100 <= max(PUBLISHED_MOON.values()) + 2.0, "moon fraction outside the published 16-21.4 % band"
+    moon_down_asserts()
+
+
+def moon_down_asserts():
+    """The Moon is below the horizon at every scheduled night frame and from 21:30 to 05:30 CEST in 10-min steps (so no Moon object is built)."""
+    import sys; sys.path.insert(0, os.path.join(HERE, ".."))   # scene/
+    from gpurender import schedule as SC
+    night = [SC.hhmm(m) for m in SC.NIGHT] + [f"{(21 * 60 + 30 + 10 * k) // 60 % 24:02d}:{(30 + 10 * k) % 60:02d}" for k in range(49)]   # 21:30 .. 05:30
+    mx = -90.0
+    for hm in night:
+        loc = dt.datetime.combine(DATE + dt.timedelta(days=1 if hm < "12:00" else 0), dt.time(int(hm[:2]), int(hm[3:])))   # the night of 19/20 July
+        jd = jd_of(loc - dt.timedelta(hours=2)); mx = max(mx, math.degrees(moon_state(jd, lst_of(jd))[0]))
+    print(f"  Moon highest at the night frames and 21:30-05:30 CEST: {mx:.2f} deg (PyEphem {REF_MOON_MAX_NIGHT} deg)")
+    assert mx < 0 and abs(mx - REF_MOON_MAX_NIGHT) < 1.0, f"Moon reaches {mx:.2f} deg at night (must stay below the horizon)"
 
 
 def day_asserts(cat, cone_axis, cone_half):
-    """Scan 1974-07-15 local time every 10 min: no visible star when the Sun is above -4 deg; >= 200 stars above the horizon in the view cone below -18 deg (300 was asked for but the cone does not hold that many)."""
+    """Scan 1974-07-19 local time every 10 min: no visible star when the Sun is above -4 deg; >= 200 stars above the horizon in the view cone below -18 deg (300 was asked for but the cone does not hold that many)."""
     mx_hi, n_cone_lo, n_vis_lo, n_all = 0, 10 ** 9, 10 ** 9, 0
     for k in range(0, 24 * 6):
         s = sky_state(cat, utc_of(f"{k // 6:02d}:{k % 6 * 10:02d}"))
@@ -434,71 +444,7 @@ def update(S, hhmm):
 
 
 def _moon(bpy, s):
-    from mathutils import Matrix
-    old = bpy.data.objects.get("MoonDisc")
-    if old is not None:
-        me_, mats_ = old.data, list(old.data.materials); bpy.data.objects.remove(old); bpy.data.meshes.remove(me_)
-        for m_ in mats_:
-            bpy.data.materials.remove(m_)
-    el = s["sun_el"]
-    jd = s["jd"]; alt, az, frac, vm, vs, dist = moon_state(jd, s["lst"])
-    ha = float(refract(np.array(alt)))
-    print(f"stars: Moon alt {math.degrees(alt):.1f} az {math.degrees(az):.1f} illuminated {frac * 100:.1f} % dist {dist:.0f} km")
-    if ha < math.radians(-2.0):
-        return
-    T = (jd - 2451545.0) / 36525
-    # equatorial-of-date unit vectors -> world: use the same alt/az mapping on the sun direction
-    lst = s["lst"]
-    ra_s, de_s = math.atan2(vs[1], vs[0]), math.asin(vs[2]); a_s, z_s = altaz(np.array(ra_s), np.array(de_s), lst)
-    sun_w = _dir(float(a_s), float(z_s))
-    moon_w = _dir(ha, az)
-    ang = math.asin(1737.4 / dist)
-    R = DOME * 0.93
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=R * math.tan(ang), location=tuple(moon_w * R), segments=48, ring_count=24)
-    mo = bpy.context.active_object; mo.name = "MoonDisc"
-    for p in mo.data.polygons:
-        p.use_smooth = True
-    # lunar frame: -X towards the Earth, +Z lunar north = ecliptic north (libration ignored)
-    eps = 23.4393 * RAD; en = np.array([0.0, -math.sin(eps), math.cos(eps)])      # ecliptic pole, equatorial
-    ra_p = math.atan2(en[1], en[0]); a_p, z_p = altaz(np.array(ra_p), np.array(math.asin(en[2])), lst); north = _dir(float(a_p), float(z_p))
-    ex_ = -moon_w; ez_ = north - (north @ ex_) * ex_; ez_ /= np.linalg.norm(ez_); ey_ = np.cross(ez_, ex_)
-    mat3 = np.stack([-ex_, np.cross(ez_, -ex_), ez_], 1)
-    mo.rotation_euler = Matrix(mat3.tolist()).to_euler()
-    day = float(np.clip((el + 6) / 12, 0, 1))                                      # 0 night .. 1 day: the real Moon is about as bright as the daytime sky
-    Lm = 1.6 * day + 0.9 * (1 - day)   # albedo map is normalised to mean 1 below; by day the lit limb is brighter than the blue sky behind it
-    jp = _fetch(MOON_URL, "clementine.jpg", MOON_SHA or None)
-    assert MOON_SHA, "set MOON_SHA to " + hashlib.sha256(open(jp, "rb").read()).hexdigest()
-    mat = bpy.data.materials.new("Moon"); mat.use_nodes = True; nt = mat.node_tree
-    for n in list(nt.nodes):
-        if n.type != "OUTPUT_MATERIAL":
-            nt.nodes.remove(n)
-    N = nt.nodes.new; L_ = nt.links.new
-    tc = N("ShaderNodeTexCoord"); sp = N("ShaderNodeSeparateXYZ"); ng = N("ShaderNodeMath"); ng.operation = "MULTIPLY"; ng.inputs[1].default_value = -1.0
-    cb = N("ShaderNodeCombineXYZ"); et = N("ShaderNodeTexEnvironment"); et.image = bpy.data.images.get("clementine.jpg") or bpy.data.images.load(jp); et.interpolation = "Cubic"; alb = float(np.asarray(__import__("PIL.Image", fromlist=["Image"]).open(jp), np.float32).mean() / 255)
-    L_(tc.outputs["Object"], sp.inputs[0]); L_(sp.outputs["Y"], ng.inputs[0]); L_(sp.outputs["X"], cb.inputs["X"]); L_(ng.outputs[0], cb.inputs["Y"]); L_(sp.outputs["Z"], cb.inputs["Z"]); L_(cb.outputs[0], et.inputs["Vector"])
-    # Lommel-Seeliger shading, mu0 = n.sun, mu = n.view (both from the surface normal; viewer ~ at the Earth)
-    gn = N("ShaderNodeNewGeometry")
-    def vec(op, a, b=None):
-        v = N("ShaderNodeVectorMath"); v.operation = op; L_(a, v.inputs[0])
-        if b is not None:
-            v.inputs[1].default_value = b
-        return v.outputs[0] if op != "DOT_PRODUCT" else v.outputs["Value"]
-    mu0 = vec("DOT_PRODUCT", gn.outputs["Normal"], tuple(sun_w)); mu = vec("DOT_PRODUCT", gn.outputs["Normal"], tuple(-moon_w))
-    mx0 = N("ShaderNodeMath"); mx0.operation = "MAXIMUM"; mx0.inputs[1].default_value = 0.0; L_(mu0, mx0.inputs[0])
-    mxm = N("ShaderNodeMath"); mxm.operation = "MAXIMUM"; mxm.inputs[1].default_value = 0.02; L_(mu, mxm.inputs[0])
-    sm = N("ShaderNodeMath"); sm.operation = "ADD"; L_(mx0.outputs[0], sm.inputs[0]); L_(mxm.outputs[0], sm.inputs[1])
-    dv = N("ShaderNodeMath"); dv.operation = "DIVIDE"; L_(mx0.outputs[0], dv.inputs[0]); L_(sm.outputs[0], dv.inputs[1])
-    ls = N("ShaderNodeMath"); ls.operation = "MULTIPLY"; ls.inputs[1].default_value = 2.0 * Lm; L_(dv.outputs[0], ls.inputs[0])
-    ad = N("ShaderNodeMath"); ad.operation = "ADD"; ad.inputs[1].default_value = 0.012 * Lm * (1 - frac); L_(ls.outputs[0], ad.inputs[0])   # earthshine
-    nm = N("ShaderNodeVectorMath"); nm.operation = "SCALE"; nm.inputs["Scale"].default_value = 1.0 / alb; L_(et.outputs["Color"], nm.inputs[0])   # albedo / mean albedo
-    sc_ = N("ShaderNodeVectorMath"); sc_.operation = "SCALE"; L_(nm.outputs[0], sc_.inputs[0]); L_(ad.outputs[0], sc_.inputs["Scale"])
-    em = N("ShaderNodeEmission"); L_(sc_.outputs[0], em.inputs["Color"])
-    # by day the unlit side (earthshine only) is invisible against the bright sky: opacity follows the shading, full at night
-    op = N("ShaderNodeMath"); op.operation = "MULTIPLY"; op.use_clamp = True; op.inputs[1].default_value = day / (0.15 * Lm); L_(ls.outputs[0], op.inputs[0])
-    op2 = N("ShaderNodeMath"); op2.operation = "ADD"; op2.use_clamp = True; op2.inputs[1].default_value = 1 - day; L_(op.outputs[0], op2.inputs[0])
-    bf = N("ShaderNodeMath"); bf.operation = "MULTIPLY"; L_(op2.outputs[0], bf.inputs[0])
-    nb = N("ShaderNodeMath"); nb.operation = "SUBTRACT"; nb.inputs[0].default_value = 1.0; L_(gn.outputs["Backfacing"], nb.inputs[1]); L_(nb.outputs[0], bf.inputs[1])   # the far hemisphere is not part of the Moon
-    tr = N("ShaderNodeBsdfTransparent"); mx = N("ShaderNodeMixShader"); L_(bf.outputs[0], mx.inputs[0]); L_(tr.outputs[0], mx.inputs[1]); L_(em.outputs[0], mx.inputs[2])
-    L_(mx.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
-    mo.data.materials.append(mat)
-    mo.visible_diffuse = mo.visible_glossy = mo.visible_shadow = False
+    """New moon (19 July 1974): no Moon object, no texture, no download. Night frames assert it is below the horizon (moon_down_asserts)."""
+    assert "MoonDisc" not in bpy.data.objects, "a MoonDisc from an older build"
+    alt, az, frac, *_ = moon_state(s["jd"], s["lst"])
+    print(f"stars: Moon alt {math.degrees(alt):.1f} az {math.degrees(az):.1f} illuminated {frac * 100:.2f} % (new moon: not drawn)")

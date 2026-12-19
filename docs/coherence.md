@@ -1,6 +1,6 @@
 # Coherence audit
 
-**Year: 1974.** 15 July 1974 is a Monday (lunedì), and 1 July is a Monday too, so the calendar grid starts in the first column. The reformed (post-1969) saints' calendar applies. Summer time (ora legale) was in force in 1966–1980. The sun table (`sun_langhe_2026-07-15.csv`) is close enough geometrically for that.
+**Year: 1974.** 19 July 1974 is a Friday (venerdì, new moon), and 1 July is a Monday, so the calendar grid starts in the first column. The reformed (post-1969) saints' calendar applies. Summer time (ora legale) was in force in 1966–1980. The sun table (`sun_langhe_2026-07-15.csv`) is close enough geometrically for that.
 
 **Persona.** The owner is better-off and retired to this cascina. They do not farm: a local vigneron leases and works the vineyard. The study belongs to someone who reads, writes letters and keeps lists. Every verdict below applies these rules:
 - Lots of books, maybe a few on wine or local history.

@@ -78,7 +78,7 @@ Monviso: 44.6672° N, 7.0922° E, 3841 m (Wikipedia: 44°40′N 7°05′E). Grea
 - Apparent elevation: from about 450 m, (3841 − 450) m over 67 km gives about 2.9°. Earth curvature and refraction bring this to about 2.6° to 2.8°. The Alps are visible, as a low skyline.
 - The window at 285° with a 65 to 80° horizontal field covers about 250° to 320°. Monviso (273°) is **about 12° left of the window axis** and fits the frame. The other Cottian and Maritime Alps run from about 250° (Maritime) to 300° (Dora Riparia / Susa side).
 - **Conflict in the repo:** `docs/farm-study-scene.md` says the window faces about 250°. The brief says 285°. At 250° Monviso would be 23° off to the right. With 285° it is in view.
-- The sun at 285° sets over the Alps in July. The solar azimuth at sunset (21:10) is about 300° (UNVERIFIED, check the CSV). The sun also enters the window in the evening.
+- The sun at 285° sets over the Alps in July. The solar azimuth at sunset (21:07 on 19 July) is about 301° (docs/sun_langhe_2026-07-19.csv). The sun also enters the window in the evening.
 
 ### Best 2 or 3 spots
 

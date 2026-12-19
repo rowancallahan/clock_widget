@@ -1,4 +1,4 @@
-"""Coherence pass: setting = better-off Langhe villa/cascina, 15 July 1974 (a Monday), retired owner who reads and writes letters.
+"""Coherence pass: setting = better-off Langhe villa/cascina, Friday 19 July 1974 (new moon), retired owner who reads and writes letters.
 Small runtime fixes only (text, colours, hiding obviously anachronistic bits); bigger fixes are handed off in docs/coherence.md.
 
 Hook: `--int furniture,...,coherence` (last) and/or `--ext ...,coherence` (last). apply() is idempotent and only touches what
@@ -10,8 +10,8 @@ import os
 
 import bpy
 
-YEAR, MONTH, DAY = 1974, 7, 15
-assert datetime.date(YEAR, MONTH, DAY).weekday() == 0, "15 July 1974 must be a Monday (lunedi)"
+YEAR, MONTH, DAY = 1974, 7, 19
+assert datetime.date(YEAR, MONTH, DAY).weekday() == 4, "19 July 1974 must be a Friday (venerdi)"
 MESI = ["GENNAIO", "FEBBRAIO", "MARZO", "APRILE", "MAGGIO", "GIUGNO", "LUGLIO", "AGOSTO", "SETTEMBRE", "OTTOBRE", "NOVEMBRE", "DICEMBRE"]
 GIORNI = "LMMGVSD"   # lunedi .. domenica, Italian calendars start on Monday
 # Post-1969 Roman calendar as printed on Italian popular calendars of the 1970s (1 July kept as the popular "Ss. Sangue").

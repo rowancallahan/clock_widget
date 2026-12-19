@@ -1,4 +1,4 @@
-"""Rough-layout 3D study scene (Langhe, 15 July). Placement matters, quality does not (yet).
+"""Rough-layout 3D study scene (Langhe, Friday 19 July 1974). Placement matters, quality does not (yet).
 
     python scene/build.py --time 15:00 --quality draft|final --clouds 0..4 --out scene/out/x.png
     extra: --plan (orthographic top view), --no-render (just save <out>.blend), --parts a,b,c
@@ -58,6 +58,7 @@ APPROVED_EXT = "sky,hills,vineyard,trees,settlements,meadow,alps,coherence,polis
 APPROVED_INT = "furniture,details,coherence,books,polish_int,rug,glass,brass,props"
 EXT_QUALITY = os.environ.get("EXT_QUALITY", "preview")   # read by scene/exterior/*.py: "preview" (fast) or "final" (plate render)
 assert EXT_QUALITY in ("preview", "final"), EXT_QUALITY
+assert os.environ.get("GPU") != "1" or os.environ.get("INT_QUALITY") == "final", "GPU run must build the final interior: INT_QUALITY=final (run.sh exports it)"
 
 
 def tag_exterior(before):
@@ -74,7 +75,7 @@ room_ref = [None]
 def sun_at(hhmm):
     if os.environ.get("SUN_SRC") == "noaa":   # the movie pipeline's sun (gpurender/sun.py): lets a direct build and a timeofday-moved build see the identical sun
         sys.path.insert(0, os.path.join(HERE, "gpurender" + "/..")); from gpurender import sun as _sun; p = _sun.at(hhmm); return p["el"], p["az"]
-    rows = list(csv.reader(open(os.path.join(HERE, "..", "docs", "sun_langhe_2026-07-15.csv"))))[1:]
+    rows = list(csv.reader(open(os.path.join(HERE, "..", "docs", "sun_langhe_2026-07-19.csv"))))[1:]
     tt = [int(r[0][:2]) * 60 + int(r[0][3:]) for r in rows]
     m = int(hhmm[:2]) * 60 + int(hhmm[3:])
     return float(np.interp(m, tt, [float(r[1]) for r in rows])), float(np.interp(m, tt, [float(r[2]) for r in rows]))
@@ -2350,6 +2351,8 @@ def main():
     print(f"build {_time.time() - t0:.0f}s")
     if HEADON2 and "room" in parts:   # interpenetration check (scene/check_clip.py), after the save so a failing build leaves the .blend to inspect
         import check_clip; bad = check_clip.run(); assert not bad, f"{len(bad)} interpenetrations > 1 mm (see list above)"
+    if os.environ.get("INT_QUALITY") == "final":   # no preview proxies left in a final interior
+        px = [o.name for o in bpy.data.objects if o.get("proxy")]; assert not px, f"INT_QUALITY=final but proxies remain: {px[:10]}"
     if os.environ.get("CAM_CUTAWAY"):   # eye-matched A/B: camera stands behind the back wall; hide from camera rays only what lies wholly behind x = CAM_CUTAWAY (still casts light and reflects)
         xc = float(os.environ["CAM_CUTAWAY"]); hid = 0
         for o in sc.objects:

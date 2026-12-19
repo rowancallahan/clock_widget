@@ -54,9 +54,9 @@ A lightweight real-time version of the same scene (glTF exported from Blender, s
 
 ## Decisions (Dec 2026)
 
-- **Place and day:** the Langhe hills, Piedmont, northern Italy (44.65° N, 8.02° E, 400 m), 15 July.
-  - Sunrise 05:56, solar noon 13:33, sunset 21:10 (CEST). The sun peaks at 66.8°.
-  - `docs/sun_langhe_2026-07-15.csv` gives elevation and azimuth every 10 minutes (pvlib, SPA algorithm).
+- **Place and day:** the Langhe hills, Piedmont, northern Italy (44.65° N, 8.02° E, 400 m), Friday 19 July 1974 (new moon: a moonless night).
+  - Sunrise 06:01, sunset 21:07 (CEST, upper limb, `gpurender/sun.py`, proxy year 2026 for the sun).
+  - `docs/sun_langhe_2026-07-19.csv` gives elevation and azimuth every 10 minutes (`gpurender/sun.py`, NOAA/Meeus, checked against pvlib SPA).
   - That makes 91 keyframes with the sun up, and about 102 including twilight. Night is a few lamp-lit frames.
 - **Window faces west-southwest (azimuth about 250°):** morning light is soft and indirect, and in the afternoon and evening sun crosses the floor and the clock.
 - **View:**

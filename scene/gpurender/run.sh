@@ -25,7 +25,7 @@ PY=${PY:-$HOME/bpyenv/bin/python}; N=${N:-${2:-1024}}; W=${W:-2880}; H=${H:-1864
 # spp split from preflight (95 % of the GPU time on the plate); NP/NI/MS/SS env override it
 BJ=${BUDGET_JSON:-scene/out/budget.json}
 if [ -z "${NP:-}" ] && [ -f "$BJ" ]; then eval "$($PY -c "import json;d=json.load(open('$BJ'));print(' '.join(f'{k}={v}' for k,v in d.items()))")"; fi
-export GPU=${GPU:-1} LAYOUT=${LAYOUT:-headon2} NOTE_TEXT=${NOTE_TEXT:-0} DIAL_EVENTS=${DIAL_EVENTS:-0} N W H O   # NOTE_TEXT=0: blank notes, the app overlays the live to-dos; DIAL_EVENTS=0: no event wedges on the dial (build.py, scene-app-live), the app draws them
+export GPU=${GPU:-1} INT_QUALITY=${INT_QUALITY:-final} LAYOUT=${LAYOUT:-headon2} NOTE_TEXT=${NOTE_TEXT:-0} DIAL_EVENTS=${DIAL_EVENTS:-0} N W H O   # NOTE_TEXT=0: blank notes, the app overlays the live to-dos; DIAL_EVENTS=0: no event wedges on the dial (build.py, scene-app-live), the app draws them
 assert() { [ "$1" = "$2" ] || { echo "ASSERT: $3 (got '$1', want '$2')"; exit 1; }; }
 assert "$LAYOUT" headon2 "LAYOUT must be headon2 (approved)"
 [ "$1" = preflight ] || [ "$1" = plan ] || [ "$1" = verify ] || [ "$1" = movie-verify ] || [ "$1" = upload ] || [ "$1" = sprites ] || { [ -n "${NP:-}" ] && [ -n "${NI:-}" ]; } || { echo "ASSERT: no NP/NI (run preflight first, or set NP, NI)"; exit 1; }
@@ -73,7 +73,7 @@ case $1 in
     log "movie $ST done" ;;
   movie-verify) MOVIE=1 $PY scene/gpurender/verify.py ;;
   keys) frames "${KEYS[@]}" ;;
-  day) frames $(awk -F, 'NR>1 && $2>-8 {print $1}' docs/sun_langhe_2026-07-15.csv) ;;
+  day) frames $(awk -F, 'NR>1 && $2>-8 {print $1}' docs/sun_langhe_2026-07-19.csv) ;;
   sprites)
     if [ ! -f $O/sprites.blend ]; then
       $PY scene/build.py --time 15:00 --quality final --clouds 1 --approved --no-render --out $O/sprites.part.png

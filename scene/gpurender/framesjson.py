@@ -158,7 +158,7 @@ for idx, m in enumerate(fr):
 cm = [[round(v, 6) for v in r] for r in cam0]
 camera = {"matrix_world": cm, "lens_mm": cam.data.lens, "sensor_width_mm": cam.data.sensor_width, "shift": [cam.data.shift_x, cam.data.shift_y], "resolution": [W, H],
           "sha1": hashlib.sha1(json.dumps([cm, cam.data.lens, cam.data.shift_x, cam.data.shift_y, W, H]).encode()).hexdigest()}
-json.dump({"meta": {"date": "2026-07-15", "site": {"lat": sun.LAT, "lon": sun.LON}, "timezone": "Europe/Rome (CEST, UTC+2)", "ephemeris": "NOAA/Meeus apparent position, refracted elevation (sun.py); agrees with SPA (pvlib) to 0.003 deg",
+json.dump({"meta": {"date": "1974-07-19", "sun_date": "2026-07-19 (proxy year for the sun, gpurender/sun.py)", "site": {"lat": sun.LAT, "lon": sun.LON}, "timezone": "Europe/Rome (CEST, UTC+2)", "ephemeris": "NOAA/Meeus apparent position, refracted elevation (sun.py); agrees with SPA (pvlib) to 0.003 deg",
                       "schedule": option, "window_box": wbox, "player": {"grain": "add after decode: x(0.975 + 0.05*g), g = clip(N(0.5, 0.25)) static image (build.py grain, seed 1), not baked", "dither": "blue noise assets/bluenoise_128.png, add (tex - 0.5) code before 8-bit quantisation", "purkinje": "applied in the bake (post stage) on frames with sun < -4 deg only"}, "frames": len(fr), "interior_keys": [SC.hhmm(k) for k in keys], "pixel_origin": "top-left", "blend_note": "minute -> [a, b, w]: (1-w)*frame(a) + w*frame(b), linear light"},
            "camera": camera, "static": {"notes": {k: [[round(x, 1), round(y, 1)] for x, y in v] for k, v in notes.items()}, "clock_face": [[round(x, 1), round(y, 1)] for x, y in clock_poly],
                                          "board": [[round(x, 1), round(y, 1)] for x, y in board_poly]},

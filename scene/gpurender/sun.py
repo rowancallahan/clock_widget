@@ -1,10 +1,12 @@
 # Solar position, NOAA solar calculator (Meeus ch. 25: apparent longitude with nutation/aberration, equation of time, NOAA refraction).
 # Accuracy ~0.01 deg (2-3 s of sun motion). `python sun.py` cross-checks against pvlib's SPA (Reda & Andreas; needs `pip install pvlib`, not needed by the render).
-# Site: Langhe (Piedmont) 44.6416 N, 7.9326 E; 15 July 2026 CEST (Europe/Rome, asserted to be UTC+2). Azimuth: degrees clockwise from north.
+# Site: Langhe (Piedmont) 44.6416 N, 7.9326 E; 19 July CEST (Europe/Rome, asserted to be UTC+2). The scene is Friday 19 July 1974; the sun uses
+# 19 July 2026 as a proxy year (as before): the solar position on a calendar date repeats from year to year to ~0.1 deg (leap-year phase),
+# and every timestamp in the pipeline is built on this one date (CEST asserted). Azimuth: degrees clockwise from north.
 import math, datetime as dt
 from zoneinfo import ZoneInfo
 
-LAT, LON, TZ, DAY = 44.6416, 7.9326, ZoneInfo("Europe/Rome"), dt.date(2026, 7, 15)
+LAT, LON, TZ, DAY = 44.6416, 7.9326, ZoneInfo("Europe/Rome"), dt.date(2026, 7, 19)
 
 
 def local(hhmm, day=DAY):
@@ -64,8 +66,8 @@ if __name__ == "__main__":
     day = np.array(ms) // 60 >= 5
     print(f"vs pvlib SPA: max |d az| {d[day, 0].max():.4f} deg, max |d el| {d[:, 1].max():.4f} deg (whole day, 5-min grid)")
     assert d[:, 1].max() < 0.02 and d[day, 0].max() < 0.05, "ephemeris disagrees with SPA"
-    rows = list(csv.reader(open(os.path.join(os.path.dirname(__file__), "..", "..", "docs", "sun_langhe_2026-07-15.csv"))))[1:]
+    rows = list(csv.reader(open(os.path.join(os.path.dirname(__file__), "..", "..", "docs", "sun_langhe_2026-07-19.csv"))))[1:]
     dc = max(abs(float(r[1]) - position(local(r[0]))["el"]) for r in rows); da = max(abs(float(r[2]) - position(local(r[0]))["az"]) for r in rows if float(r[1]) > 0)
-    print(f"vs old docs/sun_langhe CSV: max |d el| {dc:.3f}, max |d az| {da:.3f} deg; rise/set {rise_set()}")
+    print(f"vs docs/sun_langhe CSV: max |d el| {dc:.3f}, max |d az| {da:.3f} deg; rise/set {rise_set()}")
     for h in ("05:50", "06:00", "13:30", "21:15", "21:45", "00:00"):
         print(h, {k: round(v, 3) for k, v in at(h).items()})

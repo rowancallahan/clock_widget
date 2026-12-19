@@ -883,7 +883,7 @@ def apply(B, room, el, az):
                         bv = pv[bi] + tx[bi] * bl + ty[bi] * rng.uniform(-0.4, 0.4, nb)
                         top = to_room(B, bu, bv, pz[bi] + rng.uniform(0.78, 0.95, nb))
                         BL = rng.uniform(0.12, 0.2, nb)
-                        purple = np.zeros(nb, bool)   # 15 July: pre-veraison, all green
+                        purple = np.zeros(nb, bool)   # 19 July: pre-veraison, all green
                         bc = np.where(purple[:, None], np.array([0.06, 0.04, 0.05]), np.array([0.05, 0.10, 0.018])) * rng.uniform(0.8, 1.2, (nb, 1))
                         nr_ = np.where(dist(np.stack([bu, bv], 1)) < (40 if FINAL else 30))[0]
                         fr_ = np.setdiff1d(np.arange(nb), nr_)     # cones only where berries are too small to draw

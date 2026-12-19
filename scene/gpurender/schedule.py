@@ -1,14 +1,16 @@
-# Frame schedule of the movie (15 July 2026, local clock time CEST) and the GPU-time plan. Pure python (no bpy).
+# Frame schedule of the movie (19 July, sun proxy year 2026 for the scene's 19 July 1974; local clock time CEST) and the GPU-time plan. Pure python (no bpy).
 #   python schedule.py [BUDGET_H=5]      prints option B (default) vs option A, spp / hours / cost for L4 and 4090, file-size estimates
-# Option B (default): every minute while the sun is low (05:50-08:00, 19:00-21:15), every 10 min otherwise, 2 lamp-lit night frames
+# Option B (default): every minute while the sun is low (05:40-08:00, 19:00-21:25), every 10 min otherwise, 2 lamp-lit night frames
 #   (22:00, 00:00). Minutes in between are made by the player: crossfade (frames.json "blend": frame a, frame b, weight).
 # Option A: every minute 06:00-21:30 (reference only).
 import os, sys, json
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from gpurender import sun, budget
 
-LOW_SUN = ((5 * 60 + 50, 8 * 60), (19 * 60, 21 * 60 + 15))
-DAY_END = 21 * 60 + 15
+LOW_SUN = ((5 * 60 + 40, 8 * 60), (19 * 60, 21 * 60 + 25))   # 19 July: sunrise 06:01, sunset 21:07 -> >= 15 min margin (asserted below)
+DAY_END = 21 * 60 + 25
+_rise, _set = (int(t[:2]) * 60 + int(t[3:]) for t in sun.rise_set())
+assert _rise - LOW_SUN[0][0] >= 15 and LOW_SUN[1][1] - _set >= 15, f"low-sun windows must bracket sunrise {sun.rise_set()[0]} / sunset {sun.rise_set()[1]} by >= 15 min"
 NIGHT = (22 * 60, 0)
 
 
@@ -77,7 +79,7 @@ def sizes(n_frames, W=2880, H=1864):
 if __name__ == "__main__":
     H = float(sys.argv[1]) if len(sys.argv) > 1 else float(os.environ.get("BUDGET_H", 5))
     fr = frames("B"); print(f"sunrise/sunset (upper limb) {sun.rise_set()}; option B frames: {len(fr)} = "
-                            f"{sum(a <= m <= b for m in fr for a, b in LOW_SUN[:1])} (05:50-08:00 per minute) + {sum(a <= m <= b for m in fr for a, b in LOW_SUN[1:])} (19:00-21:15 per minute) "
+                            f"{sum(a <= m <= b for m in fr for a, b in LOW_SUN[:1])} ({hhmm(LOW_SUN[0][0])}-{hhmm(LOW_SUN[0][1])} per minute) + {sum(a <= m <= b for m in fr for a, b in LOW_SUN[1:])} ({hhmm(LOW_SUN[1][0])}-{hhmm(LOW_SUN[1][1])} per minute) "
                             f"+ {sum(8 * 60 + 10 <= m < 19 * 60 for m in fr)} (every 10 min) + {len(NIGHT)} night; interior keys {len(interior_keys(fr))}")
     budget.show_plans({(o, k): plan(H, option=o, kind=k) for o in ("B", "A") for k in budget.PRICE}, H, sizes)
     # live clock sprites (outside the plate/interior budget): one set = 184 crops = 1.12 full frames of pixels (measured on the 1440 meta), at N/4 spp,
