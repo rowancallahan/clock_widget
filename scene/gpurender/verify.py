@@ -38,8 +38,24 @@ if os.path.isdir(f"{O}/web"):
         assert im.size == ((x1 - x0) * n, y1 - y0) and im.mode == "RGBA", (k, im.size, im.mode); size(f"{S}/{k}.png", 10_000)
         print("sprites ok:", k, n, "crops", im.size)
     assert not [f for f in os.listdir(f"{O}/sprites") if ".part" in f], "leftover .part files"
+    fr8 = sorted(f[6:10] for f in os.listdir(f"{O}/movie/png8") if f.startswith("frame_") and f.endswith(".png")) if os.path.isdir(f"{O}/movie/png8") else []
+    MJ = json.loads(open(f"{S}/movie.js").read().split("=", 1)[1].split(";", 1)[0]); notes = set(json.load(open(f"{O}/sprites/live_geo.json"))["notes"]["quads"])
+    if fr8:   # notes ink per movie frame (run.sh movie, stage notes): every frame and note in notes_ref's output and in the packed app
+        IK = json.load(open(f"{O}/sprites/notes_ink_movie.json")); assert sorted(IK) == fr8 and all(set(v) == notes for v in IK.values()), "notes_ink_movie.json: not every movie frame / note"
+        assert MJ and sorted(x["name"] for x in MJ["frames"]) == fr8, "web/ has not the movie's frames: rerun run.sh movie notes"
+        used = set(fr8) | {x.replace(":", "") for v in (MJ["blend"] or {}).values() for x in v[:2]}; K = M["notes"].get("inkkeys", {})
+        assert used <= set(K) and all(set(K[n]) == notes for n in used), f"meta notes.inkkeys misses frames {sorted(used - set(K))}: rerun run.sh movie notes"
+        assert all(os.path.isfile(f"{S}/movie/{n}.js") for n in fr8), "web/sprites/movie/*.js"
+        print("notes ink ok:", len(fr8), "movie frames x", len(notes), "notes")
+    else:
+        assert MJ is None and "inkkeys" not in M["notes"], "no movie but web/ has one"; print("no movie: notes ink from the base frame")
 else:
     sys.exit("web/ missing: run sprites")
 tgz = os.path.expanduser("~/study_render.tgz")
-if os.path.exists(tgz): print("tarball", round(os.path.getsize(tgz) / 1e6), "MB")
+if os.path.exists(tgz):   # what upload ships: the web/ just checked
+    import tarfile
+    with tarfile.open(tgz) as t:
+        names = set(t.getnames()); assert json.load(t.extractfile("web/sprites/meta.json")) == M, "tarball web/sprites/meta.json differs from web/: rerun upload"
+    assert {f"web/sprites/movie/{n}.js" for n in fr8} <= names, "tarball misses movie frames"
+    print("tarball", round(os.path.getsize(tgz) / 1e6), "MB, web/ as verified" + (f", {len(fr8)} movie frames + notes ink" if fr8 else ""))
 print("verify ok")

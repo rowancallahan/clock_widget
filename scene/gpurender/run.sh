@@ -11,10 +11,10 @@
 #   bash scene/gpurender/run.sh sprites     # live layers at 15:00: base + 184 hand/pendulum crops, dial relight per key (DIAL_KEYS, DIAL_N spp), notes ref -> $O/web (the app)
 #   bash scene/gpurender/run.sh all         # keys + sprites + verify + tarball
 #   bash scene/gpurender/run.sh plan        # frame schedule, spp / hours / $ per GPU (L4, 4090, L40S, A100-40/80, H100, B200; BUDGET_H=5), option B vs A, size estimates
-#   bash scene/gpurender/run.sh movie [stage]  # the movie: build once, frames.json, matte, interiors, plates (tiles), compose, post, encode. stage = one of those; default all
+#   bash scene/gpurender/run.sh movie [stage]  # the movie: build once, frames.json, matte, interiors, plates (tiles), compose, post, notes (per-frame ink + repack web/), encode. stage = one of those; default all
 #   bash scene/gpurender/run.sh day         # (old) every 10 min while the sun is up, one full split render per frame
 #   bash scene/gpurender/run.sh verify      # assert every expected output exists with the right size
-#   bash scene/gpurender/run.sh upload      # S3_URI=s3://bucket/key.tgz -> aws s3 cp; otherwise prints the scp command
+#   bash scene/gpurender/run.sh upload      # tarball of frames + web (movie and notes ink included), verify, then S3_URI=s3://bucket/key.tgz -> aws s3 cp; otherwise prints the scp command
 # Env: BUDGET_H=5 GPU-hours for the one-time render (preflight turns it into spp per frame), SCHED=B|A, TILES=3x2, NP/NI/MS/SS plate/interior/matte spp and plate supersampling (default: scene/out/budget.json written by preflight), EXT=a,b,c exterior modules, N=sprites spp base, W=2880 H=1864, GPU=1 (0 = CPU), LAYOUT=headon2, CAM_POSE (default = approved pose in build.py), TXCACHE=dir of the Cycles .tx texture cache (default scene/cache/tx, filled by txcache.py after each build), MEMCUT=0 skips the render-memory pass (scene/memcut.py; A/B only),
 #      KEYS_LIMIT=8 (render only the first k key times), O=scene/out/gpu, S3_URI, VIEWPOST=1 (0: old compositor post for keys/sprites/movie).
 # Resumable: finished frames and sprite crops are skipped; progress is appended to $O/progress.log.
@@ -69,6 +69,10 @@ case $1 in
     ST=${2:-all}; mst() { [ "$ST" = all ] || [ "$ST" = "$1" ]; }
     mst frames && $PY scene/gpurender/framesjson.py $MV/base.blend $MV
     for s in matte interiors plates compose post; do mst $s && { log "movie stage $s"; $PY scene/gpurender/movie.py $s $MV/base.blend $MV 2>&1 | tee -a $LOG; test ${PIPESTATUS[0]} -eq 0; }; done
+    if mst notes; then   # notes ink per movie frame (needs the frames' EXRs, so after post): notes_ref resumes its sprite-stage crops (no render), then repack the app
+      [ -f $O/sprites.blend ] && [ -f $O/sprites/live_geo.json ] || { echo "ASSERT: run sprites before the movie (notes ink per frame)"; exit 1; }
+      log "movie stage notes"; $PY scene/live/notes_ref.py $O/sprites.blend $O/sprites 1 $MV; $PY scene/live/pack.py $O/sprites $O/web $MV
+    fi
     mst encode && $PY scene/gpurender/encode.py $MV
     log "movie $ST done" ;;
   movie-verify) MOVIE=1 $PY scene/gpurender/verify.py ;;
@@ -93,10 +97,10 @@ case $1 in
     $PY scene/live/notes_ref.py $O/sprites.blend $O/sprites $((N / 4 > 0 ? N / 4 : 1))   # NOTE_TEXT=1 board crop (test reference) + ink colours
     $PY scene/live/pack.py $O/sprites $O/web ;;
   verify) $PY scene/gpurender/verify.py ;;
-  all) bash "$0" keys; bash "$0" sprites; bash "$0" verify
-       tar czf ~/study_render.tgz -C $O frames web; ls -lh ~/study_render.tgz; log "all done" ;;
+  all) bash "$0" keys; bash "$0" sprites
+       tar czf ~/study_render.tgz -C $O frames web; bash "$0" verify; ls -lh ~/study_render.tgz; log "all done" ;;
   upload)
-    [ -f ~/study_render.tgz ] || { echo "no ~/study_render.tgz; run 'all' first"; exit 1; }
+    tar czf ~/study_render.tgz -C $O frames web; bash "$0" verify   # fresh tarball (after the movie: its frames + per-frame notes ink in web/), checked by verify
     if [ -n "${S3_URI:-}" ]; then aws s3 cp ~/study_render.tgz "$S3_URI"   # uses the instance role / your configured AWS CLI; no keys handled here
     else echo "run on your laptop:  scp ubuntu@<ip>:study_render.tgz ."; fi ;;
   *) echo "unknown: $1"; exit 1 ;;
