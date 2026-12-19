@@ -100,7 +100,6 @@ def palette():
 
 
 if os.environ.get("ONLY") == "palette": palette(); print("palette test ok"); sys.exit(0)   # TEST_ONLY=palette shots
-palette()
 # .ics: the sector lands in the 09:00-10:00 wedge (270-300 deg) and nowhere else
 on, off = (img(next(s["file"] for s in R["shots"] if s["name"] == n)) for n in ("ics_on", "ics_off"))
 ys, xs = np.nonzero(np.abs(on - off).max(2) > 12); Hi = np.linalg.inv(np.array(M["dial"]["H"])); q = Hi @ np.stack([xs + 0.5, ys + 0.5, np.ones(len(xs))])
@@ -182,7 +181,6 @@ for s in [s for s in R["shots"] if s["kind"] == "hand"]:
     assert abs(wrap(phi - got)) < 5, "axis and template methods disagree: " + rows[-1]
     if e >= 0.25: fails.append(rows[-1])
 print("hands (deg, clockwise from 12; tolerance 0.25):"); print("\n".join(rows))
-contrast()
 # pendulum: angle series, sine fit (period, amplitude), continuity, phase vs the designed amp*sin(pi*t)
 P = [s for s in R["shots"] if s["kind"] == "pend"]; t = np.array([s["t_ms"] for s in P]) / 1000.0
 a = np.array([wrap(template(im, "pendulum", measure(im, "pendulum")) - 180) for im in (img(s["file"]) for s in P)]); tt = t - t[0]
@@ -221,4 +219,6 @@ if "cpu" in R:
     print(f"power: {R['cpu']['seconds_per_minute']:.2f} CPU s per minute (all Chromium processes), {R['cpu']['paints_per_minute']} repaints/min")
     assert R["cpu"]["seconds_per_minute"] < 3.0, "CPU budget 3 s/min"
 assert not fails, "hand angles off:\n" + "\n".join(fails)
+print("accuracy checks ok (hands, pendulum, sectors, notes, ics, Pomodoro); readability next")
+palette(); contrast()   # design targets (meeting colours, hand contrast) last: a failing one does not hide the accuracy results
 print("live app test ok")
