@@ -56,7 +56,9 @@ async function compositeShots(browser) {
 }
 async function paletteShots(browser) {
   // 4a) sector readability: every palette colour (ics.js PAL) as a 1-hour meeting, 08:00..14:00, plus the bare dial, light 15:00, no hands
-  const PAL = JSON.parse(/const PAL=(\[[^\]]*\])/.exec(fs.readFileSync(path.join(web, "ics.js"), "utf8"))[1]);
+  const PAL = process.env.PALETTE ? JSON.parse(process.env.PALETTE)   // PALETTE='["#...",...]': try candidate colours (up to 12, one per hour from 08:00) without editing ics.js
+    : JSON.parse(/const PAL=(\[[^\]]*\])/.exec(fs.readFileSync(path.join(web, "ics.js"), "utf8"))[1]);
+  assert(PAL.length >= 1 && PAL.length <= 12, "PALETTE: 1..12 colours");
   const cal = PAL.map((c, i) => ({title: "Palette " + i, start: `${String(8 + i).padStart(2, "0")}:00`, end: `${String(9 + i).padStart(2, "0")}:00`, color: c}));
   for (const [nm, q, c] of [["palette_on", "only=none&notes=0&light=15:00", cal], ["palette_off", "only=none&notes=0&light=15:00&sectors=0", cal]]) {
     const {ctx, page} = await open(browser, q, {time: Date.parse("2026-07-15T07:30:00+02:00"), cal: c});
