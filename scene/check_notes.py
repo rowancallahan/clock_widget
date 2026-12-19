@@ -10,7 +10,7 @@ import os, sys, bpy, numpy as np
 from mathutils import Vector
 from bpy_extras.object_utils import world_to_camera_view as w2c
 from PIL import Image
-BASE = {"20:30": ((0.333, 0.301), 0.110), "12:00": ((0.342, 0.308), 0.104)}   # paper (Note_0, Note_1), cork, before the fills (abf939f scene, --base at 2880; text contrast was 0.28 / 0.26)
+BASE = {"20:30": ((0.341, 0.325), 0.112), "12:00": ((0.366, 0.350), 0.114)}   # paper (Note_0, Note_1), cork: the --quality final scene with the two NoteFill lights removed (pale yellow in, --base at 2880; text contrast 0.29 / 0.28 at 20:30). Preview-quality pre-fill scene was (0.333, 0.301) 0.110 / (0.342, 0.308) 0.104
 a = sys.argv[1:]; ASSERT = "--assert" in a; BASEMODE = "--base" in a; a = [x for x in a if x not in ("--assert", "--base")]   # --base: the scene before the fills (prints only)
 blend, pre, key = a[0], a[1], a[2]; W = int(a[3]) if len(a) > 3 else 2880; N = int(a[4]) if len(a) > 4 else 32
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from gpurender import timeofday as TOD, sun
