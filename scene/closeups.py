@@ -5,8 +5,14 @@ from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Vector
 blend, out, n, w, h = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
 bpy.ops.wm.open_mainfile(filepath=blend); S = bpy.context.scene; R = S.render
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from gpurender import splitlib; splitlib.tx_setup(S); splitlib.no_stamp(S)   # .tx cache (txcache.py)
 R.resolution_x, R.resolution_y, R.resolution_percentage = w, h, 100; S.cycles.samples = n
 R.use_border = R.use_crop_to_border = True; os.makedirs(out, exist_ok=True)
+DROP = tuple(p for p in os.environ.get("DROP", "").split(",") if p)   # memory on 16 GB: delete far exterior objects by name prefix (changes the window bounce slightly)
+if DROP:
+    d = [o for o in S.objects if o.name.startswith(DROP)]; assert d, f"DROP {DROP} matched nothing"
+    for o in d: bpy.data.objects.remove(o)
+    print(f"DROP: removed {len(d)} objects", flush=True)
 for g in sys.argv[6:]:
     name, pre = g.split("="); pre = tuple(pre.split(","))
     obs = [o for o in S.objects if o.type == "MESH" and o.name.startswith(pre) and o.visible_get()]
