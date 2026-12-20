@@ -32,16 +32,19 @@ if os.environ["GPU"] == "1" and os.environ.get("POLISH_OSL", "1") != "0":   # OS
 def t(part, n):   # wall time of one half-size render; on the GPU also the peak VRAM (nvidia-smi polled once a second)
     t0 = time.time(); os.environ["PASSES"] = "0"
     a = [PY, f"{R}/gpurender/split.py", part, f"{O}/t.blend", f"{O}/{part}.exr", str(n), str(PW), str(PH), *([str(SS)] if part == "plate" else [])]
-    pr = subprocess.Popen(a, stdout=open(f"{O}/{part}.log", "w"), env={**os.environ, "CYCLES_STATS": "1"})
+    pr = subprocess.Popen(a, stdout=open(f"{O}/{part}.log", "w"), env={**os.environ, "CYCLES_STATS": "1", "ADAPTIVE": "0"})   # as the movie (movie.py: ADAPTIVE default 0); split.py defaults it on
     while pr.poll() is None:
         if os.environ["GPU"] == "1": peak[part] = max(peak.get(part, 0), gpu_used())
         time.sleep(1)
     assert pr.returncode == 0, f"{part} test render failed ({pr.returncode}; 3 = VRAM full, see the FATAL line)"; return time.time() - t0
 gpu_used = lambda: float(subprocess.check_output(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"], text=True).split()[0]) / 1024
 sec, wall = {}, {}
-for part in ("plate", "interior", "matte"):   # slope between 16 and 48 spp removes the scene-load / BVH overhead
-    a, b = t(part, 16), t(part, 48); assert b > 0.9 * a, (part, a, b)   # the matte is so cheap that load time dominates and the slope can be ~0
-    sec[part] = max(b - a, 0.032) / 32 * 4; wall[part] = a + b   # half-size -> full size (x4 pixels); the plate test already ran at SS
+LO, HI = (16, 1024) if os.environ["GPU"] == "1" else (16, 48)   # GPU: 48 spp took 48 s, nearly all scene load (2026-12-20): too short a slope to trust
+for part in ("plate", "interior", "matte"):   # slope between LO and HI spp removes the scene-load / BVH overhead
+    t(part, 1)   # warm-up, discarded: a first render also compiles OptiX kernels for the scene's features (plate: 196 s at 16 spp vs 48 s at 48 spp, 2026-12-20)
+    a, b = t(part, LO), t(part, HI)
+    if part != "matte": assert b - a >= (5 if os.environ["GPU"] == "1" else 0.5), (part, a, b, "slope too small to measure: the spp plan would be wrong")   # the matte is so cheap its slope can be ~0
+    sec[part] = max(b - a, 0.032) / (HI - LO) * 4; wall[part] = a + b   # half-size -> full size (x4 pixels); the plate test already ran at SS
 print(json.dumps({"sec_per_spp_full_size": {k: round(v, 4) for k, v in sec.items()}}), flush=True)
 print(f"test renders: plate {wall['plate'] / sum(wall.values()):.0%} of the wall time ({', '.join(f'{k} {v:.0f} s' for k, v in wall.items())})")
 import re

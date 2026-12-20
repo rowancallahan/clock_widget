@@ -2,11 +2,10 @@
 #   fluid run scene/gpurender/fluid_job.py --chip L40S --mem 64 --project clock --env FLUID_CARRY_OUTSIDE=1 -d --json -- STAGE
 #   (FLUID_CARRY_OUTSIDE=1: a suspend/move also carries the home directory, so the Blender venv is not reinstalled)
 #   gputest    ~5 min   setup only (venv, X11 libs, OptiX libs)
-#   preflight  ~45 min  test renders -> fluid_out/{plate,interior}.png, budget.json
-#   keys       ~3 h     preflight + the 8 key times -> fluid_out/keys_preview/*.png and fluid_out/carry/ (frames + budget.json)
-#   rest       ~10 h    needs carry/ (from the keys job's pull, copied into the upload root): sprites, movie, verify
-#                       -> fluid_out/study_render.tgz (for mac/install.sh), frames_full/*.png, movie_*.mp4
-#   full       ~13 h    everything in one job
+#   preflight  ~55 min  test renders -> fluid_out/{plate,interior}.png, budget.json; movie path on 2 frames at 1 spp -> fluid_out/smoke/
+#   full       ~13 h    preflight, the 8 key times (fluid_out/keys_preview/ as they finish), sprites, movie (fluid_out/frames_full/ as
+#                       they finish), encode, pack -> fluid_out/study_render.tgz (for mac/install.sh), movie_*.mp4
+#   (no split into two jobs: the final verify needs the keys' parts/ on the same disk, and they exceed the 500 MB upload cap)
 # Then: fluid pull JOB out/
 # Pausable: the work is a Python loop of short steps (one key frame, or one movie stage over a batch of frames: ~10-30 min each).
 # Fluid can pause between two steps; after a resume the loop goes on at the step it was at, and every run.sh / movie.py
@@ -15,20 +14,22 @@
 # A failed step ends the job at once (Fluid cannot pause a job that sleeps in a wait loop: tested), after copying every
 # scene/out/**/*.log into fluid_out/failed_logs/ so the pull holds the cause.
 # POLISH_OSL=0: the GPU run uses the node-based hill detail. OSL on OptiX caps a shader's group data at 2048 bytes and 57
-# exterior materials need 2064-3616 (preflight 2024-12-20 crashed with -11 in the plate render), so no OSL on the GPU.
-import os, shutil, socket, subprocess, sys, time
+# exterior materials need 2064-3616 (preflight 2026-12-20 crashed with -11 in the plate render), so no OSL on the GPU.
+import os, shutil, subprocess, sys
 stage = sys.argv[1]
-assert stage in ("gputest", "preflight", "keys", "rest", "full"), "usage: fluid_job.py gputest|preflight|keys|rest|full"
+assert stage in ("gputest", "preflight", "full"), "usage: fluid_job.py gputest|preflight|full"
 root = os.getcwd()
 assert os.path.isfile("scene/build.py") and os.path.isfile("scene/gpurender/run.sh"), "run from the repo root"
 private = [os.path.join(d, f) for d, _, fs in os.walk(root) for f in fs if f == "ical.txt" or f.endswith(".ics") or f == "replies.json"]
 assert not private, f"private files in the upload, refusing to run: {private}"
-PY = os.path.expanduser("~/bpyenv/bin/python")
+DRY = os.environ.get("FJ_DRY") == "1"   # local CPU rehearsal of this exact script: FJ_DRY=1 FJ_PY=<venv python> W=288 H=186 GPU=0 N=4 NP=4 NI=4 MS=4 SS=1
+PY = os.environ["FJ_PY"] if DRY else os.path.expanduser("~/bpyenv/bin/python")
 xlibs = os.path.expanduser("~/x11libs/lib")   # X11/GL libraries setup.sh fetches when there is no root (Fluid jobs)
 out = os.path.join(root, "fluid_out"); os.makedirs(out, exist_ok=True)
 netlog = os.path.join(out, "netlog.txt")   # every web request Python makes in this job (scene/gpurender/netlog); non-downloads are blocked
 pre = lambda k, v: v + (":" + os.environ[k] if os.environ.get(k) else "")
-env = dict(os.environ, REPO=root, BUDGET_H="8", POLISH_OSL="0", PY=PY, NETLOG=netlog,
+env = dict(os.environ, REPO=root, BUDGET_H="8", POLISH_OSL="0", GLARE_GATE="warn", MIN_FREE_GB="100" if stage == "full" else "60",
+           PATH=os.path.expanduser("~/ffenv/bin") + ":" + os.environ["PATH"], PY=PY, NETLOG=netlog,
            LD_LIBRARY_PATH=pre("LD_LIBRARY_PATH", xlibs), PYTHONPATH=pre("PYTHONPATH", os.path.join(root, "scene/gpurender/netlog")))
 O = "scene/out/gpu"
 
@@ -39,13 +40,14 @@ def sh(cmd, **extra):
 
 
 def ready():   # True when this machine has the venv and the X11 libs (a resume can land on a fresh machine)
+    if DRY: return True
     if not os.path.isfile(PY) or os.geteuid() == 0: return os.path.isfile(PY)
     optix = any(os.path.exists(p) for p in ("/usr/lib/x86_64-linux-gnu/libnvoptix.so.1", "/usr/lib64/libnvoptix.so.1", os.path.join(xlibs, "libnvoptix.so.1")))
-    return os.path.isfile(os.path.join(xlibs, "libXrender.so.1")) and optix
+    return os.path.isfile(os.path.join(xlibs, "libXrender.so.1")) and optix and os.path.isfile(os.path.expanduser("~/ffenv/bin/ffmpeg"))
 
 
 def step(cmd, **extra):   # one short unit of work; the gap between two calls is where Fluid can pause the job
-    if not ready(): sh("bash scene/gpurender/setup.sh")
+    if not ready(): sh("bash scene/gpurender/setup.sh", MIN_FREE_GB="10")   # mid-run: the disk already holds tens of GB
     try:
         return sh(cmd, **extra)
     except subprocess.CalledProcessError:
@@ -56,50 +58,63 @@ def step(cmd, **extra):   # one short unit of work; the gap between two calls is
         print(f"STEP FAILED: {cmd}\n  logs copied to fluid_out/failed_logs/", flush=True); raise
 
 
-sh("nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv; free -g; df -h .")
-sh("bash scene/gpurender/setup.sh")
+if not DRY:
+    sh("nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv; free -g; df -h .")
+    sh("bash scene/gpurender/setup.sh")
 assert ready(), "setup.sh finished but the venv or X11 libs are missing"
 sh("ls -l ~/x11libs/lib | grep -i -E 'nvoptix|nvidia' || true; ls /usr/lib/x86_64-linux-gnu /usr/lib64 2>/dev/null | grep -i -E 'nvoptix|nvidia|libcuda' || true")
 if stage == "gputest":
     print("fluid_job ok: gputest", flush=True); sys.exit(0)
-if stage == "rest":   # resume from the keys job: its frames and the preflight budget, no second preflight
-    assert os.path.isfile("carry/budget.json") and len([f for f in os.listdir("carry/frames") if f.endswith(".png")]) == 8, "carry/ from the keys job is missing or incomplete"
-    os.makedirs(f"{O}/frames", exist_ok=True)
-    for f in os.listdir("carry/frames"): shutil.copy(f"carry/frames/{f}", f"{O}/frames/{f}")
-    shutil.copy("carry/budget.json", "scene/out/budget.json")
-else:
-    step("bash scene/gpurender/run.sh preflight", REUSE="1")   # a retry after a failure keeps the 36-min test build (same code within one job)
-    shutil.copy("scene/out/budget.json", out)
+step("bash scene/gpurender/run.sh preflight", REUSE="1")   # a retry after a failure keeps the 36-min test build (same code within one job)
+shutil.copy("scene/out/budget.json", out)
+TB = "scene/out/preflight/t.blend"   # preflight's build: the same command as the movie base and the sprites scene (15:00, final, clouds 1, --approved)
+names = subprocess.run([PY, "-c", "import sys; sys.path.insert(0, 'scene'); from gpurender import schedule as SC; print(','.join(SC.name(m) for m in SC.frames('B')))"],
+                       check=True, env=env, cwd=root, capture_output=True, text=True).stdout.strip().splitlines()[-1].split(",")
+assert len(names) == 354, f"schedule B should have 354 frames, got {len(names)}"
+
+
+def base_from_preflight(dst, *prep):   # dst appears only when complete; prep: commands run on the .part copy
+    if os.path.isfile(dst): return
+    part = dst[:-6] + ".part.blend"; os.makedirs(os.path.dirname(dst), exist_ok=True); shutil.copy(TB, part)
+    for c in prep: step(c.format(b=part))
+    os.replace(part, dst)
+
 
 if stage == "preflight":
     for n in ("plate", "interior"):   # small PNG previews of the two test renders for the pull
         sh(f"$PY -c \"import bpy; i=bpy.data.images.load('scene/out/preflight/{n}.exr'); i.scale(1440, 932); i.file_format='PNG'; i.filepath_raw='{out}/{n}.png'; i.save()\"")
+    # movie path on the GPU, 2 frames at 1 spp (~5-10 min): GPU-only failures in movie.py (tiles, 2x interior, compositor) show here, not hours into `full`
+    so = "scene/out/smoke"; smoke = dict(O=so, NP="1", NI="1", MS="1")
+    base_from_preflight(f"{so}/movie/base.blend", "$PY scene/gpurender/txcache.py {b}")
+    pick = ",".join(dict.fromkeys([n for n in names if n in ("1500", "2100")] or [names[0], names[-1]]))
+    step("bash scene/gpurender/run.sh movie frames", **smoke); step("bash scene/gpurender/run.sh movie matte", **smoke)
+    for st in ("interiors", "plates", "compose", "post"): step(f"bash scene/gpurender/run.sh movie {st}", FRAMES=pick, **smoke)
+    os.makedirs(f"{out}/smoke", exist_ok=True)
+    for f in os.listdir(f"{so}/movie/png8"): shutil.copy(f"{so}/movie/png8/{f}", f"{out}/smoke/{f}")
+    assert len(os.listdir(f"{out}/smoke")) == len(pick.split(",")), "movie smoke test: not every test frame reached png8"
 
-if stage in ("keys", "full"):
-    for k in range(1, 9): step("bash scene/gpurender/run.sh keys", KEYS_LIMIT=str(k))   # one new key frame per step (finished ones are skipped)
-    os.makedirs(f"{out}/keys_preview", exist_ok=True); os.makedirs(f"{out}/carry/frames", exist_ok=True)
-    sh(f"$PY -c \"import glob,os; from PIL import Image; [Image.open(p).resize((1440, 932)).save('{out}/keys_preview/' + os.path.basename(p)) for p in sorted(glob.glob('{O}/frames/*.png'))]\"")
-    for f in os.listdir(f"{O}/frames"):
-        if f.endswith((".png", ".exr")) and ".part" not in f: shutil.copy(f"{O}/frames/{f}", f"{out}/carry/frames/{f}")
-    shutil.copy("scene/out/budget.json", f"{out}/carry/budget.json")
-
-if stage in ("rest", "full"):
+if stage == "full":   # one job: keys, sprites, movie, pack (no hand-over between jobs: every file the final verify needs is on this disk)
+    for k in range(1, 9):   # one new key frame per step (finished ones are skipped); previews saved as they finish
+        step("bash scene/gpurender/run.sh keys", KEYS_LIMIT=str(k))
+        os.makedirs(f"{out}/keys_preview", exist_ok=True)
+        sh(f"$PY -c \"import glob,os; from PIL import Image; [Image.open(p).resize((1440, 932)).save('{out}/keys_preview/' + os.path.basename(p)) for p in sorted(glob.glob('{O}/frames/[0-9][0-9][0-9][0-9].png'))]\"")
     step("bash scene/gpurender/run.sh sprites")
-    step("bash scene/gpurender/run.sh movie frames")   # builds the movie scene once (base.blend) + frames.json
-    names = subprocess.run([PY, "-c", "import sys; sys.path.insert(0, 'scene'); from gpurender import schedule as SC; print(','.join(SC.name(m) for m in SC.frames('B')))"],
-                           check=True, env=env, cwd=root, capture_output=True, text=True).stdout.strip().splitlines()[-1].split(",")
-    assert len(names) == 354, f"schedule B should have 354 frames, got {len(names)}"
+    base_from_preflight(f"{O}/movie/base.blend", "$PY scene/check_dims.py {b}", "$PY scene/gpurender/gate.py {b}", "$PY scene/gpurender/txcache.py {b}")
+    step("bash scene/gpurender/run.sh movie frames")   # frames.json (the base is the preflight build)
     step("bash scene/gpurender/run.sh movie matte")   # one matte for every frame
-    for s, n in (("interiors", 30), ("plates", 15), ("compose", 60), ("post", 60)):   # frames per step: ~10-25 min of work each (every step reloads base.blend)
+    os.makedirs(f"{out}/frames_full", exist_ok=True)
+    for st, n in (("interiors", 30), ("plates", 15), ("compose", 60), ("post", 60)):   # frames per step: ~10-25 min of work each (every step reloads base.blend)
         for i in range(0, len(names), n):
-            step(f"bash scene/gpurender/run.sh movie {s}", FRAMES=",".join(names[i:i + n]))
-    step("bash scene/gpurender/run.sh movie notes"); step("bash scene/gpurender/run.sh movie encode")
-    step(f"tar czf ~/study_render.tgz -C {O} frames web && bash scene/gpurender/run.sh verify")   # one step: a resume gives a fresh home (no tarball); verify checks it too; no upload
-    shutil.copy(os.path.expanduser("~/study_render.tgz"), out)
-    shutil.copytree(f"{O}/movie/png8", f"{out}/frames_full", dirs_exist_ok=True)   # every movie frame as a full-resolution 8-bit sRGB PNG (~3.5 GB)
+            step(f"bash scene/gpurender/run.sh movie {st}", FRAMES=",".join(names[i:i + n]))
+            if st == "post":   # each finished full-resolution frame goes to the output at once: a later failure keeps them
+                for f in os.listdir(f"{O}/movie/png8"): shutil.copy(f"{O}/movie/png8/{f}", f"{out}/frames_full/{f}")
+    step("bash scene/gpurender/run.sh movie notes")
+    step(f"tar czf ~/study_render.tgz -C {O} frames web && cp ~/study_render.tgz {out}/ && bash scene/gpurender/run.sh verify")   # one step (a resume gives a fresh home); before encode, so an encode failure keeps the app package
+    step("bash scene/gpurender/run.sh movie encode")
     for n in ("movie_hevc10.mp4", "movie_av1_10.mp4"): shutil.copy(f"{O}/movie/{n}", out)
+    assert len([f for f in os.listdir(f"{out}/frames_full") if f.endswith(".png")]) == 354, "frames_full: not all 354 movie frames"
 
-for d in ("scene/cache", "scene/terrain/cache", "scene/out"):   # success only: drop caches and intermediates so `fluid pull` fetches ~fluid_out/ alone
+for d in () if DRY else ("scene/cache", "scene/terrain/cache", "scene/out"):   # success only: drop caches and intermediates so `fluid pull` fetches ~fluid_out/ alone
     if os.path.isdir(d): shutil.rmtree(d)
 sh(f"ls -lh {out}; du -sh {root}; df -h .")
 sh(f"echo 'web requests by host:'; grep -o 'host=.*' {netlog} | sort | uniq -c | sort -rn")

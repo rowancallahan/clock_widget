@@ -35,11 +35,14 @@ def save(S, arr, path, depth="16"):
 
 
 def open_scene(part):
-    bpy.ops.wm.open_mainfile(filepath=blend); S = bpy.context.scene; L.tx_setup(S); L.no_stamp(S); memcut.check(S)   # textures from the .tx cache; camera = the memcut camera
+    bpy.ops.wm.open_mainfile(filepath=blend); S = bpy.context.scene
+    miss = [i.filepath for i in bpy.data.images if i.source == "FILE" and i.packed_file is None and not os.path.exists(bpy.path.abspath(i.filepath))]
+    assert not miss, f"{len(miss)} missing textures (blend moved? paths are relative): {miss[:3]}"
+    L.tx_setup(S); L.no_stamp(S); memcut.check(S)   # textures from the .tx cache; camera = the memcut camera
     if E.get("GPU") == "1":
         from gpurender import gpu; gpu.enable(S)
     R, cy = S.render, S.cycles
-    R.compositor_device = "GPU" if E.get("GPU") == "1" else "CPU"   # a blend saved without build_compositor keeps Blender's GPU default: aborts without EGL (BlendBack)
+    R.compositor_device = "CPU"   # always CPU: a compute-only GPU container (Fluid) has no EGL and the GPU compositor aborts; a blend saved without build_compositor keeps Blender's GPU default: aborts without EGL (BlendBack)
     cy.samples = int(E[{"plate": "NP", "interior": "NI", "matte": "MS"}[part]]); cy.seed = SEED[part] + int(E.get("SEED_BASE", 0)); cy.use_animated_seed = False
     cy.use_denoising = E.get("DENOISE", "1") == "1" and part != "matte"
     cy.use_adaptive_sampling = E.get("ADAPTIVE", "0") == "1" and part != "matte"

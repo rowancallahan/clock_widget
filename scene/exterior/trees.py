@@ -35,6 +35,7 @@ BARK = {"oak": ("bark_brown_02", 1.6, (0.34, 0.31, 0.27)), "hornbeam": ("bark_wi
 VINE_PARCELS = [(58, -8, 85, 30, -14), (150, 20, 80, 42, -40), (215, -75, 120, 55, 12), (330, 60, 130, 70, -30), (470, -150, 170, 90, 25),
                 (520, 50, 170, 100, -5), (700, 160, 220, 120, 35), (760, -90, 230, 120, 70), (960, 40, 300, 160, -20)]   # vineyard.py footprints (cu, cv, half len, half width, heading)
 VILLAGE = (2100.0, -240.0, 160.0)     # settlements.py ridge village: keep woods off it
+HERO_CEDAR = False                     # the hero cedar is not built (knoll and its walnuts stay)
 CEDAR_D, CEDAR_FRAC = 125.0, 0.62      # hero cedar: distance from the camera (m) and position across the window (0 = left edge, 1 = right edge)
 CEDAR_BAND = (0.02, 0.03)              # share of the aperture the main camera sees of the cedar: a framing branch tip and part of the crown at the left edge
 CEDAR_MAX_ABOVE_WALK = 0.17           # walk centre (web version) is much closer to the window than the 55 deg main eye, so it sees more of the cedar
@@ -595,14 +596,15 @@ def apply(B, room, el, az):
         gn_instance(o, coll)
         n[lod] += len(P)
 
-    # ---- hero cedar on the crest
-    u, v = cu0, cv0
-    z = float(G.z(u, v)) - 0.4
-    acc = TG.build_cedar(np.random.default_rng(11), 25.0, qual | dict(cedar_card=Q["cedar_card"], cedar_dens=Q["cedar_dens"]), heights["cedar"], BARK["cedar"][1])
-    Vc = np.concatenate(acc.V)
-    assert 23.0 < Vc[:, 2].max() < 27.5 and np.isfinite(Vc).all(), (Vc[:, 2].max(), "hero cedar height")
-    me = to_mesh("CedarHero", acc)
-    me.materials.append(barkm["cedar"]); me.materials.append(cedar_leaf); me.materials.append(cedar_blob)
-    B.new_obj("CedarHero", me, room, (x0 - u, v, z), (0.04, -0.035, 0.7))      # trunk leans ~3 deg
+    # ---- hero cedar on the crest: off (2026-12-20, user: too big and clearly not real; the far trees and the town stay in view)
+    if HERO_CEDAR:
+        u, v = cu0, cv0
+        z = float(G.z(u, v)) - 0.4
+        acc = TG.build_cedar(np.random.default_rng(11), 25.0, qual | dict(cedar_card=Q["cedar_card"], cedar_dens=Q["cedar_dens"]), heights["cedar"], BARK["cedar"][1])
+        Vc = np.concatenate(acc.V)
+        assert 23.0 < Vc[:, 2].max() < 27.5 and np.isfinite(Vc).all(), (Vc[:, 2].max(), "hero cedar height")
+        me = to_mesh("CedarHero", acc)
+        me.materials.append(barkm["cedar"]); me.materials.append(cedar_leaf); me.materials.append(cedar_blob)
+        B.new_obj("CedarHero", me, room, (x0 - u, v, z), (0.04, -0.035, 0.7))      # trunk leans ~3 deg
     print(f"trees: {sum(n.values())} instances LOD0/1/2 = {n[0]}/{n[1]}/{n[2]}  woods {n_wood} poplars {n_pop} hazel {n_haz} ({len(orch)} orchards) hedge {n_hedge}"
-          f"  + hero cedar {len(me.polygons)} quads, {_t.time() - t0:.1f}s [{QUALITY}] peak RSS {__import__('resource').getrusage(__import__('resource').RUSAGE_SELF).ru_maxrss / 1e6:.1f} GB")
+          f"  + hero cedar {len(me.polygons) if HERO_CEDAR else 0} quads, {_t.time() - t0:.1f}s [{QUALITY}] peak RSS {__import__('resource').getrusage(__import__('resource').RUSAGE_SELF).ru_maxrss / 1e6:.1f} GB")
