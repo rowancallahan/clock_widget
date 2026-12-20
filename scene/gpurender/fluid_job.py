@@ -28,7 +28,7 @@ xlibs = os.path.expanduser("~/x11libs/lib")   # X11/GL libraries setup.sh fetche
 out = os.path.join(root, "fluid_out"); os.makedirs(out, exist_ok=True)
 netlog = os.path.join(out, "netlog.txt")   # every web request Python makes in this job (scene/gpurender/netlog); non-downloads are blocked
 pre = lambda k, v: v + (":" + os.environ[k] if os.environ.get(k) else "")
-env = dict(os.environ, REPO=root, BUDGET_H="8", POLISH_OSL="0", GLARE_GATE="warn", MIN_FREE_GB="100" if stage == "full" else "60",
+env = dict(os.environ, REPO=root, BUDGET_H=os.environ.get("BUDGET_H", "8"), POLISH_OSL="0", GLARE_GATE="warn", MIN_FREE_GB="60",   # Fluid L40S disk: 96 GB, 93 free before setup (2026-12-20); BUDGET_H: --env BUDGET_H=6 to lower
            PATH=os.path.expanduser("~/ffenv/bin") + ":" + os.environ["PATH"], PY=PY, NETLOG=netlog,
            LD_LIBRARY_PATH=pre("LD_LIBRARY_PATH", xlibs), PYTHONPATH=pre("PYTHONPATH", os.path.join(root, "scene/gpurender/netlog")))
 O = "scene/out/gpu"
@@ -75,7 +75,9 @@ assert len(names) == 354, f"schedule B should have 354 frames, got {len(names)}"
 
 def base_from_preflight(dst, *prep):   # dst appears only when complete; prep: commands run on the .part copy
     if os.path.isfile(dst): return
-    part = dst[:-6] + ".part.blend"; os.makedirs(os.path.dirname(dst), exist_ok=True); shutil.copy(TB, part)
+    part = dst[:-6] + ".part.blend"; os.makedirs(os.path.dirname(dst), exist_ok=True)   # re-save, not copy: texture paths are relative (//../../cache/...) and must be remapped for the deeper folder
+    step(f"$PY -c \"import bpy; bpy.ops.wm.open_mainfile(filepath='{os.path.abspath(TB)}'); bpy.ops.wm.save_as_mainfile(filepath='{os.path.abspath(part)}', relative_remap=True)\"")
+    step(f"$PY -c \"import bpy, os; bpy.ops.wm.open_mainfile(filepath='{os.path.abspath(part)}'); m = [i.filepath for i in bpy.data.images if i.source == 'FILE' and i.packed_file is None and not os.path.exists(bpy.path.abspath(i.filepath))]; assert not m, m[:3]; print('base copy: all textures found')\"")
     for c in prep: step(c.format(b=part))
     os.replace(part, dst)
 

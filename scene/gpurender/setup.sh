@@ -36,7 +36,7 @@ if [ -n "${REPO:-}" ]; then cd "$REPO"
 else [ -d ~/clock_widget ] || git clone -q https://github.com/rowancallahan/clock_widget ~/clock_widget
      cd ~/clock_widget && git fetch -q && git checkout -q "${BRANCH:-$(git rev-parse --abbrev-ref HEAD)}" && git pull -q; fi
 # everything the build, the exterior modules (S2 tiles, DEM) and the live/viewpost post need; pinned to the versions the CPU dry run used
-nl "pypi.org + files.pythonhosted.org (uv pip install), python-build-standalone (uv venv 3.13)"; uv venv -q -p 3.13 "$VENV" && uv pip install -q -p "$VENV/bin/python" bpy==5.3.1 numpy==2.5.5 pillow==13.0.0 scipy==1.18.1 pyproj==3.8.0 rasterio==1.5.2 requests==2.34.2
+nl "pypi.org + files.pythonhosted.org (uv pip install), python-build-standalone (uv venv 3.13)"; uv venv -q --allow-existing -p 3.13 "$VENV" && uv pip install -q -p "$VENV/bin/python" bpy==5.3.1 numpy==2.5.5 pillow==13.0.0 scipy==1.18.1 pyproj==3.8.0 rasterio==1.5.2 requests==2.34.2
 "$VENV/bin/python" -c "import bpy, numpy, PIL, scipy.ndimage, pyproj, rasterio, requests; print('deps ok, Blender', bpy.app.version_string)"
 [ "$GPU" = 0 ] || PYTHONPATH=scene "$VENV/bin/python" -c "import bpy; from gpurender import gpu; gpu.enable(bpy.context.scene)"   # asserts Cycles sees the GPU
 n=$(ffmpeg -hide_banner -encoders 2>/dev/null | grep -c -E " libx265 | libsvtav1 " || true); [ "$n" = 2 ] || { echo "ASSERT: ffmpeg lacks libx265/libsvtav1 (found $n of 2)"; exit 1; }
