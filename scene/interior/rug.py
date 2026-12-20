@@ -4,6 +4,7 @@ selvedge, kilim ends, twisted fringe ("RugFringe"), gentle waves. INT_QUALITY=pr
 apply(B, room): B is the build module."""
 import math, os
 import bpy, numpy as np
+from mathutils import Matrix
 from PIL import Image
 
 W_, D_, KN, PX = 2.0, 3.0, 0.004, 4                  # rug size, knot size, texture px per knot
@@ -234,20 +235,32 @@ def fibres(ht, und, reg, per_knot=6, seed=9):
     return P, np.stack([(X + W_ / 2) / W_, (Y + D_ / 2) / D_], -1)
 
 
+def floor_top(loc):
+    """Highest cotto tile top under the rug footprint (+10 cm margin), room coords. The tiles stand 1.6-4 mm proud of the z=0 mortar bed;
+    a rug laid at z=0 let them poke through its edge and fringe. A heavy rug rests on the high tiles, so the whole rug sits there."""
+    fl = bpy.data.objects.get("CottoFloor")
+    if fl is None: return 0.0
+    assert fl.matrix_local == Matrix.Identity(4), "CottoFloor is not in room coords"
+    co = np.empty(len(fl.data.vertices) * 3); fl.data.vertices.foreach_get("co", co); co = co.reshape(-1, 3)
+    m = (np.abs(co[:, 0] - loc.x) < W_ / 2 + 0.1) & (np.abs(co[:, 1] - loc.y) < D_ / 2 + 0.1); assert m.sum() > 1000, m.sum()
+    z = float(co[m, 2].max()); assert 0.001 < z < 0.008, z
+    return z + 0.0003
+
+
 def apply(B, room, el=None, az=None):
-    old = bpy.data.objects["Rug"]; loc = old.location.copy(); assert abs(old.dimensions.x - W_) < 1e-3 and abs(old.dimensions.y - D_) < 1e-3, "rug footprint differs from DIMENSIONS.md"
+    old = bpy.data.objects["Rug"]; loc = old.location.copy(); z0 = floor_top(loc); assert abs(old.dimensions.x - W_) < 1e-3 and abs(old.dimensions.y - D_) < 1e-3, "rug footprint differs from DIMENSIONS.md"
     bpy.data.objects.remove(old, do_unlink=True)
     img, ht, wear, warp, und = pattern(); ci, hi = make_maps(img, ht, wear, warp); full = (0, NX, 0, NY); real = FINE and os.environ.get("RUG_FIBRES") == "1"
     me = pile_mesh(ht, und, full, 2.0 if FINE else 0.5, 0.45 if real else 1.0); me.materials.append(rug_material(ci, hi))
-    o = bpy.data.objects.new("Rug", me); bpy.context.scene.collection.objects.link(o); o.parent = room; o.location = (loc.x, loc.y, 0.0)
+    o = bpy.data.objects.new("Rug", me); bpy.context.scene.collection.objects.link(o); o.parent = room; o.location = (loc.x, loc.y, z0)
     if not FINE: o["proxy"] = True
-    f = fringe(__import__("random").Random(2), fringe_mat(), 250 if FINE else 60, 36 if FINE else 8); f.parent = room; f.location = (loc.x, loc.y, 0.0)
+    f = fringe(__import__("random").Random(2), fringe_mat(), 250 if FINE else 60, 36 if FINE else 8); f.parent = room; f.location = (loc.x, loc.y, z0)
     if FINE:
         hm = hair_mat(ci)
-        P, uv = strays(ht, und, wear, full, float(os.environ.get("RUG_FUZZ", 300000))); fz = curves_obj("RugFuzz", P, np.array([4e-5, 3e-5, 1e-5]), uv, hm); fz.parent = room; fz.location = (loc.x, loc.y, 0.0)
+        P, uv = strays(ht, und, wear, full, float(os.environ.get("RUG_FUZZ", 300000))); fz = curves_obj("RugFuzz", P, np.array([4e-5, 3e-5, 1e-5]), uv, hm); fz.parent = room; fz.location = (loc.x, loc.y, z0)
         print("fuzz curves", len(P))
         if real:
-            P, uv = fibres(ht, und, full, int(os.environ.get("RUG_PER_KNOT", 6))); fb = curves_obj("RugFibres", P, np.array([7e-5, 6e-5, 5e-5, 3e-5]), uv, hm); fb.parent = room; fb.location = (loc.x, loc.y, 0.0)
+            P, uv = fibres(ht, und, full, int(os.environ.get("RUG_PER_KNOT", 6))); fb = curves_obj("RugFibres", P, np.array([7e-5, 6e-5, 5e-5, 3e-5]), uv, hm); fb.parent = room; fb.location = (loc.x, loc.y, z0)
             print("fibre curves", len(P))
     bpy.context.view_layer.update()
     assert abs(o.dimensions.x - W_) < 1e-4 and abs(o.dimensions.y - D_) < 1e-4 and o.dimensions.z <= 0.0400, o.dimensions[:]
