@@ -8,9 +8,9 @@ import numpy as np
 mode = sys.argv[1]; assert mode in ("cpu", "gpu"); N = int(os.environ.get("N", 32)); W = int(os.environ.get("W", 128))
 SRC = """shader footprint(point Pt = P, float scale = 8.0, output color Col = 0) {
     float w = sqrt(area(Pt)) * scale;            // footprint of this ray in checker cells
-    float v = 0.5 + 0.5 * sin(Pt[0] * scale * 6.2831853) * sin(Pt[1] * scale * 6.2831853);
+    float c = 0.5 + 0.5 * sin(Pt[0] * scale * 6.2831853) * sin(Pt[1] * scale * 6.2831853);   // not "v": a built-in global in OSL
     float k = clamp(w * 2.0, 0.0, 1.0);          // wide footprint -> fade to the mean
-    Col = color(mix(v, 0.5, k), mix(v, 0.5, k) * 0.8, 0.3 + 0.4 * v);
+    Col = color(mix(c, 0.5, k), mix(c, 0.5, k) * 0.8, 0.3 + 0.4 * c);
 }"""
 
 
@@ -26,9 +26,8 @@ def render(dist, device, seed, path):
     cd = bpy.data.cameras.new("c"); cd.lens = 50; co = bpy.data.objects.new("c", cd); S.collection.objects.link(co); S.camera = co; co.location = (0, -dist, 0); co.rotation_euler = (math.radians(90), 0, 0)
     m = bpy.data.materials.new("osl"); m.use_nodes = True; nt = m.node_tree
     for n in list(nt.nodes): nt.nodes.remove(n)
-    t = bpy.data.texts.new("fw.osl"); t.write(SRC)
-    sn = nt.nodes.new("ShaderNodeScript"); sn.mode = "INTERNAL"; sn.script = t
-    sn.outputs.new("NodeSocketColor", "Col")   # no oslquery module in pip bpy: sockets are added by hand
+    sn = nt.nodes.new("ShaderNodeScript"); sn.mode = "EXTERNAL"; sn.filepath = OSL   # as polish_ext: compiled .oso next to it (INTERNAL needs oslquery, absent in pip bpy: it silently gave an empty shader)
+    sn.outputs.new("NodeSocketColor", "Col", identifier="Col")
     em = nt.nodes.new("ShaderNodeEmission"); out = nt.nodes.new("ShaderNodeOutputMaterial")
     nt.links.new(sn.outputs["Col"], em.inputs["Color"]); nt.links.new(em.outputs[0], out.inputs["Surface"]); pl.data.materials.append(m)
     I = S.render.image_settings; I.media_type = "IMAGE"; I.file_format = "OPEN_EXR"; I.color_mode = "RGB"; I.color_depth = "32"
@@ -37,9 +36,13 @@ def render(dist, device, seed, path):
 
 
 D = os.path.join(os.environ.get("O", "/tmp"), "osl_parity"); os.makedirs(D, exist_ok=True)
+import _cycles
+OSL = os.path.join(D, "footprint.osl"); open(OSL, "w").write(SRC)
+assert _cycles.osl_compile(OSL, OSL[:-4] + ".oso") and os.path.getsize(OSL[:-4] + ".oso") > 0, "OSL compile failed"
 for dist in (2.0, 20.0):
     a, b = render(dist, "CPU", 0, f"{D}/cpu0_{dist}.exr"), render(dist, "CPU", 1, f"{D}/cpu1_{dist}.exr")
-    assert a.mean() > 0.05 and a.std() > 0.01, "blank / constant render: shader did not run"
+    c = a[W // 4:3 * W // 4, W // 4:3 * W // 4]   # centre of the plane: the shader's own pattern, not the plane's outline
+    assert a.mean() > 0.05 and c.std() > 0.02, f"centre std {c.std():.4f}: flat render, the OSL shader did not run"
     floor = abs(a - b).mean() / a.mean() * 100; print(f"dist {dist}: cpu mean {a.mean():.4f} std {a.std():.4f}, CPU seed0 vs seed1 {floor:.3f} %", flush=True)
     if mode == "gpu":
         g = render(dist, "GPU", 0, f"{D}/gpu_{dist}.exr"); d = abs(a.mean() - g.mean()) / a.mean() * 100
