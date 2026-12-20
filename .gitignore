@@ -9,3 +9,4 @@ __pycache__/
 scene/previews/*.blend
 scene/previews/*.blend1
 scene/out/
+scene/texlab/out/
