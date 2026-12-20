@@ -129,3 +129,59 @@ Pointers only (not fetched, 403 here): https://langhe.net/en/sight/cedar-of-leba
 - Re-run with the sites above on the allowlist to confirm the village and cru coordinates (Wikipedia/Wikidata or Overpass).
 - Rebuild the 40 to 100 km ring at z11 (54 m) so the Alpine peaks lose less height (Monviso 3698 m now).
 - Check the Santa Maria and Boiolo/Rocchettevino cru positions against the MGA map to see if any are on the west flank.
+
+## 8. Reference photos for grading the window view
+
+Status and limits:
+- Found by searching Wikimedia Commons (API, keyless). Each entry is a **URL only**; licences are as listed by Commons metadata on 17 Dec 2026.
+- **I could not view any image** (the download of the image files was refused in this session), so the "what to look for" column is what the title, date and place imply plus standard photographic behaviour. It is not an inspection of the pixels. Look at each photo and correct the notes before grading.
+- **No image is committed**; `scene/refs/` is empty. CC BY 2.0/3.0 files (rows 1 to 7) are the ones that could be saved with attribution at 2000 px max; CC BY-SA files (rows 8 to 15) are linked only.
+- **Gap: no photograph taken from inside a Langhe/Roero/Monferrato farmhouse or barn window was found** (queries: window view, farmhouse window, window overlooking vineyard, stone sill). Rows 1 to 12 give the exterior view; row 14 gives a window reveal. The interior/exterior exposure balance needs photos from elsewhere (search Flickr or Openverse with the licence filter, or take them).
+
+Commons file pages are `https://commons.wikimedia.org/wiki/File:` + the name with underscores.
+
+| # | File | Licence, author, date | Place and what it gives |
+|---|---|---|---|
+| 1 | Landscape_of_vineyards_in_Piemonte,_Italy.jpg | CC BY 2.0, Megan Mallen, 2011-06-25 | Piedmont vineyard hills in late June, 3360 x 1847. Vine and slope colour in summer sun |
+| 2 | Piemonte,_Italy_(5885147365).jpg | CC BY 2.0, Megan Cole, 2011-06-25 | wide 3456 x 1171 panorama of the same trip. Distance layering |
+| 3 | Piemonte,_Italy_(5885193979).jpg | CC BY 2.0, Megan Cole, 2011-06-25 | hills, 3456 x 2304 |
+| 4 | Piemonte,_Italy_from_the_Barolo_wine_museum.jpg | CC BY 2.0, Megan Mallen, 2011-06-26 | view from the Barolo castle museum, 3456 x 2304. Same area and season as the scene |
+| 5 | Vineyards_in_Piemonte,_Italy.jpg | CC BY 2.0, Megan Mallen, 2011-06-25 | vine rows in late June |
+| 6 | Langhe.jpg | CC BY 2.0, Phalaenopsis Aphrodite, 2011-06-11 | Langhe hills in June, 1536 x 1024 |
+| 7 | View_from_La_Morra_-_panoramio.jpg | CC BY 3.0, Qwesy | portrait view from La Morra, 2304 x 3072 |
+| 8 | Veduta_delle_alpi_da_La_Morra.NEF.jpg | CC BY-SA 4.0, 2022-01-29 | the Alps from La Morra, winter (clearer air than July). Best reference for the Alpine skyline shape against the DEM polyline in Section 5 |
+| 9 | Cedro_del_Libano_di_La_Morra.jpg | CC BY-SA 4.0, 2022-07-09 | the cedar, in July |
+| 10 | Belvedere_di_La_Morra.jpg | CC BY-SA 4.0, 2022-07-09 | panorama (8264 x 2904) from the belvedere, in July |
+| 11 | Langhe_dal_castello.jpg | CC BY-SA 4.0, 2016-07-25 | Langhe from a castle, July, 4608 x 3456 |
+| 12 | Langhe_da_Novello.jpg | CC BY-SA 4.0, 2018-09-25 | Langhe from Novello, September (veraison, for contrast with July) |
+| 13 | Castiglione_Falletto_and_La_Morra,_Piemonte,_Italy.jpg | CC BY-SA 2.0 | the La Morra ridge seen from outside: use for the ridge profile and village scale |
+| 14 | Hillside_Farmhouse_at_Sunset.jpg | CC BY-SA 2.0 | farmhouse at sunset, 5933 x 3956; location not checked (returned for a Tuscany query) |
+| 15 | Farmhouse_Rainer_Feldthurns_windows_with_iron_grates.jpg | CC BY-SA 3.0, 2014-04-12 | South Tyrol farmhouse windows: reveal depth and grilles only, not Langhe |
+
+### What to check in each (expected, not yet verified by eye)
+
+- **Haze and contrast falloff (1 to 8, 10, 11):** distant ridges in July lose contrast and shift to blue-grey. The farthest visible layer is a few percent darker than the sky at the horizon.
+- **Exterior vs interior (15, and the missing interior photos):** through a deep reveal the exterior is 3 to 5 stops brighter than the room. The reveal and sill are lit by bounce and sit 1 to 2 stops under the exterior.
+- **Vegetation in sun and in shadow (1, 4, 5, 9, 10, 11):** sunlit leaves are yellow-green and bright; shaded leaves are a darker blue-green. Compare the two in the same photo.
+- **Detail density (all):** vine rows are countable out to about 300 m. Between 1 and 5 km you see field patches and tree lines only. Beyond 10 km only silhouettes.
+- **Lens behaviour (14, 15 and any camera photo):** slight bloom around bright sky edges, edge chromatic aberration at window frames and high contrast, shallow depth of field if the sill is in focus.
+
+## 9. Grading checklist for our window view (measurable)
+
+Measure on a render frame (linear values converted to display values) against the photos above.
+
+1. **Distance haze:** luminance contrast between a dark vegetation patch and its neighbour drops by at least 50 % from 0.3 km to 2 km and by at least 85 % by 10 km.
+2. **Horizon band:** the Alpine skyline sits 1.0 to 2.5° above the horizontal and is at most 15 % darker than the sky just above it (target 5 to 15 %).
+3. **Alps position:** Monviso peak is at az 272.4° ±0.5° and 2.5° up, i.e. 12.6° left of the window axis (WALL_AZ 285).
+4. **Sunset point:** at 21:00 the sun centre is at az 300° ±0.5° and 1.1° up, touching the skyline notch (sun disc 0.53° wide).
+5. **Exposure balance:** the exterior sky is 3 to 5 stops brighter than the interior wall beside the window at 15:00 and at 19:00; reveal sides are 1 to 2 stops darker than the exterior.
+6. **Clipping:** the sky at the window clips (above 98 % of display white) in at most 5 % of the window area at 15:00 and shows no clipping in the lower half of the view.
+7. **Vegetation colour:** sunlit foliage hue between 70 and 100° (yellow-green) and shaded foliage hue 10 to 25° bluer; shaded luminance 35 to 60 % of sunlit.
+8. **Detail density:** at 300 m the vine rows are resolved (at least 6 px between rows at 2880 px width and 80° hfov, i.e. rows about 2.3 m apart give 0.4° and about 14 px); at 2 km no single row is resolved; beyond 10 km no texture, only 2 or 3 flat tonal layers.
+9. **Atmospheric tint:** colour moves toward the sky colour with distance; the 10 to 40 km plain is within 10 % of the sky's luminance and blue-shifted by at least 10° hue from the nearby greens.
+10. **Foreground slope:** the near ground falls about 11 % (499 m to 466 m over 300 m) and the lowland floor is hidden, so no flat plain appears in the lower third of the view.
+11. **Tower scale:** a 30 m tower at Cherasco (6 km) is 0.29° tall, about 10 px at 36 px per degree; at 22 km it is under 3 px. Anything larger is wrong.
+12. **Bloom and flare:** the sun disc at 19:00 has a glare halo extending 1 to 3° with brightness falling by about 2 stops per halving of radius; at 21:00 the disc is red-orange (below 3500 K).
+13. **Chromatic aberration:** 0.5 to 1.5 px of colour fringe on high-contrast edges at the frame corners only, none at the centre.
+14. **Depth of field:** with focus on the view, the window frame and sill (0.3 to 0.5 m from the lens) blur by 2 to 6 px; with focus on the sill the far hills stay sharp enough to show their layers.
+15. **Season cues for 15 July:** no purple grapes, stubble gold in at least some fields, maize green, cut hay light green.
