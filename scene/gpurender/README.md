@@ -65,7 +65,7 @@ The PyPI `bpy==5.3.1` wheel (cp313, manylinux_2_28) contains `kernel_optix*.ptx`
 3. **AMI:** "Deep Learning Base OSS Nvidia Driver GPU AMI (Ubuntu 22.04)". **Disk:** 60 GB gp3 (setup asserts ≥ 30 GB free; frames ≈ 1–3 GB, textures ≈ 2 GB).
 4. **Setup:** `ssh ubuntu@<ip>`, then
    ```
-   BRANCH=scene-gpuprep bash <(curl -fsSL https://raw.githubusercontent.com/rowancallahan/clock_widget/scene-gpuprep/scene/gpurender/setup.sh)
+   BRANCH=main bash <(curl -fsSL https://raw.githubusercontent.com/rowancallahan/clock_widget/main/scene/gpurender/setup.sh)
    cd ~/clock_widget && bash scene/gpurender/run.sh preflight
    ```
    Open `scene/out/preflight/t.png` (scp it) and check the framing. Read the JSON line: `est_final_frame_min` × 8 ≈ keys time.

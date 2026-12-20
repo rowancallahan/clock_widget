@@ -1,5 +1,5 @@
 # Fable detail pass: shared rules (1 hour, self-paced loop)
-Repo rowancallahan/clock_widget, base branch scene-layout (latest merge). Victorian grandfather-clock "Today" wallpaper: photoreal Blender/Cycles study in a Langhe cascina, 15 July 1974, retired owner who doesn't farm much, better-off house.
+Repo rowancallahan/clock_widget, base branch main (latest merge). Victorian grandfather-clock "Today" wallpaper: photoreal Blender/Cycles study in a Langhe cascina, 15 July 1974, retired owner who doesn't farm much, better-off house.
 Build: LAYOUT=headon2 WAINSCOT=b python scene/build.py --time 20:30 --materials --grime --ext sky,hills,vineyard,settlements,meadow,alps,coherence,<yours>,aerial --int furniture,details,coherence,<books>,<yours> --samples 16 --out ...  (aerial must stay last; needs scipy, pillow, numpy, pyproj, rasterio).
 Rules: write fail-fast code with asserts and no try/except. No human or animal hair or fur. Never change the pinned notes ("call / the vet", "pay / rent"). No 3D clouds. Don't commit any calendar data. No model names in commits. Commit trailer:
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

@@ -19,8 +19,8 @@ With < 48 GB VRAM, preflight warns and only passes if the measured peak is under
 
 ```bash
 git clone https://github.com/rowancallahan/clock_widget ~/clock_widget    # private repo: use a token or deploy key
-cd ~/clock_widget && git checkout scene-layout
-BRANCH=scene-layout bash scene/gpurender/setup.sh
+cd ~/clock_widget && git checkout main
+BRANCH=main bash scene/gpurender/setup.sh
 ```
 `setup.sh` installs the apt libraries, `uv`, Python 3.13 and `bpy==5.3.1 numpy pillow` into `~/bpyenv` (check the
 `uv pip install` line of `setup.sh` for the current list), asserts that Cycles sees the GPU and that ≥ 30 GB disk is free.
