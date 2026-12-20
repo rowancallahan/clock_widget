@@ -10,7 +10,9 @@ root = os.getcwd()
 assert os.path.isfile("scene/build.py") and os.path.isfile("scene/gpurender/run.sh"), "run from the repo root"
 private = [os.path.join(d, f) for d, _, fs in os.walk(root) for f in fs if f == "ical.txt" or f.endswith(".ics") or f == "replies.json"]
 assert not private, f"private files in the upload, refusing to run: {private}"
-env = dict(os.environ, REPO=root, BUDGET_H="8", PY=os.path.expanduser("~/bpyenv/bin/python"))
+xlibs = os.path.expanduser("~/x11libs/lib")   # X11/GL libraries setup.sh fetches when there is no root (Fluid jobs)
+env = dict(os.environ, REPO=root, BUDGET_H="8", PY=os.path.expanduser("~/bpyenv/bin/python"),
+           LD_LIBRARY_PATH=xlibs + (":" + os.environ["LD_LIBRARY_PATH"] if os.environ.get("LD_LIBRARY_PATH") else ""))
 def sh(cmd):
     print("+", cmd, flush=True)
     subprocess.run(cmd, shell=True, check=True, env=env, cwd=root)

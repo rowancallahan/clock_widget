@@ -6,8 +6,16 @@
 set -euo pipefail
 GPU=${GPU:-1}; VENV=${VENV:-$HOME/bpyenv}
 [ "$GPU" = 0 ] || nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv   # fails here if there is no GPU driver
-SUDO=$(command -v sudo || true)
-$SUDO apt-get update -qq && $SUDO apt-get install -y -qq git libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libsm6 libxkbcommon0 libxext6 libice6 >/dev/null
+if [ "$(id -u)" = 0 ] || sudo -n true 2>/dev/null; then
+  SUDO=$([ "$(id -u)" = 0 ] || echo sudo)
+  $SUDO apt-get update -qq && $SUDO apt-get install -y -qq git libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libsm6 libxkbcommon0 libxext6 libice6 >/dev/null
+else   # no root (Fluid jobs): the same X11/GL libraries from conda-forge into $XLIBS, found through LD_LIBRARY_PATH
+  XLIBS=${XLIBS:-$HOME/x11libs}; MM=$HOME/.local/bin/micromamba; mkdir -p "$HOME/.local/bin"
+  [ -x "$MM" ] || { curl -fsSL -o "$MM" https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-0/micromamba-linux-64 && chmod +x "$MM"; }
+  [ -d "$XLIBS/lib" ] || "$MM" create -y -q -r "$HOME/.mamba" -p "$XLIBS" -c conda-forge xorg-libx11 xorg-libxi xorg-libxxf86vm xorg-libxfixes xorg-libxrender xorg-libsm xorg-libice xorg-libxext libxkbcommon libgl
+  export LD_LIBRARY_PATH="$XLIBS/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  for l in libXrender.so.1 libXi.so.6 libXxf86vm.so.1 libXfixes.so.3 libSM.so.6 libICE.so.6 libXext.so.6 libxkbcommon.so.0 libGL.so.1 libX11.so.6; do [ -e "$XLIBS/lib/$l" ] || { echo "ASSERT: $l missing from $XLIBS/lib"; exit 1; }; done
+fi
 command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
 if [ -n "${REPO:-}" ]; then cd "$REPO"

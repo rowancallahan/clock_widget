@@ -9,8 +9,9 @@ import numpy as np
 import alps_geo as G
 
 BUCKET = "https://sentinel-cogs.s3.us-west-2.amazonaws.com/"
-for k, v in dict(GDAL_HTTP_CAINFO="/root/.ccr/ca-bundle.crt", AWS_NO_SIGN_REQUEST="YES", GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
-                 CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif", CURL_CA_BUNDLE="/root/.ccr/ca-bundle.crt").items():
+CA = "/root/.ccr/ca-bundle.crt"   # this dev sandbox's proxy CA only; elsewhere (GPU boxes, Fluid) the system CAs are used
+for k, v in dict(AWS_NO_SIGN_REQUEST="YES", GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif",
+                 **(dict(GDAL_HTTP_CAINFO=CA, CURL_CA_BUNDLE=CA) if os.path.isfile(CA) else {})).items():
     os.environ.setdefault(k, v)
 MONVISO = (44.667, 7.092)
 CLOUD = (8, 9)   # clouds only: SCL 3 (cloud shadow) is mostly mountain shadow here, 10 (cirrus) mostly false on snow
