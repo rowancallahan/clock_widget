@@ -102,6 +102,8 @@ if stage in ("rest", "full"):
     shutil.copytree(f"{O}/movie/png8", f"{out}/frames_full", dirs_exist_ok=True)   # every movie frame as a full-resolution 8-bit sRGB PNG (~3.5 GB)
     for n in ("movie_hevc10.mp4", "movie_av1_10.mp4"): shutil.copy(f"{O}/movie/{n}", out)
 
-sh(f"ls -lh {out}; df -h .")
+for d in ("scene/cache", "scene/terrain/cache", "scene/out"):   # success only: drop caches and intermediates so `fluid pull` fetches ~fluid_out/ alone
+    if os.path.isdir(d): shutil.rmtree(d)
+sh(f"ls -lh {out}; du -sh {root}; df -h .")
 sh(f"echo 'web requests by host:'; grep -o 'host=.*' {netlog} | sort | uniq -c | sort -rn")
 print("fluid_job ok:", stage, flush=True)
