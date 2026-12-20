@@ -1,5 +1,6 @@
 # Fluid Compute job: the GPU run from the uploaded repo folder (no SSH, no git clone).
 #   fluid run scene/gpurender/fluid_job.py --chip L40S --mem 64 --project clock -d --json -- STAGE
+#   gputest    ~10 min  setup + asserts Cycles uses OptiX + a tiny OptiX render (any chip; T4 is cheapest)
 #   preflight  ~45 min  test renders -> fluid_out/{plate,interior}.png, budget.json
 #   keys       ~3 h     preflight + the 8 key times -> fluid_out/keys_preview/*.png and fluid_out/carry/ (frames + budget.json)
 #   rest       ~10 h    needs carry/ (from the keys job's pull, copied into the upload root): sprites, movie, verify
@@ -13,7 +14,7 @@
 # Stops at the first failing step (check=True, asserts).
 import os, shutil, subprocess, sys
 stage = sys.argv[1]
-assert stage in ("preflight", "keys", "rest", "full"), "usage: fluid_job.py preflight|keys|rest|full"
+assert stage in ("gputest", "preflight", "keys", "rest", "full"), "usage: fluid_job.py gputest|preflight|keys|rest|full"
 root = os.getcwd()
 assert os.path.isfile("scene/build.py") and os.path.isfile("scene/gpurender/run.sh"), "run from the repo root"
 private = [os.path.join(d, f) for d, _, fs in os.walk(root) for f in fs if f == "ical.txt" or f.endswith(".ics") or f == "replies.json"]
@@ -45,6 +46,10 @@ def step(cmd, **extra):   # one short unit of work; the gap between two calls is
 sh("nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv; free -g; df -h .")
 sh("bash scene/gpurender/setup.sh")
 assert ready(), "setup.sh finished but the venv or X11 libs are missing"
+if stage == "gputest":
+    sh("$PY -c \"import bpy, sys; sys.path.insert(0, 'scene'); from gpurender import gpu; S = bpy.context.scene; S.render.engine = 'CYCLES'; assert gpu.enable(S) == 'OPTIX', 'no OptiX'; "
+       "S.cycles.samples = 16; S.render.resolution_x = S.render.resolution_y = 128; S.render.filepath = 'fluid_out/optix_cube.png'; bpy.ops.render.render(write_still=True); print('optix render ok')\"")
+    print("fluid_job ok: gputest", flush=True); sys.exit(0)
 if stage == "rest":   # resume from the keys job: its frames and the preflight budget, no second preflight
     assert os.path.isfile("carry/budget.json") and len([f for f in os.listdir("carry/frames") if f.endswith(".png")]) == 8, "carry/ from the keys job is missing or incomplete"
     os.makedirs(f"{O}/frames", exist_ok=True)
