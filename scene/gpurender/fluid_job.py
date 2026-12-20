@@ -61,6 +61,7 @@ def step(cmd, **extra):   # one short unit of work; the gap between two calls is
 sh("nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv; free -g; df -h .")
 sh("bash scene/gpurender/setup.sh")
 assert ready(), "setup.sh finished but the venv or X11 libs are missing"
+sh("ls -l ~/x11libs/lib | grep -i -E 'nvoptix|nvidia' || true; ls /usr/lib/x86_64-linux-gnu /usr/lib64 2>/dev/null | grep -i -E 'nvoptix|nvidia|libcuda' || true")
 step("$PY scene/gpurender/osl_parity.py gpu", O="fluid_out")   # minutes in, before any long build: OptiX present, OSL on OptiX matches the CPU
 if stage == "gputest":
     print("fluid_job ok: gputest", flush=True); sys.exit(0)

@@ -21,7 +21,9 @@ else   # no root (Fluid jobs): the same X11/GL libraries from conda-forge into $
   if [ "$GPU" != 0 ] && ! ls /usr/lib/x86_64-linux-gnu/libnvoptix.so.1 /usr/lib64/libnvoptix.so.1 "$XLIBS/lib/libnvoptix.so.1" >/dev/null 2>&1; then
     V=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -1); R=NVIDIA-Linux-x86_64-$V.run; T=$(mktemp -d)
     nl "https://us.download.nvidia.com/{tesla,XFree86/Linux-x86_64}/$V/$R"; curl -fsSL -o "$T/$R" "https://us.download.nvidia.com/tesla/$V/$R" || curl -fsSL -o "$T/$R" "https://us.download.nvidia.com/XFree86/Linux-x86_64/$V/$R"
-    (cd "$T" && sh "$R" -x --target nvx >/dev/null) && cp "$T/nvx/libnvoptix.so.$V" "$T/nvx/libnvidia-rtcore.so.$V" "$XLIBS/lib/" && ln -sf "libnvoptix.so.$V" "$XLIBS/lib/libnvoptix.so.1"
+    (cd "$T" && sh "$R" -x --target nvx >/dev/null)   # OptiX + the driver's JIT compiler parts it needs (all of this exact driver version)
+    for l in libnvoptix libnvidia-rtcore libnvidia-gpucomp libnvidia-ptxjitcompiler libnvidia-nvvm; do cp "$T/nvx/$l.so.$V" "$XLIBS/lib/"; done
+    ln -sf "libnvoptix.so.$V" "$XLIBS/lib/libnvoptix.so.1"; ln -sf "libnvidia-ptxjitcompiler.so.$V" "$XLIBS/lib/libnvidia-ptxjitcompiler.so.1"; ln -sf "libnvidia-nvvm.so.$V" "$XLIBS/lib/libnvidia-nvvm.so.4"
     rm -rf "$T"; [ -e "$XLIBS/lib/libnvoptix.so.1" ] || { echo "ASSERT: no OptiX library for driver $V"; exit 1; }; echo "OptiX libraries for driver $V in $XLIBS/lib"
   fi
 fi
