@@ -1,7 +1,7 @@
 # Fluid Compute job: the GPU run from the uploaded repo folder (no SSH, no git clone).
 #   fluid run scene/gpurender/fluid_job.py --chip L40S --mem 64 --project clock --env FLUID_CARRY_OUTSIDE=1 -d --json -- STAGE
 #   (FLUID_CARRY_OUTSIDE=1: a suspend/move also carries the home directory, so the Blender venv is not reinstalled)
-#   gputest    ~10 min  setup + OptiX/OSL check (osl_parity.py gpu); every stage runs this check before its long work
+#   gputest    ~5 min   setup only (venv, X11 libs, OptiX libs)
 #   preflight  ~45 min  test renders -> fluid_out/{plate,interior}.png, budget.json
 #   keys       ~3 h     preflight + the 8 key times -> fluid_out/keys_preview/*.png and fluid_out/carry/ (frames + budget.json)
 #   rest       ~10 h    needs carry/ (from the keys job's pull, copied into the upload root): sprites, movie, verify
@@ -12,10 +12,11 @@
 # Fluid can pause between two steps; after a resume the loop goes on at the step it was at, and every run.sh / movie.py
 # step skips what is already on disk. Tested (CPU-1, suspend + resume): the loop goes on at its step on another machine,
 # the working directory (repo, scene/cache, scene/out) is carried, the home directory is NOT: setup is redone there.
-# A failed step does not end the job at once: it waits WAIT_MIN minutes (pausable) so it can be suspended with all it built;
-# a resume retries that step. Otherwise it ends (check=True, asserts).
+# A failed step ends the job at once (Fluid cannot pause a job that sleeps in a wait loop: tested), after copying every
+# scene/out/**/*.log into fluid_out/failed_logs/ so the pull holds the cause.
+# POLISH_OSL=0: the GPU run uses the node-based hill detail. OSL on OptiX caps a shader's group data at 2048 bytes and 57
+# exterior materials need 2064-3616 (preflight 2024-12-20 crashed with -11 in the plate render), so no OSL on the GPU.
 import os, shutil, socket, subprocess, sys, time
-WAIT_MIN = 20   # after a failed step: minutes to wait for a suspend before the job ends
 stage = sys.argv[1]
 assert stage in ("gputest", "preflight", "keys", "rest", "full"), "usage: fluid_job.py gputest|preflight|keys|rest|full"
 root = os.getcwd()
@@ -27,7 +28,7 @@ xlibs = os.path.expanduser("~/x11libs/lib")   # X11/GL libraries setup.sh fetche
 out = os.path.join(root, "fluid_out"); os.makedirs(out, exist_ok=True)
 netlog = os.path.join(out, "netlog.txt")   # every web request Python makes in this job (scene/gpurender/netlog); non-downloads are blocked
 pre = lambda k, v: v + (":" + os.environ[k] if os.environ.get(k) else "")
-env = dict(os.environ, REPO=root, BUDGET_H="8", PY=PY, NETLOG=netlog,
+env = dict(os.environ, REPO=root, BUDGET_H="8", POLISH_OSL="0", PY=PY, NETLOG=netlog,
            LD_LIBRARY_PATH=pre("LD_LIBRARY_PATH", xlibs), PYTHONPATH=pre("PYTHONPATH", os.path.join(root, "scene/gpurender/netlog")))
 O = "scene/out/gpu"
 
@@ -44,25 +45,21 @@ def ready():   # True when this machine has the venv and the X11 libs (a resume 
 
 
 def step(cmd, **extra):   # one short unit of work; the gap between two calls is where Fluid can pause the job
-    while True:
-        if not ready(): sh("bash scene/gpurender/setup.sh")
-        try:
-            return sh(cmd, **extra)
-        except subprocess.CalledProcessError as e:   # keep what is built: wait (pausable) so the job can be suspended with its disk, and a resume retries
-            print(f"STEP FAILED (exit {e.returncode}): {cmd}\n  waiting up to {WAIT_MIN} min: `fluid suspend JOB` keeps the disk (3 days); `fluid resume JOB` retries this step", flush=True)
-            host, t0, resumed = socket.gethostname(), time.time(), False
-            while time.time() - t0 < WAIT_MIN * 60:
-                a = time.time(); time.sleep(10)
-                if socket.gethostname() != host or time.time() - a > 120: resumed = True; break   # restored after a suspend: the clock jumped or the machine changed
-            if not resumed: raise
-            print("resumed after STEP FAILED: retrying", cmd, flush=True)
+    if not ready(): sh("bash scene/gpurender/setup.sh")
+    try:
+        return sh(cmd, **extra)
+    except subprocess.CalledProcessError:
+        d = os.path.join(out, "failed_logs"); os.makedirs(d, exist_ok=True)
+        for dp, _, fs in os.walk("scene/out"):
+            for f in fs:
+                if f.endswith(".log"): shutil.copy(os.path.join(dp, f), os.path.join(d, dp.replace("/", "_") + "_" + f))
+        print(f"STEP FAILED: {cmd}\n  logs copied to fluid_out/failed_logs/", flush=True); raise
 
 
 sh("nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv; free -g; df -h .")
 sh("bash scene/gpurender/setup.sh")
 assert ready(), "setup.sh finished but the venv or X11 libs are missing"
 sh("ls -l ~/x11libs/lib | grep -i -E 'nvoptix|nvidia' || true; ls /usr/lib/x86_64-linux-gnu /usr/lib64 2>/dev/null | grep -i -E 'nvoptix|nvidia|libcuda' || true")
-step("$PY scene/gpurender/osl_parity.py gpu", O="fluid_out")   # minutes in, before any long build: OptiX present, OSL on OptiX matches the CPU
 if stage == "gputest":
     print("fluid_job ok: gputest", flush=True); sys.exit(0)
 if stage == "rest":   # resume from the keys job: its frames and the preflight budget, no second preflight

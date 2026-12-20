@@ -25,7 +25,7 @@ ext = [o for o in bpy.data.objects if o.get("exterior") and o.type == "MESH"]
 total = sum(len(o.data.polygons) for o in ext); uniq = sum(len(m.polygons) for m in {o.data for o in ext})
 print(f"exterior: {len(ext)} objects, {total / 1e6:.1f} M polys, {uniq / 1e6:.1f} M unique mesh data (instancing ratio {total / max(uniq, 1):.1f}x)")
 assert uniq <= float(os.environ.get("MAX_UNIQUE_EXT_MPOLY", 60)) * 1e6, f"{uniq / 1e6:.0f} M unique exterior polys: scatter must be instanced; lower the module density (meadow K, vineyard LOD) or raise MAX_UNIQUE_EXT_MPOLY"
-if os.environ["GPU"] == "1":   # OSL (polish_ext hills_fp) must match the CPU on OptiX before any GPU time is spent
+if os.environ["GPU"] == "1" and os.environ.get("POLISH_OSL", "1") != "0":   # OSL (polish_ext hills_fp) must match the CPU on OptiX before any GPU time is spent
     if subprocess.run([PY, f"{R}/gpurender/osl_parity.py", "gpu"]).returncode != 0:
         sys.exit("FATAL: OSL on OptiX does not match the CPU (osl_parity.py gpu). Fallback: rebuild with POLISH_OSL=0 (node-based hill detail, no OSL), "
                  "i.e. POLISH_OSL=0 bash scene/gpurender/run.sh preflight")
