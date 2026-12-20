@@ -125,7 +125,7 @@ def surf_z(ht, und, X, Y):
     fi = (X + W_ / 2) / KN; fj = (Y + D_ / 2) / KN; ii = np.clip(fi.astype(int), 0, NX - 1); jj = np.clip(fj.astype(int), 0, NY - 1); fx, fy = fi - ii, fj - jj
     dome = np.clip(1 - 4 * ((fx - 0.5) ** 2 + (fy - 0.5) ** 2), 0, 1)
     hs = map_coordinates(ht, [fj - 0.5, fi - 0.5], order=1, mode="nearest")            # bilinear between knot centres: no stair-steps
-    z = np.clip(hs + DOME * dome * (hs > 0.004), 0.0012, None)
+    z = np.clip(hs + DOME * dome * (hs > 0.004), 0.003, None)   # worn spots keep 3 mm of body above the tiles
     return z + map_coordinates(und, [fj - 0.5, fi - 0.5], order=1, mode="nearest") + lift_at(X, Y)
 
 
