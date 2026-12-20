@@ -22,7 +22,7 @@ assert len(SANTI) == _cal.monthrange(YEAR, MONTH)[1]
 # Pinned cork-board notes are excluded: they are placeholders for the user's live to-dos (overlaid by the web app).
 PIN_COLS = {"PinHead5": (0.70, 0.08, 0.06), "PinHead6": (0.92, 0.92, 0.88)}   # 1990s pink/orange -> red/white
 PENCIL_COLS = {"PencilYellow": (0.05, 0.03, 0.02)}   # Italian school pencil: dark varnish, no ferrule/eraser
-FONT_DIR = "/usr/share/fonts/truetype/liberation"
+FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")   # vendored (scene/fonts): Fluid / GPU boxes have no system fonts
 
 
 def _out(name):

@@ -354,7 +354,7 @@ def period_cover(k):
     t, sub, iss, bg, ink, ill = COVERS[k]
     W, H = 1024, 671
     im = Image.new("RGB", (W, H), bg); d = ImageDraw.Draw(im)
-    F = lambda sz, b=True: ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSerif%s.ttf" % ("-Bold" if b else ""), sz)
+    F = lambda sz, b=True: ImageFont.truetype(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "fonts", "DejaVuSerif%s.ttf" % ("-Bold" if b else "")), sz)   # vendored (scene/fonts)
     x0, x1 = 522, W - 14                                             # front cover
     sz = 34
     while d.textlength(t, font=F(sz)) > x1 - x0 - 40:

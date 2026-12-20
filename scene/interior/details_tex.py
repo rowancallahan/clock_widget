@@ -7,9 +7,10 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "details_tex")
-SERIF = "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf"
-SERIFB = "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf"
-SANSB = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+FONTS = os.path.join(HERE, "..", "fonts")   # vendored (scene/fonts): Fluid / GPU boxes have no system fonts
+SERIF = os.path.join(FONTS, "LiberationSerif-Regular.ttf")
+SERIFB = os.path.join(FONTS, "LiberationSerif-Bold.ttf")
+SANSB = os.path.join(FONTS, "DejaVuSans-Bold.ttf")
 HAND = os.path.join(HERE, "..", "overlay", "Caveat.ttf")
 for f in (SERIF, SERIFB, SANSB, HAND):
     assert os.path.isfile(f), f
