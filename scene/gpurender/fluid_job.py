@@ -1,6 +1,7 @@
 # Fluid Compute job: the GPU run from the uploaded repo folder (no SSH, no git clone).
-#   fluid run scene/gpurender/fluid_job.py --chip L40S --mem 64 --project clock -d --json -- STAGE
-#   gputest    ~10 min  setup + asserts Cycles uses OptiX + a tiny OptiX render (any chip; T4 is cheapest)
+#   fluid run scene/gpurender/fluid_job.py --chip L40S --mem 64 --project clock --env FLUID_CARRY_OUTSIDE=1 -d --json -- STAGE
+#   (FLUID_CARRY_OUTSIDE=1: a suspend/move also carries the home directory, so the Blender venv is not reinstalled)
+#   gputest    ~10 min  setup + OptiX/OSL check (osl_parity.py gpu); every stage runs this check before its long work
 #   preflight  ~45 min  test renders -> fluid_out/{plate,interior}.png, budget.json
 #   keys       ~3 h     preflight + the 8 key times -> fluid_out/keys_preview/*.png and fluid_out/carry/ (frames + budget.json)
 #   rest       ~10 h    needs carry/ (from the keys job's pull, copied into the upload root): sprites, movie, verify
@@ -11,8 +12,10 @@
 # Fluid can pause between two steps; after a resume the loop goes on at the step it was at, and every run.sh / movie.py
 # step skips what is already on disk. Tested (CPU-1, suspend + resume): the loop goes on at its step on another machine,
 # the working directory (repo, scene/cache, scene/out) is carried, the home directory is NOT: setup is redone there.
-# Stops at the first failing step (check=True, asserts).
-import os, shutil, subprocess, sys
+# A failed step does not end the job at once: it waits WAIT_MIN minutes (pausable) so it can be suspended with all it built;
+# a resume retries that step. Otherwise it ends (check=True, asserts).
+import os, shutil, socket, subprocess, sys, time
+WAIT_MIN = 20   # after a failed step: minutes to wait for a suspend before the job ends
 stage = sys.argv[1]
 assert stage in ("gputest", "preflight", "keys", "rest", "full"), "usage: fluid_job.py gputest|preflight|keys|rest|full"
 root = os.getcwd()
@@ -35,20 +38,31 @@ def sh(cmd, **extra):
 
 
 def ready():   # True when this machine has the venv and the X11 libs (a resume can land on a fresh machine)
-    return os.path.isfile(PY) and (os.geteuid() == 0 or os.path.isfile(os.path.join(xlibs, "libXrender.so.1")))
+    if not os.path.isfile(PY) or os.geteuid() == 0: return os.path.isfile(PY)
+    optix = any(os.path.exists(p) for p in ("/usr/lib/x86_64-linux-gnu/libnvoptix.so.1", "/usr/lib64/libnvoptix.so.1", os.path.join(xlibs, "libnvoptix.so.1")))
+    return os.path.isfile(os.path.join(xlibs, "libXrender.so.1")) and optix
 
 
 def step(cmd, **extra):   # one short unit of work; the gap between two calls is where Fluid can pause the job
-    if not ready(): sh("bash scene/gpurender/setup.sh")
-    sh(cmd, **extra)
+    while True:
+        if not ready(): sh("bash scene/gpurender/setup.sh")
+        try:
+            return sh(cmd, **extra)
+        except subprocess.CalledProcessError as e:   # keep what is built: wait (pausable) so the job can be suspended with its disk, and a resume retries
+            print(f"STEP FAILED (exit {e.returncode}): {cmd}\n  waiting up to {WAIT_MIN} min: `fluid suspend JOB` keeps the disk (3 days); `fluid resume JOB` retries this step", flush=True)
+            host, t0, resumed = socket.gethostname(), time.time(), False
+            while time.time() - t0 < WAIT_MIN * 60:
+                a = time.time(); time.sleep(10)
+                if socket.gethostname() != host or time.time() - a > 120: resumed = True; break   # restored after a suspend: the clock jumped or the machine changed
+            if not resumed: raise
+            print("resumed after STEP FAILED: retrying", cmd, flush=True)
 
 
 sh("nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv; free -g; df -h .")
 sh("bash scene/gpurender/setup.sh")
 assert ready(), "setup.sh finished but the venv or X11 libs are missing"
+step("$PY scene/gpurender/osl_parity.py gpu", O="fluid_out")   # minutes in, before any long build: OptiX present, OSL on OptiX matches the CPU
 if stage == "gputest":
-    sh("$PY -c \"import bpy, sys; sys.path.insert(0, 'scene'); from gpurender import gpu; S = bpy.context.scene; S.render.engine = 'CYCLES'; assert gpu.enable(S) == 'OPTIX', 'no OptiX'; "
-       "S.cycles.samples = 16; S.render.resolution_x = S.render.resolution_y = 128; S.render.filepath = 'fluid_out/optix_cube.png'; bpy.ops.render.render(write_still=True); print('optix render ok')\"")
     print("fluid_job ok: gputest", flush=True); sys.exit(0)
 if stage == "rest":   # resume from the keys job: its frames and the preflight budget, no second preflight
     assert os.path.isfile("carry/budget.json") and len([f for f in os.listdir("carry/frames") if f.endswith(".png")]) == 8, "carry/ from the keys job is missing or incomplete"
@@ -56,7 +70,7 @@ if stage == "rest":   # resume from the keys job: its frames and the preflight b
     for f in os.listdir("carry/frames"): shutil.copy(f"carry/frames/{f}", f"{O}/frames/{f}")
     shutil.copy("carry/budget.json", "scene/out/budget.json")
 else:
-    step("bash scene/gpurender/run.sh preflight")
+    step("bash scene/gpurender/run.sh preflight", REUSE="1")   # a retry after a failure keeps the 36-min test build (same code within one job)
     shutil.copy("scene/out/budget.json", out)
 
 if stage == "preflight":
