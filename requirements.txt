@@ -1,0 +1,2 @@
+# Fluid job environment only (scene/gpurender/fluid_job.py). Blender (bpy, Python 3.13) and the scene deps are installed by scene/gpurender/setup.sh into its own venv.
+requests==2.34.2
