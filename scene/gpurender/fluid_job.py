@@ -28,7 +28,7 @@ xlibs = os.path.expanduser("~/x11libs/lib")   # X11/GL libraries setup.sh fetche
 out = os.path.join(root, "fluid_out"); os.makedirs(out, exist_ok=True)
 netlog = os.path.join(out, "netlog.txt")   # every web request Python makes in this job (scene/gpurender/netlog); non-downloads are blocked
 pre = lambda k, v: v + (":" + os.environ[k] if os.environ.get(k) else "")
-env = dict(os.environ, REPO=root, BUDGET_H=os.environ.get("BUDGET_H", "8"), POLISH_OSL="0", GLARE_GATE="warn", MIN_FREE_GB="60",   # Fluid L40S disk: 96 GB, 93 free before setup (2026-12-20); BUDGET_H: --env BUDGET_H=6 to lower
+env = dict(os.environ, REPO=root, LAYOUT="headon2", BUDGET_H=os.environ.get("BUDGET_H", "8"), POLISH_OSL="0", GLARE_GATE="warn", MIN_FREE_GB="60",   # Fluid L40S disk: 96 GB, 93 free before setup (2026-12-20); BUDGET_H: --env BUDGET_H=6 to lower
            PATH=os.path.expanduser("~/ffenv/bin") + ":" + os.environ["PATH"], PY=PY, NETLOG=netlog,
            LD_LIBRARY_PATH=pre("LD_LIBRARY_PATH", xlibs), PYTHONPATH=pre("PYTHONPATH", os.path.join(root, "scene/gpurender/netlog")))
 O = "scene/out/gpu"
