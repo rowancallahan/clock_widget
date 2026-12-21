@@ -26,6 +26,7 @@ SKY_MODE = os.environ.get("SKY_MODE", "proc")        # "proc" (Nishita + procedu
 assert SKY_MODE in ("hdri", "proc"), SKY_MODE
 HDRI = {"sunset": ("kloppenheim_06", 0, 0), "day": ("cloud_layers", 20, 8192)}   # name, final-res label (k), width; preview uses 8k
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE)); import skyaim   # scene/
 UNIFIED = os.environ.get("SKY_UNIFIED", "0") == "1"  # 1: camera rays see the lighting sky itself (no sunward/saturation grades, no 0.03-0.10 camera scale; AgX takes the ratio)
 CLOUDS = os.environ.get("SKY_CLOUDS", "0") == "1"   # procedural world-shader clouds: off, the cloud agents own the clouds (blotchy noise otherwise)
 SKY = {}     # interface for other ext modules (clouds, alps), filled by build_sky: sun_dir, sun_color, horizon_rgb, sky_world, mode
@@ -189,7 +190,7 @@ def _world(B, el, az):
     sv = tuple(B.sun_vec(max(el, -3), az))
 
     # --- physical sky: Nishita, lots of aerosol (July Po valley), a little extra dust for the warm band
-    sk = N.node("ShaderNodeTexSky", sky_type="MULTIPLE_SCATTERING", sun_disc=False, sun_direction=sv)
+    sk = skyaim.aim(N.node("ShaderNodeTexSky", sky_type="MULTIPLE_SCATTERING", sun_disc=False), sv)
     sk.air_density, sk.aerosol_density, sk.ozone_density = 1.0, 1.0 + 0.6 * low, 1.0
     d = N.node("ShaderNodeTexCoord").outputs["Object"]
     dn = N.vmath("NORMALIZE", d).outputs[0]
@@ -354,7 +355,7 @@ def _room_sky(B, N, nt, dn, sv, aur=None):
     """Non-camera rays: exactly the sky build_sky used, so the approved room lighting is unchanged.
     aur=(sun_colour, low) (SKY_UNIFIED only): real air density, a little more aerosol (turbidity) and a Henyey-Greenstein forward-scatter aureole
     around the sun, sun-coloured, stronger at low sun; it lights the room and colours the haze too (one sky)."""
-    sk = N.node("ShaderNodeTexSky", sky_type="MULTIPLE_SCATTERING" if B.A["quality"] == "final" else "SINGLE_SCATTERING", sun_disc=False, sun_direction=sv)
+    sk = skyaim.aim(N.node("ShaderNodeTexSky", sky_type="MULTIPLE_SCATTERING" if B.A["quality"] == "final" else "SINGLE_SCATTERING", sun_disc=False), sv)
     sk.air_density, sk.aerosol_density, sk.ozone_density = (1.0, 0.5, 1.0) if aur else (3.0, 0.3, 1.5)   # unified: real air (3x air reddens the day sky), a bit more aerosol
     nt.links.new(dn, sk.inputs["Vector"])
     z = N.node("ShaderNodeSeparateXYZ"); nt.links.new(dn, z.inputs[0])
@@ -404,7 +405,7 @@ def _horizon_colour(B, N, nt, el, az):
     inc = N.node("ShaderNodeNewGeometry").outputs["Incoming"]
     d = N.vmath("MULTIPLY", inc, (-1.0, -1.0, 0.0)).outputs[0]                    # view direction, flattened onto the horizon
     d = N.vmath("NORMALIZE", N.vmath("ADD", d, (0.0, 0.0, 0.03)).outputs[0]).outputs[0]
-    sk = N.node("ShaderNodeTexSky", sky_type="MULTIPLE_SCATTERING", sun_disc=False, sun_direction=sv)
+    sk = skyaim.aim(N.node("ShaderNodeTexSky", sky_type="MULTIPLE_SCATTERING", sun_disc=False), sv)
     sk.air_density, sk.aerosol_density, sk.ozone_density = 1.0, 1.0 + 0.6 * low, 1.0
     nt.links.new(d, sk.inputs["Vector"])
     ang = N.math("ARCCOSINE", N.math("MINIMUM", N.vmath("DOT_PRODUCT", d, sv).outputs["Value"], 1.0))

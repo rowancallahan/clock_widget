@@ -17,7 +17,7 @@ from mathutils import Vector, Matrix, Euler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import fetch  # noqa: E402
+import fetch, skyaim  # noqa: E402
 sys.path.insert(0, os.path.join(HERE, "lookdev"))
 import farm  # noqa: E402
 
@@ -1281,7 +1281,7 @@ def hazify(mat, L, gain=1.0, cap=0.9):
     sk = N_("ShaderNodeTexSky")
     sk.sky_type = "MULTIPLE_SCATTERING" if A["quality"] == "final" else "SINGLE_SCATTERING"
     sk.sun_disc = False
-    sk.sun_direction = A["sun_dir"]
+    skyaim.aim(sk, A["sun_dir"])
     sk.air_density, sk.aerosol_density, sk.ozone_density = 3.0, 0.3, 1.5
     gm = N_("ShaderNodeNewGeometry")
     vs = N_("ShaderNodeVectorMath"); vs.operation = "MULTIPLY"; vs.inputs[1].default_value = (-1.0, -1.0, 0.0)   # view dir, flattened to the horizon
@@ -1770,7 +1770,7 @@ def build_sky(el, az):
     sk = nt.nodes.new("ShaderNodeTexSky")
     sk.sky_type = "MULTIPLE_SCATTERING" if A["quality"] == "final" else "SINGLE_SCATTERING"
     sk.sun_disc = False                       # direct light comes from the Sun lamp
-    sk.sun_direction = sun_vec(max(el, -3), az)
+    skyaim.aim(sk, sun_vec(max(el, -3), az))
     sk.air_density, sk.aerosol_density, sk.ozone_density = 3.0, 0.3, 1.5
     bg = nt.nodes.new("ShaderNodeBackground")
     # deepen the blue with elevation (clear Italian summer sky), keep a pale haze at the horizon

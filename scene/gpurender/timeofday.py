@@ -7,7 +7,7 @@
 import bpy, sys, os, math
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # scene/
-import build as B
+import build as B, skyaim
 from gpurender import sun
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "exterior"))   # scene/exterior: nightsky (the one night model), stars
 import nightsky
@@ -60,7 +60,7 @@ def apply(S, p, interior_only=False):   # interior_only (live/dial.py, live/spri
         if m.node_tree:
             for n in m.node_tree.nodes:
                 if n.bl_idname == "ShaderNodeTexSky":
-                    n.sun_direction = sv_sky; nsky += 1
+                    skyaim.aim(n, sv_sky); nsky += 1
                 elif not sky_ext and n.bl_idname == "ShaderNodeEmission" and n.inputs["Color"].links and n.inputs["Color"].links[0].from_node.bl_idname == "ShaderNodeTexSky":
                     k = n.as_pointer(); b = _orig.setdefault(k, n.inputs["Strength"].default_value)   # hazify() distance haze
                     n.inputs["Strength"].default_value = b * f; nhaze += 1
@@ -69,7 +69,7 @@ def apply(S, p, interior_only=False):   # interior_only (live/dial.py, live/spri
     else:
         for n in S.world.node_tree.nodes:
             if n.bl_idname == "ShaderNodeTexSky":
-                n.sun_direction = sv_sky; nsky += 1
+                skyaim.aim(n, sv_sky); nsky += 1
         assert nsky >= 2 and (nhaze >= 1 or interior_only), (nsky, nhaze)
         bg = S.world.node_tree.nodes["Background"]; b = _orig.setdefault(bg.as_pointer(), bg.inputs["Strength"].default_value); bg.inputs["Strength"].default_value = b * f
     d = S.objects.get("SunDisc")   # exterior/sky.py removes it (the disc is drawn in the world shader)

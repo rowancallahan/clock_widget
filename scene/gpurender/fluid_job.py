@@ -109,10 +109,15 @@ for n in ("plate", "interior"):   # small PNG previews of the two test renders f
     sh(f"$PY -c \"import bpy; i=bpy.data.images.load('scene/out/preflight/{n}.exr'); i.scale(1440, 932); i.file_format='PNG'; i.filepath_raw='{out}/{n}.png'; i.save()\"")
 smoke_test()   # preflight and full: GPU-only movie failures stop the job in its first hour, not after keys + sprites
 
+SHARD = os.environ.get("SHARD")   # "a:b": this job renders movie frames a..b-1 of the 354 only (several jobs side by side); the job with a = 0 also makes the sprites. merge_shards.py joins the pulls
+if SHARD:
+    a, b = map(int, SHARD.split(":")); assert stage == "full" and 0 <= a < b <= len(names), SHARD
+    assert os.environ.get("NP") and os.environ.get("NI") and os.environ.get("MS"), "SHARD: pin NP, NI, MS (each job's own timing would give each part a different sample count)"
+    names = names[a:b]; print(f"shard {SHARD}: {len(names)} frames {names[0]}..{names[-1]}, sprites: {a == 0}", flush=True)
 if stage == "full":   # one job: keys, sprites, movie, pack (no hand-over between jobs: every file the final verify needs is on this disk)
     # no key-frame stills: the app draws its background from the movie stills; the 8 light keys still light the sprites (run.sh sprites, own renders)
     os.makedirs(f"{O}/frames", exist_ok=True)   # empty: tar and verify (KEYS_LIMIT=0) expect the folder
-    if not SPRITES_DONE: step("bash scene/gpurender/run.sh sprites")   # carried sprites (an earlier job): ~3 h saved
+    if not SPRITES_DONE and not (SHARD and a > 0): step("bash scene/gpurender/run.sh sprites")   # carried sprites (an earlier job): ~3 h saved
     base_from_preflight(f"{O}/movie/base.blend", "$PY scene/check_dims.py {b}", "$PY scene/gpurender/gate.py {b}", "$PY scene/gpurender/txcache.py {b}")
     shutil.rmtree("scene/out/smoke")   # the smoke test's movie outputs: not needed past here
     free = shutil.disk_usage(".").free / 1e9; print(f"disk free before the movie: {free:.0f} GB", flush=True); assert free >= 45, f"only {free:.0f} GB free for ~40 GB of movie outputs"
@@ -124,11 +129,18 @@ if stage == "full":   # one job: keys, sprites, movie, pack (no hand-over betwee
             step(f"bash scene/gpurender/run.sh movie {st}", FRAMES=",".join(names[i:i + n]))
             if st == "post":   # each finished full-resolution frame goes to the output at once: a later failure keeps them
                 for f in os.listdir(f"{O}/movie/png8"): shutil.copy(f"{O}/movie/png8/{f}", f"{out}/frames_full/{f}")
-    step("bash scene/gpurender/run.sh movie notes")
-    step(f"tar czf ~/study_render.tgz -C {O} frames web && cp ~/study_render.tgz {out}/ && bash scene/gpurender/run.sh verify", KEYS_LIMIT="0")   # one step (a resume gives a fresh home); before encode, so an encode failure keeps the app package
-    step("bash scene/gpurender/run.sh movie encode")
-    for n in ("movie_hevc10.mp4", "movie_av1_10.mp4"): shutil.copy(f"{O}/movie/{n}", out)
-    assert len([f for f in os.listdir(f"{out}/frames_full") if f.endswith(".png")]) == 354, "frames_full: not all 354 movie frames"
+    if SHARD:   # the joining steps (notes ink, pack, verify, encode) need every frame: merge_shards.py does them from the pulls
+        step(f"$PY scene/gpurender/notes_crop.py {O}/movie {out}/notes_exr")
+        os.makedirs(f"{out}/movie"); step(f"cd {O}/movie && find . -maxdepth 2 \\( -name '*.json' -o -name '*mask*' \\) | tar cf - -T - | tar xf - -C {out}/movie")
+        if a == 0: step(f"cp -r {O}/sprites.blend {O}/sprites {O}/sprites_k {O}/web {out}/")
+        done = sorted(f[6:10] for f in os.listdir(f"{out}/frames_full") if f.endswith(".png")); assert done == sorted(names), f"shard: {len(done)} frames, want {len(names)}"
+        assert sorted(f[6:10] for f in os.listdir(f"{out}/notes_exr")) == done, "shard: notes_exr incomplete"
+    else:
+        step("bash scene/gpurender/run.sh movie notes")
+        step(f"tar czf ~/study_render.tgz -C {O} frames web && cp ~/study_render.tgz {out}/ && bash scene/gpurender/run.sh verify", KEYS_LIMIT="0")   # one step (a resume gives a fresh home); before encode, so an encode failure keeps the app package
+        step("bash scene/gpurender/run.sh movie encode")
+        for n in ("movie_hevc10.mp4", "movie_av1_10.mp4"): shutil.copy(f"{O}/movie/{n}", out)
+        assert len([f for f in os.listdir(f"{out}/frames_full") if f.endswith(".png")]) == 354, "frames_full: not all 354 movie frames"
 
 for d in () if DRY else ("scene/cache", "scene/terrain/cache", "scene/out"):   # success only: drop caches and intermediates so `fluid pull` fetches ~fluid_out/ alone
     if os.path.isdir(d): shutil.rmtree(d)
