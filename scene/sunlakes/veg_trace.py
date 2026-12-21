@@ -10,6 +10,7 @@ Method (x 0-600, y 0-520):
   * trunk: centre and width per row from its right edge (half-max of the trunk / background luminance, median-smoothed over the limb
     junctions) and a width profile read by eye where the left edge shows (rows 140-200, 380-420); the cut stub: by eye (STUB).
   * main limbs: shortest thick-weighted paths through the skeleton between anchor points picked by eye (MAIN).
+  * twig widths: sub-pixel, from the integrated darkness across the twig (ink_width).
   * twigs: the rest of the skeleton split at junctions into polylines, each attached (parent, at) to the branch it touches, breadth
     first from the trunk and main limbs.
 
@@ -90,6 +91,23 @@ def refine_across(lum, pts, half=14):
             b += 1
         out.append(p + nrm * (0.5 * (a + b) - half)); ws.append(b - a + 1)
     return np.array(out), np.array(ws, float)
+
+
+def ink_width(lum, pts, w):
+    """Sub-pixel branch width (px): the darkness integrated across the polyline, as a fraction of a fully dark (lum 25) branch in front of
+    the local background. The mask width 2 x dt cannot go below 2 px; a 1-px JPEG twig is 0.4-1 px wide by this measure."""
+    bg = nd.grey_closing(lum, size=(13, 13)); dark = np.clip((bg - lum) / np.maximum(bg - 25.0, 20.0), 0, 1)
+    pts = np.asarray(pts, float); tan = np.gradient(pts, axis=0); tan /= np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-9)
+    nrm = np.stack([-tan[:, 1], tan[:, 0]], -1)
+    out = []
+    for p, n, ww in zip(pts, nrm, w):
+        h = max(ww / 2 + 1.0, 1.75); o = np.arange(-h, h + 1e-6, 0.25)
+        q = p[None] + o[:, None] * n[None]
+        out.append(nd.map_coordinates(dark, [q[:, 1], q[:, 0]], order=1, mode="nearest").sum() * 0.25)
+    out = nd.median_filter(np.array(out), min(7, len(out)), mode="nearest")
+    dim = nd.map_coordinates(bg, [pts[:, 1], pts[:, 0]], order=1, mode="nearest") < 110      # on the dark cliff the contrast says little
+    out[dim] = np.minimum(out[dim], 1.6)
+    return np.minimum(out, 1.6 * np.median(out))                             # the first points can lie inside a thick parent limb
 
 
 def branch_mask(lum, trunk):
@@ -278,6 +296,9 @@ def trace():
         B.append(dict(name=f"t{bi}", kind="twig", parent=int(owner[root]), at=int(oat[root]),
                       pts=nd.uniform_filter1d(P, 3, axis=0, mode="nearest")[sub], w=nd.median_filter(w, 3)[sub]))
         owner[walk] = bi; oat[walk] = np.searchsorted(sub, np.arange(len(walk))).clip(0, len(sub) - 1)
+    for b in B:
+        if b["kind"] == "twig":
+            b["w"] = ink_width(lum, b["pts"], b["w"])
     todo = [0] * nleft
     print(f"trace: {len(B)} branches, {sum(len(b['pts']) for b in B)} points, {len(todo)} skeleton pixels unreachable")
     js = dict(image="ref/Park_Lake_5145.jpg", size=[1280, 853], method=__doc__.split("Method")[1].split("JSON")[0].strip(),

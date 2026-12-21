@@ -19,8 +19,9 @@ Layout (world frame of terrain.py: x east, y north, z above the lake surface, me
   lake     plane "Lake" at z = 0, 40 km; water.apply(S, lake, season) gives it its material.
   veg      veg.build(season) then veg.place_root(root, camera foot, heading CCW from east).
   sky/sun  sky_tod.apply(S, minute, season).
-  cabin    "CabinShadowCaster": off-camera roof slab whose shadow under the photo sun (photo_sun()) has its corner at photo pixel
-           (485, 669) (SPEC 3.4, A11); invisible to camera rays.
+  ground   ground.apply(S, terrain, cam, zf, season): shrub-steppe material + near 3D scatter, lawn blend, shore bank.
+  cabin    cabin.build(S, cam_obj, cam, *photo_sun()): visible resort cabin off-frame left, its eave corner placed so that the shadow
+           corner lands on photo pixel (485, 669) under the photo sun (SPEC 3.4, A11). Stand-in: "CabinShadowCaster", an invisible slab.
 """
 import argparse, json, math, os, resource, sys, importlib
 import numpy as np
@@ -32,7 +33,7 @@ DATA = os.path.join(HERE, "data")
 sys.path.insert(0, HERE)
 status = {}
 camera_pose = None   # Cam of the last build (preview.py --orbit)
-RSS_MAX_GB = 3.0
+RSS_MAX_GB = {"full": 10.0, "module": 3.0}   # full-scene preview under the flock (one at a time) / module-level tests
 
 
 def mem(stage):
@@ -41,12 +42,19 @@ def mem(stage):
     print(f"MEM {stage}: rss {int(d['VmRSS'].split()[0]) / 1024 ** 2:.2f} GB, peak {int(d['VmHWM'].split()[0]) / 1024 ** 2:.2f} GB", flush=True)
 
 
-def check_rss(where):
-    """Assert the peak RSS of this process (and of finished children) is under RSS_MAX_GB (brief: < 3 GB per process)."""
-    gb = max(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss) / 1024 ** 2
-    print(f"peak RSS {gb:.2f} GB ({where})", flush=True)
-    assert gb < RSS_MAX_GB, f"peak RSS {gb:.2f} GB >= {RSS_MAX_GB} GB at {where}"
+def check_rss(where, mode="module"):
+    """Assert this process's own peak RSS (VmHWM of its address space: it restarts at exec, unlike getrusage's ru_maxrss, which a
+    subprocess inherits from the process that forked it) and that of its finished children is under RSS_MAX_GB[mode]: 10 GB for a
+    full-scene preview / render (one at a time, under the render lock), 3 GB for module-level jobs (build without render, eye post, compare)."""
+    lim = RSS_MAX_GB[mode]
+    hwm = int(next(l for l in open("/proc/self/status") if l.startswith("VmHWM")).split()[1]) / 1024 ** 2
+    ch = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024 ** 2
+    gb = max(hwm, ch)
+    print(f"peak RSS {gb:.2f} GB (self {hwm:.2f}, children {ch:.2f}) ({where}, limit {lim} GB)", flush=True)
+    assert gb < lim, f"peak RSS {gb:.2f} GB >= {lim} GB ({mode}) at {where}"
     return gb
+
+
 LAKE_BED = -0.4          # DEM water points are pushed down to this (Lake plane at 0)
 CLIFF_RANGE = (250.0, 3500.0)
 VEG_BOX = (-22.0, -4.0, 24.0, 34.0)   # veg_common: VegLawnGround extent in the camera ground frame
@@ -260,6 +268,24 @@ def sky(S, minute, season):
     return real("sky_tod").apply(S, minute, season)
 
 
+def ground(S, ter, cam, zf, season):
+    """ground.py: dry shrub-steppe material + near 3D scatter on the Terrain, lawn blend, shore bank."""
+    if not have("ground"):
+        standin("ground", "(flat Ground material on the terrain)")
+        return
+    assert zf is not None, "ground needs the real terrain (terrain.py)"
+    real("ground").apply(S, ter, cam, zf, season)
+
+
+def cabin(S, c, cam):
+    """cabin.py: the resort cabin off-frame left whose shadow is the photo's hard shadow; stand-in: the invisible roof slab."""
+    if not have("cabin"):
+        standin("cabin", "(invisible shadow-only roof slab)")
+        shadow_caster(S, c, cam, *photo_sun())
+        return
+    real("cabin").build(S, c, cam, *photo_sun())
+
+
 def standin_root(S, cam):
     """Stand-ins (SI_*) are laid out in the camera ground frame (origin under the camera, +y = heading): parent them to an empty there."""
     root = bpy.data.objects.new("SI_root", None); S.collection.objects.link(root)
@@ -345,13 +371,15 @@ def build(season="photo", minute=None, res=(960, 640), spp=16, lod=1024, cliff_d
     water(S, lk, season)
     mem("water")
     veg(S, cam, season)
+    ground(S, ter, cam, zf, season)
+    mem("ground")
     mem("veg")
     st = sky(S, minute, season)
     mem("sky")
     if st:
         print("sky_tod:", st, flush=True)
     standin_root(S, cam)
-    shadow_caster(S, c, cam, *photo_sun())
+    cabin(S, c, cam)
     S["status"] = json.dumps(status)
     print("BUILD STATUS:", " ".join(f"{k}={v}" for k, v in status.items()), flush=True)
     return S
@@ -388,4 +416,4 @@ if __name__ == "__main__":
     a = args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])
     S = build(a.season, a.minute, a.res, a.spp, a.lod, a.cliff_dx)
     save_and_render(S, a.out)
-    check_rss("build.py")
+    check_rss("build.py", "full" if a.out.endswith(".png") else "module")

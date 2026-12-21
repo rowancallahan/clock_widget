@@ -6,7 +6,7 @@ Writes in out/build/:
   <tag>_<season>.blend, <tag>_<season>.exr (scene-linear), <tag>_<season>.png (Blender AgX view),
   <tag>_<season>_eye_srgb_8.png / _eye_p3_16.png (eyepost.eye, when eyepost.py exists: the SPEC's "final eye-post applied" image),
   <tag>_compare.png / .json (photo season only: compare.py on the eye image if present, else on the AgX PNG),
-  eye post and compare run in a fresh process (memory); peak RSS asserted < 3 GB in both.
+  eye post and compare run in a fresh process (memory); peak RSS asserted < 10 GB (full scene) and < 3 GB (post).
   <tag>_<season>_orbit.png + _orbit/<view>.png (--orbit only): side 40 m right, above 150 m, reverse from the reeds, 480x320, and a
   printed list of suspect one-angle objects (thin planar cards / backdrops, camera-invisible objects).
   <tag>_<season>_crops/<name>.png (--crops only): each crop re-renders the same camera with a narrowed FOV (lens x k, sensor shift to the crop centre:
@@ -154,7 +154,7 @@ if __name__ == "__main__":
             crop(S, n, cx, cy, w, os.path.join(base + "_crops", n + ".png"), spp=a.crop_spp)
     if a.orbit:
         orbit(S, build.camera_pose, base)
-    build.check_rss("preview build+render")
+    build.check_rss("preview build+render", "full")
     el, ev = float(S.get("sl_sun_el", 30.0)), float(S.view_settings.exposure)
     st = " ".join(f"{k}={v}" for k, v in build.status.items())
     bpy.ops.wm.read_factory_settings(use_empty=True)

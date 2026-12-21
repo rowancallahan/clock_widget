@@ -138,75 +138,102 @@ def lift(pts, z0, phi_deg, rng, wob=8.0, zlim=None):
     return eye()[None] + z[:, None] * R, z
 
 
-_SEEN = {}
-
-
-def photo_seen():
-    """Pixels where the photo shows the cottonwood: the traced branch mask (dilated 1 px) and the trunk band."""
-    if "m" not in _SEEN:
-        import veg_trace as VT
-        from scipy import ndimage as nd
-        lum = VT.load()
-        tc, tw = VT.trunk_centre(lum)
-        bm = VT.branch_mask(lum, (tc, tw))
-        wd = nd.grey_dilation(2 * nd.distance_transform_edt(bm), size=(3, 3)) + 1.5     # photo branch width (px) + tolerance
-        m = nd.binary_dilation(bm, np.ones((3, 3)))
-        cols = np.arange(VT.X1)[None]; n = len(tc)
-        tb = np.zeros_like(m); tb[:n] = (cols >= (tc[:, 0] - tw / 2)[:, None] - 1) & (cols <= (tc[:, 0] + tw / 2)[:, None] + 1)
-        wd[tb] = 1e9; m |= tb
-        full = np.zeros((C.CAM["H"], C.CAM["W"]), bool); full[:VT.Y1, :VT.X1] = m
-        W = np.zeros((C.CAM["H"], C.CAM["W"])); W[:VT.Y1, :VT.X1] = wd
-        _SEEN["m"] = full; _SEEN["w"] = W
-    return _SEEN["m"]
-
-
-def hidden_part(b):
-    """Procedural branch -> its part the photo camera cannot tell from the photo: the prefix up to the first point that projects inside
-    the frame off the photo's tree (traced mask or trunk). None when under 2 points remain."""
-    P, r, o = b
+def in_frame(P, m=6.0):
+    """True where a CGF point projects inside the photo frame grown by m px (points are always in front of the camera here)."""
     uv = C.project(P)
-    u, v = np.round(uv[:, 0]).astype(int), np.round(uv[:, 1]).astype(int)
-    inside = (u >= 0) & (u < C.CAM["W"]) & (v >= 0) & (v < C.CAM["H"])
-    ok = ~inside
-    wpx = 2 * r * C.CAM["f_px"] / np.maximum(depth_of(P), 0.5)                # the branch's width on the photo
-    seen = photo_seen()
-    ok[inside] = seen[v[inside], u[inside]] & (wpx[inside] <= _SEEN["w"][v[inside], u[inside]])
-    for sgn in (-1, 1):                                                      # both silhouette edges must be on the photo's tree too
-        ue = np.clip(np.round(uv[:, 0] + sgn * wpx / 2).astype(int), 0, C.CAM["W"] - 1)
-        ok[inside] &= seen[v[inside], ue[inside]] | (ue[inside] <= 0)
-    n = len(P) if ok.all() else int(np.argmin(ok))
-    return (P[:n], r[:n], o) if n >= 2 else None
+    return (uv[:, 0] > -m) & (uv[:, 0] < C.CAM["W"] + m) & (uv[:, 1] > -m) & (uv[:, 1] < C.CAM["H"] + m)
 
 
 def spray(sp, p, d, scl, rng):
     sp.append((np.asarray(p, float), unit(np.asarray(d, float)), float(scl)))
 
 
-def sprays_visible(sp, rng):
-    """Keep the sprays the photo camera cannot tell apart from the photo (all of a spray's hull projects off-frame or onto the photo's
-    tree); -> positions, XYZ eulers (local +y = spray axis), scales."""
+def spray_xform(sp, rng, keep_all):
+    """Spray instances -> positions, XYZ eulers (local +y = spray axis), scales. Sprays of the procedural crown must lie outside the photo
+    frame (their whole hull); keep_all marks the ones on traced twigs (july leaves), which are always kept."""
     from scipy.spatial.transform import Rotation
     P = np.array([q[0] for q in sp]); D = np.array([q[1] for q in sp]); S = np.array([q[2] for q in sp])
     up = unit(np.array([0, 0, 1.0])[None] + rng.normal(0, 0.7, (len(P), 3)))
     Z = unit(up - (up * D).sum(1, keepdims=True) * D); X = np.cross(D, Z)
     keep = np.ones(len(P), bool)
-    seen = photo_seen()
-    for a, b in ((0.3, 0.0), (0.6, 0.25), (0.6, -0.25), (1.0, 0.0), (0.8, 0.35), (0.8, -0.35)):
-        Q = P + S[:, None] * (D * a + X * b)
-        uv = np.round(C.project(Q)).astype(int)
-        inside = (uv[:, 0] >= 0) & (uv[:, 0] < C.CAM["W"]) & (uv[:, 1] >= 0) & (uv[:, 1] < C.CAM["H"])
-        ok = ~inside; ok[inside] = seen[uv[inside, 1], uv[inside, 0]]
-        keep &= ok
+    for a, b, c in ((0, 0, 0), (0.6, 0.35, 0), (0.6, -0.35, 0), (0.6, 0, 0.35), (0.6, 0, -0.35), (1.1, 0.0, 0), (0.9, 0.4, 0), (0.9, -0.4, 0)):
+        keep &= ~in_frame(P + S[:, None] * (D * a + X * b + Z * c))
+    keep |= np.asarray(keep_all, bool)
     M = np.stack([X, D, Z], -1)
     return P[keep], Rotation.from_matrix(M[keep]).as_euler("xyz"), S[keep]
 
 
-def spray_acc(rng, leafy, maxo=5):
-    """One twig spray, 1 m long along +y from the origin, recursive twigs (treegen tubes); leafy: real poplar leaves at the twig tips."""
+def spray_br(rng, maxo=5):
+    """Twig skeleton of one spray, 1 m long along +y from the origin: -> branches, terminal sites."""
     path = path_grow(rng, np.zeros(3), (rng.normal(0, 0.3), 1.0, rng.normal(0.15, 0.3)), 1.0, 0.05, 0.05, 0.16, n=7)
     rr = np.linspace(0.006, 0.0025, len(path))
     br, st = [(path, rr, 3)], []
     twigs(br, st, rng, path, rr, 2, maxo, 1.0)
+    return br, st
+
+
+def crown_grow(rng, seeds, ctr, ax, n_att=2600, di=4.0, dk=0.75, step=0.28):
+    """Space colonisation (Runions 2007) for the part of the crown the photo does not show: attractors fill the ellipsoid (ctr, ax)
+    outside the photo frame; from the seed polylines [(points, radii)] nodes grow toward them, never into the frame. Radii by the pipe
+    model. -> branches [(path, radii, order)], tips (P, D)."""
+    from scipy.spatial import cKDTree
+    u = unit(rng.normal(size=(n_att * 3, 3))) * (rng.random((n_att * 3, 1)) ** 0.42)              # denser toward the outside
+    A = ctr + u * np.asarray(ax)
+    voids = ctr + unit(rng.normal(size=(16, 3))) * rng.uniform(0.6, 1.0, (16, 1)) * np.asarray(ax)      # gaps between the lobes of the crown
+    A = A[(np.linalg.norm(A[:, None] - voids[None], axis=2) > rng.uniform(1.2, 2.3, 16)).all(1)]
+    A = A[~in_frame(A, 30.0)][:n_att]
+    X, par, dr = [], [], []
+    nseed = 0
+    for P, _ in seeds:
+        for j, p in enumerate(P):
+            X.append(p); par.append(len(X) - 2 if j else -1); dr.append(unit(P[min(j + 1, len(P) - 1)] - P[max(j - 1, 0)]))
+    nseed = len(X)
+    for _ in range(140):
+        T = cKDTree(np.array(X)); d, k = T.query(A)
+        A, d, k = A[d > dk], d[d > dk], k[d > dk]
+        act = d < di
+        if not act.any():
+            break
+        Xa = np.array(X); pull = np.zeros_like(Xa)
+        np.add.at(pull, k[act], unit(A[act] - Xa[k[act]]))
+        new = 0
+        for i in np.nonzero(np.abs(pull).sum(1) > 0)[0]:
+            g = unit(unit(pull[i]) + 0.55 * dr[i] + np.array([0, 0, 0.12]) + rng.normal(0, 0.36, 3))       # inertia, lift, zig-zag
+            q = X[i] + step * rng.uniform(0.8, 1.2) * g
+            if in_frame(q[None], 12.0)[0] or T.query(q)[0] < step * 0.45:
+                continue
+            X.append(q); par.append(int(i)); dr.append(g); new += 1
+        if not new:
+            break
+    X, par, dr = np.array(X), np.array(par), np.array(dr)
+    n = len(X); kids = [[] for _ in range(n)]
+    for i in range(nseed, n):
+        kids[par[i]].append(i)
+    a = np.zeros(n); ex = 2.05                                             # pipe model: r^ex adds up at the forks
+    for i in range(n - 1, nseed - 1, -1):
+        a[i] = max(a[i], 0.0065 ** ex); a[par[i]] += a[i]
+    r = a ** (1 / ex)
+    seed_r = np.concatenate([q for _, q in seeds]); o = 0
+    for _, q in seeds:                                                     # leaders taper from their given base to the pipe radius at the end
+        t = np.linspace(0, 1, len(q)); e = max(r[o + len(q) - 1], 0.03)
+        q[:] = np.maximum((1 - t) * q[0] + t * min(e, q[0]), 0.02); r[o:o + len(q)] = q; o += len(q)
+    br, tips = [], []
+    todo = [(i, c) for i in range(nseed) for c in kids[i]]
+    while todo:
+        p, c = todo.pop()
+        path = [p, c]
+        while kids[path[-1]]:
+            ch = sorted(kids[path[-1]], key=lambda j: -r[j]); todo += [(path[-1], j) for j in ch[1:]]; path.append(ch[0])
+        P = X[path].copy(); P[1:-1] = 0.25 * P[:-2] + 0.5 * P[1:-1] + 0.25 * P[2:]
+        rr = r[path].copy(); rr[0] = min(rr[1] * 1.1, rr[0]); rr = np.minimum.accumulate(np.minimum(rr, seed_r.max() * 0.8))
+        br.append((P, rr, 1 if rr[0] > 0.05 else 2))
+        tips += [(X[j], dr[j], 1.0) for j in path[-1:]] + [(X[j], unit(dr[j] + rng.normal(0, 0.7, 3)), 0.8) for j in path[2:-1] if r[j] < 0.022 and rng.random() < 0.45]
+    return br, tips
+
+
+def spray_acc(rng, leafy, maxo=5):
+    """One twig spray, 1 m long along +y from the origin, recursive twigs (treegen tubes); leafy: real poplar leaves at the twig tips."""
+    br, st = spray_br(rng, maxo)
     acc = TG.Acc()
     tubes(acc, br, None)
     if leafy:
@@ -223,19 +250,20 @@ def spray_acc(rng, leafy, maxo=5):
     return acc
 
 
-def old_tree_skeleton(seed=7, maxo=5):
+def old_tree_skeleton(season, seed=7):
     """Traced cottonwood (data/tree_trace.json, see veg_trace.py). Every traced point lies on its photo pixel's camera ray; depth along
     the ray follows growth rules (MAIN_PHI for the main limbs; twigs leave their parent at random angles out of the image plane, biased
-    outward from the trunk axis, so the crown spreads toward and away from the camera). Radii from the traced widths. Procedural:
-    the trunk and crown above the frame, the unseen limbs behind / beside the trunk and toward / away from the camera, the
-    continuations of twigs cut by the frame top, and the fine twiglets below the photo's resolution.
-    -> branches [(path, radii, order)], leaf sites {group: (P, D)}, crown centres, ground z, traced 3D main limbs {name: (P, r)}."""
+    outward from the trunk axis, so the crown spreads toward and away from the camera). Radii from the traced widths. Procedural, and
+    strictly outside the photo frame: the crown (crown_grow, space colonisation from the trunk top and a second leader) with its twig
+    sprays, and the continuations of twigs cut by the frame top. Inside the frame only 1-5 cm spurs are added (july: leafy sprays).
+    -> branches [(path, radii, order)], twig sprays (pos, euler, scale), crown centres, ground z, traced 3D main limbs {name: (P, r)}."""
     import json
     rng = np.random.default_rng(seed)
     T = json.load(open(TRACE))["branches"]
+    fixed = []
     sp = []                                                                # twig-spray instances: (position, direction, scale)
     f = C.CAM["f_px"]
-    br, sites = [], {"fan": [], "crown": []}
+    br = []
     # trunk: the axis at the depth of its base contact (+ radius), slight lean away with height
     t0 = T[0]; P2 = np.array(t0["pts"]); W2 = np.array(t0["w"])
     G = C.pix_to_ground(P2[0, 0], P2[0, 1] + W2[0] * 0.05)
@@ -250,7 +278,7 @@ def old_tree_skeleton(seed=7, maxo=5):
     # above the frame: carry on up and a little left for 3.5 m (photo: the trunk leaves the frame top leaning left)
     d = unit(trunk[-1] - trunk[-4]); top = trunk[-1]
     ext = np.array([top + unit(d + np.array([-0.15, 0.05, 0.3])) * s_ for s_ in np.linspace(0.3, 3.5, 8)])
-    trunk = np.vstack([trunk, ext]); tr = np.r_[tr, np.linspace(tr[-1], tr[-1] * 0.7, 8)]
+    trunk = np.vstack([trunk, ext]); tr = np.r_[tr, np.linspace(tr[-1], tr[-1] * 0.7, 8)]        # the tail is re-tapered by crown_grow
     trunk_axis_z = float(depth_of(trunk[1])[0])
     br.append((trunk, tr, 0))
     P3 = {0: (trunk[1:-8], tr[1:-8], zt)}
@@ -269,69 +297,53 @@ def old_tree_skeleton(seed=7, maxo=5):
         pts = np.array(b["pts"]); w = np.array(b["w"])
         if b["name"] == "stub":
             zp = trunk_axis_z - 0.5 * float(tr[1 + k])                      # the stub leaves the trunk's front face
+        npre = 0
+        if b["name"] == "hero":                                             # photo: the limb leaves the trunk low (column 26, row 270) and hugs its front
+            pre = np.array([(24, 274), (31, 257), (40, 240), (49, 227)], float); npre = len(pre)
+            pts = np.vstack([pre, pts]); w = np.r_[17.0, 19.0, 20.0, 20.0, np.maximum(w, 1)]
+            zp = trunk_axis_z - 0.55 * float(tr[1 + k])
         P, z = lift(pts, zp, phi, rng, wob, zlim)
-        P[0] = par[0][k] if b["name"] != "stub" else P[0]
-        r = 0.5 * np.maximum(w - 1.3, 0.35) * z / f                           # the mask widens 1-px twigs by ~1 px
-        r = np.minimum.accumulate(np.minimum(r, pr * (0.95 if b["kind"] == "twig" else 1.0)))
-        r = np.maximum(r, 0.0035)
-        P3[i] = (P, r, z)
+        P[0] = par[0][k] if b["name"] not in ("stub", "hero") else P[0]
+        if b["kind"] == "twig":                                             # sub-pixel photo widths, kept as measured (veg_trace.ink_width)
+            r = 0.5 * np.maximum(w, 0.3) * z / f
+            r = np.minimum(r, 1.1 * np.minimum.accumulate(r))
+        else:
+            r = np.minimum.accumulate(np.minimum(0.5 * (w - 1.0) * z / f, pr))
+        P3[i] = (P[npre:], r[npre:], z[npre:])                                # children index the traced points
         order = 1 if b["kind"] == "main" else 2 + int(r[0] < 0.02) + int(r[0] < 0.008)
         traced.add(len(br)); br.append((P, r, order))
         if b["kind"] == "main":
-            mains[b["name"]] = (P, r)
-        grp = "crown" if pts[-1, 1] < 3 else "fan"
-        if b["kind"] == "twig" and r[0] < 0.012:                             # twiglets below the photo's resolution
-            for _ in range(2):
-                k_ = int(rng.integers(len(P) // 2, len(P)))
-                spray(sp, P[k_], unit(P[min(k_ + 1, len(P) - 1)] - P[max(k_ - 1, 0)]) + rng.normal(0, 0.5, 3), rng.uniform(0.2, 0.35), rng)
+            mains[b["name"]] = (P[npre:], r[npre:])
+        if b["kind"] == "twig" and season == "july":                         # july: leafy sprays on the traced twigs
+            for k_ in range(1, len(P), 4):
+                spray(sp, P[k_], unit(P[k_] - P[k_ - 1]) + rng.normal(0, 0.5, 3), rng.uniform(0.18, 0.34), rng); fixed.append(True)
+        if b["kind"] == "twig" and season == "photo":                         # spurs and buds, 1-4 px: finer than the photo resolves
+            for k_ in range(1, len(P)):
+                if rng.random() < 0.45:
+                    dd = unit(unit(P[k_] - P[k_ - 1]) + rng.normal(0, 0.9, 3))
+                    q = P[k_] + dd * np.array([0, 0.5, 1.0])[:, None] * rng.uniform(0.01, 0.05)
+                    br.append((q, np.array([0.0022, 0.0024, 0.0012]), 4)); traced.add(len(br) - 1)
         if pts[-1, 1] < 3:                                                    # cut by the frame top: grow on
             dd = unit(P[-1] - P[-2] + np.array([0, 0, 0.3]) * np.linalg.norm(P[-1] - P[-2]))
-            L = rng.uniform(0.8, 2.5) * (r[-1] / 0.01) ** 0.5
-            q = path_grow(rng, P[-1], dd, L, 0.12, 0.02, 0.10)
-            rr = np.linspace(r[-1], 0.0035, len(q)); br.append((q, rr, 3))
-            for k_ in range(1, len(q)):
-                spray(sp, q[k_], q[k_] - q[k_ - 1] + rng.normal(0, 0.05, 3), rng.uniform(0.4, 0.7) * L / 2, rng)
-    # main crown above the frame (its shadow is the photo's dapple band, rows 480-625: sun ~80 deg left, 32 deg up)
-    top = trunk[-1]
-    # big scaffold limbs leave the trunk at several heights above the frame and spread wide (not a ball on a pole)
-    limbs = [(-0.9, 0.3, 0.35, 11.5, 0.26, 0.55), (-0.8, -0.5, 0.3, 10.5, 0.24, 0.7), (-0.95, -0.05, 0.25, 12.5, 0.24, 0.85),
-             (0.15, 0.9, 0.4, 9.0, 0.22, 0.6), (0.6, -0.5, 0.45, 7.5, 0.18, 0.9), (-0.3, -0.9, 0.35, 10.0, 0.22, 0.75),
-             (-0.5, 0.8, 0.45, 10.0, 0.2, 0.95), (0.0, 0.1, 1.0, 6.0, 0.18, 1.0), (-0.7, 0.2, 0.7, 8.0, 0.16, 1.0), (0.7, 0.4, 0.35, 7.0, 0.15, 0.8)]
-    ext = trunk[-9:]
-    for (dx, dy, dz, L, r0, at) in limbs:
-        base = ext[int(round(at * (len(ext) - 1)))]
-        p = path_grow(rng, base + rng.normal(0, 0.1, 3), (dx, dy, dz), L, 0.08, 0.10, 0.07)
-        rr = np.linspace(r0, 0.035, len(p))
-        br.append((p, rr, 1))
-        twigs(br, sites["crown"], rng, p, rr, 1, 2, L, boost=1.0)
-    # unseen limbs: from the trunk behind it and to the left (outside the frame), round the crown out in 3D
-    for hz, az, el, L, r0 in ((3.2, 100, 35, 5.5, 0.14), (4.0, 150, 40, 6.0, 0.15), (4.8, 60, 45, 5.0, 0.12), (5.6, 190, 40, 6.0, 0.13),
-                              (6.3, 120, 55, 5.0, 0.12)):
-        k = int(np.argmin(np.abs(trunk[:, 2] - bz - hz)))
-        a_, e_ = math.radians(az), math.radians(el)                          # az from +x (right) counter-clockwise: 90 = away
-        dd = np.array([math.cos(a_) * math.cos(e_), math.sin(a_) * math.cos(e_), math.sin(e_)])
-        p = path_grow(rng, trunk[k] + dd * float(tr[k]) * 0.8, dd, L, 0.10, 0.03, 0.08)
-        rr = np.linspace(r0, 0.03, len(p)); br.append((p, rr, 1))
-        twigs(br, sites["crown"], rng, p, rr, 1, 2, L, boost=1.3)
-    # side shoots off the arching limb toward and away from the camera (short in the photo's projection)
-    if "hero" in mains:
-        H_, Hr = mains["hero"]
-        for j in rng.choice(np.arange(len(H_) // 4, len(H_) - 3), 7, replace=False):
-            sgn = 1.0 if rng.random() < 0.55 else -1.0
-            dd = unit(np.array([rng.normal(0, 0.3), sgn, 0.6]))
-            L = rng.uniform(1.2, 2.5); rr = np.linspace(min(0.035, Hr[j] * 0.5), 0.004, 8)
-            p = path_grow(rng, H_[j], dd, L, 0.2, 0.02, 0.1, n=8); br.append((p, rr, 2))
-            for k_ in (3, 5, 7):
-                spray(sp, p[k_], p[k_] - p[k_ - 1], rng.uniform(0.5, 0.8), rng)
-    br = [b_ if i in traced else hidden_part(b_) for i, b_ in enumerate(br)]
-    br = [b_ for b_ in br if b_ is not None]
-    hero_end = mains["hero"][0][-1] if "hero" in mains else top
-    ctr = {"fan": hero_end + np.array([0, 0, 2.0]), "crown": top + np.array([-3.0, 0, 3.0])}
-    for g in ("crown", "fan"):                                              # order-3 tips of the procedural limbs carry sprays
-        for p_, d_ in sites[g]:
-            for _ in range(2):
-                spray(sp, p_, d_ + rng.normal(0, 0.4, 3), rng.uniform(1.0, 1.8), rng)
-    return br, sprays_visible(sp, rng), ctr, bz, mains
+            q = path_grow(rng, P[-1], dd, rng.uniform(0.5, 1.2), 0.12, 0.02, 0.10)
+            q = q[:1 + int(np.argmin(np.r_[~in_frame(q[1:], 0.0), False]))]
+            if len(q) > 1:
+                br.append((q, np.linspace(r[-1], 0.0035, len(q)), 3))
+    # The rest of the crown, all of it outside the photo frame: leader A = the traced trunk carried on; leader B forks off to the left at
+    # ~3 m (the photo shows its dark edge at columns 0-10, rows 180-300). The crown's shadow is the photo's dapple band (rows 480-625).
+    k = int(np.argmin(np.abs(trunk[:, 2] - bz - 2.7)))
+    B0 = trunk[k] + np.array([-0.25 * tr[k], 0.1, 0])
+    lb = path_grow(rng, B0, (-0.55, 0.22, 0.8), 3.6, 0.12, 0.0, 0.05, n=12); rb_ = np.linspace(0.62 * tr[k], 0.17, len(lb))
+    br.append((lb, rb_, 1)); traced.add(len(br) - 1)
+    seeds = [(ext, tr[-len(ext):]), (lb[4:], rb_[4:])]                      # views: crown_grow sets the leaders' taper in place
+    c0 = np.array([trunk[-1][0] - 0.6, trunk[-1][1] + 0.4, bz + 11.0])
+    cb, tips = crown_grow(rng, seeds, c0, (7.6, 7.2, 6.4))
+    br += cb
+    for p_, d_, s_ in tips:
+        spray(sp, p_, d_ + rng.normal(0, 0.25, 3), s_ * rng.uniform(0.7, 1.15), rng); fixed.append(False)
+    # side shoots off the arching limb toward and away from the camera are not added: the photo would show them
+    ctr = {"crown": c0}
+    return br, spray_xform(sp, rng, fixed), ctr, bz, mains
 
 
 def buttress(r0):
@@ -346,18 +358,39 @@ def buttress(r0):
     return w
 
 
+def trunk_tube(acc, trunk, tr, fh):
+    TG.tube(acc, trunk, tr * 0.93, 0.06, 64, tile=1.2, height=fh, amp=0.07, shade=0.5, wob=buttress(float(tr[1])))   # furrow relief ~ +-7%
+
+
+def trunk_edge(seed=7):
+    """Rendered outline of the trunk alone (its mesh with furrows and root flare, no limbs or twigs): right-edge column per photo row 0-515."""
+    br = old_tree_skeleton("photo", seed)[0]
+    acc = TG.Acc(); trunk_tube(acc, br[0][0], br[0][1], C.furrow_height())
+    V, F = acc.cat()[:2]
+    uv = C.project(V)
+    im = Image.new("L", (C.CAM["W"] * 2 + 400, C.CAM["H"] * 2)); d = ImageDraw.Draw(im)      # 2 x supersampled, 200 px left margin
+    for f in F:
+        d.polygon([(2 * uv[k, 0] + 400, 2 * uv[k, 1]) for k in f], fill=255)
+    M = np.asarray(im) > 0
+    rows = np.arange(0, 516)
+    return rows, np.array([(np.nonzero(M[2 * r])[0].max() - 400 + 0.5) / 2 for r in rows])
+
+
 def old_tree_acc(season, seed=7):
     """-> (bark Acc of the unique limbs, spray instances (pos, euler, scale), crown centres, traced 3D main limbs)."""
     C.season_ok(season)
     rng = np.random.default_rng(seed + 100)
-    br, sprays, ctr, bz, mains = old_tree_skeleton(seed)
+    br, sprays, ctr, bz, mains = old_tree_skeleton(season, seed)
     acc = TG.Acc()
     fh = C.furrow_height()
     trunk, tr, _ = br[0]
-    TG.tube(acc, trunk, tr * 0.93, 0.06, 64, tile=1.2, height=fh, amp=0.07, shade=0.5, wob=buttress(float(tr[1])))   # furrow relief ~ +-7%
+    trunk_tube(acc, trunk, tr, fh)
     tubes(acc, br[1:], fh, amp=0.06)
     stub = br[1][0]
     TG.blob(acc, rng, stub[-1] + unit(stub[-1] - stub[-2]) * 0.03, 0.11, 4, 0.5, 0.25, 1.0, mi=0)    # callus knob at the cut
+    kz = float(depth_of(stub[0])[0])                                         # the broken-off knob above the stub (columns 44-62, rows 255-278)
+    for (u_, v_, r_) in ((50, 264, 0.105), (44, 275, 0.12), (56, 260, 0.06), (52, 285, 0.09)):
+        TG.blob(acc, rng, eye() + kz * ray(u_, v_)[0], r_, 5, 0.5, 0.35, 0.9, mi=0)
     return acc, sprays, ctr, mains
 
 

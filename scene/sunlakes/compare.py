@@ -66,11 +66,20 @@ def geometry(A):
     iou = float((m & poly).sum() / max((m | poly).sum(), 1))
     yy, xx = np.nonzero(m[640:701]); cx, cy = (int(xx.max()), int(yy[xx.argmax()]) + 640) if len(xx) else (-999, -999)
     cd = float(np.hypot(cx - 485, cy - 669))
+    # shape-only diagnostic (not a SPEC gate): same IoU with the threshold halfway between sunlit lawn and the polygon's median L*
+    thr = 0.5 * (np.median(L[measure.mask(measure.REGIONS["lawn_sun_near"])]) + np.median(L[poly]))
+    m2 = np.zeros((H, W), bool); m2[640:, :561] = L[640:, :561] < thr
+    m2 = binary_opening(m2, np.ones((5, 5), bool)); lab2, n2 = label(m2)
+    if n2:
+        m2 = lab2 == (1 + int(np.bincount(lab2.ravel())[1:].argmax()))
+    iou2 = float((m2 & poly).sum() / max((m2 | poly).sum(), 1))
+    yy, xx = np.nonzero(m2[640:701]); c2 = (int(xx.max()), int(yy[xx.argmax()]) + 640) if len(xx) else (-999, -999)
     fd = float((L[measure.mask(measure.REGIONS["lawn_dapple"])] < 50).mean())
     fm = float((L[measure.mask(measure.REGIONS["lawn_sun_mid"])] < 50).mean())
     g = {"A1_skyline_rms": float(np.sqrt(np.mean(e ** 2))), "A1_skyline_max": float(np.abs(e).max()),
          "A2_y300_640_900": [float(y[300]), float(y[640]), float(y[900])],
          "A4_water_y300": w300, "A4_water_y880": w880, "A11_iou": iou, "A11_corner": [cx, cy], "A11_corner_dist": cd,
+         "A11_shape_iou": iou2, "A11_shape_thr": float(thr), "A11_shape_corner": list(c2),
          "A12_dapple_frac": fd, "A12_sunmid_frac": fm}
     g["pass"] = {"A1": g["A1_skyline_rms"] <= 5 and g["A1_skyline_max"] <= 14,
                  "A2": all(abs(a - b) <= 5 for a, b in zip(g["A2_y300_640_900"], (219, 264, 336))),
@@ -84,10 +93,11 @@ def fmt_geo(gr, gp):
          ("A2 sky y@300/640/900", lambda g: "/".join(f"{v:.0f}" for v in g["A2_y300_640_900"])),
          ("A4 water y@300/880", lambda g: f"{g['A4_water_y300']:.0f}/{g['A4_water_y880']:.0f}"),
          ("A11 IoU, corner", lambda g: f"{g['A11_iou']:.2f} {tuple(g['A11_corner'])}"),
+         ("A11 shape IoU, corner", lambda g: f"{g['A11_shape_iou']:.2f} {tuple(g['A11_shape_corner'])}"),
          ("A12 dapple/sunmid", lambda g: f"{g['A12_dapple_frac']:.2f}/{g['A12_sunmid_frac']:.2f}")]
     L = [f"{'GEOMETRY':22s} {'render':>18s} {'photo(floor)':>18s}  gate"]
-    for (n, f), a in zip(k, ("A1", "A2", "A4", "A11", "A12")):
-        L.append(f"{n:22s} {f(gr):>18s} {f(gp):>18s}  {'ok' if gr['pass'][a] else 'XX'}")
+    for (n, f), a in zip(k, ("A1", "A2", "A4", "A11", None, "A12")):
+        L.append(f"{n:22s} {f(gr):>18s} {f(gp):>18s}  {'--' if a is None else 'ok' if gr['pass'][a] else 'XX'}")
     return "\n".join(L)
 
 
