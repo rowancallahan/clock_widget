@@ -28,7 +28,7 @@ xlibs = os.path.expanduser("~/x11libs/lib")   # X11/GL libraries setup.sh fetche
 out = os.path.join(root, "fluid_out"); os.makedirs(out, exist_ok=True)
 netlog = os.path.join(out, "netlog.txt")   # every web request Python makes in this job (scene/gpurender/netlog); non-downloads are blocked
 pre = lambda k, v: v + (":" + os.environ[k] if os.environ.get(k) else "")
-env = dict(os.environ, REPO=root, LAYOUT="headon2", BUDGET_H=os.environ.get("BUDGET_H", "8"), POLISH_OSL="0", GLARE_GATE="warn", MIN_FREE_GB="60",   # Fluid L40S disk: 96 GB, 93 free before setup (2026-12-20); BUDGET_H: --env BUDGET_H=6 to lower
+env = dict(os.environ, REPO=root, LAYOUT="headon2", TILES="1x1", BUDGET_H=os.environ.get("BUDGET_H", "8"), POLISH_OSL="0", GLARE_GATE="warn", MIN_FREE_GB="60",   # Fluid L40S disk: 96 GB, 93 free before setup (2026-12-20); BUDGET_H: --env BUDGET_H=6 to lower
            PATH=os.path.expanduser("~/ffenv/bin") + ":" + os.environ["PATH"], PY=PY, NETLOG=netlog,
            LD_LIBRARY_PATH=pre("LD_LIBRARY_PATH", xlibs), PYTHONPATH=pre("PYTHONPATH", os.path.join(root, "scene/gpurender/netlog")))
 O = "scene/out/gpu"
@@ -66,6 +66,17 @@ assert ready(), "setup.sh finished but the venv or X11 libs are missing"
 sh("ls -l ~/x11libs/lib | grep -i -E 'nvoptix|nvidia' || true; ls /usr/lib/x86_64-linux-gnu /usr/lib64 2>/dev/null | grep -i -E 'nvoptix|nvidia|libcuda' || true")
 if stage == "gputest":
     print("fluid_job ok: gputest", flush=True); sys.exit(0)
+if os.path.isdir("carry/gpu"):   # finished keys + sprites of an earlier job, uploaded with the code: moved into place so `keys` skips them and `sprites` is not rerun
+    os.makedirs(O, exist_ok=True)
+    for n in os.listdir("carry/gpu"):
+        assert not os.path.exists(f"{O}/{n}"), f"carry: {O}/{n} already exists"
+        shutil.move(f"carry/gpu/{n}", f"{O}/{n}")
+    fr = os.listdir(f"{O}/frames")
+    assert sum(f.endswith(".png") for f in fr) == 8 and sum(f.endswith(".exr") for f in fr) == 8, f"carry: frames incomplete {sorted(fr)}"
+    print("carry: keys and sprites moved into", O, flush=True)
+SPRITES_DONE = all(os.path.exists(f"{O}/{p}") for p in ("sprites.blend", "sprites/live_geo.json", "sprites/dial.js", "web"))
+assert SPRITES_DONE or not os.path.isdir("carry"), "carry: sprites incomplete"
+print("sprites:", "carried, not rerun" if SPRITES_DONE else "will render", flush=True)
 step("bash scene/gpurender/run.sh preflight", REUSE="1")   # a retry after a failure keeps the 36-min test build (same code within one job)
 shutil.copy("scene/out/budget.json", out)
 TB = "scene/out/preflight/t.blend"   # preflight's build: the same command as the movie base and the sprites scene (15:00, final, clouds 1, --approved)
@@ -103,7 +114,7 @@ if stage == "full":   # one job: keys, sprites, movie, pack (no hand-over betwee
         step("bash scene/gpurender/run.sh keys", KEYS_LIMIT=str(k))
         os.makedirs(f"{out}/keys_preview", exist_ok=True)
         sh(f"$PY -c \"import glob,os; from PIL import Image; [Image.open(p).resize((1440, 932)).save('{out}/keys_preview/' + os.path.basename(p)) for p in sorted(glob.glob('{O}/frames/[0-9][0-9][0-9][0-9].png'))]\"")
-    step("bash scene/gpurender/run.sh sprites")
+    if not SPRITES_DONE: step("bash scene/gpurender/run.sh sprites")   # carried sprites (an earlier job): ~3 h saved
     base_from_preflight(f"{O}/movie/base.blend", "$PY scene/check_dims.py {b}", "$PY scene/gpurender/gate.py {b}", "$PY scene/gpurender/txcache.py {b}")
     step("bash scene/gpurender/run.sh movie frames")   # frames.json (the base is the preflight build)
     step("bash scene/gpurender/run.sh movie matte")   # one matte for every frame
