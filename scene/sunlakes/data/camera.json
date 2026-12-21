@@ -1,0 +1,59 @@
+{
+ "frame": "terrain.py world frame: x east, y north, z above Park Lake surface (334.78 m NAVD88), metres",
+ "position": [
+  -13.479,
+  9.993,
+  3.68
+ ],
+ "latlon": [
+  47.59166,
+  -119.398589
+ ],
+ "eye_height_above_ground_m": 1.6,
+ "heading_deg": 192.996,
+ "pitch_deg": -2.502,
+ "roll_deg": -0.458,
+ "blender_rotation_euler_xyz_deg": [
+  87.498,
+  0.458,
+  -192.996
+ ],
+ "image_size": [
+  1280,
+  853
+ ],
+ "f_px": 1076.91,
+ "principal_point": [
+  640.0,
+  426.5
+ ],
+ "sensor_mm": [
+  36.0,
+  24.0
+ ],
+ "focal_mm": 30.29,
+ "hfov_deg": 61.445,
+ "vfov_deg": 43.211,
+ "aps_c_equivalent_focal_mm": 18.93,
+ "residual": {
+  "rms_px": 3.607471441906576,
+  "skyline_rms_px": 3.5204671865419446,
+  "shoreline_rms_px": 3.749966811742146,
+  "skyline_median_abs_px": 0.9127359461083984,
+  "n_skyline": 991,
+  "n_shoreline": 281,
+  "best_rejected_alternative": {
+   "latlon": [
+    47.58751,
+    -119.394889
+   ],
+   "heading_deg": 44.3,
+   "f_px": 948.2,
+   "skyline_rms_px": 7.45,
+   "shoreline_rms_px": 3.69
+  }
+ },
+ "sun_az_deg": 118.0,
+ "sun_el_deg": 40.8,
+ "sun_note": "ephemeris at 10:01 PDT 2017-04-27: azimuth = heading - 75 deg (SPEC 3.5 shadow estimate 75 +/- 20 deg left, elev 27 +/- 8); not yet refined on the shadow corner"
+}
