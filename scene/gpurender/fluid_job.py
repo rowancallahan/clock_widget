@@ -82,10 +82,7 @@ def base_from_preflight(dst, *prep):   # dst appears only when complete; prep: c
     os.replace(part, dst)
 
 
-if stage == "preflight":
-    for n in ("plate", "interior"):   # small PNG previews of the two test renders for the pull
-        sh(f"$PY -c \"import bpy; i=bpy.data.images.load('scene/out/preflight/{n}.exr'); i.scale(1440, 932); i.file_format='PNG'; i.filepath_raw='{out}/{n}.png'; i.save()\"")
-    # movie path on the GPU, 2 frames at 1 spp (~5-10 min): GPU-only failures in movie.py (tiles, 2x interior, compositor) show here, not hours into `full`
+def smoke_test():   # movie path on the GPU, 2 frames at 1 spp (~5-10 min): GPU-only failures in movie.py (tiles, 2x interior, compositor) show here, not hours into `full`
     so = "scene/out/smoke"; smoke = dict(O=so, NP="1", NI="1", MS="1")
     base_from_preflight(f"{so}/movie/base.blend", "$PY scene/gpurender/txcache.py {b}")
     pick = ",".join(dict.fromkeys([n for n in names if n in ("1500", "2100")] or [names[0], names[-1]]))
@@ -94,6 +91,11 @@ if stage == "preflight":
     os.makedirs(f"{out}/smoke", exist_ok=True)
     for f in os.listdir(f"{so}/movie/png8"): shutil.copy(f"{so}/movie/png8/{f}", f"{out}/smoke/{f}")
     assert len(os.listdir(f"{out}/smoke")) == len(pick.split(",")), "movie smoke test: not every test frame reached png8"
+
+
+for n in ("plate", "interior"):   # small PNG previews of the two test renders for the pull (every stage)
+    sh(f"$PY -c \"import bpy; i=bpy.data.images.load('scene/out/preflight/{n}.exr'); i.scale(1440, 932); i.file_format='PNG'; i.filepath_raw='{out}/{n}.png'; i.save()\"")
+smoke_test()   # preflight and full: GPU-only movie failures stop the job in its first hour, not after keys + sprites
 
 if stage == "full":   # one job: keys, sprites, movie, pack (no hand-over between jobs: every file the final verify needs is on this disk)
     for k in range(1, 9):   # one new key frame per step (finished ones are skipped); previews saved as they finish
