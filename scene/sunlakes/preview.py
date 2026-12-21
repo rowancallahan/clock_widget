@@ -1,0 +1,162 @@
+"""Quick, poorly rendered preview: build the scene (build.py), Cycles CPU at 960x640 / few spp + OIDN, eye post, compare, detail crops.
+
+    python preview.py --season photo [--minute N] --tag v2 [--spp 16] [--lod 512] [--crops [--crop-spp 8]] [--orbit] [--ev OFFSET]
+Run under the render lock:  flock out/.render.lock timeout 1500 <python> preview.py ...
+Writes in out/build/:
+  <tag>_<season>.blend, <tag>_<season>.exr (scene-linear), <tag>_<season>.png (Blender AgX view),
+  <tag>_<season>_eye_srgb_8.png / _eye_p3_16.png (eyepost.eye, when eyepost.py exists: the SPEC's "final eye-post applied" image),
+  <tag>_compare.png / .json (photo season only: compare.py on the eye image if present, else on the AgX PNG),
+  eye post and compare run in a fresh process (memory); peak RSS asserted < 3 GB in both.
+  <tag>_<season>_orbit.png + _orbit/<view>.png (--orbit only): side 40 m right, above 150 m, reverse from the reeds, 480x320, and a
+  printed list of suspect one-angle objects (thin planar cards / backdrops, camera-invisible objects).
+  <tag>_<season>_crops/<name>.png (--crops only): each crop re-renders the same camera with a narrowed FOV (lens x k, sensor shift to the crop centre:
+  exactly the magnified sub-frame, not an upscale), AgX view, beside the matching crop of the reference photo.
+"""
+import argparse, os, subprocess, sys, time
+import numpy as np
+import bpy
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE); sys.path.append(os.path.dirname(HERE))   # scene/ last: scene/build.py is the Langhe one
+import build, compare
+
+OUT = os.path.join(HERE, "out", "build")
+PW, PH = 1280, 853   # reference photo size; crop centres / widths are in its pixels
+CROPS = {   # name: (cx, cy, width) in photo px
+    "mesa": (700, 318, 360),
+    "reeds": (470, 462, 320),
+    "trunk": (60, 400, 240),
+    "lawn_feet": (640, 770, 420),
+    "benches_right": (960, 350, 220),
+}
+
+
+def render_main(S, base):
+    """One Cycles render -> linear EXR + AgX PNG."""
+    S.render.image_settings.file_format = "OPEN_EXR"; S.render.image_settings.color_depth = "32"
+    S.render.filepath = base + ".exr"
+    bpy.ops.render.render(write_still=True)
+    S.render.image_settings.file_format = "PNG"; S.render.image_settings.color_depth = "8"
+    bpy.data.images["Render Result"].save_render(base + ".png", scene=S)
+    assert os.path.isfile(base + ".exr") and os.path.isfile(base + ".png")
+
+
+def post(base, el, ev, tag, season):
+    """Fresh process (no scene in memory): eye post on the EXR, then compare (photo season)."""
+    final = base + ".png"
+    if not build.have("eyepost"):
+        print("STANDIN: eyepost (AgX view PNG only)", flush=True)
+    else:
+        E = build.real("eyepost")
+        from gpurender import splitlib
+        lin = splitlib.read_exr(base + ".exr")[..., :3] * 2.0 ** ev
+        E.write(E.eye(lin, el), base + "_eye_p3_16.png", base + "_eye_srgb_8.png")
+        print(f"eyepost: el {el:.1f} ev {ev:+.2f} {E.eye.info}", flush=True)
+        final = base + "_eye_srgb_8.png"
+    if season == "photo":
+        compare.main(final, os.path.join(OUT, f"{tag}_compare.png"))
+    build.check_rss("preview post")
+
+
+def crop(S, name, cx, cy, w, out, res=(480, 320), spp=8):
+    cam = S.camera.data; lens, sx, sy = cam.lens, cam.shift_x, cam.shift_y
+    h = w * PH / PW
+    cx = min(max(cx, w / 2), PW - w / 2); cy = min(max(cy, h / 2), PH - h / 2)
+    k = PW / w
+    cam.lens = lens * k
+    cam.shift_x = sx * k + (cx / PW - 0.5) * k
+    cam.shift_y = sy * k + (0.5 - cy / PH) * (PH / PW) * k
+    rx, ry, sp = S.render.resolution_x, S.render.resolution_y, S.cycles.samples
+    S.render.resolution_x, S.render.resolution_y = res; S.cycles.samples = spp
+    tmp = out[:-4] + "_r.png"; S.render.filepath = tmp; S.render.image_settings.file_format = "PNG"
+    bpy.ops.render.render(write_still=True)
+    cam.lens, cam.shift_x, cam.shift_y = lens, sx, sy
+    S.render.resolution_x, S.render.resolution_y, S.cycles.samples = rx, ry, sp
+    r = Image.open(tmp).convert("RGB")
+    p = Image.open(compare.REF).convert("RGB").crop((round(cx - w / 2), round(cy - h / 2), round(cx + w / 2), round(cy + h / 2))).resize(res, Image.LANCZOS)
+    sbs = Image.new("RGB", (2 * res[0] + 8, res[1]), (0, 0, 0)); sbs.paste(r, (0, 0)); sbs.paste(p, (res[0] + 8, 0)); sbs.save(out)
+    os.remove(tmp)
+
+
+ORBIT_RES, ORBIT_SPP, ORBIT_HFOV = (480, 320), 8, 70.0
+
+
+def orbit_views(cam):
+    """Three off-axis views in the camera ground frame (u right, v forward, w up from the camera foot): (name, eye, target)."""
+    return [("side40", (40.0, 0.0, 1.6), (0.0, 20.0, 1.5)),        # 40 m to the right of the camera, looking at the tree / reeds
+            ("above150", (0.0, -60.0, 150.0), (0.0, 400.0, 0.0)),   # 150 m up, looking down the view
+            ("reverse", (0.0, 22.0, 1.6), (0.0, 0.0, 1.2))]         # from the reeds back toward the camera
+
+
+def suspects(S):
+    """Objects that may only work from the photo camera: thin, large planar meshes (cards, billboards, backdrops) and camera-invisible
+    objects. The Lake plane is expected. Returns a list of strings."""
+    out = []
+    for o in S.objects:
+        if o.type != "MESH" or o.hide_render:
+            continue
+        d = sorted(o.dimensions)
+        if d[2] > 5 and d[0] < 0.01 * d[2] and 0 < len(o.data.polygons) <= 64 and o.name != "Lake":   # few big flat faces (instancer point clouds excluded)
+            out.append(f"{o.name}: planar {d[2]:.0f} x {d[1]:.0f} x {d[0]:.2f} m (card / backdrop?)")
+        if not o.visible_camera:
+            out.append(f"{o.name}: invisible to camera rays (shadow-only stand-in; absent from every view)")
+    return out
+
+
+def orbit(S, cam, base):
+    """--orbit: render ORBIT views at ORBIT_RES / ORBIT_SPP with the same scene, into <base>_orbit/<name>.png, plus a contact sheet."""
+    import math
+    from mathutils import Vector
+    os.makedirs(base + "_orbit", exist_ok=True)
+    cd = bpy.data.cameras.new("OrbitCam"); oc = bpy.data.objects.new("OrbitCam", cd); S.collection.objects.link(oc)
+    cd.sensor_fit = "HORIZONTAL"; cd.sensor_width = 36; cd.lens = 18 / math.tan(math.radians(ORBIT_HFOV / 2)); cd.clip_start, cd.clip_end = 0.1, 60000
+    main, rx, ry, sp = S.camera, S.render.resolution_x, S.render.resolution_y, S.cycles.samples
+    S.camera = oc; S.render.resolution_x, S.render.resolution_y = ORBIT_RES; S.cycles.samples = ORBIT_SPP
+    h = math.radians(cam.heading)
+    w = lambda u, v, z: Vector((cam.x + u * math.cos(h) + v * math.sin(h), cam.y - u * math.sin(h) + v * math.cos(h), cam.foot + z))
+    tiles = []
+    for n, e, t in orbit_views(cam):
+        oc.location = w(*e); oc.rotation_euler = (w(*t) - w(*e)).to_track_quat("-Z", "Y").to_euler()
+        S.render.filepath = os.path.join(base + "_orbit", n + ".png"); S.render.image_settings.file_format = "PNG"
+        bpy.ops.render.render(write_still=True); tiles.append(S.render.filepath)
+    S.camera = main; S.render.resolution_x, S.render.resolution_y, S.cycles.samples = rx, ry, sp
+    sheet = Image.new("RGB", (ORBIT_RES[0] * 3, ORBIT_RES[1]))
+    for i, f in enumerate(tiles):
+        sheet.paste(Image.open(f).convert("RGB"), (i * ORBIT_RES[0], 0))
+    sheet.save(base + "_orbit.png")
+    sus = suspects(S)
+    print("ORBIT views:", ", ".join(n for n, *_ in orbit_views(cam)), "->", base + "_orbit.png", flush=True)
+    print("ORBIT suspects (one-angle objects):", "; ".join(sus) if sus else "none", flush=True)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--post"]:
+        base, el, ev, tag, season = sys.argv[2:7]; post(base, float(el), float(ev), tag, season); sys.exit(0)
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--season", choices=("photo", "july"), default="photo"); ap.add_argument("--minute", type=int, default=None)
+    ap.add_argument("--tag", default="v4"); ap.add_argument("--spp", type=int, default=16); ap.add_argument("--crop-spp", type=int, default=8)
+    ap.add_argument("--lod", type=int, default=512); ap.add_argument("--cliff-dx", type=float, default=5.0)
+    ap.add_argument("--crops", action="store_true", help="also re-render the detail crops (opt-in)")
+    ap.add_argument("--orbit", action="store_true", help="also render 3 off-axis views (side 40 m, above 150 m, reverse from the reeds) to catch cards / holes / backdrops")
+    ap.add_argument("--ev", type=float, default=0.0, help="diagnostic only: offset (stops) added to the exposure sky_tod set (printed loudly)")
+    a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])
+    t0 = time.time()
+    S = build.build(a.season, a.minute, (960, 640), a.spp, a.lod, a.cliff_dx)
+    base = os.path.join(OUT, f"{a.tag}_{a.season}")
+    if a.ev:
+        print(f"EV OFFSET: view exposure {S.view_settings.exposure:+.2f} (sky_tod) {a.ev:+.2f} -> {S.view_settings.exposure + a.ev:+.2f}", flush=True)
+        S.view_settings.exposure += a.ev
+    build.save_and_render(S, base + ".blend")
+    render_main(S, base); t1 = time.time(); build.mem("render")
+    if a.crops:
+        os.makedirs(base + "_crops", exist_ok=True)
+        for n, (cx, cy, w) in CROPS.items():
+            crop(S, n, cx, cy, w, os.path.join(base + "_crops", n + ".png"), spp=a.crop_spp)
+    if a.orbit:
+        orbit(S, build.camera_pose, base)
+    build.check_rss("preview build+render")
+    el, ev = float(S.get("sl_sun_el", 30.0)), float(S.view_settings.exposure)
+    st = " ".join(f"{k}={v}" for k, v in build.status.items())
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    subprocess.run([sys.executable, os.path.abspath(__file__), "--post", base, str(el), str(ev), a.tag, a.season], check=True)
+    print(f"PREVIEW {a.tag} {a.season}: build+render {t1 - t0:.0f} s, total {time.time() - t0:.0f} s; {st}", flush=True)

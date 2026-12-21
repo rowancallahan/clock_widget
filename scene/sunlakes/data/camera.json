@@ -55,5 +55,9 @@
  },
  "sun_az_deg": 118.0,
  "sun_el_deg": 40.8,
- "sun_note": "ephemeris at 10:01 PDT 2017-04-27: azimuth = heading - 75 deg (SPEC 3.5 shadow estimate 75 +/- 20 deg left, elev 27 +/- 8); not yet refined on the shadow corner"
+ "sun_note": "ephemeris at 10:01 PDT 2017-04-27: azimuth = heading - 75 deg (SPEC 3.5 shadow estimate 75 +/- 20 deg left, elev 27 +/- 8); not yet refined on the shadow corner",
+ "origin_latlon": [
+  47.59157,
+  -119.39841
+ ]
 }
