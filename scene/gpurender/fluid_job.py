@@ -28,7 +28,7 @@ xlibs = os.path.expanduser("~/x11libs/lib")   # X11/GL libraries setup.sh fetche
 out = os.path.join(root, "fluid_out"); os.makedirs(out, exist_ok=True)
 netlog = os.path.join(out, "netlog.txt")   # every web request Python makes in this job (scene/gpurender/netlog); non-downloads are blocked
 pre = lambda k, v: v + (":" + os.environ[k] if os.environ.get(k) else "")
-env = dict(os.environ, REPO=root, LAYOUT="headon2", TILES="1x1", BUDGET_H=os.environ.get("BUDGET_H", "8"), POLISH_OSL="0", GLARE_GATE="warn", MIN_FREE_GB="60",   # Fluid L40S disk: 96 GB, 93 free before setup (2026-12-20); BUDGET_H: --env BUDGET_H=6 to lower
+env = dict(os.environ, REPO=root, LAYOUT="headon2", TILES="1x1", BUDGET_H=os.environ.get("BUDGET_H", "8"), POLISH_OSL="0", GLARE_GATE="warn", BANDING_GATE="warn", MIN_FREE_GB="60",   # Fluid L40S disk: 96 GB, 93 free before setup (2026-12-20); BUDGET_H: --env BUDGET_H=6 to lower
            PATH=os.path.expanduser("~/ffenv/bin") + ":" + os.environ["PATH"], PY=PY, NETLOG=netlog,
            LD_LIBRARY_PATH=pre("LD_LIBRARY_PATH", xlibs), PYTHONPATH=pre("PYTHONPATH", os.path.join(root, "scene/gpurender/netlog")))
 O = "scene/out/gpu"
@@ -97,7 +97,7 @@ def base_from_preflight(dst, *prep):   # dst appears only when complete; prep: c
 def smoke_test():   # movie path on the GPU, 2 frames at 1 spp (~5-10 min): GPU-only failures in movie.py (tiles, 2x interior, compositor) show here, not hours into `full`
     so = "scene/out/smoke"; smoke = dict(O=so, NP="1", NI="1", MS="1")
     base_from_preflight(f"{so}/movie/base.blend", "$PY scene/gpurender/txcache.py {b}")
-    pick = ",".join(dict.fromkeys([n for n in names if n in ("1500", "2100")] or [names[0], names[-1]]))
+    pick = ",".join(dict.fromkeys([n for n in names if n in ("0000", "1500", "2100")] or [names[0], names[-1]]))
     step("bash scene/gpurender/run.sh movie frames", **smoke); step("bash scene/gpurender/run.sh movie matte", **smoke)
     for st in ("interiors", "plates", "compose", "post"): step(f"bash scene/gpurender/run.sh movie {st}", FRAMES=pick, **smoke)
     os.makedirs(f"{out}/smoke", exist_ok=True)
@@ -116,6 +116,8 @@ if stage == "full":   # one job: keys, sprites, movie, pack (no hand-over betwee
         sh(f"$PY -c \"import glob,os; from PIL import Image; [Image.open(p).resize((1440, 932)).save('{out}/keys_preview/' + os.path.basename(p)) for p in sorted(glob.glob('{O}/frames/[0-9][0-9][0-9][0-9].png'))]\"")
     if not SPRITES_DONE: step("bash scene/gpurender/run.sh sprites")   # carried sprites (an earlier job): ~3 h saved
     base_from_preflight(f"{O}/movie/base.blend", "$PY scene/check_dims.py {b}", "$PY scene/gpurender/gate.py {b}", "$PY scene/gpurender/txcache.py {b}")
+    shutil.rmtree("scene/out/smoke")   # the smoke test's movie outputs: not needed past here
+    free = shutil.disk_usage(".").free / 1e9; print(f"disk free before the movie: {free:.0f} GB", flush=True); assert free >= 45, f"only {free:.0f} GB free for ~40 GB of movie outputs"
     step("bash scene/gpurender/run.sh movie frames")   # frames.json (the base is the preflight build)
     step("bash scene/gpurender/run.sh movie matte")   # one matte for every frame
     os.makedirs(f"{out}/frames_full", exist_ok=True)
