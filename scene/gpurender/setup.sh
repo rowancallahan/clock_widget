@@ -7,28 +7,32 @@ set -euo pipefail
 GPU=${GPU:-1}; VENV=${VENV:-$HOME/bpyenv}
 nl() { [ -z "${NETLOG:-}" ] || echo "$(date +%T) setup.sh GET $*" >> "$NETLOG"; }   # shell downloads go into the job's network audit log too
 [ "$GPU" = 0 ] || nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv   # fails here if there is no GPU driver
+XLIBS=${XLIBS:-$HOME/x11libs}; MM=$HOME/.local/bin/micromamba; mkdir -p "$HOME/.local/bin"
 if [ "$(id -u)" = 0 ] || sudo -n true 2>/dev/null; then
   SUDO=$([ "$(id -u)" = 0 ] || echo sudo)
-  $SUDO apt-get update -qq && $SUDO apt-get install -y -qq git libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libsm6 libxkbcommon0 libxext6 libice6 ffmpeg >/dev/null
-else   # no root (Fluid jobs): the same X11/GL libraries from conda-forge into $XLIBS, found through LD_LIBRARY_PATH
-  XLIBS=${XLIBS:-$HOME/x11libs}; MM=$HOME/.local/bin/micromamba; mkdir -p "$HOME/.local/bin"
-  [ -x "$MM" ] || { nl https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-0/micromamba-linux-64; curl -fsSL -o "$MM" https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-0/micromamba-linux-64 && chmod +x "$MM"; }
+  $SUDO apt-get update -qq && $SUDO apt-get install -y -qq git libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libsm6 libxkbcommon0 libxext6 libice6 curl >/dev/null
+fi
+[ -x "$MM" ] || { nl https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-0/micromamba-linux-64; curl -fsSL -o "$MM" https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-0/micromamba-linux-64 && chmod +x "$MM"; }
+if [ "$(id -u)" != 0 ] && ! sudo -n true 2>/dev/null; then   # no root (Fluid jobs): the same X11/GL libraries from conda-forge into $XLIBS, found through LD_LIBRARY_PATH
   [ -d "$XLIBS/lib" ] || nl "conda.anaconda.org/conda-forge (X11/GL packages)"; [ -d "$XLIBS/lib" ] || "$MM" create -y -q -r "$HOME/.mamba" -p "$XLIBS" -c conda-forge xorg-libx11 xorg-libxi xorg-libxxf86vm xorg-libxfixes xorg-libxrender xorg-libsm xorg-libice xorg-libxext libxkbcommon libgl
   export LD_LIBRARY_PATH="$XLIBS/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   for l in libXrender.so.1 libXi.so.6 libXxf86vm.so.1 libXfixes.so.3 libSM.so.6 libICE.so.6 libXext.so.6 libxkbcommon.so.0 libGL.so.1 libX11.so.6; do [ -e "$XLIBS/lib/$l" ] || { echo "ASSERT: $l missing from $XLIBS/lib"; exit 1; }; done
-  # ffmpeg with libx265 + libsvtav1 (encode.py, banding.py): conda-forge's GPL build, version pinned (checked locally 2026-12-20: both encoders present)
-  FF=$HOME/ffenv; [ -x "$FF/bin/ffmpeg" ] || nl "conda.anaconda.org/conda-forge (ffmpeg 9.1.0 gpl)"; [ -x "$FF/bin/ffmpeg" ] || "$MM" create -y -q -r "$HOME/.mamba" -p "$FF" -c conda-forge "ffmpeg=9.1.0=gpl*" >/dev/null
-  export PATH="$FF/bin:$PATH"
-  # OptiX: a compute-only container (Fluid jobs) mounts libcuda but not the driver's OptiX libraries. Take them from NVIDIA's
-  # driver package of exactly this driver version (user-space .so files only, unpacked without installing anything).
-  if [ "$GPU" != 0 ] && ! ls /usr/lib/x86_64-linux-gnu/libnvoptix.so.1 /usr/lib64/libnvoptix.so.1 "$XLIBS/lib/libnvoptix.so.1" >/dev/null 2>&1; then
-    V=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -1); R=NVIDIA-Linux-x86_64-$V.run; T=$(mktemp -d)
-    nl "https://us.download.nvidia.com/{tesla,XFree86/Linux-x86_64}/$V/$R"; curl -fsSL -o "$T/$R" "https://us.download.nvidia.com/tesla/$V/$R" || curl -fsSL -o "$T/$R" "https://us.download.nvidia.com/XFree86/Linux-x86_64/$V/$R"
-    (cd "$T" && sh "$R" -x --target nvx >/dev/null)   # OptiX + the driver's JIT compiler parts it needs (all of this exact driver version)
-    for l in libnvoptix libnvidia-rtcore libnvidia-gpucomp libnvidia-ptxjitcompiler libnvidia-nvvm; do cp "$T/nvx/$l.so.$V" "$XLIBS/lib/"; done
-    ln -sf "libnvoptix.so.$V" "$XLIBS/lib/libnvoptix.so.1"; ln -sf "libnvidia-ptxjitcompiler.so.$V" "$XLIBS/lib/libnvidia-ptxjitcompiler.so.1"; ln -sf "libnvidia-nvvm.so.$V" "$XLIBS/lib/libnvidia-nvvm.so.4"
-    rm -rf "$T"; [ -e "$XLIBS/lib/libnvoptix.so.1" ] || { echo "ASSERT: no OptiX library for driver $V"; exit 1; }; echo "OptiX libraries for driver $V in $XLIBS/lib"
-  fi
+fi
+# every machine (root or not): the pinned conda-forge ffmpeg (Ubuntu's apt ffmpeg may lack libsvtav1) and, if the driver
+# has none, the OptiX libraries (RunPod and Fluid alike)
+mkdir -p "$XLIBS/lib"; export LD_LIBRARY_PATH="$XLIBS/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# ffmpeg with libx265 + libsvtav1 (encode.py, banding.py): conda-forge's GPL build, version pinned (checked locally 2026-12-20: both encoders present)
+FF=$HOME/ffenv; [ -x "$FF/bin/ffmpeg" ] || nl "conda.anaconda.org/conda-forge (ffmpeg 9.1.0 gpl)"; [ -x "$FF/bin/ffmpeg" ] || "$MM" create -y -q -r "$HOME/.mamba" -p "$FF" -c conda-forge "ffmpeg=9.1.0=gpl*" >/dev/null
+export PATH="$FF/bin:$PATH"
+# OptiX: a compute-only container (Fluid jobs) mounts libcuda but not the driver's OptiX libraries. Take them from NVIDIA's
+# driver package of exactly this driver version (user-space .so files only, unpacked without installing anything).
+if [ "$GPU" != 0 ] && ! ls /usr/lib/x86_64-linux-gnu/libnvoptix.so.1 /usr/lib64/libnvoptix.so.1 "$XLIBS/lib/libnvoptix.so.1" >/dev/null 2>&1; then
+  V=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -1); R=NVIDIA-Linux-x86_64-$V.run; T=$(mktemp -d)
+  nl "https://us.download.nvidia.com/{tesla,XFree86/Linux-x86_64}/$V/$R"; curl -fsSL -o "$T/$R" "https://us.download.nvidia.com/tesla/$V/$R" || curl -fsSL -o "$T/$R" "https://us.download.nvidia.com/XFree86/Linux-x86_64/$V/$R"
+  (cd "$T" && sh "$R" -x --target nvx >/dev/null)   # OptiX + the driver's JIT compiler parts it needs (all of this exact driver version)
+  for l in libnvoptix libnvidia-rtcore libnvidia-gpucomp libnvidia-ptxjitcompiler libnvidia-nvvm; do cp "$T/nvx/$l.so.$V" "$XLIBS/lib/"; done
+  ln -sf "libnvoptix.so.$V" "$XLIBS/lib/libnvoptix.so.1"; ln -sf "libnvidia-ptxjitcompiler.so.$V" "$XLIBS/lib/libnvidia-ptxjitcompiler.so.1"; ln -sf "libnvidia-nvvm.so.$V" "$XLIBS/lib/libnvidia-nvvm.so.4"
+  rm -rf "$T"; [ -e "$XLIBS/lib/libnvoptix.so.1" ] || { echo "ASSERT: no OptiX library for driver $V"; exit 1; }; echo "OptiX libraries for driver $V in $XLIBS/lib"
 fi
 command -v uv >/dev/null || nl https://astral.sh/uv/install.sh; command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"

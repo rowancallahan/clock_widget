@@ -41,9 +41,10 @@ def sh(cmd, **extra):
 
 def ready():   # True when this machine has the venv and the X11 libs (a resume can land on a fresh machine)
     if DRY: return True
-    if not os.path.isfile(PY) or os.geteuid() == 0: return os.path.isfile(PY)
+    ff = os.path.isfile(os.path.expanduser("~/ffenv/bin/ffmpeg"))
+    if not os.path.isfile(PY) or os.geteuid() == 0: return os.path.isfile(PY) and ff   # root (e.g. RunPod): apt X11 libs, conda ffmpeg
     optix = any(os.path.exists(p) for p in ("/usr/lib/x86_64-linux-gnu/libnvoptix.so.1", "/usr/lib64/libnvoptix.so.1", os.path.join(xlibs, "libnvoptix.so.1")))
-    return os.path.isfile(os.path.join(xlibs, "libXrender.so.1")) and optix and os.path.isfile(os.path.expanduser("~/ffenv/bin/ffmpeg"))
+    return os.path.isfile(os.path.join(xlibs, "libXrender.so.1")) and optix and ff
 
 
 def step(cmd, **extra):   # one short unit of work; the gap between two calls is where Fluid can pause the job
