@@ -11,7 +11,7 @@ Chain (scene-linear Rec.709 in, exposure already applied, 1.0 = display white fo
  2. Purkinje shift at dusk: gpurender/timeofday.purkinje(x, el) (identity at el >= -4 deg).
  3. local adaptation instead of a camera tone curve: log2 luminance is split by an edge-aware guided filter (radius RADIUS x width, eps
     EPS stops^2) into a base (adaptation field) and detail. The base is compressed towards the frame's own adaptation level G (log-mean of
-    the base): regions darker than G by COMPRESS (0.55: shadows 3 stops under G show 1.65 stops under), brighter ones by COMPRESS_HI (0.90:
+    the base): regions darker than G by COMPRESS (0.85: shadows 3 stops under G show 2.55 stops under, a lift of <= ~5 L*; 0.55 lifted the v4 cabin shadow by +9 L*), brighter ones by COMPRESS_HI (0.90:
     the sky and sunlit surfaces keep their brightness; the soft shoulder of step 4 takes the rest), the detail is kept x DETAIL (1.10), plus a fine-scale
     (sigma ~1.2 px) micro-contrast boost x MICRO (+0.30 of the fine detail, in log luminance: crisp edges, no colour fringes). Shadows open
     up, bright areas come down, and the global level (night stays dark) is left to the exposure.
@@ -32,9 +32,10 @@ sys.path.insert(0, os.path.dirname(HERE))
 from gpurender import viewpost as VP  # noqa: E402
 
 RADIUS, EPS = 1 / 40.0, 0.35
-COMPRESS, COMPRESS_HI, DETAIL, MICRO, MICRO_SIGMA = 0.55, 0.90, 1.10, 0.30, 1.2
+COMPRESS, COMPRESS_HI, DETAIL, MICRO, MICRO_SIGMA = 0.85, 0.90, 1.10, 0.30, 1.2
 SHOULDER = 0.62
 VIG = 0.97
+CH_MAX = 0.972          # largest display-linear channel (sRGB 252/255): a smooth shoulder instead of 8-bit clipping
 GLARE_CAP = 12.0
 LUM = VP.LUM
 M709_TO_P3 = np.linalg.inv(VP.P3_TO_709).astype(np.float32)
@@ -66,14 +67,14 @@ def local_adapt(x, compress=COMPRESS, compress_hi=COMPRESS_HI, detail=DETAIL, mi
 def shoulder(y):
     """Luminance shoulder: identity below SHOULDER, exponential roll-off to 1; chroma kept, then gamut-pulled towards luminance."""
     Y = np.maximum(y @ LUM, 1e-9); s = SHOULDER
-    Yd = np.where(Y < s, Y, s + (1 - s) * (1 - np.exp(-(Y - s) / (1 - s))))
+    Yd = np.where(Y < s, Y, s + (CH_MAX - s) * (1 - np.exp(-(Y - s) / (CH_MAX - s))))
     z = y * (Yd / Y)[..., None]
     mx = z.max(-1)
-    over = mx > 1.0
-    if over.any():   # mix towards grey of the same luminance until the largest channel fits
-        Yz = (z @ LUM)[..., None]; t = np.clip((mx - 1.0) / np.maximum(mx - Yz[..., 0], 1e-9), 0, 1)[..., None]
+    over = mx > CH_MAX
+    if over.any():   # mix towards grey of the same luminance until the largest channel fits under CH_MAX (8-bit <= 252 + dither: no clipped sky)
+        Yz = np.minimum((z @ LUM)[..., None], CH_MAX); t = np.clip((mx - CH_MAX) / np.maximum(mx - Yz[..., 0], 1e-9), 0, 1)[..., None]
         z = np.where(over[..., None], z + (Yz - z) * t, z)
-    return np.clip(z, 0.0, 1.0)
+    return np.clip(z, 0.0, CH_MAX)
 
 
 def vignette(h, w):
