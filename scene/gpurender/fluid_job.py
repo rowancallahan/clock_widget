@@ -3,7 +3,7 @@
 #   (FLUID_CARRY_OUTSIDE=1: a suspend/move also carries the home directory, so the Blender venv is not reinstalled)
 #   gputest    ~5 min   setup only (venv, X11 libs, OptiX libs)
 #   preflight  ~55 min  test renders -> fluid_out/{plate,interior}.png, budget.json; movie path on 2 frames at 1 spp -> fluid_out/smoke/
-#   full       ~13 h    preflight, the 8 key times (fluid_out/keys_preview/ as they finish), sprites, movie (fluid_out/frames_full/ as
+#   full       ~15 h    preflight, sprites (lit at the 8 light keys), movie (fluid_out/frames_full/ as
 #                       they finish), encode, pack -> fluid_out/study_render.tgz (for mac/install.sh), movie_*.mp4
 #   (no split into two jobs: the final verify needs the keys' parts/ on the same disk, and they exceed the 500 MB upload cap)
 # Then: fluid pull JOB out/
@@ -110,10 +110,8 @@ for n in ("plate", "interior"):   # small PNG previews of the two test renders f
 smoke_test()   # preflight and full: GPU-only movie failures stop the job in its first hour, not after keys + sprites
 
 if stage == "full":   # one job: keys, sprites, movie, pack (no hand-over between jobs: every file the final verify needs is on this disk)
-    for k in range(1, 9):   # one new key frame per step (finished ones are skipped); previews saved as they finish
-        step("bash scene/gpurender/run.sh keys", KEYS_LIMIT=str(k))
-        os.makedirs(f"{out}/keys_preview", exist_ok=True)
-        sh(f"$PY -c \"import glob,os; from PIL import Image; [Image.open(p).resize((1440, 932)).save('{out}/keys_preview/' + os.path.basename(p)) for p in sorted(glob.glob('{O}/frames/[0-9][0-9][0-9][0-9].png'))]\"")
+    # no key-frame stills: the app draws its background from the movie stills; the 8 light keys still light the sprites (run.sh sprites, own renders)
+    os.makedirs(f"{O}/frames", exist_ok=True)   # empty: tar and verify (KEYS_LIMIT=0) expect the folder
     if not SPRITES_DONE: step("bash scene/gpurender/run.sh sprites")   # carried sprites (an earlier job): ~3 h saved
     base_from_preflight(f"{O}/movie/base.blend", "$PY scene/check_dims.py {b}", "$PY scene/gpurender/gate.py {b}", "$PY scene/gpurender/txcache.py {b}")
     shutil.rmtree("scene/out/smoke")   # the smoke test's movie outputs: not needed past here
@@ -127,7 +125,7 @@ if stage == "full":   # one job: keys, sprites, movie, pack (no hand-over betwee
             if st == "post":   # each finished full-resolution frame goes to the output at once: a later failure keeps them
                 for f in os.listdir(f"{O}/movie/png8"): shutil.copy(f"{O}/movie/png8/{f}", f"{out}/frames_full/{f}")
     step("bash scene/gpurender/run.sh movie notes")
-    step(f"tar czf ~/study_render.tgz -C {O} frames web && cp ~/study_render.tgz {out}/ && bash scene/gpurender/run.sh verify")   # one step (a resume gives a fresh home); before encode, so an encode failure keeps the app package
+    step(f"tar czf ~/study_render.tgz -C {O} frames web && cp ~/study_render.tgz {out}/ && bash scene/gpurender/run.sh verify", KEYS_LIMIT="0")   # one step (a resume gives a fresh home); before encode, so an encode failure keeps the app package
     step("bash scene/gpurender/run.sh movie encode")
     for n in ("movie_hevc10.mp4", "movie_av1_10.mp4"): shutil.copy(f"{O}/movie/{n}", out)
     assert len([f for f in os.listdir(f"{out}/frames_full") if f.endswith(".png")]) == 354, "frames_full: not all 354 movie frames"
