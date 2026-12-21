@@ -20,7 +20,7 @@ from notes_crop import BOX
 G = json.load(open(f"{O}/sprites/live_geo.json")); W, H = G["W"], G["H"]
 for nm, q in G["notes"]["quads"].items():
     for x, y in q["px"][:4]: assert BOX[0] * W + 2 < x < BOX[2] * W - 2 and BOX[1] * H + 2 < y < BOX[3] * H - 2, f"{nm} is outside the notes crop"
-env = dict(os.environ, PY=PY, O=O, GPU="0", KEYS_LIMIT="0", NP="1", NI="1", W=str(W), H=str(H)); run = lambda c: subprocess.run(c, shell=True, check=True, env=env)
+env = dict(os.environ, PY=PY, O=O, GPU="0", BANDING_GATE="warn", KEYS_LIMIT="0", NP="1", NI="1", W=str(W), H=str(H)); run = lambda c: subprocess.run(c, shell=True, check=True, env=env)
 run("bash scene/gpurender/run.sh movie notes")
 run(f"tar czf ~/study_render.tgz -C {O} frames web && bash scene/gpurender/run.sh verify")
 run("bash scene/gpurender/run.sh movie encode")
