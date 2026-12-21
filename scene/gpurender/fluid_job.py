@@ -122,6 +122,7 @@ if stage == "full":   # one job: keys, sprites, movie, pack (no hand-over betwee
     shutil.rmtree("scene/out/smoke")   # the smoke test's movie outputs: not needed past here
     free = shutil.disk_usage(".").free / 1e9; print(f"disk free before the movie: {free:.0f} GB", flush=True); assert free >= 45, f"only {free:.0f} GB free for ~40 GB of movie outputs"
     step("bash scene/gpurender/run.sh movie frames")   # frames.json (the base is the preflight build)
+    if SHARD: step(f"$PY scene/gpurender/notes_crop.py check {O}/movie")   # the notes lie inside the crop kept for the merge: checked before the long part
     step("bash scene/gpurender/run.sh movie matte")   # one matte for every frame
     os.makedirs(f"{out}/frames_full", exist_ok=True)
     for st, n in (("interiors", 30), ("plates", 15), ("compose", 60), ("post", 60)):   # frames per step: ~10-25 min of work each (every step reloads base.blend)

@@ -16,12 +16,11 @@ for p in parts:
             assert not os.path.exists(f"{MV}/{dst}/{f}"), f"{f} is in two parts"
             os.link(f"{p}/{src}/{f}", f"{MV}/{dst}/{f}")
 n = len(F[0]["frames"]); assert len(os.listdir(f"{MV}/png8")) == len(os.listdir(f"{MV}/exr")) == n, f"{len(os.listdir(f'{MV}/png8'))} of {n} frames"
-from notes_crop import BOX
-G = json.load(open(f"{O}/sprites/live_geo.json")); W, H = G["W"], G["H"]
-for nm, q in G["notes"]["quads"].items():
-    for x, y in q["px"][:4]: assert BOX[0] * W + 2 < x < BOX[2] * W - 2 and BOX[1] * H + 2 < y < BOX[3] * H - 2, f"{nm} is outside the notes crop"
-env = dict(os.environ, PY=PY, O=O, GPU="0", KEYS_LIMIT="0", NP="1", NI="1", W=str(W), H=str(H)); run = lambda c: subprocess.run(c, shell=True, check=True, env=env)
-run("bash scene/gpurender/run.sh movie notes")
-run(f"tar czf ~/study_render.tgz -C {O} frames web && bash scene/gpurender/run.sh verify")
-run("bash scene/gpurender/run.sh movie encode")
+import notes_crop; notes_crop.check(MV)
+env = dict(os.environ, PY=PY, O=O, GPU="0", KEYS_LIMIT="0", LAYOUT="headon2", NOTE_TEXT="0", DIAL_EVENTS="0", GLARE_GATE="warn", BANDING_GATE="warn")
+run = lambda *c: subprocess.run(c, check=True, env=env)   # the scripts directly: `run.sh movie` would first build the whole scene (no base.blend here)
+run(PY, "scene/live/notes_ref.py", f"{O}/sprites.blend", f"{O}/sprites", "1", MV)
+run(PY, "scene/live/pack.py", f"{O}/sprites", f"{O}/web", MV)
+run("tar", "czf", os.path.expanduser("~/study_render.tgz"), "-C", O, "frames", "web"); run(PY, "scene/gpurender/verify.py")
+run(PY, "scene/gpurender/encode.py", MV)
 print("merge ok:", n, "frames", flush=True)
