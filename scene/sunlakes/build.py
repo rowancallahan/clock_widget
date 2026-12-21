@@ -236,6 +236,23 @@ def water(S, lk, season):
     real("water").apply(S, lk, season)
 
 
+VEG_TEX = {"bark_brown_02": (("Diffuse", "2k"), ("Rough", "2k"), ("nor_gl", "2k"), ("Displacement", "1k"))}   # read by veg_common.bark_mat / bark_height
+
+
+def veg_textures():
+    """Poly Haven (CC0) bark scans that veg_common reads from data/cache/veg: downloaded once on a fresh machine, md5 checked."""
+    import hashlib, urllib.request
+    d = os.path.join(DATA, "cache", "veg"); os.makedirs(d, exist_ok=True)
+    get = lambda u: urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "scene-build/1"}), timeout=120).read()
+    for a, maps in VEG_TEX.items():
+        todo = [(m, r, os.path.join(d, f"{a}_{m}_{r}.jpg")) for m, r in maps]
+        todo = [t for t in todo if not os.path.isfile(t[2])]
+        j = json.loads(get("https://api.polyhaven.com/files/" + a)) if todo else None
+        for m, r, p in todo:
+            b = get(j[m][r]["jpg"]["url"]); assert hashlib.md5(b).hexdigest() == j[m][r]["jpg"]["md5"], p
+            open(p, "wb").write(b); print("fetched", os.path.basename(p), flush=True)
+
+
 def veg(S, cam, season):
     if not have("veg"):
         standin("veg", f"(season {season}: lawn box, reed box, trunk cylinder, willow spheres)")
@@ -247,6 +264,7 @@ def veg(S, cam, season):
         for n, loc, r in (("SI_willow_right", (13, 25, 4.5), 5.5), ("SI_willow_left", (-5, 17, 1.6), 1.5), ("SI_willow_centre", (1, 26, 1.8), 1.6)):
             bpy.ops.mesh.primitive_uv_sphere_add(radius=r, location=loc); o = bpy.context.object; o.name = n; o.data.materials.append(lm)
         return
+    veg_textures()
     V = real("veg")
     v = V.build(season)
     V.place_root(v["root"], (cam.x, cam.y, cam.foot), 90.0 - cam.heading)
