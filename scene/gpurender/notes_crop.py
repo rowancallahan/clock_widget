@@ -6,7 +6,7 @@ BOX = (0.60, 0.35, 0.84, 0.56)   # x0, y0, x1, y1 as fractions of the frame, y f
 
 
 def check(M):
-    d = json.load(open(f"{M}/frames.json")); W, H = d["camera"]["resolution"]; P = [p for q in d["static"]["notes"].values() for p in q[:4]]; assert len(P) == 8, len(P)
+    d = json.load(open(f"{M}/frames.json")); W, H = d["camera"]["resolution"]; N = d["static"]["notes"]; assert len(N) == 2, list(N); P = [p for q in N.values() for p in q]
     assert all(BOX[0] * W + 9 < x < BOX[2] * W - 9 and BOX[1] * H + 9 < y < BOX[3] * H - 9 for x, y in P), f"notes outside the crop: {P}"
     print("notes inside the crop", flush=True)
 
