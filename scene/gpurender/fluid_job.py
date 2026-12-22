@@ -102,7 +102,7 @@ def base_from_preflight(dst, *prep):   # dst appears only when complete; prep: c
 def smoke_test():   # movie path on the GPU, 2 frames at 1 spp (~5-10 min): GPU-only failures in movie.py (tiles, 2x interior, compositor) show here, not hours into `full`
     so = "scene/out/smoke"; smoke = dict(O=so, NP="1", NI="1", MS="1")
     base_from_preflight(f"{so}/movie/base.blend", "$PY scene/gpurender/txcache.py {b}")
-    pick = ",".join(dict.fromkeys([n for n in names if n in ("0000", "1500", "2100")] or [names[0], names[-1]]))
+    pick = ",".join(dict.fromkeys([n for n in names if n in ("0000", "0600", "1500", "2110")] or [names[0], names[-1]]))
     step("bash scene/gpurender/run.sh movie frames", **smoke); step("bash scene/gpurender/run.sh movie matte", **smoke)
     for st in ("interiors", "plates", "compose", "post"): step(f"bash scene/gpurender/run.sh movie {st}", FRAMES=pick, **smoke)
     os.makedirs(f"{out}/smoke", exist_ok=True)
@@ -121,9 +121,9 @@ if stage == "full":   # one job: keys, sprites, movie, pack (no hand-over betwee
     os.makedirs(f"{O}/frames", exist_ok=True)   # empty: tar and verify (KEYS_LIMIT=0) expect the folder
     if SPRITES and not SPRITES_DONE: step("bash scene/gpurender/run.sh sprites")   # carried sprites (an earlier job): ~3 h saved
     base_from_preflight(f"{O}/movie/base.blend", "$PY scene/check_dims.py {b}", "$PY scene/gpurender/gate.py {b}", "$PY scene/gpurender/txcache.py {b}")
+    shutil.copy("scene/out/smoke/movie/frames.json", f"{O}/movie"); shutil.copytree("scene/out/smoke/movie/masks", f"{O}/movie/masks", dirs_exist_ok=True)   # same base scene, all 354 frames: `movie frames` (17 min of CPU work) is not run twice
     shutil.rmtree("scene/out/smoke")   # the smoke test's movie outputs: not needed past here
     free = shutil.disk_usage(".").free / 1e9; print(f"disk free before the movie: {free:.0f} GB", flush=True); assert free >= 45, f"only {free:.0f} GB free for ~40 GB of movie outputs"
-    step("bash scene/gpurender/run.sh movie frames")   # frames.json (the base is the preflight build)
     if SHARD: step(f"$PY scene/gpurender/notes_crop.py check {O}/movie")   # the notes lie inside the crop kept for the merge: checked before the long part
     step("bash scene/gpurender/run.sh movie matte")   # one matte for every frame
     os.makedirs(f"{out}/frames_full", exist_ok=True)
