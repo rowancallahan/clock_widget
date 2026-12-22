@@ -27,6 +27,8 @@ Sheets are in handoff/build/, made by sheets.py (twigs.jpg by a throwaway script
 - orbit.jpg: no holes, bare placeholder ground or lawn-patch edges, and the check finds no one-angle objects. The big tree is a dark, dense blob from the side and
   from the cabin; at 8 spp the denoiser smears it, so look at plants/tree_orbit.jpg too. From 150 m up the far water shows streaky ripples.
 
+- july.jpg: 10:10 and 13:00 read as a hot, dry day. 20:15 is in shade with a yellow glow low on the right; 21:15 is a dark slate-blue dusk, the lawn and reeds only just readable.
+
 ## Measured (photo season)
 | | start (b0) | first sun 118 / 40.8 (fin) | final sun, before round 2 (h1) | now (i1) |
 |---|---|---|---|---|
@@ -40,7 +42,7 @@ Sheets are in handoff/build/, made by sheets.py (twigs.jpg by a throwaway script
 | A12 dapple / sunlit strip | 0.09 / 0.01 | 0.77 / 0.01 | 0.08 / 0.05 FAIL | 0.82 / 0.10 ok |
 
 b0, fin and h1 are 960x640 at a lower sample count, so small differences from i1 may be resolution. Most of the last step comes from plants' and cliffs' round 2.
-b0's A4, A11 and A12 used earlier detectors. Peak memory: 7.2 GB (photo frame), 8.4 GB (orbit), July pending. Gate: 10 GB.
+b0's A4, A11 and A12 used earlier detectors. Peak memory: 7.2 GB (photo frame), 8.4 GB (orbit), 7.4 GB (July). Gate: 10 GB.
 
 ## Checks I changed (approved by the lead)
 A1, A2 and A4 use lines ray-cast from the meshes; the A4 target at x 300 is 390 instead of SPEC's 393; A11 and A12 thresholds follow the frame's own sunlit and shaded lawn.
