@@ -588,6 +588,7 @@ def build(h, dx, origin, lod="far", season="photo", close=None, seed=0, rmax=250
         if cull: mv &= cam.visible(X, Y, hp, 1e4, 60.0)                          # steep ground outside the photo's view keeps the lidar shape with bump only
         dm = np.clip((ndimage.distance_transform_edt(mv) - 1.0) / 1.5, 0, 1).astype(np.float32)
         fr = mv[:-1, :-1] & mv[:-1, 1:] & mv[1:, :-1] & mv[1:, 1:]
+        bed = ndimage.binary_erosion(hp <= 0.03, iterations=max(2, int(6 / dp))); bed = bed[:-1, :-1] & bed[1:, 1:]      # lake bed > 6 m from the shore: under the opaque water, not built
         at = {k: a[k] for k in ("rock", "ledge", "talus", "streak", "clump", "colk", "relief", "road")}
         nm = f"Cliffs_far_{pi}"
         rk = _grid_mesh(nm + "_rock3d", hp, dp, op, {**at, "rock": np.maximum(a["rock"], dm * 0.6), "dmask": dm}, holes=holes, faces=fr, mat=rmat)
@@ -595,8 +596,8 @@ def build(h, dx, origin, lod="far", season="photo", close=None, seed=0, rmax=250
         if close and pi == 0:                                                    # the ground around a close-up is displaced too
             nr = np.hypot(X - close[0], Y - close[1]) < close[2]; nf = (nr[:-1, :-1] & nr[1:, 1:]) & ~fr
             dn = np.clip(ndimage.distance_transform_edt(nr & ~mv) - 1, 0, 1).astype(np.float32)
-            meshes += [(_grid_mesh(nm + "_close", hp, dp, op, {**at, "dmask": dn}, holes=holes, faces=nf, mat=rmat), 2.0), (_grid_mesh(nm, hp, dp, op, at, holes=holes, faces=~fr & ~nf, mat=gmat), 0)]
-        else: meshes += [(_grid_mesh(nm, hp, dp, op, at, holes=holes, faces=~fr, mat=gmat), 0)]
+            meshes += [(_grid_mesh(nm + "_close", hp, dp, op, {**at, "dmask": dn}, holes=holes, faces=nf, mat=rmat), 2.0), (_grid_mesh(nm, hp, dp, op, at, holes=holes, faces=~fr & ~nf & ~bed, mat=gmat), 0)]
+        else: meshes += [(_grid_mesh(nm, hp, dp, op, at, holes=holes, faces=~fr & ~bed, mat=gmat), 0)]
         for o, px in meshes:
             o["sl_shore"] = 1; objs[o.name] = o                                     # water.py wets the waterline of tagged meshes
             if px:
@@ -645,7 +646,7 @@ def build(h, dx, origin, lod="far", season="photo", close=None, seed=0, rmax=250
     inst("Cliffs_far_sage", _sage_protos(sm, np.random.default_rng(12)), L["sage"], 0.08)
     inst("Cliffs_far_riprap", _boulder_protos(mats["riprap"], np.random.default_rng(14)), L["riprap"], 0.3)
     if close: inst("Cliffs_close_bunch", _bunch_protos(_plant_material("Bunchgrass", S["bunch"], S["bunch_tip"], 0.3), np.random.default_rng(13)), L["bunch"], 0.1, True)
-    P = np.array([next(p for p in (cam.cast(zf, u, v) for v in np.arange(398.0, 370.0, -0.5)) if p[2] > DRY_Z + 0.7) for u in SHRUB_U])
+    P = np.array([next(p for p in (cam.cast(zf, u, v) for v in np.arange(398.0, 370.0, -0.5)) if p[2] > DRY_Z + 1.4) for u in SHRUB_U])
     shm = _plant_material("SL_ShoreShrub", (0.20, 0.24, 0.05), (0.36, 0.40, 0.10), 0.35)
     inst("SL_ShoreShrubs", _sage_protos(shm, np.random.default_rng(15)), [(P[:, 0], P[:, 1], P[:, 2] - 0.2, rng.uniform(2.5, 4.0, len(P)))], 0.0)
     for o in objs.values(): bpy.context.collection.objects.link(o)
