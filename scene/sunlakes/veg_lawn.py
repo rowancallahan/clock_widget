@@ -94,7 +94,7 @@ def turf_mat(season):
     col = nt.mix(1.0, col, (0.42, 0.40, 0.36), "MULTIPLY")                                           # thatch under the blades
     soil = nt.ramp(nt.noise(P, 30.0, 6).outputs["Fac"], (0.075, 0.048, 0.030), (0.22, 0.150, 0.095))
     col = nt.mix(nt.attr("dirt"), col, soil)
-    col = nt.mix(nt.attr("dirt2"), col, (0.42, 0.33, 0.18))
+    col = nt.mix(nt.attr("dirt2"), col, (0.62, 0.50, 0.29))
     litter = nt.ramp(nt.noise(P, 6.0, 5).outputs["Fac"], (0.08, 0.06, 0.035), (0.28, 0.21, 0.12))
     col = nt.mix(nt.attr("bank"), col, litter)
     b = nt.n("ShaderNodeBsdfPrincipled", Roughness=0.9); b.inputs["Specular IOR Level"].default_value = 0.3
@@ -130,7 +130,7 @@ def blade_clump(rng, nb, hr, r0max=0.03):
         ts = np.linspace(0, 1, 5)
         pts = base + d[None] * (h * flop * ts ** 2)[:, None] + np.array([0, 0, 1.0])[None] * (h * (ts - 0.35 * flop * ts ** 2))[:, None]
         cut = rng.random() < 0.7                                   # mown: blunt, slightly frayed tip
-        w = rng.uniform(0.0007, 0.0014) * ((1 - ts) ** 0.5 * (0.0 if not cut else 0.0) + (1 - 0.65 * ts ** 2 if cut else (1 - ts) ** 0.7)) + 0.0002
+        w = rng.uniform(0.0005, 0.0010) * ((1 - ts) ** 0.5 * (0.0 if not cut else 0.0) + (1 - 0.65 * ts ** 2 if cut else (1 - ts) ** 0.7)) + 0.0002
         ribbon(V, F, A, pts, w, side)
     return np.concatenate(V), np.concatenate(F), np.concatenate(A)
 
@@ -207,14 +207,14 @@ def clover(rng, nleaves, flowers):
 def blade_mat(season):
     m, nt = C.new_mat("VegBlade_" + season)
     bu = nt.attr("bu"); rnd = nt.attr_any("rnd")
-    g0, g1 = ((0.17, 0.19, 0.03), (0.62, 0.56, 0.11)) if season == "photo" else ((0.06, 0.18, 0.025), (0.14, 0.29, 0.045))
+    g0, g1 = ((0.17, 0.19, 0.03), (0.65, 0.62, 0.125)) if season == "photo" else ((0.06, 0.18, 0.025), (0.14, 0.29, 0.045))
     col = nt.ramp(rnd, g0, g1)
     gp = nt.n("ShaderNodeNewGeometry").outputs["Position"]                                              # lawn mottling at 0.2-3 m
     m1 = nt.noise(gp, 0.45, 3).outputs["Fac"]; m2 = nt.noise(gp, 3.5, 2).outputs["Fac"]
     col = nt.mix(nt.maprange(m1, 0.35, 0.65, 0.0, 0.7), col, (0.12, 0.15, 0.025))
     col = nt.mix(nt.maprange(m2, 0.45, 0.7, 0.0, 0.5), col, (0.50, 0.45, 0.12))
-    col = nt.mix(nt.maprange(nt.attr_any("dry"), 0.0, 1.0, 0.0, 0.9), col, (0.50, 0.42, 0.20))         # the photo's straw-dry patches
-    col = nt.mix(nt.maprange(bu, 0.25, 0.85, 0.85, 0.0), col, (0.035, 0.05, 0.012))                       # dark base (self-shadowed thatch)
+    col = nt.mix(nt.maprange(nt.attr_any("dry"), 0.0, 1.0, 0.0, 0.9), col, (0.78, 0.65, 0.36))         # the photo's straw-dry patches
+    col = nt.mix(nt.maprange(bu, 0.3, 0.9, 0.95, 0.0), col, (0.035, 0.05, 0.012))                       # dark base (self-shadowed thatch)
     col = nt.mix(nt.math("MULTIPLY", nt.maprange(bu, 0.8, 1.0, 0.0, 1.0), nt.maprange(rnd, 0.5, 1.0, 0.0, 0.8)), col, (0.42, 0.40, 0.16))  # mown tips dry
     C.plant_surface(nt, col, trans=0.35, rough=0.45, spec=0.45, trans_tint=(1.15, 1.3, 0.5))
     return m
@@ -262,7 +262,7 @@ def build(season, coll_, parent=None, dens0=220.0, dens1=42.0):
     nv0 = 12
     for i in range(nv0 * 2):
         big = i >= nv0
-        V, F, A = blade_clump(rng, 260 if big else 190, (0.040, 0.047), 0.14 if big else 0.07)   # mown to 4-6 cm
+        V, F, A = blade_clump(rng, 330 if big else 270, (0.040, 0.047), 0.14 if big else 0.07)   # mown to 4-6 cm
         me = C.mesh_from(f"VegBladeClump{i:02d}", V, F, {"bu": ("POINT", A)})
         me.materials.append(bm)
         o = C.obj(me.name, me, bc); o.location = (0, 0, -500)
@@ -308,7 +308,7 @@ def build(season, coll_, parent=None, dens0=220.0, dens1=42.0):
         me = C.mesh_from(f"VegClover{i}", V, F, {"bu": ("POINT", A), "part": ("POINT", Pp)}); me.materials.append(fm)
         o = C.obj(me.name, me, fc); o.location = (0, 0, -500); kinds.append(1)
     kinds = np.array(kinds)
-    cl = frustum_pts(rng, 1.7, 2.0, 18.0)
+    cl = frustum_pts(rng, 1.7 if season == "photo" else 0.5, 2.0, 18.0)
     cl = cl[rng.random(len(cl)) < np.where(cl[:, 0] > 0, 1.0, 0.3) * np.clip(1.5 - cl[:, 1] / 10, 0.12, 1)]           # photo: x > 640, y > 690
     pts, idx = [], []
     for c in cl:

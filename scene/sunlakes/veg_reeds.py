@@ -384,8 +384,8 @@ def reed_mat(season):
     ri = nt.n("ShaderNodeAttribute"); ri.attribute_name = "rnd"; ri.attribute_type = "INSTANCER"
     rnd = nt.math("ADD", nt.attr("rnd"), ri.outputs["Fac"])          # realized stems: mesh attribute; far instances: instancer attribute
     if season == "photo":     # last year's dead reeds: pale straw to warm gold, greyer old leaves, buff plumes, dark brown cattails
-        straw = nt.ramp(rnd, (0.33, 0.215, 0.145), (0.86, 0.645, 0.465))          # pinkish straw: photo 176,141,112
-        leaf = nt.ramp(nt.math("ADD", rnd, nt.math("MULTIPLY", lu, 0.3)), (0.24, 0.150, 0.10), (0.82, 0.61, 0.435))
+        straw = nt.ramp(rnd, (0.36, 0.23, 0.15), (0.95, 0.72, 0.52))          # pinkish straw: photo 176,141,112
+        leaf = nt.ramp(nt.math("ADD", rnd, nt.math("MULTIPLY", lu, 0.3)), (0.26, 0.160, 0.105), (0.92, 0.69, 0.49))
         plume = (0.62, 0.55, 0.45)
     else:                     # July: green culms and leaves, drying gold from the leaf tips, gold-brown plumes
         straw = nt.ramp(rnd, (0.20, 0.34, 0.08), (0.36, 0.44, 0.12))

@@ -27,6 +27,8 @@ import json
 _j = json.load(open(os.path.join(HERE, "data", "camera.json")))
 CAM = dict(h=float(_j["eye_height_above_ground_m"]), f_px=float(_j["f_px"]), pitch_deg=float(_j["pitch_deg"]), W=int(_j["image_size"][0]), H=int(_j["image_size"][1]),
            cx=float(_j["principal_point"][0]), cy=float(_j["principal_point"][1]), pos=tuple(_j["position"]), heading=float(_j["heading_deg"]), roll_deg=float(_j["roll_deg"]))
+_sa, _se = math.radians(_j["sun_az_deg"] - _j["heading_deg"]), math.radians(_j["sun_el_deg"])
+SUN = np.array([math.sin(_sa) * math.cos(_se), math.cos(_sa) * math.cos(_se), math.sin(_se)])      # unit vector to the photo sun, CGF
 CAM["row_horizon"] = CAM["cy"] + CAM["f_px"] * math.tan(math.radians(CAM["pitch_deg"]))
 _H = math.radians(CAM["heading"])
 _FWD = np.array([math.sin(_H), math.cos(_H)]); _RIGHT = np.array([math.cos(_H), -math.sin(_H)])

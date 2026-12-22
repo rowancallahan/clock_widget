@@ -38,7 +38,7 @@ def scene_setup(res, spp):
     out = nt.nodes.get("World Output") or nt.nodes.new("ShaderNodeOutputWorld"); nt.links.new(bg.outputs[0], out.inputs[0])
     sun = bpy.data.lights.new("PreviewSun", "SUN"); sun.energy = 7.0; sun.angle = math.radians(0.53)
     so = bpy.data.objects.new("PreviewSun", sun); sc.collection.objects.link(so)
-    to_sun = Vector((-0.731, 0.196, 0.653)).normalized()         # handoff README: photo sun az 118.0 (75 deg left of the heading 193), el 40.8
+    to_sun = Vector(C.SUN)
     so.rotation_euler = (-to_sun).to_track_quat("-Z", "Y").to_euler()
     cam = bpy.data.cameras.new("PreviewCam"); cam.sensor_fit = "HORIZONTAL"; cam.sensor_width = 36.0; cam.clip_end = 5000.0; cam.clip_start = 0.02
     co = bpy.data.objects.new("PreviewCam", cam); sc.collection.objects.link(co); sc.camera = co

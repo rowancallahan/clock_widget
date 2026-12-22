@@ -28,16 +28,16 @@ DS = float(OLD_TREE[1]) / 13.4                            # the hand-fitted dept
 # skirt: low arching branches; bare: height share under which only every third wand carries leaves; leaf: shape and scale.
 WILLOWS = {
     "WillowLeft": dict(base=("front", 102, 0.9), line=[(60, 268), (80, 266), (104, 278), (120, 296), (142, 290), (166, 298), (186, 316), (197, 326), (190, 350), (182, 362), (200, 384), (208, 408), (196, 428), (168, 446), (150, 520), (80, 520), (55, 460), (40, 360)],
-                       photo=((0.24, 0.27, 0.07), (0.60, 0.56, 0.19)), july=((0.10, 0.18, 0.05), (0.20, 0.30, 0.09)), bark=(0.42, 0.34, 0.26), stems=[(9, (-0.12, 0.12), 0.12, (0.10, 0.0, 1.0), 0.42, (0.7, 1.15))],
-                       nb=9, lb=0.42, nw=9, lw=(0.35, 0.75), trop=(0.10, 0.0, 0.10), droop=0.35, gap=0.085, skirt=0, bare=0.42, leaf=("willow", 0.62), per=12),
+                       photo=((0.27, 0.29, 0.045), (0.70, 0.62, 0.13)), july=((0.10, 0.18, 0.05), (0.20, 0.30, 0.09)), bark=(0.20, 0.16, 0.12), stems=[(11, (-0.12, 0.12), 0.12, (0.10, 0.0, 1.0), 0.42, (0.7, 1.15))],
+                       nb=9, lb=0.42, nw=9, lw=(0.35, 0.75), trop=(0.10, 0.0, 0.10), droop=0.35, gap=0.075, skirt=0, bare=0.42, leaf=("willow", 0.62), per=12),
     "WillowCentre": dict(base=("front", 571, 5.0), line=[(534, 366), (552, 358), (568, 355), (580, 364), (588, 376), (590, 388), (600, 380), (612, 392), (630, 398), (640, 420), (634, 440), (612, 490), (540, 490), (500, 436), (490, 418), (500, 402), (520, 402), (534, 388), (542, 376)],
                          photo=((0.38, 0.39, 0.19), (0.76, 0.73, 0.48)), july=((0.11, 0.18, 0.06), (0.22, 0.30, 0.11)), bark=(0.42, 0.34, 0.26),
                          stems=[(4, (-0.06, 0.06), 0.08, (-0.03, 0.0, 1.0), 0.11, (1.0, 1.15)), (6, (-0.15, 0.1), 0.2, (-0.85, 0.0, 0.8), 0.22, (0.6, 0.95)), (6, (0.5, 0.9), 0.2, (0.15, 0.0, 1.0), 0.28, (0.5, 0.8))],
                          nb=9, lb=0.32, nw=7, lw=(0.25, 0.55), trop=(0.0, 0.0, 0.25), droop=0.10, gap=0.10, skirt=0, bare=0.25, leaf=("willow", 0.46), per=11),
     "WillowRight": dict(base=("front", 1235, 1.6), line=[(1016, 322), (1032, 306), (1052, 292), (1046, 268), (1062, 240), (1052, 208), (1064, 190), (1076, 180), (1090, 162), (1112, 168), (1130, 156), (1148, 140), (1160, 122), (1176, 114), (1196, 118), (1208, 128), (1212, 156), (1232, 150), (1258, 152), (1290, 156), (1300, 470), (1100, 466), (1080, 452), (1040, 432), (1004, 424), (998, 402), (1020, 384), (1030, 352), (1040, 334)],
-                        photo=((0.19, 0.23, 0.06), (0.86, 0.85, 0.63)), july=((0.07, 0.14, 0.04), (0.34, 0.40, 0.22)), bark=(2.4, 1.95, 1.6),
-                        stems=[(30, (-3.4, 7.0), 2.0, (-0.42, 0.0, 1.0), 0.15, (0.72, 1.15)), (12, (-4.2, -1.6), 1.6, (-0.50, 0.0, 1.0), 0.18, (0.55, 0.9))],
-                        nb=13, lb=0.24, nw=7, lw=(0.8, 1.7), trop=(-0.50, 0.0, 0.42), droop=0.0, gap=0.25, skirt=240, bare=0.0, leaf=("poplar", 0.85), per=24),
+                        photo=((0.10, 0.14, 0.03), (0.86, 0.87, 0.60)), july=((0.07, 0.14, 0.04), (0.34, 0.40, 0.22)), bark=(2.4, 1.95, 1.6),
+                        fan=0.10, stems=[(17, (-1.4, 4.2), 1.3, (-0.44, 0.0, 1.0), 0.12, (0.80, 1.25)), (8, (5.0, 10.0), 1.6, (-0.40, 0.0, 1.0), 0.12, (0.7, 1.1)), (16, (-4.4, -0.4), 1.4, (-0.55, 0.0, 1.0), 0.18, (0.35, 0.9))],
+                        nb=17, lb=0.15, nw=7, lw=(0.7, 1.5), trop=(-0.34, 0.0, 0.50), droop=0.0, gap=0.30, skirt=210, bare=0.0, leaf=("poplar", 0.70), per=28),
     "ShrubRight": dict(base=("front", 962, 4.5), line=[(898, 392), (906, 372), (930, 364), (948, 372), (962, 368), (976, 378), (992, 358), (1008, 356), (1016, 372), (1010, 400), (1004, 475), (915, 475), (900, 410)],
                        photo=((0.26, 0.28, 0.08), (0.58, 0.55, 0.22)), july=((0.10, 0.18, 0.05), (0.20, 0.28, 0.09)), bark=(0.45, 0.36, 0.28), stems=[(26, (-1.1, 1.3), 0.5, (0.0, 0.0, 1.0), 0.28, (0.7, 1.15))],
                        nb=8, lb=0.32, nw=5, lw=(0.3, 0.6), trop=(0.0, 0.0, 0.25), droop=0.10, gap=0.15, skirt=0, bare=0.2, leaf=("willow", 0.7), per=12),
@@ -104,13 +104,13 @@ def twigs(br, sites, rng, path, r, order, maxo, L, boost=1.0):
         twigs(br, sites, rng, p, rr, order + 1, maxo, Lc, boost)
 
 
-def tubes(acc, br, bark_h, ring0=0.05, ring1=0.10, amp=0.05, tile=1.2, thin=0.11):
+def tubes(acc, br, bark_h, ring0=0.05, ring1=0.10, amp=0.05, tile=1.2, thin=0.11, twig_mi=0):
     for (path, r, order) in br:
         r0 = float(r[0])
         seg = int(np.clip(round(2 * math.pi * r0 / ring0), 3 if r0 < 0.012 else 4, 72))
         ds = max(ring1 if r0 > 0.05 else 0.05 if r0 > 0.012 else thin, r0 * 0.8)          # twigs: 3 sides, 11 cm rings (< 1 px at 13 m)
         thick = r0 > 0.035
-        TG.tube(acc, path, r, ds, seg, tile=tile, height=bark_h if thick else None, amp=amp * min(1.0, r0 / 0.3) if thick else 0.0, shade=0.5)
+        TG.tube(acc, path, r, ds, seg, tile=tile, height=bark_h if thick else None, amp=amp * min(1.0, r0 / 0.3) if thick else 0.0, shade=0.5, mi=twig_mi if r0 < 0.02 else 0)
 
 
 # ------------------------------------------------------------------ the old cottonwood
@@ -185,7 +185,7 @@ def spray_br(rng, maxo=5):
     return br, st
 
 
-SUN = np.array([-0.731, 0.196, 0.653])                      # photo sun in CGF (az 118.0, el 40.8)
+SUN = C.SUN                                                 # photo sun (data/camera.json)
 
 
 def shades_lit_strip(A, soft):
@@ -199,15 +199,17 @@ def crown_grow(rng, seeds, lobes, n_att=7000, di=4.0, dk=0.55, step=0.28):
     outside the photo frame and out of the sun of the lit strip; from the seed polylines [(points, radii)] nodes grow toward them, never into the frame. Radii by the pipe
     model. -> branches [(path, radii, order)], tips (P, D)."""
     from scipy.spatial import cKDTree
-    vol = np.array([np.prod(a) for _, a in lobes]); pick = rng.choice(len(lobes), n_att * 4, p=vol / vol.sum())
+    vol = np.array([np.prod(a) for _, a in lobes]); pick = rng.choice(len(lobes), n_att * 6, p=vol / vol.sum())
     ctr, ax = np.array([c for c, _ in lobes]), np.array([a for _, a in lobes])
-    A = ctr[pick] + unit(rng.normal(size=(n_att * 4, 3))) * (rng.random((n_att * 4, 1)) ** 0.42) * ax[pick]                   # denser toward the outside
+    A = ctr[pick] + unit(rng.normal(size=(n_att * 6, 3))) * (rng.random((n_att * 6, 1)) ** 0.42) * ax[pick]                   # denser toward the outside
     voids = A[rng.integers(0, len(A), 14)]                                  # gaps between the lobes of the crown
     A = A[(np.linalg.norm(A[:, None] - voids[None], axis=2) > rng.uniform(0.9, 1.7, 14)).all(1)]
     A = A[~in_frame(A, 30.0)]; A = A[~shades_lit_strip(A, rng.uniform(-0.8, 0.8, len(A)))]
     w = base_point(WILLOWS["WillowLeft"]["base"]) + [0.3, 0, 2.6]; q = A - w; q = q - (q @ SUN)[:, None] * SUN        # the photo's left willow stands in the sun
     A = A[(np.linalg.norm(q, axis=1) > 2.1) | (rng.random(len(A)) < 0.12)]
-    assert len(A) > n_att, len(A); A = A[:n_att]
+    g = A - SUN * ((A[:, 2:] + 0.4) / SUN[2])                                # the photo's reeds stand in the sun: thin what would shade them
+    A = A[(C.front_dist(g[:, 0], g[:, 1]) < 0.3) | (g[:, 0] > 14.0) | (rng.random(len(A)) < 0.06)]
+    assert len(A) > 0.7 * n_att, len(A); A = A[:n_att]
     X, par, dr = [], [], []
     nseed = 0
     for P, _ in seeds:
@@ -258,18 +260,18 @@ def crown_grow(rng, seeds, lobes, n_att=7000, di=4.0, dk=0.55, step=0.28):
 
 
 def spray_acc(rng, leafy, maxo=5):
-    """One twig spray, 1 m long along +y from the origin, recursive twigs (treegen tubes); leafy: real poplar leaves at the twig tips."""
+    """One twig spray, 1 m long along +y from the origin, recursive twigs (treegen tubes); leafy: real pinnate locust leaves at the twig tips."""
     br, st = spray_br(rng, maxo)
     acc = TG.Acc()
     tubes(acc, br, None)
     if leafy:
         P = np.array([q[0] for q in st]); D = np.array([q[1] for q in st])
-        P = np.repeat(P, 2, 0); D = np.repeat(D, 2, 0)
+        k_ = rng.permutation(len(P))[:150]; P, D = P[k_], D[k_]
         pos, rot, out = leaf_xform(rng, P, D, np.array([0, 0.5, -0.2]), len(P), 0.04)
         from scipy.spatial.transform import Rotation
         Rm = Rotation.from_euler("xyz", rot).as_matrix()
         for i in range(len(pos)):
-            V, F = leaf_proto("poplar", rng)
+            V, F = locust_leaf(rng)
             V = (Rm[i] @ np.asarray(V).T).T + pos[i]
             nz = np.tile(Rm[i][:, 2], (len(V), 1))
             acc.add(V, np.array(F), rng.uniform(0.6, 1.0), mi=1, nrm=nz, rnd=rng.random())
@@ -280,7 +282,8 @@ def SCAFFOLD(ext, re, lb, rl):
     """Unseen big limbs: (leader (points, radii), index on it, direction, length m, radius share)."""
     A, B = (ext, re), (lb, rl)
     return [(A, 1, (0.85, 0.25, 0.75), 4.2, 0.62), (A, 3, (-0.2, 0.95, 0.75), 4.4, 0.62), (A, 5, (0.25, -0.7, 0.9), 3.6, 0.6), (A, 6, (-0.8, 0.1, 0.8), 3.6, 0.6),
-            (B, 6, (-0.95, 0.30, 0.35), 4.6, 0.66), (B, 9, (-0.6, 0.75, 0.55), 4.6, 0.62), (B, 12, (-0.75, -0.55, 0.6), 3.6, 0.6)]
+            (B, 6, (-0.95, 0.30, 0.35), 4.6, 0.66), (B, 9, (-0.6, 0.75, 0.55), 4.6, 0.62), (B, 12, (-0.75, -0.55, 0.6), 3.6, 0.6),
+            (B, 4, (-0.55, -0.95, 0.40), 5.0, 0.62), (B, 3, (-0.98, -0.25, 0.25), 5.0, 0.62)]
 
 
 def old_tree_skeleton(season, seed=7):
@@ -298,7 +301,7 @@ def old_tree_skeleton(season, seed=7):
     f = C.CAM["f_px"]
     br = []
     # trunk: the axis at the depth of its base contact (+ radius), slight lean away with height
-    t0 = T[0]; P2 = np.array(t0["pts"]); W2 = np.array(t0["w"]); P2[:, 0] -= 3.0          # furrow ridges and lumps stand ~3 px proud of the tube (trunk_edge)
+    t0 = T[0]; P2 = np.array(t0["pts"]); W2 = np.array(t0["w"]); P2[:, 0] -= 3.8          # furrow ridges and lumps stand ~3 px proud of the tube (trunk_edge)
     G = C.pix_to_ground(P2[0, 0], P2[0, 1] + W2[0] * 0.05)
     zb = float(depth_of(G)[0]); rb = W2[0] / 2 * zb / f; z0 = zb + rb
     Rr = ray(P2[:, 0], P2[:, 1])
@@ -340,7 +343,7 @@ def old_tree_skeleton(season, seed=7):
             z[:3] += np.array([0.9, 0.55, 0.2]) * float(tr[1 + k]); P = eye()[None] + z[:, None] * ray(pts[:, 0], pts[:, 1])
         P[0] = par[0][k] if b["name"] not in ("stub", "hero") else P[0]
         if b["kind"] == "twig":                                             # sub-pixel photo widths, kept as measured (veg_trace.ink_width)
-            r = 0.44 * np.maximum(w, 0.38) * z / f
+            r = 0.5 * np.maximum(w, 0.75) * z / f                          # a 0.75 px floor: thinner twigs dissolve into the sky
             r = np.minimum(r, 1.1 * np.minimum.accumulate(r))
         else:
             r = np.minimum.accumulate(np.minimum(0.5 * w * z / f, pr))
@@ -376,8 +379,9 @@ def old_tree_skeleton(season, seed=7):
         assert not in_frame(p_[2:], 0.0).any(), ("scaffold limb in the photo frame", d_)
         r_ = np.linspace(f_ * R_[i_], 0.05, len(p_)); br.append((p_, r_, 1)); seeds.append((p_[1:], r_[1:]))
     c = np.array([trunk[-1][0], trunk[-1][1], bz])
-    lobes = [(c + q, a) for q, a in (((-0.5, 1.6, 12.2), (5.6, 5.0, 4.8)), ((4.2, 1.8, 10.6), (3.8, 4.0, 3.2)), ((-5.6, 1.6, 8.6), (4.2, 4.6, 4.2)),
-                                     ((-1.5, 5.4, 9.8), (4.6, 3.6, 3.4)), ((-6.8, 3.0, 5.4), (3.2, 3.6, 2.4)), ((0.4, -1.8, 13.0), (4.0, 3.2, 3.4)))]
+    # the sun is low (2 m of shadow per metre of height), so the lawn band is cast by the crown's low left and front parts
+    lobes = [(c + q, a) for q, a in (((-0.5, 1.0, 12.2), (5.8, 5.2, 4.6)), ((4.2, 1.8, 10.6), (3.8, 4.0, 3.2)), ((-5.8, 1.0, 8.4), (4.6, 5.0, 4.2)), ((-1.5, 5.4, 9.8), (4.6, 3.6, 3.4)),
+                                     ((-8.0, 0.5, 5.4), (4.4, 5.0, 2.8)), ((-1.5, -4.6, 10.0), (4.6, 4.4, 3.8)), ((-5.4, -4.6, 6.2), (4.6, 4.0, 3.2)), ((-1.6, -6.0, 5.6), (2.6, 3.4, 2.0)))]
     c0 = np.average([q for q, _ in lobes], axis=0, weights=[np.prod(a) for _, a in lobes])
     cb, tips = crown_grow(rng, seeds, lobes)
     br += cb
@@ -447,14 +451,18 @@ def old_tree_acc(season, seed=7):
     fh = C.furrow_height()
     trunk, tr, _ = br[0]
     trunk_tube(acc, trunk, tr, fh)
-    tubes(acc, br[1:], fh, amp=0.06)
-    stub = br[1][0]
+    stub, rs = br[1][0], br[1][1]
+    TG.tube(acc, stub, rs * 0.95, 0.025, 40, tile=0.5, height=fh, amp=0.07, shade=0.5, mi=2,
+            wob=lambda uu, vv: 0.018 * np.sin(5 * np.pi * uu + 9 * vv) + 0.014 * np.sin(11 * np.pi * uu - 14 * vv) + 0.010 * np.sin(23 * vv + 4 * np.pi * uu))    # cracked, lifting bark
+    tubes(acc, br[2:], fh, amp=0.06, twig_mi=1)
     e = unit(stub[-1] - stub[-2])
-    for a_, r_ in ((0.02, 0.10), (-0.10, 0.115), (-0.02, 0.085)):            # torn end with callus lumps, no clean saw cut
-        TG.blob(acc, rng, stub[-1] + e * a_ + rng.normal(0, 0.02, 3), r_, 8, 0.5, 0.5, 1.0, mi=0)
+    for a_, r_ in ((-0.02, 0.105), (-0.10, 0.125), (0.0, 0.08), (-0.05, 0.09)):      # torn, rounded end: callus lumps
+        TG.blob(acc, rng, stub[-1] + e * a_ + rng.normal(0, 0.025, 3), r_, 10, 0.5, 0.45, 1.0, mi=2)
+    for _ in range(9):                                                      # broken splinters
+        d_ = unit(e + rng.normal(0, 0.55, 3)); p_ = stub[-1] + rng.normal(0, 0.05, 3); TG.tube(acc, np.array([p_, p_ + d_ * 0.07, p_ + d_ * rng.uniform(0.11, 0.17)]), np.array([0.018, 0.012, 0.003]), 0.03, 5, mi=2)
     kz = float(depth_of(stub[0])[0])                                         # the broken-off knob above the stub (columns 44-62, rows 255-278)
     for (u_, v_, r_) in ((50, 264, 0.105), (44, 275, 0.12), (56, 260, 0.06), (52, 285, 0.09)):
-        TG.blob(acc, rng, eye() + kz * ray(u_, v_)[0], r_, 5, 0.5, 0.35, 0.9, mi=0)
+        TG.blob(acc, rng, eye() + kz * ray(u_, v_)[0], r_, 10, 0.5, 0.45, 0.9, mi=2)
     return acc, sprays, ctr, mains
 
 
@@ -481,6 +489,22 @@ def leaf_proto(kind, rng):
     for i in range(n - 1):
         F.append((o + i, o + i + 1, o + n + i + 1, o + n + i)); F.append((o + n + i, o + n + i + 1, o + 2 * n + i + 1, o + 2 * n + i))
     return V, F
+
+
+def locust_leaf(rng):
+    """Pinnate leaf of a black locust, ~18-24 cm: 6-8 pairs of oval 3-4.5 cm leaflets and an end leaflet on a drooping rachis. Local +y = rachis."""
+    n = int(rng.integers(6, 9)); L = rng.uniform(0.17, 0.23); V, F = [], []
+    def oval(p, a, l, w, roll):
+        d = np.array([math.cos(a), math.sin(a), -0.12]); s_ = np.array([-math.sin(a), math.cos(a), roll]); o = len(V)
+        V.extend([p, p + d * l * 0.38 + s_ * w, p + d * l * 0.38 - s_ * w, p + d * l * 0.8 + s_ * w * 0.8, p + d * l * 0.8 - s_ * w * 0.8, p + d * l])
+        F.extend([(o, o + 2, o + 1, o), (o + 1, o + 2, o + 4, o + 3), (o + 3, o + 4, o + 5, o + 3)])
+    P = lambda t: np.array([0.0, 0.03 + t * L, -0.045 * t * t])
+    for k in range(n):
+        for sd in (-1, 1):
+            oval(P((k + 0.3) / n) + rng.normal(0, 0.002, 3), math.pi / 2 - sd * rng.uniform(1.15, 1.45), rng.uniform(0.032, 0.045), rng.uniform(0.0085, 0.011), rng.normal(0, 0.3))
+    oval(P(1.0), math.pi / 2, 0.04, 0.010, 0.0); o = len(V)
+    V.extend([np.array([-0.0008, 0, 0]), np.array([0.0008, 0, 0]), P(1.0) + [0.0005, 0, 0], P(1.0) - [0.0005, 0, 0]]); F.append((o, o + 1, o + 2, o + 3))
+    return np.array(V), F
 
 
 def leaf_xform(rng, P, D, ctr, n, sg, droop=0.3):
@@ -560,8 +584,10 @@ def willow_grow(name, season="photo", seed=11):
             ok = np.where(uv[:, 0] > C.CAM["W"], (P[:, 2] - B[2] < zt) & (zt > 0), ok)
         return ok & (np.abs(P[:, 1] - B[1]) < (4.6 if big else 0.75 * H)) | (P[:, 2] - B[2] < 0.12 * H)
 
+    slack = [np.zeros(2)]                                                   # per stem: how far its foliage stays inside or pokes out of the outline
+
     def cut(p, r):
-        ok = inside(p, rng.normal(0, 8.0 if big else 4.0, 2)); n = len(p) if ok.all() else int(np.argmin(ok))
+        ok = inside(p, slack[0] + rng.normal(0, 6.0 if big else 4.0, 2)); n = len(p) if ok.all() else int(np.argmin(ok))
         return (p[:n], np.maximum(r[:n] * np.linspace(1, 0.55 if n < len(p) else 1, n), 0.0012)) if n > 2 else (None, None)
     br, SP, SD = [], [], []
 
@@ -592,8 +618,8 @@ def willow_grow(name, season="photo", seed=11):
     for cnt, xr, sy, dm, sd, lr in q["stems"]:
         for _ in range(cnt):
             x = rng.uniform(*xr); b = np.array([B[0] + x, B[1] + rng.normal(0, sy), 0.0]); b[2] = float(C.ground_z(b[0], b[1])) - 0.08
-            L = H * rng.uniform(*lr); r0 = (0.0055 if big else 0.010) * L * rng.uniform(0.7, 1.2)
-            p = path_grow(rng, b, np.array(dm) + rng.normal(0, sd, 3) * [1, 1, 0.3], L, 0.06, 0.0, 0.045, n=max(8, int(L / 0.18)))
+            L = H * rng.uniform(*lr); slack[0] = rng.normal(0, 11.0, 2) if big else slack[0]; r0 = (0.0055 if big else 0.010) * L * rng.uniform(0.7, 1.2)
+            p = path_grow(rng, b, np.array(dm) + [q.get("fan", 0.0) * (x - np.mean(xr)), 0, 0] + rng.normal(0, sd, 3) * [1, 1, 0.3], L, 0.06, 0.0, 0.045, n=max(8, int(L / 0.18)))
             p, r = cut(p, np.linspace(r0, 0.006, len(p)))
             if p is None:
                 continue
@@ -606,7 +632,7 @@ def willow_grow(name, season="photo", seed=11):
             for i in range(2, len(p) - 1, 2 if big else 5):                 # short shoots straight off the stem
                 wand(p[i], unit(p[i + 1] - p[i]) * 0.5 + rng.normal(0, 0.6, 3), q["lw"][0], 0.003)
     for _ in range(q["skirt"]):                                             # foliage down to the ground
-        x = rng.uniform(q["stems"][0][1][0] - 2.0, q["stems"][0][1][1]); b = np.array([B[0] + x, B[1] + rng.normal(-0.9, q["stems"][0][2] * 0.8), 0.0]); b[2] = float(C.ground_z(b[0], b[1])) - 0.05
+        x = rng.uniform(-6.0 if big else q["stems"][0][1][0], 8.0 if big else q["stems"][0][1][1]); b = np.array([B[0] + x, B[1] + rng.normal(-0.9, q["stems"][0][2] * 0.8), 0.0]); b[2] = float(C.ground_z(b[0], b[1])) - 0.05
         az = rng.uniform(0, 2 * np.pi)
         branch(b, (math.cos(az) - 0.45, math.sin(az) - 0.2, rng.uniform(0.35, 1.1)), rng.uniform(1.3, 3.2), 0.014, upb=0.05)
     assert len(SP) > 200, (name, len(SP))
@@ -638,16 +664,18 @@ def build(season, coll, parent=None):
     out = {}
     acc, sprays, ctr, mains = old_tree_acc(season)
     o = C.obj("VegOldCottonwood", C.acc_mesh("VegOldCottonwood", acc), coll, parent)
-    o.data.materials.append(bark_old)
+    twig = C.bark_mat("VegBarkTwig", "bark_brown_02", (0.035, 0.028, 0.022), 1.0, 0.5, sat=0.3); twig.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.0      # no sky sheen
+    for m_ in (bark_old, twig, C.bark_mat("VegBarkStub", "bark_brown_02", (0.055, 0.045, 0.036), 2.0, 2.0, sat=0.4)):
+        o.data.materials.append(m_)
     o["main_limbs"] = {k: np.asarray(v[0]).ravel().tolist() for k, v in mains.items()}
     out[o.name] = o
     # twig sprays (leafy in july): a few prototypes, instanced
-    lm = leaf_mat("VegLeafCottonwood", ((0.055, 0.105, 0.028), (0.16, 0.225, 0.065)), trans=0.35, src="mesh")
+    lm = leaf_mat("VegLeafCottonwood", ((0.055, 0.105, 0.028), (0.16, 0.225, 0.065)), trans=0.4, src="mesh")      # black locust (inferred: bare in late April while the willows are in leaf, furrowed dark bark, zigzag twigs)
     pc = C.proto_coll("VegCottonwoodSprayProtos", coll)
     rng = np.random.default_rng(77)
     for i in range(N_SPRAY):
         me = C.acc_mesh(f"VegCottonwoodSpray{i}", spray_acc(rng, july))
-        me.materials.append(bark_old); me.materials.append(lm)
+        me.materials.append(twig); me.materials.append(lm)
         po = C.obj(me.name, me, pc); po.location = (0, 0, -500.0)
     pos, rot, scl = sprays
     so = C.instancer("VegOldCottonwoodSprays", pc, coll, pos, rng.integers(0, N_SPRAY, len(pos)), rot, np.repeat(scl[:, None], 3, 1), None, o)
