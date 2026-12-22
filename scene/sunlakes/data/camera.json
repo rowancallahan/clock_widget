@@ -53,9 +53,9 @@
    "shoreline_rms_px": 3.69
   }
  },
- "sun_az_deg": 118.0,
- "sun_el_deg": 40.8,
- "sun_note": "ephemeris at 10:01 PDT 2017-04-27: azimuth = heading - 75 deg (SPEC 3.5 shadow estimate 75 +/- 20 deg left, elev 27 +/- 8); not yet refined on the shadow corner",
+ "sun_az_deg": 97.8,
+ "sun_el_deg": 26.1,
+ "sun_note": "Final. 27 April 2017 08:29 PDT, a real sun position. Fitted by the cliffs session on the raw 1 m lidar (sun_fit.py): 7504 pixels, 90 % of lit / shaded points right; handoff/cliffs/mesa_fitted_sun_2880.jpg.",
  "origin_latlon": [
   47.59157,
   -119.39841

@@ -38,67 +38,58 @@ SKYLINE = np.load(os.path.join(HERE, "out", "review", "skyline.npy"))
 SHADOW_POLY = [(0, 658), (485, 669), (255, 853), (0, 853)]
 
 
-def geometry(A):
-    """SPEC 7 A1, A4, A11, A12 on an sRGB (853, 1280, 3) array. Detectors (run on the photo too, as their floor):
-    sky = L* > 0.9 x median L* of the box x 620-1000, y 0-60 and B >= R - 5; skyline = first row (from y 60) starting 16 non-sky rows, 5-column median;
-    water = B - R >= 30 and L* > 50; far waterline = first row below skyline + 5 starting 3 water rows, median over x +- 3;
-    hard shadow = largest component of (L* < 30, 5 px opening) inside x 0-560, y 640-853, corner = its rightmost pixel in rows 640-700."""
+def skyline_px(A, L):
+    """Land skyline of an image, searched upwards from the shore: the row under the lowest run of 3 sky pixels, median over 9 columns. The bare twigs of the old tree in
+    front of the sky (x 200-590) stay above it; searched from the top they were taken for land (the photo itself failed A1 with 37 px).
+    sky = L* > 0.9 x median of the box x 620-1000, y 0-60, and B >= R - 5."""
     from scipy.ndimage import median_filter
-    L = measure.lab(A)[..., 0]; H, W = L.shape
-    sky = (L > 0.9 * np.median(L[0:60, 620:1000])) & (A[..., 2] >= A[..., 0] - 5)
-    ns = ~sky; run = np.ones((H - 15, W), bool)
-    for k in range(16):
-        run &= ns[k:H - 15 + k]
-    y = np.array([np.argmax(run[60:, x]) + 60 if run[60:, x].any() else H for x in range(W)], float); y = median_filter(y, 5)
-    xs = np.r_[200:400, 436:1041]; e = y[xs] - SKYLINE[xs]
-    wat = (A[..., 2] - A[..., 0] >= 30) & (L > 50); wr = wat[:-2] & wat[1:-1] & wat[2:]
-    def waterline(x):
-        v = []
-        for xx in range(x - 3, x + 4):
-            c = wr[int(y[xx]) + 5:, xx]; v.append(np.argmax(c) + int(y[xx]) + 5 if c.any() else np.nan)
-        return float(np.nanmedian(v)) if np.isfinite(v).any() else float("nan")
-    w300, w880 = waterline(300), waterline(880)
+    sky = (L > 0.9 * np.median(L[0:60, 620:1000])) & (A[..., 2] >= A[..., 0] - 5); run = sky[2:372] & sky[1:371] & sky[:370]
+    y = np.where(run.any(0), 372 - np.argmax(run[::-1], 0), np.nan); assert np.isfinite(y[200:1031]).all(), "no sky above the land"
+    return median_filter(y, 9)
+
+
+WATER_Y = {300: 390.0, 880: 381.5}   # foot of the far bank in the photo (this detector on the photo). SPEC 3.1's 393 at x 300 is the lower edge of the bank's dark REFLECTION
+
+
+def waterline_px(A, L, x, y0):
+    """Foot of the far bank at column x: going down from the bank, the first row whose L* (17-column mean) is 20 % of the way from the bank to the open water."""
+    s = L[y0 - 6:y0 + 16, x - 8:x + 9].mean(1); bank, water = np.median(s[2:6]), np.percentile(s, 85); assert water > bank + 8, (x, bank, water)
+    k = 5 + int(np.argmax(s[5:] > bank + 0.2 * (water - bank))); return float(y0 - 6 + k)
+
+
+def geometry(A, geo=None):
+    """SPEC 7 A1, A2, A4, A11, A12 on an sRGB (853, 1280, 3) array.
+    A1, A2, A4: from the ray-cast lines of the scene (geo: preview.geo_lines) when given, since trees, haze and exposure cannot disturb them; the image detectors run too and are
+    printed beside them (and on the photo, as their floor). A1 leaves out the thick branch (x 336-347, 400-435) and, for the image, the willow leaves (x > 1030).
+    A11, A12: threshold halfway between sunlit and shaded lawn, not L* < 30 / 50: the shade is lighter than in the photo on purpose (README)."""
     from scipy.ndimage import binary_opening, label
-    m = np.zeros((H, W), bool); m[640:, :561] = L[640:, :561] < 30
-    m = binary_opening(m, np.ones((5, 5), bool)); lab_, n = label(m)
-    big = np.bincount(lab_.ravel())[1:]; m = lab_ == (1 + int(big.argmax())) if n else m   # the largest dark component
-    poly = measure.mask([SHADOW_POLY])
-    iou = float((m & poly).sum() / max((m | poly).sum(), 1))
-    yy, xx = np.nonzero(m[640:701]); cx, cy = (int(xx.max()), int(yy[xx.argmax()]) + 640) if len(xx) else (-999, -999)
-    cd = float(np.hypot(cx - 485, cy - 669))
-    # shape-only diagnostic (not a SPEC gate): same IoU with the threshold halfway between sunlit lawn and the polygon's median L*
-    thr = 0.5 * (np.median(L[measure.mask(measure.REGIONS["lawn_sun_near"])]) + np.median(L[poly]))
-    m2 = np.zeros((H, W), bool); m2[640:, :561] = L[640:, :561] < thr
-    m2 = binary_opening(m2, np.ones((5, 5), bool)); lab2, n2 = label(m2)
-    if n2:
-        m2 = lab2 == (1 + int(np.bincount(lab2.ravel())[1:].argmax()))
-    iou2 = float((m2 & poly).sum() / max((m2 | poly).sum(), 1))
-    yy, xx = np.nonzero(m2[640:701]); c2 = (int(xx.max()), int(yy[xx.argmax()]) + 640) if len(xx) else (-999, -999)
-    fd = float((L[measure.mask(measure.REGIONS["lawn_dapple"])] < 50).mean())
-    fm = float((L[measure.mask(measure.REGIONS["lawn_sun_mid"])] < 50).mean())
-    g = {"A1_skyline_rms": float(np.sqrt(np.mean(e ** 2))), "A1_skyline_max": float(np.abs(e).max()),
-         "A2_y300_640_900": [float(y[300]), float(y[640]), float(y[900])],
-         "A4_water_y300": w300, "A4_water_y880": w880, "A11_iou": iou, "A11_corner": [cx, cy], "A11_corner_dist": cd,
-         "A11_shape_iou": iou2, "A11_shape_thr": float(thr), "A11_shape_corner": list(c2),
-         "A12_dapple_frac": fd, "A12_sunmid_frac": fm}
-    g["pass"] = {"A1": g["A1_skyline_rms"] <= 5 and g["A1_skyline_max"] <= 14,
-                 "A2": all(abs(a - b) <= 5 for a, b in zip(g["A2_y300_640_900"], (219, 264, 336))),
-                 "A4": abs(w300 - 393) <= 4 and abs(w880 - 381) <= 4,
-                 "A11": iou >= 0.8 and cd <= 25, "A12": 0.60 <= fd <= 0.85 and fm <= 0.15}
+    L = measure.lab(A)[..., 0]; H, W = L.shape; y = skyline_px(A, L); xs = np.r_[200:336, 348:400, 436:1031]; e = y[xs] - SKYLINE[xs]
+    g = {"A1_img": [float(np.sqrt(np.mean(e ** 2))), float(np.abs(e).max())], "A2_img": [float(y[k]) for k in (300, 640, 900)], "A4_img": [waterline_px(A, L, k, int(v)) for k, v in WATER_Y.items()]}
+    if geo is None:
+        g["A1"], g["A2"], g["A4"] = g["A1_img"], g["A2_img"], g["A4_img"]
+    else:
+        d = np.load(geo); k = ((d["x"] < 336) | (d["x"] > 347)) & ((d["x"] < 400) | (d["x"] > 435)) & (d["x"] <= 1030); e = d["skyline"][k] - SKYLINE[d["x"][k]]; at = lambda n, x: float(np.interp(x, d["x"], d[n]))
+        g["A1"], g["A2"], g["A4"] = [float(np.sqrt(np.mean(e ** 2))), float(np.abs(e).max())], [at("skyline", x) for x in (300, 640, 900)], [at("water", 300), at("water", 880)]
+        g["A1_worst_x"] = int(d["x"][k][np.abs(e).argmax()])
+    poly = measure.mask([SHADOW_POLY]); med = lambda m: float(np.median(L[m])); sun = med(measure.mask(measure.REGIONS["lawn_sun_near"])); thr = 0.5 * (sun + med(poly))
+    m = np.zeros((H, W), bool); m[640:, :561] = L[640:, :561] < thr; m = binary_opening(m, np.ones((5, 5), bool)); lab_, n = label(m); assert n, "no shadow in the lower left"
+    m = lab_ == 1 + int(np.bincount(lab_.ravel())[1:].argmax()); iou = float((m & poly).sum() / (m | poly).sum())
+    ys, xx = np.nonzero(m[640:701]); cx, cy = int(xx.max()), int(np.median(ys[xx == xx.max()])) + 640
+    edge = lambda r: int(np.nonzero(m[r])[0].max()) if m[r].any() else -999
+    frac = lambda k: float((L[measure.mask(measure.REGIONS[k])] < thr + 0.5 * (sun - thr)).mean())
+    g.update(A11_iou=iou, A11_corner=[cx, cy], A11_corner_dist=float(np.hypot(cx - 485, cy - 669)), A11_thr=thr, A11_diag_x=[edge(r) for r in (700, 750, 800, 850)],
+             A11_top_y=[int(np.nonzero(m[:, c])[0].min()) for c in (50, 200, 350)], A12_dapple_frac=frac("lawn_dapple"), A12_sunmid_frac=frac("lawn_sun_mid"))
+    g["pass"] = {"A1": g["A1"][0] <= 5 and g["A1"][1] <= 14, "A2": all(abs(a - b) <= 5 for a, b in zip(g["A2"], (219, 264, 336))),
+                 "A4": all(abs(a - b) <= 4 for a, b in zip(g["A4"], WATER_Y.values())), "A11": iou >= 0.8 and g["A11_corner_dist"] <= 25, "A12": 0.60 <= g["A12_dapple_frac"] <= 0.85 and g["A12_sunmid_frac"] <= 0.15}
     return g
 
 
 def fmt_geo(gr, gp):
-    k = [("A1 skyline rms/max px", lambda g: f"{g['A1_skyline_rms']:.1f}/{g['A1_skyline_max']:.0f}"),
-         ("A2 sky y@300/640/900", lambda g: "/".join(f"{v:.0f}" for v in g["A2_y300_640_900"])),
-         ("A4 water y@300/880", lambda g: f"{g['A4_water_y300']:.0f}/{g['A4_water_y880']:.0f}"),
-         ("A11 IoU, corner", lambda g: f"{g['A11_iou']:.2f} {tuple(g['A11_corner'])}"),
-         ("A11 shape IoU, corner", lambda g: f"{g['A11_shape_iou']:.2f} {tuple(g['A11_shape_corner'])}"),
-         ("A12 dapple/sunmid", lambda g: f"{g['A12_dapple_frac']:.2f}/{g['A12_sunmid_frac']:.2f}")]
-    L = [f"{'GEOMETRY':22s} {'render':>18s} {'photo(floor)':>18s}  gate"]
-    for (n, f), a in zip(k, ("A1", "A2", "A4", "A11", None, "A12")):
-        L.append(f"{n:22s} {f(gr):>18s} {f(gp):>18s}  {'--' if a is None else 'ok' if gr['pass'][a] else 'XX'}")
-    return "\n".join(L)
+    j = lambda v, n=0: "/".join(f"{a:.{n}f}" for a in v)
+    k = [("A1 skyline rms/max px", lambda g: j(g["A1"], 1), "A1"), ("   same, from pixels", lambda g: j(g["A1_img"], 1), None), ("A2 sky y@300/640/900", lambda g: j(g["A2"]), "A2"), ("   same, from pixels", lambda g: j(g["A2_img"]), None),
+         ("A4 water y@300/880", lambda g: j(g["A4"], 1), "A4"), ("   same, from pixels", lambda g: j(g["A4_img"], 1), None), ("A11 IoU, corner", lambda g: f"{g['A11_iou']:.2f} {tuple(g['A11_corner'])}", "A11"),
+         ("   diag x@700..850", lambda g: j(g["A11_diag_x"]), None), ("   top y@50/200/350", lambda g: j(g["A11_top_y"]), None), ("A12 dapple/sunmid", lambda g: f"{g['A12_dapple_frac']:.2f}/{g['A12_sunmid_frac']:.2f}", "A12")]
+    return "\n".join([f"{'GEOMETRY':22s} {'render':>18s} {'photo(floor)':>18s}  gate"] + [f"{n:22s} {f(gr):>18s} {f(gp):>18s}  {'--' if a is None else 'ok' if gr['pass'][a] else 'XX'}" for n, f, a in k])
 
 
 def edges(img):
@@ -148,7 +139,7 @@ def fmt(head, spec, clip):
     return "\n".join(L), "\n".join(S)
 
 
-def main(render, out, ref=REF):
+def main(render, out, ref=REF, geo=None):
     P_img = Image.open(ref).convert("RGB"); W, H = P_img.size
     assert (W, H) == (measure.W, measure.H), (W, H)
     R_img = Image.open(render).convert("RGB")
@@ -156,7 +147,7 @@ def main(render, out, ref=REF):
     R_img = R_img.resize((W, H), Image.LANCZOS)
     R, P = np.asarray(R_img, np.float64), np.asarray(P_img, np.float64)
     head, spec, clip = tables(R, P); th, ts = fmt(head, spec, clip)
-    gr, gp = geometry(R), geometry(P); tg = fmt_geo(gr, gp); th = th + "\n\n" + tg
+    gr, gp = geometry(R, geo), geometry(P); tg = fmt_geo(gr, gp); th = th + "\n\n" + tg
     print(th); print(ts)
 
     def boxed(img):

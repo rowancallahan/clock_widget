@@ -1,57 +1,22 @@
-"""Semi-procedural layered basalt cliffs (Lower Grand Coulee look): lava-flow benches, colonnade + entablature, talus, shrub-steppe.
+"""Basalt cliffs of Park Lake: real 1 m lidar walls, columnar jointing, talus with debris streaks, shrub-steppe scatter, far-shore road line.
 
-Owner: cliffs agent. Files: scene/sunlakes/cliffs.py, out/cliffs/*.
-
-INTERFACE (numpy part has no bpy dependency until build()):
-    h       float32 array (ny, nx), elevation in metres, Z up.  h[i, j] is at  x = x0 + j*dx (east),  y = y0 + i*dx (north)
-            (row 0 = SOUTH edge), as build.py samples it.  origin = (x0, y0) world metres of h[0, 0] (terrain.py world frame).
-
-    unit, units = find_units(h, dx)
-        Cliff units (walls) = connected steep (> 38 deg) areas >= 3000 m2; per unit its lava flows [(z_bottom, thickness)]
-        bottom-up, from the wall's OWN ledges (local minima of mean slope vs elevation), split/merged to 10-40 m, <= 8.
-        unit grid = nearest unit id within 250 m (0 = none). No global flow stack.
-    hb, info = benchify(h, dx, origin, unit, units, seed=0, clamp=0.6)
-        Sharpens the DEM's existing benches toward talus / riser / tread, amplitude-limited: |hb - h| <= clamp (0.6 m,
-        < 1 px at 700 m) and rims (top 1.5-5 m of a unit) untouched, so the solved skyline does not move.
-        info: F (flow coordinate k + fraction in flow k of the cell's wall; < 0 below the wall, -9 = no wall), tpos
-        (0 talus toe .. 1 cliff foot), unit, w, slope_deg, cliff / talus / flat soft masks.
-    synth_mesa(dx=2.0) -> h, dx, origin, lake_z          synthetic test mesa shaped like the photo's centre-right mesa.
-
-    objs, hb, info = build(h, dx, origin, lod="far"|"near", region=None, season="photo"|"july", haze=None, cam="auto")
-        Adds to the current bpy scene (all objects are returned in objs and linked to the active collection):
-          terrain mesh(es) "<name>_<lod>[_i]" (material "Basalt", bump) and, for the far LOD, "<name>_far[_i]_rock3d": the
-            steep cells as their own TRUE 3D mesh (vertices pushed horizontally off the heightfield into blocky column
-            clusters, plus Cycles adaptive-subdivision displacement "BOTH": metre-scale blocks, overhanging ledge lips,
-            columns, entablature hackles; faded to 0 on the seam, so no cracks). Point attributes F, tpos, cliff, talus,
-            flat, road, colk (1 = the wall's one columnar flow) [+ dmask]. Every terrain mesh is tagged obj["sl_shore"] = 1;
-          instancers (Geometry Nodes "Instance on Points" of low-poly meshes; no hair/particles): boulders, sagebrush,
-            riprap, (near) bunchgrass.
-        cam="auto": if data/camera.json exists (and no region / hole is given) the real camera is used to
-          - add a 2 m grid straight from terrain.py's lidar levels over the view wedge within 1.5 km (the coarse grid
-            gets a hole there), when dx > 2.5;
-          - keep scatter inside the camera frustum, within 2.5 km and on land (hb > 0.3); far boulders 0.8-2.5 m;
-          - add the SPEC far-shore inventory: road bench (shading strip along a polyline ray-cast from photo row y 368,
-            x 212-480), guard rail, 2 utility poles (photo x 242 / 365, 10 m, crossarm, insulators, 3 sagging wires over
-            3 spans), pale riprap blocks at the waterline (photo x 205-480 and 560-900), 6 leafing shore shrubs.
-          Pass cam=None for synthetic tests; cull=False keeps scatter outside the photo frustum (orbit views).
-          Asserts: no instance (boulder, sage, grass, riprap, shore shrub) where the final ground hb <= DRY_Z = 0.3 m
-          (checked at the base and at 4 footprint points), and the process peak RSS < 3 GB at the end.
-          lod="far":  bump-only shading. lod="near": `region` = (x0, y0, x1, y1) refined to NEAR_DX, true displacement with
-                      adaptive subdivision (Voronoi columns, entablature hackles, strata), boulders >= 0.12 m graded by talus
-                      position, sage + bunchgrass. Use with a far build that has hole=region.
-        haze: None, or Lv metres: camera-ray aerial perspective toward the sky colour (synthetic previews only).
-        Sun / sky / camera are the caller's.
-    Shading: albedo 0.04-0.07 basalt (faintly purple-brown), lighter weathered faces 0.13-0.14, desert varnish streaks,
-    lichen spots (orange / yellow-green / grey-green); ONE columnar band per wall (its lowest flow), lighter ledge treads
-    that pinch out along strike (150 m noise), scree on talus, grey-tan grass on flats.
-
-Preview / tests (writes out/cliffs/*.png; wrap in the render lock):
-    flock out/.render.lock timeout 1500 <python> scene/sunlakes/cliffs.py [far|near|all]
-
-Textures (Poly Haven, CC0, cached in data/cache/ph, logged in out/netlog.txt): dark_rock_02 (basalt face detail + height),
-lichen_rock (boulder detail), rocks_ground_02 (scree), aerial_grass_rock (bench/flat ground).
-"""
-import math, os, sys, json, datetime, subprocess
+INTERFACE   objs, h, info = build(h, dx, origin, lod="far", season="photo"|"july", close=None)      (called by build.py)
+    h[i, j] at x = origin[0] + j dx (east), y = origin[1] + i dx (north), metres above the lake (terrain.py's world frame).
+    Ground: data/cliffs_1m.npz (raw 1 m lidar, cliffs_lidar.py) over the walls and the mesa, the caller's grid h around it.
+    The heights are never edited, so the lidar's skyline is the skyline. What is drawn where follows from the lidar's own shape:
+      rock     slope > 45 deg, or a knob that stands out of its 7 m surroundings     -> basalt; risers are dark
+      ledges   gentler ground between risers                                           -> grey-tan grass and dust; this is the layering
+      talus    over 30 deg                                                               -> dark scree with streaks that follow the fall line
+    Steep cells are their own mesh ("*_rock3d"): true geometry by adaptive subdivision, displaced along the face normal into column
+    clusters, columns, joints, beds and hackles; the displacement is 0 on the seam with the ground mesh, so there are no cracks.
+    One columnar band (photo y 296-312: z 49-63 m on the left wall) has full columns; other risers are blocky with weak ones.
+    Boulders, sagebrush, riprap, bunchgrass and shore shrubs are instanced meshes.
+    close=(x, y, r): small stones, bunchgrass and displaced ground within r metres of a point, for close-up cameras.
+Asserted: no instance stands where the ground is <= DRY_Z (0.3 m) at its base or at 4 footprint points; process peak RSS < 3 GB.
+Point attributes on the ground meshes: rock, ledge, talus, streak, clump, colk, relief, road. Every ground mesh has obj["sl_shore"] = 1.
+Sun, sky, haze, camera and render settings are the caller's. Test renders: cliffs_test.py.
+Textures (Poly Haven, CC0, cached in data/cache/ph, logged in out/netlog.txt): dark_rock_02 (basalt grain), lichen_rock (boulders)."""
+import math, os, json, datetime, subprocess
 import numpy as np
 from scipy import ndimage
 
@@ -59,9 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, "data", "cache", "ph")
 OUT = os.path.join(HERE, "out", "cliffs")
 REF = os.path.join(HERE, "ref", "Park_Lake_5145.jpg")
-NEAR_DX = 1.0
-PH = {"dark_rock_02": ["Diffuse", "Rough", "nor_gl", "Displacement"], "lichen_rock": ["Diffuse", "Rough", "nor_gl"],
-      "rocks_ground_02": ["Diffuse", "Rough", "nor_gl"], "aerial_grass_rock": ["Diffuse", "nor_gl"]}
+PH = {"dark_rock_02": ["Diffuse", "Displacement"], "lichen_rock": ["Diffuse", "nor_gl"]}
 
 
 # ============================================================================ noise (pure functions of world x, y: LOD-consistent)
@@ -113,173 +76,49 @@ def _grid(shape, dx, origin):
     ny, nx = shape
     return np.meshgrid(origin[0] + np.arange(nx) * dx, origin[1] + np.arange(ny) * dx)
 
-
-# ============================================================================ heightfield analysis
-def masks(h, dx):
-    gy, gx = np.gradient(h.astype(np.float64), dx)
-    sl = np.degrees(np.arctan(np.hypot(gx, gy)))
-    cliff = _sstep(38, 50, sl)                       # rock faces (a 2-5 m grid flattens real 70-85 deg walls to 45-65)
-    talus = _sstep(22, 30, sl) * (1 - cliff)
-    return {"slope_deg": sl.astype(np.float32), "cliff": cliff.astype(np.float32), "talus": talus.astype(np.float32),
-            "flat": (1 - cliff - talus).astype(np.float32)}
-
-
-def steep_weight(h, dx, sigma_m=14.0):
-    """Where the smooth DEM is steep enough to carry cliffs (0..1). Computed on the base grid, then resampled for near LODs."""
-    hs = ndimage.gaussian_filter(h.astype(np.float64), sigma_m / dx, mode="nearest")
-    gy, gx = np.gradient(hs, dx)
-    return _sstep(0.22, 0.42, np.hypot(gx, gy)).astype(np.float32)
-
-
-def _ledges(z, s, zlo, ztop):
-    """Flow contacts of one wall from its own profile: local minima of the mean slope vs elevation (treads / ledges)."""
-    nb = int(ztop - zlo) + 1
-    i = np.clip((z - zlo).astype(int), 0, nb - 1)
-    cnt = np.bincount(i, minlength=nb); ms = np.bincount(i, s, minlength=nb) / np.maximum(cnt, 1)
-    ms = ndimage.gaussian_filter1d(np.where(cnt > 0, ms, np.nan_to_num(ms.mean())), 1.5)
-    lo = [k for k in range(3, nb - 3) if ms[k] == ms[k - 3:k + 4].min() and ms[k - 3:k + 4].max() - ms[k] > 3.0]
-    c = [zlo] + [zlo + k for k in lo] + [ztop]
-    out = [c[0]]
-    for v in c[1:-1]:                                   # merge contacts closer than 10 m
-        if v - out[-1] >= 10 and ztop - v >= 10: out.append(v)
-    out.append(ztop)
-    if len(out) > 2 and out[-1] - out[-2] < 10: out.pop(-2)
-    fl = []
-    for a, b in zip(out[:-1], out[1:]):                 # split thick gaps into 10-40 m flows
-        n = int(np.ceil((b - a) / 40.0))
-        fl += [(a + (b - a) * q / n, (b - a) / n) for q in range(n)]
-    while len(fl) > 8:                                  # merge the thinnest pair
-        k = int(np.argmin([fl[q][1] + fl[q + 1][1] for q in range(len(fl) - 1)]))
-        fl[k:k + 2] = [(fl[k][0], fl[k][1] + fl[k + 1][1])]
-    return [(float(a), float(t)) for a, t in fl]
+# ============================================================================ what the lidar says about each cell
+def _fall_streaks(h, dx, seed, wl, length, mask):
+    """Noise of wavelength wl smeared `length` metres along the fall line (line integral convolution): debris streaks, uniform in 0..1."""
+    gy, gx = np.gradient(ndimage.gaussian_filter(h, 5.0 / dx), dx)
+    g = np.maximum(np.hypot(gx, gy), 1e-4); gx, gy = gx / g, gy / g
+    n = ndimage.gaussian_filter(np.random.default_rng(seed).normal(size=h.shape), wl / dx / 2.5)
+    i0, j0 = np.nonzero(mask); acc = np.zeros(len(i0)); step = max(1.0, wl / 2) / dx
+    for sgn in (-1, 1):
+        i, j = i0.astype(float), j0.astype(float)
+        for _ in range(int(length / 2 / step / dx)):
+            c = [i, j]
+            i = i + sgn * step * ndimage.map_coordinates(gy, c, order=1, mode="nearest"); j = j + sgn * step * ndimage.map_coordinates(gx, c, order=1, mode="nearest")
+            acc += ndimage.map_coordinates(n, [i, j], order=1, mode="nearest")
+    out = np.full(h.shape, 0.5, np.float32); out[i0, j0] = (np.argsort(np.argsort(acc)) + 0.5) / len(acc)
+    return out
 
 
-def find_units(h, dx, min_area=3000.0, reach=250.0):
-    """Cliff units (walls) of a DEM and their lava flows, from the DEM's own ledges.
-    Returns (unit int32 grid: nearest unit id within `reach` m, 0 = none; {id: [(z_bottom, thickness), ...] bottom-up})."""
-    sl = masks(h, dx)["slope_deg"]
-    st = ndimage.binary_closing(sl > 38, iterations=max(1, int(round(6 / dx))))
-    lab, n = ndimage.label(st)
-    units = {}
-    for u, sls in enumerate(ndimage.find_objects(lab), 1):
-        m = lab[sls] == u
-        if m.sum() * dx * dx < min_area: lab[sls][m] = 0; continue
-        zz = h[sls][m]
-        zlo, ztop = float(np.percentile(zz, 2)), float(np.percentile(zz, 99.5))
-        if ztop - zlo < 10: lab[sls][m] = 0; continue
-        d = ndimage.binary_dilation(m, iterations=max(1, int(round(10 / dx))))
-        zd, sd = h[sls][d], sl[sls][d]
-        k = (zd > zlo) & (zd < ztop)
-        units[u] = _ledges(zd[k], sd[k], zlo, ztop)
-    dist, (ii, jj) = ndimage.distance_transform_edt(lab == 0, return_indices=True)
-    near = lab[ii, jj]
-    near[dist * dx > reach] = 0
-    return near.astype(np.int32), units
-
-
-def benchify(h, dx, origin, unit=None, units=None, seed=0, w=None, clamp=0.6):
-    """Sharpen the DEM's own lava-flow benches (amplitude-limited: |hb - h| <= clamp, rims untouched) and compute
-    the flow coordinate F per cell from its wall's flows. unit / units from find_units() (computed if None)."""
-    if unit is None: unit, units = find_units(h, dx)
-    w = steep_weight(h, dx) if w is None else w
+def analyse(h, dx, origin, seed=0):
+    """Per-cell attributes from the heights alone (see the module docstring)."""
+    h = h.astype(np.float64)
+    gy, gx = np.gradient(h, dx); sl = np.degrees(np.arctan(np.hypot(gx, gy)))
+    k = max(1.0, dx)
+    relief = h - ndimage.gaussian_filter(h, 3.5 * k / dx)                              # + knob / edge, - slot / hollow (metres)
+    land = h > 0.3
+    knob = _sstep(0.18, 0.45, relief) * _sstep(12, 24, sl)
+    rock = np.maximum(_sstep(40, 50, sl), knob) * land
+    near_rock = ndimage.gaussian_filter((sl > 48).astype(float), 9.0 / dx)
+    ledge = (1 - rock) * _sstep(0.02, 0.10, near_rock)
+    talus = _sstep(28, 34, sl) * (1 - rock)
     X, Y = _grid(h.shape, dx, origin)
-    warp = 1.0 * fbm(X, Y, 400.0, seed + 5, 3)                                     # contacts undulate +-1 m
-    hb, F, tpos = h.astype(np.float64).copy(), np.full(h.shape, -9.0), np.zeros(h.shape)
-    colk = np.zeros(h.shape, np.float32)
-    blk = (vcell(X, Y, 9.0, seed + 11)[0] - 0.5) * 0.10 + (vcell(X, Y, 26.0, seed + 12)[0] - 0.5) * 0.12 + 0.05 * fbm(X, Y, 60, seed + 13, 2)
-    objs_ = ndimage.find_objects(unit)
-    for u, flows in units.items():
-        if u > len(objs_) or objs_[u - 1] is None: continue
-        sl_ = objs_[u - 1]
-        mu = unit[sl_] == u
-        hs, Xs, Ys, ws, wps, bks = h[sl_].astype(np.float64), X[sl_], Y[sl_], w[sl_], warp[sl_], blk[sl_]
-        hbs, Fs, tps = hb[sl_], F[sl_], tpos[sl_]          # views: written in place
-        top = flows[-1][0] + flows[-1][1]
-        rimkeep = 1 - _sstep(top - 5, top - 1.5, hs)                                # never move the rim (skyline)
-        for k, (zb, T) in enumerate(flows):
-            z0 = zb + wps
-            t = (hs - z0) / T
-            inside = mu & (t >= 0) & (t < 1)
-            if not inside.any(): continue
-            rng = np.random.default_rng(seed + 100 + 13 * u + k)
-            p0 = {len(flows) - 1: 0.12, len(flows) - 2: 0.22}.get(k, 0.6)
-            amp = 0.35 if p0 < 0.5 else 1.0
-            p = np.clip(p0 + rng.uniform(-0.05, 0.05) + amp * (0.22 * fbm(Xs, Ys, 180.0, seed + 30 + k, 3)
-                        + 0.75 * np.clip(fbm(Xs, Ys, 70.0, seed + 40 + k, 2) - 0.35, 0, 1)), 0.08, 0.92)
-            a = np.clip(p / 0.65, 0.1, 0.85)
-            b = a + 0.12 * (0.97 - p) + 0.02
-            talus = p * t / a
-            cliff = p + (0.97 - p) * (t - a - bks) / (b - a)
-            bench = 0.97 + 0.03 * (t - b) / (1 - b)
-            g = np.clip(np.minimum(np.maximum(talus, cliff), bench), 0, 1)
-            dh = np.clip(ws * (z0 + g * T - hs), -clamp, clamp) * rimkeep
-            hbs[inside] = (hs + dh)[inside]
-            tps[inside & (talus >= cliff) & (g < 0.97)] = np.clip(t / a, 0, 1)[inside & (talus >= cliff) & (g < 0.97)]
-        zb0, T0 = flows[0]
-        Fu = np.where(hbs < zb0 + wps, (hbs - zb0 - wps) / T0, len(flows) + (hbs - top - wps) / 20.0)
-        for k, (zb, T) in enumerate(flows):
-            t = (hbs - zb - wps) / T
-            Fu = np.where((t >= 0) & (t < 1), k + t, Fu)
-        Fs[mu] = Fu[mu]
-        # the ONE columnar band of this wall: its lowest flow with a mostly steep (exposed) riser
-        clu = masks(hbs, dx)["cliff"]; kf = np.floor(Fu)
-        steep = [clu[mu & (kf == k)].mean() if (mu & (kf == k)).sum() > 20 else 0 for k in range(len(flows))]
-        kc = next((k for k, v in enumerate(steep) if v > 0.35), int(np.argmax(steep)))
-        colk[sl_][mu & (kf == kc)] = 1.0
-    assert np.abs(hb - h).max() <= clamp + 1e-3
-    info = masks(hb, dx)
-    info.update(F=F.astype(np.float32), tpos=tpos.astype(np.float32), w=w.astype(np.float32), unit=unit, colk=colk)
-    return hb.astype(np.float32), info
+    m = land & (sl > 12)
+    a = dict(rock=rock, ledge=ledge, talus=talus, relief=relief, slope=sl, near_rock=near_rock, flat=1 - _sstep(20, 27, sl),
+             streak=_fall_streaks(h, dx, seed + 1, 2.0 * k, 70, m), clump=_fall_streaks(h, dx, seed + 2, 9.0 * k, 22, m))
+    return {q: v.astype(np.float32) for q, v in a.items()}
 
 
-# ============================================================================ synthetic test mesa (shaped like the photo's mesa)
-def _rrect(X, Y, cx, cy, hx, hy, r):
-    qx, qy = np.abs(X - cx) - hx + r, np.abs(Y - cy) - hy + r
-    return np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - r
-
-
-def synth_mesa(dx=2.0, seed=3):
-    """Camera looks north (+y) from about (0, -1750). Plateau front edges near y = 0; lake z = 332 for y < ~-470."""
-    origin = (-900.0, -620.0)
-    nx, ny = int(1800 / dx) + 1, int(1500 / dx) + 1
-    X, Y = _grid((ny, nx), dx, origin)
-    lake, base = 332.0, 336.0
-    Xw = X + 28 * fbm(X, Y, 260, seed, 3) + 12 * fbm(X, Y, 70, seed + 20, 2)
-    Yw = Y + 28 * fbm(X, Y, 260, seed + 1, 3) + 12 * fbm(X, Y, 70, seed + 21, 2)     # re-entrants and spurs along the rim
-    h = np.full(X.shape, base)
-    #        cx    cy   hx   hy   r    top   runout  k
-    # slope profile away from a plateau edge (d metres): rim cliff zone, straight talus, concave pediment
-    def drop(d):
-        d1, d2, Lp = 55.0, 165.0, 170.0
-        a = 3.2 * np.clip(d, 0, 9) + 1.15 * np.clip(d - 9, 0, d1 - 9) + 0.62 * np.clip(d - d1, 0, d2 - d1)   # 73 deg rim cliff first
-        q = np.clip(d - d2, 0, Lp)
-        return a + 0.62 * (q - q * q / (2 * Lp))
-    for cx, cy, hx, hy, r, top in [(-25, 420, 125, 420, 50, 500),     # main flat-topped mesa
-                                   (31, 460, 182, 440, 40, 476),      # east shoulder (first step down)
-                                   (62, 500, 208, 460, 30, 446),      # east nose (second step)
-                                   (-525, 500, 375, 460, 50, 478),    # west shoulder toward the big coulee wall
-                                   (750, 1100, 300, 500, 80, 410)]:   # low far benches at right
-        d = _rrect(Xw, Yw, cx, cy, hx, hy, r)
-        prof = np.where(d <= 0, top + 1.5 * fbm(X, Y, 120, seed + 9, 3) + 22 * _sstep(0, 220, -d),    # domed grassy top rising behind the rim
-                        np.maximum(top - drop(d), base))
-        h = np.maximum(h, prof)
-    h += 1.2 * fbm(X, Y, 40, seed + 3, 3) * _sstep(0, 1, (h - base) / 30)         # hummocky lower slopes
-    h -= 14 * _sstep(-430, -500, Y + 25 * fbm(X, Y, 300, seed + 4, 2))             # the lake basin
-    return h.astype(np.float32), dx, origin, lake
-
-
-# ============================================================================ helpers for resampling a sub-region (near LOD)
-def _crop_refine(arr, dx, origin, region, ndx, order=3):
-    x0, y0, x1, y1 = region
-    nx, ny = int(round((x1 - x0) / ndx)) + 1, int(round((y1 - y0) / ndx)) + 1
-    jj = (x0 + np.arange(nx) * ndx - origin[0]) / dx; ii = (y0 + np.arange(ny) * ndx - origin[1]) / dx
-    I, J = np.meshgrid(ii, jj, indexing="ij")
-    return ndimage.map_coordinates(arr.astype(np.float64), [I, J], order=order, mode="nearest").astype(np.float32)
+def _grid(shape, dx, origin):
+    ny, nx = shape
+    return np.meshgrid(origin[0] + np.arange(nx) * dx, origin[1] + np.arange(ny) * dx)
 
 
 def _sample(h, dx, origin, x, y):
     return ndimage.map_coordinates(h.astype(np.float64), [(y - origin[1]) / dx, (x - origin[0]) / dx], order=1, mode="nearest")
-
 
 # ============================================================================ textures
 def fetch_textures():
@@ -300,11 +139,10 @@ def fetch_textures():
             paths[(a, m)] = p
     return paths
 
-
-# ============================================================================ Blender part
-SEASON = {   # linear RGB
-    "photo": dict(grass=(0.10, 0.095, 0.068), grass_mix=0.8, sage=(0.085, 0.092, 0.072), bunch=(0.17, 0.17, 0.07), bunch_tip=(0.30, 0.25, 0.12)),
-    "july": dict(grass=(0.34, 0.26, 0.12), grass_mix=0.78, sage=(0.13, 0.14, 0.11), bunch=(0.36, 0.28, 0.13), bunch_tip=(0.48, 0.38, 0.20)),
+# ============================================================================ materials
+SEASON = {   # linear albedo
+    "photo": dict(grass=(0.150, 0.123, 0.074), green=(0.066, 0.067, 0.044), sage=(0.050, 0.058, 0.040), bunch=(0.17, 0.17, 0.07), bunch_tip=(0.30, 0.25, 0.12)),
+    "july": dict(grass=(0.30, 0.23, 0.11), green=(0.115, 0.110, 0.060), sage=(0.10, 0.11, 0.085), bunch=(0.36, 0.28, 0.13), bunch_tip=(0.48, 0.38, 0.20)),
 }
 
 
@@ -348,159 +186,123 @@ class _N:
         if not colour: im.colorspace_settings.name = "Non-Color"
         n = s.node("ShaderNodeTexImage", projection="BOX", projection_blend=0.25); n.image = im; s.link(v, n.inputs[0]); return n.outputs
 
-
-def _haze(N, shader, sky_kw, Lv):
-    """Aerial perspective for camera rays only: mix toward the sky radiance in the view direction."""
-    lp = N.node("ShaderNodeLightPath")
-    fac = N.math("MULTIPLY", N.math("SUBTRACT", 1.0, N.math("EXPONENT", N.math("DIVIDE", lp.outputs["Ray Length"], -Lv))), lp.outputs["Is Camera Ray"])
-    geo = N.node("ShaderNodeNewGeometry")
-    v = N.vmath("MULTIPLY", geo.outputs["Incoming"], (-1, -1, 0.15))      # near-horizon direction behind the object
-    v = N.vmath("ADD", v, (0, 0, 0.02))
-    sky = N.node("ShaderNodeTexSky", **sky_kw); N.link(N.vmath("NORMALIZE", v), sky.inputs["Vector"])
-    em = N.node("ShaderNodeEmission"); N.link(sky.outputs[0], em.inputs[0]); em.inputs[1].default_value = SKY_K
-    m = N.node("ShaderNodeMixShader"); N.link(fac, m.inputs[0]); N.link(shader, m.inputs[1]); N.link(em.outputs[0], m.inputs[2])
-    return m.outputs[0]
-
-
 def _lichen(N, P, Nrm, cover):
-    """Crustose lichen: lobed, irregular colonies 2-25 cm (distorted Voronoi with noisy radius) plus fine speckle;
-    orange (Xanthoria), yellow-green (Rhizocarpon / Acarospora), pale grey-green."""
-    Pd = N.vmath("ADD", P, N.vmath("SCALE", N.noise(P, 9.0, 3)["Color"], 0.07))
-    sp = N.voronoi(Pd, 7.0)
-    lobes = N.math("ADD", 0.35, N.math("MULTIPLY", N.noise(P, 38.0, 4, 0.7)["Fac"], 0.9))          # ragged edge
-    size = N.math("MULTIPLY", N.ss(N.noise(P, 1.6)["Fac"], 0.35, 0.75), 0.42)                      # some cells empty, some big
-    rad = N.math("MULTIPLY", size, lobes)
-    spot = N.ss(N.math("SUBTRACT", rad, sp["Distance"]), 0.0, 0.05)
-    speck = N.math("MULTIPLY", N.ss(N.noise(P, 70.0, 2)["Fac"], 0.68, 0.74), 0.7)
-    up = N.math("MAXIMUM", N.sep(Nrm)[2], 0.0)
-    cov = N.ss(N.noise(P, 0.35, 3)["Fac"], 0.42, 0.62)
-    cov = N.math("MULTIPLY", cov, N.math("ADD", cover, N.math("MULTIPLY", up, 0.6)))
-    m = N.math("MULTIPLY", N.math("MAXIMUM", spot, speck), cov, clamp=True)
-    m = N.math("MULTIPLY", m, N.math("ADD", 0.55, N.math("MULTIPLY", N.noise(P, 25.0, 3)["Fac"], 0.6)))   # patchy density inside a colony
-    pick = sp["Color"]
-    c1 = N.mix(N.ss(N.sep(pick)[0], 0.45, 0.55), (0.30, 0.33, 0.05, 1), (0.50, 0.17, 0.02, 1))
-    c = N.mix(N.ss(N.sep(pick)[1], 0.72, 0.80), c1, (0.24, 0.26, 0.21, 1))
-    return m, c
+    """Crustose lichen: ragged crusts of 3-30 cm, mostly pale grey-green, some dull yellow-green, few orange. Returns (mask, colour)."""
+    Pd = N.vmath("ADD", P, N.vmath("SCALE", N.noise(P, 6.0, 5, 0.7)["Color"], 0.16))
+    v = N.voronoi(Pd, 5.0); pick = N.sep(v["Color"])
+    size = N.math("MULTIPLY", N.ss(N.noise(P, 0.9, 4)["Fac"], 0.36, 0.58), N.math("MULTIPLY", pick[2], 0.62))
+    crust = N.ss(N.math("SUBTRACT", size, v["Distance"]), 0.0, 0.10)
+    speck = N.ss(N.noise(P, 42.0, 4, 0.7)["Fac"], 0.60, 0.68)
+    grain = N.math("ADD", 0.45, N.math("MULTIPLY", N.noise(P, 90.0, 3, 0.7)["Fac"], 0.8))
+    m = N.math("MULTIPLY", N.math("MULTIPLY", N.math("MAXIMUM", crust, N.math("MULTIPLY", speck, 0.55)), grain), cover, clamp=True)
+    c = N.mix(N.ss(pick[0], 0.70, 0.74), (0.155, 0.165, 0.135, 1), (0.18, 0.18, 0.05, 1))
+    return m, N.mix(N.ss(pick[1], 0.93, 0.95), c, (0.36, 0.13, 0.03, 1))
 
 
-def _basalt_color(N, P, Nrm, T, zone_col, zone_ent, colcell, varn_w, lich_w):
-    """Dark purple-brown basalt + weathered lighter faces + desert varnish + lichen. Returns (colour, roughness)."""
-    det = N.img(T[("dark_rock_02", "Diffuse")], N.vmath("SCALE", P, 0.45))[0]
-    detl = N.math("MULTIPLY", N.vmath("DOT_PRODUCT", det, (0.33, 0.33, 0.33)), 1 / 0.075)     # luminance / its mean
-    base = N.mix(N.ss(colcell, 0.0, 1.0), (0.042, 0.038, 0.040, 1), (0.066, 0.058, 0.058, 1))      # per-column, faintly purple-brown basalt (albedo 0.04-0.07)
-    base = N.mix(N.math("MULTIPLY", zone_ent, 0.4), base, (0.050, 0.048, 0.048, 1))                # entablature: greyer, finer
-    # weathered lighter faces: noise patches + per-column fresh breaks + dust on up-facing ledges
-    wn = N.ss(N.noise(P, 0.08, 5)["Fac"], 0.5, 0.68)
-    fresh = N.math("MULTIPLY", N.ss(colcell, 0.82, 0.9), zone_col)
-    up = N.ss(N.sep(Nrm)[2], 0.35, 0.8)
-    wfac = N.math("MAXIMUM", N.math("MAXIMUM", N.math("MULTIPLY", wn, 0.55), fresh), N.math("MULTIPLY", up, 0.8))
-    c = N.mix(wfac, base, (0.14, 0.13, 0.115, 1))
-    c = N.mix(1.0, c, N.mix(0.55, (1, 1, 1, 1), N.comb(detl, detl, detl)), "MULTIPLY")
-    # desert varnish: vertical streaks hanging under ledges, darker and glossier
-    sv = N.noise(N.vmath("MULTIPLY", P, (1.0, 1.0, 0.07)), 0.9, 4)["Fac"]
-    varn = N.math("MULTIPLY", N.ss(sv, 0.5, 0.62), varn_w)
-    c = N.mix(varn, c, (0.022, 0.016, 0.014, 1))
-    lm, lc = _lichen(N, P, Nrm, lich_w)
-    c = N.mix(lm, c, lc)
-    rough = N.math("SUBTRACT", 0.88, N.math("MULTIPLY", varn, 0.35))
-    rough = N.math("ADD", rough, N.math("MULTIPLY", lm, 0.05))
-    return c, rough
+def _basalt(N, P, Nrm, T, tone, joint, lich, dust=0.7, varnish=0.6):
+    """Basalt colour: near-black, faintly purple; `tone` (0..1, per block) sets how fresh the face is, `joint` (0..1) darkens cracks."""
+    det = N.vmath("DOT_PRODUCT", N.img(T[("dark_rock_02", "Diffuse")], N.vmath("SCALE", P, 0.45))[0], (0.33, 0.33, 0.33))
+    det = N.math("ADD", 0.35, N.math("MULTIPLY", det, 0.65 / 0.075))                                  # grain around 1
+    c = N.mix(tone, (0.014, 0.012, 0.013, 1), (0.082, 0.071, 0.066, 1))
+    c = N.mix(N.math("MULTIPLY", N.ss(N.noise(P, 0.11, 4)["Fac"], 0.50, 0.68), 0.65), c, (0.110, 0.064, 0.045, 1))   # oxidised red-brown patches
+    c = N.mix(N.math("MULTIPLY", N.ss(N.sep(Nrm)[2], 0.45, 0.85), dust), c, (0.125, 0.112, 0.090, 1))               # dust on up-facing breaks
+    c = N.mix(1.0, c, N.comb(det, det, det), "MULTIPLY")
+    wash = N.ss(N.noise(N.vmath("MULTIPLY", P, (1.0, 1.0, 0.06)), 0.8, 4)["Fac"], 0.52, 0.66)
+    c = N.mix(N.math("MULTIPLY", wash, varnish), c, (0.018, 0.014, 0.013, 1))                                           # desert varnish, hanging streaks
+    lm, lc = _lichen(N, P, Nrm, lich)
+    c = N.mix(N.math("MULTIPLY", joint, 0.85), N.mix(lm, c, lc), (0.008, 0.007, 0.007, 1))
+    return c, N.math("SUBTRACT", 0.88, N.math("MULTIPLY", wash, 0.3))
 
 
-def _terrain_material(T, season, near, haze, sky_kw, rock3d=False):
+def _ground_material(T, season, displaced):
+    """One material for every ground mesh. displaced=True: true displacement (rock3d, and the ground of a close-up)."""
     import bpy
-    m = bpy.data.materials.new("BasaltRock3D" if rock3d else "Basalt"); m.use_nodes = True
-    nt = m.node_tree; nt.nodes.clear(); N = _N(nt)
-    S = SEASON[season]
-    tc = N.node("ShaderNodeTexCoord"); P = tc.outputs["Object"]
-    Ng = N.node("ShaderNodeNewGeometry").outputs["True Normal"]
-    X = N.sep(P)
-    F = N.attr("F"); cliffA = N.attr("cliff"); talusA = N.attr("talus")
-    fr = N.math("FRACT", F)
-    inwall = N.math("GREATER_THAN", F, -0.5)
-    zone_col = N.math("MULTIPLY", N.math("MULTIPLY", N.ss(fr, 0.43, 0.36), N.ss(fr, 0.0, 0.04)),
-                      N.attr("colk"))   # ONE colonnade per wall: its lowest flow with an exposed riser (cliffs.benchify colk)
-    pinch = N.ss(N.noise(N.vmath("MULTIPLY", P, (1.0, 1.0, 0.0)), 1 / 140.0, 3)["Fac"], 0.50, 0.62)        # treads pinch out along strike
-    zone_top = N.math("MULTIPLY", N.math("MULTIPLY", N.ss(fr, 0.86, 0.94), pinch), inwall)                 # flow top / ledge tread
-    zone_ent = N.math("SUBTRACT", N.math("SUBTRACT", 1.0, zone_col), zone_top, clamp=True)
-    steepN = N.ss(N.sep(Ng)[2], 0.72, 0.5)
-    rock = N.math("MAXIMUM", cliffA, steepN)
-    # ---- columns (2D Voronoi in plan: vertical prisms ~1.4 m), cross joints, entablature hackles (3D, distorted, ~0.5 m)
-    PH2 = N.comb(X[0], X[1], 0.0)
-    col = N.voronoi(PH2, 0.72, "F1", "2D", 0.9); cole = N.voronoi(PH2, 0.72, "DISTANCE_TO_EDGE", "2D", 0.9)["Distance"]
-    colcell = N.sep(col["Color"])[0]
-    crack_v = N.ss(cole, 0.07, 0.0)
-    xj = N.math("FRACT", N.math("DIVIDE", N.math("ADD", X[2], N.math("MULTIPLY", colcell, 7.0)), N.math("ADD", 0.7, N.math("MULTIPLY", N.sep(col["Color"])[1], 0.8))))
-    crack_h = N.math("MULTIPLY", N.ss(N.math("ABSOLUTE", N.math("SUBTRACT", xj, 0.5)), 0.47, 0.5), 0.7)
-    h_col = N.math("SUBTRACT", N.math("MULTIPLY", colcell, 0.32), N.math("ADD", N.math("MULTIPLY", crack_v, 0.22), N.math("MULTIPLY", crack_h, 0.12)))
-    Pd = N.vmath("ADD", P, N.vmath("SCALE", N.noise(P, 0.6, 2)["Color"], 0.6))
-    ent = N.voronoi(Pd, 2.2, "F1"); ente = N.voronoi(Pd, 2.2, "DISTANCE_TO_EDGE")["Distance"]
-    h_ent = N.math("SUBTRACT", N.math("MULTIPLY", N.sep(ent["Color"])[0], 0.22), N.math("MULTIPLY", N.ss(ente, 0.06, 0.0), 0.12))
-    h_top = N.math("MULTIPLY", N.noise(P, 1.8, 6, 0.7)["Fac"], 0.25)
-    h_rock = N.math("ADD", N.math("ADD", N.math("MULTIPLY", h_col, zone_col), N.math("MULTIPLY", h_ent, zone_ent)), N.math("MULTIPLY", h_top, zone_top))
-    strata = N.math("MULTIPLY", N.noise(N.vmath("MULTIPLY", P, (0.08, 0.08, 1.0)), 1.2, 3)["Fac"], 0.25)   # thin horizontal banding
-    h_rock = N.math("ADD", h_rock, strata)
-    if rock3d:   # metre-scale true relief for the far rock mesh: column-cluster blocks and an overhanging lip at each ledge
-        blkc = N.sep(N.voronoi(PH2, 1 / 6.0, "F1", "2D", 1.0)["Color"])[0]
-        lip = N.math("MULTIPLY", N.math("MULTIPLY", N.ss(fr, 0.80, 0.90), N.ss(fr, 1.0, 0.96)), pinch)
-        h_rock = N.math("ADD", h_rock, N.math("ADD", N.math("MULTIPLY", N.math("SUBTRACT", blkc, 0.5), 1.6), N.math("MULTIPLY", lip, 0.6)))
-    # ---- ground: scree on talus, grass / soil on flats
-    scree = N.img(T[("rocks_ground_02", "Diffuse")], N.vmath("SCALE", P, 0.3))[0]
-    scree = N.mix(0.65, N.mix(1.0, scree, (0.30, 0.29, 0.30, 1), "MULTIPLY"), (0.034, 0.031, 0.033, 1))
-    grass = N.img(T[("aerial_grass_rock", "Diffuse")], N.vmath("SCALE", P, 0.12))[0]
-    grass = N.mix(S["grass_mix"], grass, (*S["grass"], 1))
-    soil = (0.12, 0.105, 0.085, 1)
-    grass = N.mix(N.ss(N.noise(P, 0.035, 3)["Fac"], 0.55, 0.7), grass, soil)
-    g = N.mix(N.math("MULTIPLY", talusA, N.math("ADD", 0.7, N.math("MULTIPLY", N.noise(P, 0.05, 3)["Fac"], 0.6))), grass, scree)   # talus: scree with grassy patches
-    big = N.math("ADD", 0.82, N.math("MULTIPLY", N.noise(P, 0.012, 3)["Fac"], 0.4))           # 50-100 m patchiness
-    g = N.mix(1.0, g, N.comb(big, big, big), "MULTIPLY")
-    rc, rr = _basalt_color(N, P, Ng, T, zone_col, zone_ent, colcell, N.math("MULTIPLY", rock, 0.9), N.math("MULTIPLY", rock, 0.6))
-    top_c = N.mix(N.math("MULTIPLY", zone_top, 0.6), rc, (0.085, 0.08, 0.072, 1))                                                 # lighter, dusty ledge treads
-    colr = N.mix(rock, g, N.mix(zone_top, rc, top_c))
-    colr = N.mix(N.attr("road"), colr, (0.11, 0.105, 0.10, 1))                                          # gravel road bench
-    rough = N.math("ADD", N.math("MULTIPLY", rr, rock), N.math("MULTIPLY", 0.92, N.math("SUBTRACT", 1.0, rock)))
-    h_g = N.math("MULTIPLY", N.noise(P, 2.5, 4)["Fac"], N.math("ADD", 0.04, N.math("MULTIPLY", talusA, 0.12)))
-    height = N.math("ADD", N.math("MULTIPLY", h_rock, rock), N.math("MULTIPLY", h_g, N.math("SUBTRACT", 1.0, rock)))
-    if rock3d: height = N.math("MULTIPLY", height, N.attr("dmask"))          # 0 on the seam with the ground mesh: no cracks
-    bsdf = N.node("ShaderNodeBsdfPrincipled"); N.link(colr, bsdf.inputs["Base Color"]); N.link(rough, bsdf.inputs["Roughness"])
-    out = N.node("ShaderNodeOutputMaterial")
-    if near:
-        d = N.node("ShaderNodeDisplacement", space="OBJECT"); N.link(height, d.inputs["Height"]); d.inputs["Midlevel"].default_value = 0.0
-        d.inputs["Scale"].default_value = 1.0; N.link(d.outputs[0], out.inputs["Displacement"])
-        m.displacement_method = "BOTH"
-        nb = N.node("ShaderNodeBump"); nb.inputs["Strength"].default_value = 0.6
-        N.link(N.img(T[("dark_rock_02", "Displacement")], N.vmath("SCALE", P, 0.45), False)[0], nb.inputs["Height"]); N.link(nb.outputs[0], bsdf.inputs["Normal"])
+    m = bpy.data.materials.new("Basalt" + ("3D" if displaced else "")); m.use_nodes = True
+    nt = m.node_tree; nt.nodes.clear(); N = _N(nt); S = SEASON[season]
+    mul, add, sub = (lambda a, b, o=o: N.math(o, a, b) for o in ("MULTIPLY", "ADD", "SUBTRACT"))
+    P = N.node("ShaderNodeTexCoord").outputs["Object"]; X = N.sep(P); Ng = N.node("ShaderNodeNewGeometry").outputs["True Normal"]
+    rock, ledge, talus, streak, clump, colk, relief = (N.attr(k) for k in ("rock", "ledge", "talus", "streak", "clump", "colk", "relief"))
+    # ---- rock relief (m): beds, column clusters, columns, joints, hackles
+    wob = N.vmath("SCALE", N.vmath("SUBTRACT", N.noise(N.vmath("MULTIPLY", P, (1.0, 1.0, 0.3)), 0.13, 2)["Color"], (0.5, 0.5, 0.5)), 1.1)
+    Pw = N.vmath("ADD", P, wob); W = N.sep(Pw); plan = N.comb(W[0], W[1], 0.0)
+    cl, cle = N.voronoi(plan, 1 / 2.6, "F1", "2D"), N.voronoi(plan, 1 / 2.6, "DISTANCE_TO_EDGE", "2D")["Distance"]
+    co, coe = N.voronoi(plan, 1 / 0.85, "F1", "2D", 0.85), N.voronoi(plan, 1 / 0.85, "DISTANCE_TO_EDGE", "2D", 0.85)["Distance"]
+    clr, cor = N.sep(cl["Color"]), N.sep(co["Color"])
+    bed = N.noise(N.vmath("MULTIPLY", Pw, (0.012, 0.012, 0.17)), 1.0, 4, 0.62)["Fac"]                 # beds ~6 m and thinner that pinch out along the wall
+    tread = mul(N.ss(N.math("ABSOLUTE", sub(bed, 0.53)), 0.045, 0.015), sub(1.0, mul(colk, 0.9)))      # narrow ledge where a bed ends: dust and grass
+    blk = N.voronoi(N.vmath("MULTIPLY", Pw, (1.0, 1.0, 0.75)), 1 / 1.3, "F1")
+    blke = N.voronoi(N.vmath("MULTIPLY", Pw, (1.0, 1.0, 0.75)), 1 / 1.3, "DISTANCE_TO_EDGE")["Distance"]
+    blr = N.sep(blk["Color"])
+    j_cl, j_co, j_bl = N.ss(cle, 0.10, 0.0), N.ss(coe, 0.10, 0.02), N.ss(blke, 0.08, 0.0)
+    cut = N.math("FRACT", N.math("DIVIDE", add(X[2], mul(cor[0], 5.0)), add(0.8, mul(cor[1], 1.2))))   # cross joints: each column breaks at its own heights
+    j_h = mul(N.ss(N.math("ABSOLUTE", sub(cut, 0.5)), 0.465, 0.495), colk)
+    e_cl, e_co, e_bl = N.ss(cle, 0.0, 0.17), N.ss(coe, 0.0, 0.07), N.ss(blke, 0.0, 0.08)                 # each block's own offset fades to 0 at its joint: continuous relief, no torn steps
+    h_col = sub(add(mul(mul(add(0.5, clr[0]), e_cl), 0.9), mul(mul(add(0.5, cor[0]), e_co), 0.30)), mul(j_h, 0.04))
+    h_blk = add(mul(mul(add(0.3, blr[0]), e_bl), 0.38), mul(mul(add(0.4, clr[0]), e_cl), 0.7))
+    h_rock = add(add(mul(h_col, colk), mul(h_blk, sub(1.0, colk))), mul(N.ss(bed, 0.44, 0.56), 1.0))
+    h_rock = add(h_rock, add(mul(N.noise(P, 2.3, 6, 0.65)["Fac"], 0.16), mul(N.noise(P, 14.0, 5, 0.6)["Fac"], 0.025)))
+    joint = N.math("MAXIMUM", N.math("MAXIMUM", mul(j_cl, add(0.45, mul(colk, 0.45))), mul(add(mul(j_co, 0.8), j_h), colk)), mul(mul(j_bl, 0.3), sub(1.0, colk)))
+    own = add(mul(cor[2], colk), mul(blr[1], sub(1.0, colk)))                                        # each column / block has its own shade
+    tone = add(mul(N.ss(bed, 0.44, 0.60), 0.60), add(mul(clr[1], 0.25), mul(own, 0.35)))
+    rc, rr = _basalt(N, P, Ng, T, tone, joint, 0.5)
+    rc = N.mix(mul(tread, N.ss(N.noise(P, 0.35, 4)["Fac"], 0.28, 0.50)), rc, (*[0.5 * (p + q) for p, q in zip(S["grass"], S["green"])], 1))
+    # ---- ground: stones, grass, green patches
+    Pr = N.vmath("ADD", P, N.vmath("SCALE", N.noise(P, 1.7, 5, 0.7)["Color"], 0.7))                  # ragged, not tiled
+    st, ste = N.voronoi(Pr, 1 / 0.45, "F1"), N.voronoi(Pr, 1 / 0.45, "DISTANCE_TO_EDGE")["Distance"]
+    big = N.voronoi(P, 1 / 1.9, "F1"); str_, bigr = N.sep(st["Color"]), N.sep(big["Color"])
+    mid = N.noise(P, 0.42, 3, 0.6)["Fac"]                                                                         # 1-3 m: the finest thing a photo pixel resolves
+    stone = mul(add(0.10, add(mul(str_[0], 0.6), mul(bigr[0], 0.9))), N.ss(mid, 0.28, 0.66)); stone = add(mul(stone, 1.45), 0.18)
+    scree = N.mix(1.0, (0.037, 0.035, 0.037, 1), N.comb(stone, stone, stone), "MULTIPLY")
+    scree = N.mix(mul(N.ss(ste, 0.05, 0.0), 0.3), scree, (0.012, 0.011, 0.012, 1))
+    tuft = N.noise(P, 0.55, 5, 0.7)["Fac"]; patch = N.noise(P, 0.045, 4, 0.6)["Fac"]
+    gr = N.mix(1.0, (*S["grass"], 1), N.mix(N.ss(tuft, 0.30, 0.70), (0.35, 0.36, 0.37, 1), (1.62, 1.58, 1.48, 1)), "MULTIPLY")
+    gr = N.mix(mul(N.ss(patch, 0.48, 0.64), 0.75), gr, (*S["green"], 1))
+    gr = N.mix(N.ss(N.math("ADD", tuft, mul(bigr[1], 0.18)), 0.70, 0.76), gr, scree)                          # stones showing through
+    mott = N.noise(P, 0.16, 4, 0.6)["Fac"]                                                                       # 3-8 m patches: what 1 to 6 photo pixels can show
+    veg = N.ss(add(add(mul(clump, 0.42), mul(patch, 0.55)), mul(mott, 0.55)), 0.76, 0.86)                         # green-grey vegetation in clumps along the fall line
+    chute = N.math("MAXIMUM", mul(N.ss(streak, 0.86, 0.98), 0.45), mul(N.ss(relief, -0.08, -0.35), 0.7))          # paler debris chutes: the lidar's own grooves, plus streaks
+    ta = N.mix(1.0, N.mix(chute, scree, N.mix(1.0, (0.125, 0.115, 0.098, 1), N.comb(stone, stone, stone), "MULTIPLY")), N.mix(N.ss(mott, 0.38, 0.62), (0.42, 0.42, 0.44, 1), (1.60, 1.56, 1.50, 1)), "MULTIPLY")
+    ta = N.mix(mul(veg, 0.9), ta, N.mix(N.ss(tuft, 0.38, 0.60), (*[c * 0.45 for c in S["green"]], 1), (*[c * 1.6 for c in S["green"]], 1)))
+    g = N.mix(talus, gr, ta)
+    g = N.mix(mul(mul(N.ss(relief, -0.10, -0.60), 0.6), sub(1.0, talus)), g, (*[c * 0.5 for c in S["green"]], 1))                      # hollows are greener and darker
+    c = N.mix(rock, g, rc); c = N.mix(N.attr("road"), c, (0.085, 0.082, 0.080, 1))
+    h_g = add(mul(sub(mul(str_[0], 0.22), mul(N.ss(ste, 0.08, 0.0), 0.12)), add(0.15, mul(talus, 0.85))), mul(N.noise(P, 1.1, 5, 0.65)["Fac"], 0.22))
+    if displaced: h_g = add(mul(sub(N.noise(P, 0.9, 6, 0.6)["Fac"], 0.5), 0.25), add(mul(sub(N.noise(P, 9.0, 5, 0.6)["Fac"], 0.5), 0.05), mul(N.ss(N.voronoi(Pr, 40.0)["Distance"], 0.75, 0.15), 0.008)))     # close up the stones are real meshes
+    height = add(mul(h_rock, rock), mul(h_g, sub(1.0, rock)))
+    bsdf = N.node("ShaderNodeBsdfPrincipled"); N.link(c, bsdf.inputs["Base Color"]); N.link(add(mul(rr, rock), mul(0.92, sub(1.0, rock))), bsdf.inputs["Roughness"])
+    bsdf.inputs["Specular IOR Level"].default_value = 0.3
+    out = N.node("ShaderNodeOutputMaterial"); N.link(bsdf.outputs[0], out.inputs["Surface"])
+    b = N.node("ShaderNodeBump")
+    if displaced:
+        d = N.node("ShaderNodeVectorDisplacement", space="OBJECT"); d.inputs["Midlevel"].default_value = 0.0; d.inputs["Scale"].default_value = 1.0
+        flat = N.vmath("SCALE", N.vmath("MULTIPLY", N.node("ShaderNodeNewGeometry").outputs["Normal"], N.comb(1.0, 1.0, add(0.25, mul(sub(1.0, rock), 0.75)))), mul(height, N.attr("dmask")))       # sideways out of the wall: the rim (skyline) keeps the lidar's height
+        N.link(flat, d.inputs["Vector"]); N.link(d.outputs[0], out.inputs["Displacement"]); m.displacement_method = "BOTH"
+        b.inputs["Strength"].default_value = 0.6; b.inputs["Distance"].default_value = 0.05
+        N.link(N.img(T[("dark_rock_02", "Displacement")], N.vmath("SCALE", P, 0.45), False)[0], b.inputs["Height"])
     else:
-        nb = N.node("ShaderNodeBump"); nb.inputs["Strength"].default_value = 0.7; nb.inputs["Distance"].default_value = 1.0
-        N.link(height, nb.inputs["Height"]); N.link(nb.outputs[0], bsdf.inputs["Normal"])
-        m.displacement_method = "BUMP"
-    sh = bsdf.outputs[0]
-    if haze: sh = _haze(N, sh, sky_kw, haze)
-    N.link(sh, out.inputs["Surface"])
+        b.inputs["Strength"].default_value = 0.9; b.inputs["Distance"].default_value = 1.0; N.link(height, b.inputs["Height"]); m.displacement_method = "BUMP"
+    N.link(b.outputs[0], bsdf.inputs["Normal"])
     return m
 
 
-def _boulder_material(T, haze, sky_kw):
+def _boulder_material(T):
     import bpy
     m = bpy.data.materials.new("BasaltBoulder"); m.use_nodes = True
     nt = m.node_tree; nt.nodes.clear(); N = _N(nt)
-    P = N.node("ShaderNodeNewGeometry").outputs["Position"]             # world: lichen / grain do not scale with the instance
-    oi = N.node("ShaderNodeObjectInfo")
-    Pw = N.vmath("ADD", P, N.vmath("SCALE", oi.outputs["Random"], 97.0))     # decorrelate instances
-    Ng = N.node("ShaderNodeNewGeometry").outputs["Normal"]
-    det = N.img(T[("lichen_rock", "Diffuse")], N.vmath("SCALE", Pw, 0.8))[0]
-    rc, rr = _basalt_color(N, Pw, Ng, T, 0.0, 1.0, oi.outputs["Random"], 0.35, 0.9)
-    rc = N.mix(0.25, rc, N.mix(1.0, det, (0.9, 0.8, 0.8, 1), "MULTIPLY"))
-    bsdf = N.node("ShaderNodeBsdfPrincipled"); N.link(rc, bsdf.inputs["Base Color"]); N.link(rr, bsdf.inputs["Roughness"])
-    nm = N.node("ShaderNodeNormalMap"); N.link(N.img(T[("lichen_rock", "nor_gl")], N.vmath("SCALE", Pw, 0.8), False)[0], nm.inputs["Color"])
-    N.link(nm.outputs[0], bsdf.inputs["Normal"])
-    out = N.node("ShaderNodeOutputMaterial"); sh = bsdf.outputs[0]
-    if haze: sh = _haze(N, sh, sky_kw, haze)
-    N.link(sh, out.inputs["Surface"])
+    oi = N.node("ShaderNodeObjectInfo").outputs["Random"]; g = N.node("ShaderNodeNewGeometry")
+    scl = N.node("ShaderNodeAttribute", attribute_type="INSTANCER", attribute_name="scl").outputs["Vector"]
+    P = N.vmath("ADD", N.vmath("MULTIPLY", N.node("ShaderNodeTexCoord").outputs["Object"], scl), N.vmath("SCALE", (1.0, 0.7, 0.4), N.math("MULTIPLY", oi, 97.0)))   # the stone's own frame, in metres
+    c, r = _basalt(N, P, g.outputs["Normal"], T, N.math("ADD", 0.15, N.math("MULTIPLY", oi, 0.75)), 0.0, 0.9, 0.35, 0.0)
+    det = N.img(T[("lichen_rock", "Diffuse")], N.vmath("SCALE", P, 0.8))[0]
+    b = N.node("ShaderNodeBsdfPrincipled"); N.link(N.mix(0.2, c, N.mix(1.0, det, (0.7, 0.62, 0.6, 1), "MULTIPLY")), b.inputs["Base Color"]); N.link(r, b.inputs["Roughness"])
+    n = N.node("ShaderNodeNormalMap"); N.link(N.img(T[("lichen_rock", "nor_gl")], N.vmath("SCALE", P, 0.8), False)[0], n.inputs["Color"]); N.link(n.outputs[0], b.inputs["Normal"])
+    bp = N.node("ShaderNodeBump"); bp.inputs["Strength"].default_value = 0.8; bp.inputs["Distance"].default_value = 0.04; N.link(n.outputs[0], bp.inputs["Normal"])
+    N.link(N.noise(P, 5.0, 8, 0.65)["Fac"], bp.inputs["Height"]); N.link(bp.outputs[0], b.inputs["Normal"])
+    N.link(b.outputs[0], N.node("ShaderNodeOutputMaterial").inputs["Surface"])
     return m
 
 
-def _plant_material(name, c0, c1, translucent, haze, sky_kw):
+def _plant_material(name, c0, c1, translucent):
     import bpy
     m = bpy.data.materials.new(name); m.use_nodes = True
     nt = m.node_tree; nt.nodes.clear(); N = _N(nt)
@@ -511,11 +313,18 @@ def _plant_material(name, c0, c1, translucent, haze, sky_kw):
     tr = N.node("ShaderNodeBsdfTranslucent"); N.link(c, tr.inputs[0])
     mx = N.node("ShaderNodeMixShader"); mx.inputs[0].default_value = translucent; N.link(bsdf.outputs[0], mx.inputs[1]); N.link(tr.outputs[0], mx.inputs[2])
     out = N.node("ShaderNodeOutputMaterial"); sh = mx.outputs[0]
-    if haze: sh = _haze(N, sh, sky_kw, haze)
     N.link(sh, out.inputs["Surface"])
     return m
 
+def _simple_mat(name, col, rough):
+    import bpy
+    m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear(); N = _N(nt)
+    b = N.node("ShaderNodeBsdfPrincipled"); b.inputs["Base Color"].default_value = (*col, 1); b.inputs["Roughness"].default_value = rough
+    out = N.node("ShaderNodeOutputMaterial"); sh = b.outputs[0]
+    N.link(sh, out.inputs["Surface"])
+    return m
 
+# ============================================================================ meshes and instancing
 def _mesh(name, V, Fc, mat=None):
     import bpy
     me = bpy.data.meshes.new(name)
@@ -550,27 +359,20 @@ def _grid_mesh(name, h, dx, origin, attrs, holes=(), mat=None, faces=None, offse
     o.data.polygons.foreach_set("use_smooth", np.ones(len(Q), bool))
     return o
 
-
-def _simple_mat(name, col, rough, haze, sky_kw):
-    import bpy
-    m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear(); N = _N(nt)
-    b = N.node("ShaderNodeBsdfPrincipled"); b.inputs["Base Color"].default_value = (*col, 1); b.inputs["Roughness"].default_value = rough
-    out = N.node("ShaderNodeOutputMaterial"); sh = b.outputs[0]
-    if haze: sh = _haze(N, sh, sky_kw, haze)
-    N.link(sh, out.inputs["Surface"])
-    return m
-
-
-# ---------------------------------------------------------------- low-poly prototypes
 def _hull(name, pts, mat):
     import bpy, bmesh
     bm = bmesh.new()
     for p in pts: bm.verts.new(p)
     bmesh.ops.convex_hull(bm, input=bm.verts)
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")         # points inside the hull
+    bmesh.ops.dissolve_limit(bm, angle_limit=0.12, verts=bm.verts, edges=bm.edges); bmesh.ops.triangulate(bm, faces=bm.faces)
+    for _ in range(3): bmesh.ops.subdivide_edges(bm, edges=[e for e in bm.edges if e.calc_length() > 0.10], cuts=1, use_grid_fill=True)
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    v = np.array([q.co for q in bm.verts]); d = sum(np.sin(v @ (np.random.default_rng(q).normal(0, 9.0 + 5 * q, (3, 3))) + q) / (1 + q) for q in range(3))
+    for q, o in zip(bm.verts, d): q.co += q.normal * float(o[0]) * 0.012 - q.normal * (0.03 if max(e.calc_face_angle(0.0) for e in q.link_edges) > 0.45 else 0.0)   # worn edges, uneven faces
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
     me.materials.append(mat)
     return bpy.data.objects.new(name, me)
-
 
 def _boulder_protos(mat, rng):
     """Unit-size angular blocks (convex hulls) and hexagonal column fragments; z=0 is the base."""
@@ -590,24 +392,18 @@ def _boulder_protos(mat, rng):
         out.append(_hull(f"boulder_c{k}", p * 0.55, mat))
     return out
 
-
 def _sage_protos(mat, rng):
-    """Sagebrush: 3-5 lumpy low-poly lobes on a short trunk, ~1 unit wide, 0.8 high."""
-    import bpy, bmesh
+    """Sagebrush, 1 unit wide and ~0.8 high: 60 twigs fanning out of the base into a lumpy crown, each ending in a tuft of small grey leaves."""
     out = []
     for k in range(4):
-        bm = bmesh.new()
-        for j in range(rng.integers(3, 6)):
-            c = (rng.normal(0, 0.18), rng.normal(0, 0.18), rng.uniform(0.35, 0.6))
-            s = rng.uniform(0.22, 0.38)
-            r = bmesh.ops.create_icosphere(bm, subdivisions=1, radius=s)
-            for v in r["verts"]:
-                v.co.x = v.co.x * rng.uniform(0.8, 1.2) + c[0]; v.co.y = v.co.y * rng.uniform(0.8, 1.2) + c[1]
-                v.co.z = v.co.z * 0.75 * rng.uniform(0.8, 1.2) + c[2]
-        bmesh.ops.create_cone(bm, cap_ends=False, segments=4, radius1=0.04, radius2=0.03, depth=0.4, matrix=__import__("mathutils").Matrix.Translation((0, 0, 0.2)))
-        me = bpy.data.meshes.new(f"sage_{k}"); bm.to_mesh(me); bm.free(); me.materials.append(mat)
-        for p in me.polygons: p.use_smooth = True
-        out.append(bpy.data.objects.new(f"sage_{k}", me))
+        lob = np.c_[rng.normal(0, 0.20, (5, 2)), rng.uniform(0.35, 0.60, 5)]; V, Fc = [], []
+        for t in range(60):
+            d = rng.normal(size=3); d[2] = abs(d[2]) * 0.9 - 0.1; tip = lob[rng.integers(5)] + d / np.linalg.norm(d) * rng.uniform(0.12, 0.24); foot = np.r_[rng.normal(0, 0.03, 2), 0.0]
+            w = np.array([0.008, 0, 0]); V += [foot - w, foot + w, tip + w / 3, tip - w / 3]
+            L = tip + rng.normal(0, 0.045, (26, 3)); a = rng.normal(size=(26, 3)); a /= np.linalg.norm(a, axis=1)[:, None]; b = np.cross(a, rng.normal(size=(26, 3))); b /= np.linalg.norm(b, axis=1)[:, None]
+            for c, p, q in zip(L, a * 0.034, b * 0.011): V += [c - p, c + q, c + p, c - q]
+        V = np.array(V); V[:, 2] = np.maximum(V[:, 2], 0.0)
+        out.append(_mesh(f"sage_{k}", V, np.arange(len(V)).reshape(-1, 4), mat))
     return out
 
 
@@ -627,7 +423,6 @@ def _bunch_protos(mat, rng):
             Fc += [[base, base + 1, base + 3, base + 2], [base + 2, base + 3, base + 5, base + 4]]
         out.append(_mesh(f"bunch_{k}", np.array(V), Fc, mat))
     return out
-
 
 def _instancer(name, protos, P, idx, rot, scl):
     """Points mesh + Geometry Nodes 'Instance on Points' (pick instance by attribute 'inst')."""
@@ -655,7 +450,6 @@ def _instancer(name, protos, P, idx, rot, scl):
     mod = o.modifiers.new("inst", "NODES"); mod.node_group = ng
     return o
 
-
 def _scatter(rng, dens, cell, origin, block=24):
     """Lattice-free Poisson points of density dens (per m^2, given on a grid): per 24x24-cell block, Poisson count at the
     block's max density, uniform positions over the block, then thinning by the bilinearly interpolated density."""
@@ -672,7 +466,7 @@ def _scatter(rng, dens, cell, origin, block=24):
     acc = rng.uniform(0, 1, x.size) * dmax.ravel()[k] < _sample(dens, cell, origin, x, y)
     return x[acc], y[acc]
 
-
+# ============================================================================ the photo camera and the far shore
 CAMJSON = os.path.join(HERE, "data", "camera.json")
 LAKE_BED = -0.4          # build.py pushes water cells to this z
 DRY_Z = 0.3              # no rock, shrub or any scatter where the ground is at or below lake + 0.3 m (asserted)
@@ -717,44 +511,15 @@ def _sampler(patches):
         return np.where(np.isnan(z), -1e9, z)             # outside the grids: nothing to hit
     return zf
 
-
-def _fine_patch(cam, rect, fdx, fr):
-    """2 m DEM grid over the camera wedge within fr metres (bbox, clipped to rect), straight from terrain.py's lidar levels."""
-    import terrain
-    hs = np.radians(cam.heading + np.linspace(-1, 1, 9) * (math.degrees(math.atan(cam.W / 2 / cam.f)) + 4))
-    xs = np.r_[cam.p[0], cam.p[0] + fr * np.sin(hs)]; ys = np.r_[cam.p[1], cam.p[1] + fr * np.cos(hs)]
-    x0, y0 = max(rect[0], np.floor(xs.min() / fdx) * fdx), max(rect[1], np.floor(ys.min() / fdx) * fdx)
-    x1, y1 = min(rect[2], xs.max()), min(rect[3], ys.max())
-    if x1 - x0 < 50 or y1 - y0 < 50: return None
-    X, Y = _grid((int((y1 - y0) / fdx) + 1, int((x1 - x0) / fdx) + 1), fdx, (x0, y0))
-    lv, _ = terrain.load()
-    z = terrain.sample(lv, X.ravel(), Y.ravel()).reshape(X.shape)
-    h = np.where(z <= terrain.WATER_EPS, LAKE_BED, z).astype(np.float32)
-    del lv
-    return h, (float(x0), float(y0), float(X[0, -1]), float(Y[-1, 0]))
-
-
-def _polyline_dist(px, py, x, y):
-    from scipy.spatial import cKDTree
-    L = np.concatenate([np.linspace([px[i], py[i]], [px[i + 1], py[i + 1]], max(2, int(np.hypot(px[i + 1] - px[i], py[i + 1] - py[i]))) + 1)
-                        for i in range(len(px) - 1)])
-    return cKDTree(L).query(np.stack([x.ravel(), y.ravel()], -1), distance_upper_bound=60.0)[0].reshape(x.shape)
-
-
-# SPEC section 4 far-shore inventory, photo pixels (1280x853)
-ROAD_PX = [(u, 368.0) for u in range(212, 486, 6)]          # road bench line at y 362-372, x 215-480
-POLES_PX = [(242.0, 376.0), (365.0, 376.0)]                   # utility pole bases
-RIPRAP_U = [(205, 480), (560, 900)]                           # pale riprap at the waterline under the left wall / the mesa
+POLES_PX = [(242.0, 376.0), (365.0, 376.0)]                   # utility pole bases, photo pixels (1280x853)
+RIPRAP_U = [(205, 480), (560, 900)]                           # pale stones on the road's lake edge under the left wall / the mesa
 SHRUB_U = [640, 703, 718, 988, 1008, 1036]                    # leafing shore shrubs at the waterline
+COLONNADE = ((265, 440), (49.0, 63.0))                        # photo columns u, elevations z (m) of the one columnar band (photo y 296-312)
 
 
-def _far_shore(cam, zf, mats, rng):
-    """Road polyline (world), utility poles + crossarms + wires, guard rail. Returns (road xy polyline, [objects])."""
+def _far_shore(cam, zf, mats):
+    """Utility poles with crossarms, insulators and wires, ray-cast from the photo. The line at photo y 365 is the wire."""
     import bpy
-    hits = np.array([cam.cast(zf, u, v) for u, v in ROAD_PX])
-    hits = hits[np.hypot(hits[:, 0] - cam.p[0], hits[:, 1] - cam.p[1]) < 2500]
-    assert len(hits) > 10
-    zr = float(np.median(hits[:, 2]))
     objs = []
     V, Fc = [], []
     tops = []
@@ -775,7 +540,7 @@ def _far_shore(cam, zf, mats, rng):
     objs.append(_mesh("SL_UtilityPoles", np.array(V), Fc, mats["pole"]))
     # insulators: small bright blocks on the crossarm ends of the left pole (SPEC: "the left one with a small bright insulator")
     V, Fc = [], []
-    for t in tops:
+    for t in tops[:1]:
         for s0 in (-1.0, 1.0):
             c = t + [*(np.array(cam.right[:2]) * s0), 0.3]
             n0 = len(V); V += [list(c + [dx_, dy_, dz_]) for dz_ in (-0.25, 0.25) for dx_, dy_ in ((-0.18, -0.18), (0.18, -0.18), (0.18, 0.18), (-0.18, 0.18))]
@@ -795,345 +560,97 @@ def _far_shore(cam, zf, mats, rng):
         for p in pts: V += [list(p + [0, 0, -0.03]), list(p + [0, 0, 0.03])]
         Fc += [[n0 + 2 * i, n0 + 2 * i + 2, n0 + 2 * i + 3, n0 + 2 * i + 1] for i in range(len(pts) - 1)]
     objs.append(_mesh("SL_Wires", np.array(V), Fc, mats["wire"]))
-    # guard rail: a 0.35 m ribbon 0.75 m above the road, on the lake side of the road line
-    side = -np.array([cam.fwd[0], cam.fwd[1]]); side /= np.linalg.norm(side)
-    V, Fc = [], []
-    for i, p in enumerate(hits):
-        q = p[:2] + side * 3.5
-        z = float(zf(np.array([q[0]]), np.array([q[1]]))[0])
-        V += [[q[0], q[1], z + 0.55], [q[0], q[1], z + 0.9]]
-        if i: Fc.append([2 * i - 2, 2 * i, 2 * i + 1, 2 * i - 1])
-    objs.append(_mesh("SL_GuardRail", np.array(V), Fc, mats["rail"]))
-    print(f"cliffs far shore: road z {zr:.1f} m over {len(hits)} hits, poles at {[tuple(np.round(t[:2])) for t in tops]}")
-    return hits[:, :2], objs
+    return objs
 
 
-def build(h, dx, origin, lod="far", region=None, season="photo", haze=None, sky_kw=None, name="Cliffs", hole=None, seed=0,
-          cam="auto", fine_dx=2.0, fine_r=1500.0, rmax=2500.0, details=True, cull=True):
+def build(h, dx, origin, lod="far", season="photo", close=None, seed=0, rmax=2500.0, cull=True):
     import bpy, resource
-    assert lod in ("far", "near") and season in SEASON, (lod, season)
-    T = fetch_textures()
-    S = SEASON[season]
-    if cam == "auto": cam = Cam() if (os.path.exists(CAMJSON) and region is None and hole is None) else None
-    rng = np.random.default_rng(seed + (7 if lod == "near" else 0))
-    unit, units = find_units(h, dx)
-    rect = (origin[0], origin[1], origin[0] + (h.shape[1] - 1) * dx, origin[1] + (h.shape[0] - 1) * dx)
-    def unit_at(o, sh, d):
-        X, Y = _grid(sh, d, o)
-        return ndimage.map_coordinates(unit, [(Y - origin[1]) / dx, (X - origin[0]) / dx], order=0, mode="nearest").astype(np.int32)
-    patches = []           # (h, dx, origin, holes, w, unit, near?)
-    if lod == "near":
-        assert region, "near LOD needs region=(x0, y0, x1, y1)"
-        w = steep_weight(h, dx)
-        hn = _crop_refine(h, dx, origin, region, NEAR_DX); wn = _crop_refine(w, dx, origin, region, NEAR_DX, 1)
-        X, Y = _grid(hn.shape, NEAR_DX, region[:2])
-        hn = hn + 0.6 * fbm(X, Y, 6.0, seed + 70, 3) * _sstep(0.0, 0.3, wn)        # sub-grid relief the DEM cannot hold
-        patches.append((hn, NEAR_DX, region[:2], [], wn, unit_at(region[:2], hn.shape, NEAR_DX), True))
-    else:
-        holes = [hole] if hole else []
-        if cam is not None and dx > 1.25 * fine_dx:
-            fp = _fine_patch(cam, rect, fine_dx, fine_r)
-            if fp:
-                hf, fr_ = fp
-                patches.append((hf, fine_dx, fr_[:2], [], steep_weight(hf, fine_dx), unit_at(fr_[:2], hf.shape, fine_dx), False))
-                holes.append(fr_)
-        patches.append((h, dx, origin, holes, steep_weight(h, dx), unit, False))
-    zf = _sampler([(p[0], p[1], p[2]) for p in patches])
-    mats = {"pole": _simple_mat("SL_PoleWood", (0.10, 0.08, 0.06), 0.8, haze, sky_kw), "insul": _simple_mat("SL_Insulator", (0.75, 0.75, 0.72), 0.3, haze, sky_kw),
-            "wire": _simple_mat("SL_Wire", (0.05, 0.05, 0.05), 0.5, haze, sky_kw), "rail": _simple_mat("SL_Rail", (0.12, 0.12, 0.12), 0.5, haze, sky_kw),
-            "riprap": _simple_mat("SL_Riprap", (0.30, 0.29, 0.27), 0.85, haze, sky_kw)}
-    objs, road = {}, None
-    if cam is not None and details and lod == "far":
-        road, extra = _far_shore(cam, zf, mats, rng)
-        for o in extra: objs[o.name] = o
-    terr_mat = _terrain_material(T, season, lod == "near", haze, sky_kw)
-    bmat = _boulder_material(T, haze, sky_kw)
-    bprotos = _boulder_protos(bmat, np.random.default_rng(11))
-    smat = _plant_material("Sagebrush", S["sage"], tuple(c * 1.5 for c in S["sage"]), 0.15, haze, sky_kw)
-    sprotos = _sage_protos(smat, np.random.default_rng(12))
-    B, SG, BG, RR = [], [], [], []                       # boulder / sage / bunchgrass / riprap points
-    first, HB = None, []
-    for pi, (hp, dp, op, holes, wp, up, near) in enumerate(patches):
-        hb, info = benchify(hp, dp, op, up, units, seed, w=wp)
-        HB.append((hb, dp, op))
-        X, Y = _grid(hb.shape, dp, op)
-        info["road"] = (_sstep(5.0, 3.0, _polyline_dist(road[:, 0], road[:, 1], X, Y)) if road is not None else np.zeros(hb.shape)).astype(np.float32)
-        attrs = {k: info[k] for k in ("F", "tpos", "cliff", "talus", "flat", "road", "colk")}
-        nm = f"{name}_{lod}" + (f"_{pi}" if len(patches) > 1 else "")
-        if near:
-            terr = _grid_mesh(nm, hb, dp, op, attrs, holes=holes, mat=terr_mat)
-            sm = terr.modifiers.new("adaptive", "SUBSURF"); sm.subdivision_type = "SIMPLE"; sm.use_adaptive_subdivision = True
-            sm.adaptive_pixel_size = 2.5
-            meshes = [terr]
-        else:   # TRUE 3D rock: steep cells -> own mesh, vertices pushed off the heightfield + render-time displaced geometry
-            mv = ndimage.binary_dilation(info["cliff"] > 0.15, iterations=2)
-            dm = np.clip((ndimage.distance_transform_edt(mv) - 1.5) / 2.0, 0, 1).astype(np.float32)
-            fr_ = mv[:-1, :-1] & mv[:-1, 1:] & mv[1:, :-1] & mv[1:, 1:]
-            gy, gx = np.gradient(hb.astype(np.float64), dp)
-            gl = np.maximum(np.hypot(gx, gy), 1e-6)
-            push = dm * (vcell(X, Y, 7.0, seed + 61)[0] - 0.5) * 1.6                   # blocky column clusters standing proud / recessed
-            off = np.stack([-gx / gl * push, -gy / gl * push], -1)                       # horizontally, along the outward face normal
-            terr = _grid_mesh(nm, hb, dp, op, attrs, holes=holes, mat=terr_mat, faces=~fr_)
-            rock = _grid_mesh(nm + "_rock3d", hb, dp, op, {**attrs, "dmask": dm}, holes=holes, faces=fr_, offset=off,
-                              mat=_terrain_material(T, season, True, haze, sky_kw, rock3d=True))
-            sm = rock.modifiers.new("adaptive", "SUBSURF"); sm.subdivision_type = "SIMPLE"; sm.use_adaptive_subdivision = True
-            sm.adaptive_pixel_size = 2.0
-            meshes = [terr, rock]
-        for o in meshes:
-            o["sl_shore"] = 1                                                           # water.py wets the waterline of tagged meshes
-            objs[o.name] = o
-        if first is None: first = (hb, info)
-        def keep(x, y, z):
-            k = np.ones(x.shape, bool)
-            for hl in holes: k &= ~((x > hl[0]) & (x < hl[2]) & (y > hl[1]) & (y < hl[3]))
-            if cam is not None: k &= cam.visible(x, y, z, rmax) if cull else np.hypot(x - cam.p[0], y - cam.p[1]) < rmax
-            return k
-        def take(dens):
-            x, y = _scatter(rng, dens, dp, op)
-            z = _sample(hb, dp, op, x, y); k = keep(x, y, z) & (z > DRY_Z)
-            return x[k], y[k], z[k]
-        cl, ta, fl, tp, F = info["cliff"], info["talus"], info["flat"], info["tpos"], info["F"]
-        land = (hb > 0.3) & (info["road"] < 0.5)
-        below = (F < 0) & (F > -3)                      # the bench / pediment within ~3 flow thicknesses under a wall
-        if near:
-            dens = (2.2 * ta * (1 - cl) + 0.05 * fl * below) * land
-            x, y, z = take(dens); s = np.minimum(0.12 * (1 - rng.uniform(0, 1, x.size)) ** (-1 / 1.9), 4.0)
-        else:
-            dens = (0.020 * ta * (1 - cl) * (1.6 - tp) + 0.03 * fl * below * (hb < 60)) * land
-            x, y, z = take(dens); s = np.minimum(0.7 * (1 - rng.uniform(0, 1, x.size)) ** (-1 / 2.3), 2.5)
-        s = np.minimum(s * (1.6 - 0.8 * _sample(tp, dp, op, x, y)), 2.5 if not near else 4.0)
-        B.append((x, y, z - 0.18 * s, s))
-        patch = np.clip(0.5 + 0.8 * fbm(X, Y, 35.0, seed + 90, 3), 0, 1)
-        dens = (0.10 if near else 0.012) * (fl + 0.35 * ta) * (1 - cl) * patch * land
-        x, y, z = take(dens); SG.append((x, y, z - 0.05, rng.uniform(0.45, 1.25, x.size)))
-        if near:
-            x, y, z = take(0.9 * (fl + 0.3 * ta) * (1 - cl) * (0.3 + patch) * land); BG.append((x, y, z - 0.03, rng.uniform(0.25, 0.55, x.size)))
-        if cam is not None and lod == "far":                                          # riprap: pale blocks at the waterline
-            x, y, z = take(0.6 * ((hb > DRY_Z) & (hb < 1.8) & (info["slope_deg"] > 4)).astype(float))
-            u = cam.project(x, y, z)[0]
-            k = np.zeros(x.shape, bool)
-            for a, b in RIPRAP_U: k |= (u > a) & (u < b)
-            RR.append((x[k], y[k], z[k] - 0.1, rng.uniform(0.35, 1.1, k.sum())))
-        del X, Y
-    zfb = _sampler(HB)                                         # the final (benchified) ground
-    cat = lambda L: tuple(np.concatenate(c) for c in zip(*L))
-    def inst(nm, protos, L, tilt, flat=False):
-        x, y, z, s = cat(L)
-        r = 0.6 * s                                          # footprint: the ground under the whole instance must be dry
-        dry = np.ones(x.size, bool)
-        for ox, oy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
-            dry &= zfb(x + ox * r, y + oy * r) > DRY_Z
+    import cliffs_lidar
+    assert lod == "far" and season in SEASON, (lod, season)
+    T, S, cam, rng = fetch_textures(), SEASON[season], Cam(), np.random.default_rng(seed)
+    hf, rect = cliffs_lidar.load(); hf = np.where(hf <= 0.03, LAKE_BED, hf).astype(np.float32)
+    patches = [(hf, 1.0, rect[:2], []), (h, dx, origin, [rect])]                 # (heights, spacing, origin, holes)
+    zf = _sampler([p[:3] for p in patches])
+    mats = {"pole": _simple_mat("SL_PoleWood", (0.30, 0.27, 0.23), 0.8), "insul": _simple_mat("SL_Insulator", (0.75, 0.75, 0.72), 0.3),
+            "wire": _simple_mat("SL_Wire", (0.18, 0.18, 0.18), 0.5), "riprap": _simple_mat("SL_Riprap", (0.33, 0.32, 0.30), 0.85)}
+    gmat, rmat = _ground_material(T, season, False), _ground_material(T, season, True)
+    objs = {o.name: o for o in _far_shore(cam, zf, mats)}
+    L = {k: [] for k in ("boulders", "sage", "riprap", "bunch")}
+    infos = []
+    for pi, (hp, dp, op, holes) in enumerate(patches):
+        a = analyse(hp, dp, op, seed); infos.append(a)
+        X, Y = _grid(hp.shape, dp, op); u = cam.project(X, Y, hp)[0]; lakeside = (Y - cam.p[1] < 0)
+        (u0, u1), (z0, z1) = COLONNADE
+        a["colk"] = (_sstep(u0 - 25, u0 + 10, u) * _sstep(u1 + 25, u1 - 10, u) * _sstep(z0 - 1.5, z0, hp) * _sstep(z1 + 1.5, z1, hp) * lakeside * (dp == 1.0)).astype(np.float32)
+        wat = ndimage.distance_transform_edt(hp > 0.3) * dp if (hp <= 0.3).any() else np.full(hp.shape, 1e3)
+        a["road"] = (_sstep(9, 6, a["slope"]) * _sstep(4, 6, wat) * _sstep(19, 16, wat) * (hp > 1.2) * (hp < 6)).astype(np.float32)   # the lidar's own road bench
+        mv = ndimage.binary_dilation((a["slope"] > 45) & (hp > 0.5), iterations=2)
+        if cull: mv &= cam.visible(X, Y, hp, 1e4, 60.0)                          # steep ground outside the photo's view keeps the lidar shape with bump only
+        dm = np.clip((ndimage.distance_transform_edt(mv) - 1.0) / 1.5, 0, 1).astype(np.float32)
+        fr = mv[:-1, :-1] & mv[:-1, 1:] & mv[1:, :-1] & mv[1:, 1:]
+        bed = ndimage.binary_erosion(hp <= 0.03, iterations=max(2, int(6 / dp))); bed = bed[:-1, :-1] & bed[1:, 1:]      # lake bed > 6 m from the shore: under the opaque water, not built
+        at = {k: a[k] for k in ("rock", "ledge", "talus", "streak", "clump", "colk", "relief", "road")}
+        nm = f"Cliffs_far_{pi}"
+        rk = _grid_mesh(nm + "_rock3d", hp, dp, op, {**at, "rock": np.maximum(a["rock"], dm * 0.6), "dmask": dm}, holes=holes, faces=fr, mat=rmat)
+        meshes = [(rk, 2.0 if dp == 1.0 else 4.0)]
+        if close and pi == 0:                                                    # the ground around a close-up is displaced too
+            nr = np.hypot(X - close[0], Y - close[1]) < close[2]; nf = (nr[:-1, :-1] & nr[1:, 1:]) & ~fr
+            dn = np.clip(ndimage.distance_transform_edt(nr & ~mv) - 1, 0, 1).astype(np.float32)
+            meshes += [(_grid_mesh(nm + "_close", hp, dp, op, {**at, "dmask": dn}, holes=holes, faces=nf, mat=rmat), 2.0), (_grid_mesh(nm, hp, dp, op, at, holes=holes, faces=~fr & ~nf & ~bed, mat=gmat), 0)]
+        else: meshes += [(_grid_mesh(nm, hp, dp, op, at, holes=holes, faces=~fr & ~bed, mat=gmat), 0)]
+        for o, px in meshes:
+            o["sl_shore"] = 1; objs[o.name] = o                                     # water.py wets the waterline of tagged meshes
+            if px:
+                sm = o.modifiers.new("adaptive", "SUBSURF"); sm.subdivision_type = "SIMPLE"; sm.use_adaptive_subdivision = True; sm.adaptive_pixel_size = px
+        def take(dens, size, sink):
+            x, y = _scatter(rng, dens * (hp > DRY_Z) * (a["road"] < 0.3), dp, op); z = _sample(hp, dp, op, x, y)
+            k = cam.visible(x, y, z, rmax) if cull else np.hypot(x - cam.p[0], y - cam.p[1]) < rmax
+            for q in holes: k &= ~((x > q[0]) & (x < q[2]) & (y > q[1]) & (y < q[3]))
+            x, y, z = x[k], y[k], z[k]; s = size(x.size)
+            return x, y, z - sink * s, s
+        pareto = lambda lo, al, hi: (lambda n: np.minimum(lo * (1 - rng.uniform(0, 1, n)) ** (-1 / al), hi))
+        ta, fl, rk_, cp, st = a["talus"], a["flat"], a["rock"], a["clump"], a["streak"]
+        knobs = ndimage.gaussian_filter(((a["relief"] > 0.2) & (a["slope"] < 60)).astype(np.float32), 5.0 / dp)
+        foot = np.clip(ndimage.gaussian_filter(((a["slope"] > 26) & (hp > 6)).astype(np.float32), 25.0 / dp) * 2, 0, 1)     # flats within ~40 m of a slope
+        L["boulders"].append(take((1 - rk_) * (0.010 * ta * (st > 0.6) + 0.006 * fl * foot + 0.55 * np.clip(knobs, 0, 0.6) * (hp < 60)), pareto(0.8, 1.5, 3.5), 0.15))
+        L["sage"].append(take((1 if dp == 1.0 else 0.3) * (1 - rk_) * (0.030 * fl * (0.3 + cp + 2 * foot * (hp < 60)) + 0.02 * ta + 0.03 * a["ledge"]), lambda n: rng.uniform(0.35, 1.0, n), 0.05))
+        L["sage"].append(take((1 - rk_) * 0.07 * ta * _sstep(0.40, 0.85, cp), lambda n: rng.uniform(0.8, 2.6, n), 0.05))          # bigger bushes on the talus only: none stick out of the rim
+        if dp == 1.0:                                                            # a block on each knob the lidar shows, as wide as the knob
+            rl = np.where((a["slope"] < 60) & (hp < 60) & (a["near_rock"] < 0.12) & (a["road"] < 0.3), a["relief"], 0)
+            i, j = np.nonzero((rl > 0.12) & (rl == ndimage.maximum_filter(rl, 5)))
+            x, y = op[0] + j + rng.uniform(-0.4, 0.4, i.size), op[1] + i + rng.uniform(-0.4, 0.4, i.size); s = np.clip(1.8 + 4.0 * rl[i, j], 2.0, 4.2) * rng.uniform(0.8, 1.2, i.size)
+            k = cam.visible(x, y, hp[i, j], rmax) if cull else np.ones(i.size, bool)
+            L["boulders"].append((x[k], y[k], hp[i, j][k] - 0.22 * s[k], s[k]))
+        x, y, z, s = take(1.2 * ((wat > 2) & (wat < 6.5) & (hp > 1.0) & (hp < 4)).astype(float), lambda n: rng.uniform(0.3, 1.1, n), 0.1)
+        ur = cam.project(x, y, z)[0]; k = np.zeros(x.size, bool)
+        for p, q in RIPRAP_U: k |= (ur > p) & (ur < q)
+        k &= (ur < 285) | (rng.uniform(0, 1, x.size) < 0.4)                      # a continuous pale strip at the far left, scattered stones elsewhere
+        L["riprap"].append((x[k], y[k], z[k], s[k]))
+        if close and pi == 0:
+            nr = np.hypot(X - close[0], Y - close[1]) < close[2]
+            L["boulders"].append(take(nr * (1 - rk_) * (22 * ta * (0.35 + st) + 3 * fl + 4 * a["ledge"]), pareto(0.14, 1.75, 1.2), 0.10))
+            L["boulders"].append(take(nr * (a["slope"] < 52) * np.where(a["slope"] > 26, 45, 8), pareto(0.035, 1.6, 0.14), 0.0))        # gravel
+            L["bunch"].append(take(6.0 * nr * (1 - rk_) * (fl + 0.8 * ta * cp ** 2 + a["ledge"]), lambda n: rng.uniform(0.15, 0.5, n), 0.03))
+        del X, Y, u
+    n = {}
+    def inst(nm, protos, Q, tilt, flat=False):
+        x, y, z, s = (np.concatenate(c) for c in zip(*Q)); r = 0.6 * s
+        dry = np.all([zf(x + ox * r, y + oy * r) > DRY_Z for ox, oy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))], 0)     # dry under the whole footprint
         x, y, z, s = x[dry], y[dry], z[dry], s[dry]
-        assert (zfb(x, y) > DRY_Z).all() and np.isfinite(z).all(), f"{nm}: instance base at or below the water line + {DRY_Z} m"
+        assert (zf(x, y) > DRY_Z).all() and np.isfinite(z).all(), f"{nm}: instance in the lake"
         rot = np.stack([rng.normal(0, tilt, x.size), rng.normal(0, tilt, x.size), rng.uniform(0, 2 * np.pi, x.size)], -1)
-        scl = s[:, None] * (np.ones((1, 3)) if flat else rng.uniform(0.75, 1.25, (x.size, 3)))
-        objs[nm] = _instancer(nm, protos, np.stack([x, y, z], -1), rng.integers(0, len(protos), x.size), rot, scl)
-        return x.size
-    nb = inst(f"{name}_{lod}_boulders", bprotos, B, 0.25)
-    ns = inst(f"{name}_{lod}_sage", sprotos, SG, 0.08)
-    msg = f"boulders {nb}  sage {ns}"
-    if BG:
-        gmat = _plant_material("Bunchgrass", S["bunch"], S["bunch_tip"], 0.3, haze, sky_kw)
-        msg += f"  bunch {inst(f'{name}_{lod}_bunch', _bunch_protos(gmat, np.random.default_rng(13)), BG, 0.1, True)}"
-    if RR:
-        rmat_protos = _boulder_protos(mats["riprap"], np.random.default_rng(14))
-        msg += f"  riprap {inst(f'{name}_{lod}_riprap', rmat_protos, RR, 0.3)}"
-    if cam is not None and details and lod == "far":                                 # shore shrubs (leafing willows / wild rose)
-        shm = _plant_material("SL_ShoreShrub", (0.20, 0.24, 0.05), (0.36, 0.40, 0.10), 0.35, haze, sky_kw)
-        P = []
-        for u in SHRUB_U:
-            for v in np.arange(398.0, 370.0, -0.5):
-                p = cam.cast(zf, u, v)
-                if p[2] > DRY_Z + 0.7: P.append(p); break
-        P = np.array(P); s = rng.uniform(2.5, 4.0, len(P))
-        assert (zfb(P[:, 0], P[:, 1]) > DRY_Z).all(), "shore shrub in the lake"
-        objs["SL_ShoreShrubs"] = _instancer("SL_ShoreShrubs", _sage_protos(shm, np.random.default_rng(15)), P - [0, 0, 0.2],
-                                            rng.integers(0, 4, len(P)), np.stack([np.zeros(len(P)), np.zeros(len(P)), rng.uniform(0, 6.3, len(P))], -1),
-                                            s[:, None] * np.array([[1.2, 1.2, 0.9]]))
-        msg += f"  shore shrubs {len(P)}"
+        objs[nm] = _instancer(nm, protos, np.stack([x, y, z], -1), rng.integers(0, len(protos), x.size), rot, s[:, None] * (np.ones((1, 3)) if flat else rng.uniform(0.75, 1.25, (x.size, 3))))
+        n[nm] = x.size
+    sm = _plant_material("Sagebrush", S["sage"], tuple(c * 1.6 for c in S["sage"]), 0.15)
+    inst("Cliffs_far_boulders", _boulder_protos(_boulder_material(T), np.random.default_rng(11)), L["boulders"], 0.25)
+    inst("Cliffs_far_sage", _sage_protos(sm, np.random.default_rng(12)), L["sage"], 0.08)
+    inst("Cliffs_far_riprap", _boulder_protos(mats["riprap"], np.random.default_rng(14)), L["riprap"], 0.3)
+    if close: inst("Cliffs_close_bunch", _bunch_protos(_plant_material("Bunchgrass", S["bunch"], S["bunch_tip"], 0.3), np.random.default_rng(13)), L["bunch"], 0.1, True)
+    P = np.array([next(p for p in (cam.cast(zf, u, v) for v in np.arange(398.0, 370.0, -0.5)) if p[2] > DRY_Z + 1.4) for u in SHRUB_U])
+    shm = _plant_material("SL_ShoreShrub", (0.20, 0.24, 0.05), (0.36, 0.40, 0.10), 0.35)
+    inst("SL_ShoreShrubs", _sage_protos(shm, np.random.default_rng(15)), [(P[:, 0], P[:, 1], P[:, 2] - 0.2, rng.uniform(2.5, 4.0, len(P)))], 0.0)
     for o in objs.values(): bpy.context.collection.objects.link(o)
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6
-    print(f"cliffs.build {lod}: {len(patches)} grid(s) {[p[0].shape for p in patches]} dx {[p[1] for p in patches]}, units {len(units)}, {msg}; peak RSS {peak:.2f} GB", flush=True)
+    print(f"cliffs.build: grids {[p[0].shape for p in patches]} at {[p[1] for p in patches]} m, {n}, peak RSS {peak:.2f} GB", flush=True)
     assert peak < 3.0, f"cliffs.build: process peak RSS {peak:.2f} GB >= 3 GB"
-    return objs, first[0], first[1]
-
-
-# ============================================================================ previews (synthetic mesa)
-SUN_AZ, SUN_EL = 290.0, 30.0          # bearing from north, elevation (deg): per the lead, sun left of a north-looking camera and slightly in front, so camera-facing faces are in shade
-CAM = (-60.0, -1550.0, 337.0)         # camera ~1.5 km from the mesa's front edge, on the lake shore
-CAM_PITCH = -2.6                       # deg; puts the horizon at y ~380 of the 853 px photo (the lake's far shore is at 383)
-CROP = (470, 255, 910, 385)            # the photo's mesa region (x0, y0, x1, y1) in the 1280x853 frame
-HAZE_LV = 30000.0                     # aerial-perspective length (m), clear desert air
-SKY_K, SUN_E = 0.06, 6.0             # Nishita sky radiance scale and sun irradiance (preview calibration)
-PHOTO_HFOV = 64.0                     # assumed (18 mm on APS-C); the photo has no EXIF. The mesa crop spans 440 of 1280 px
-
-
-def _scene(res, spp, sky_kw):
-    import bpy
-    from mathutils import Vector
-    sc = bpy.context.scene
-    sc.render.engine = "CYCLES"; sc.cycles.device = "CPU"; sc.cycles.samples = spp; sc.cycles.use_denoising = True
-    sc.cycles.dicing_rate = 1.0; sc.cycles.offscreen_dicing_scale = 16.0; sc.cycles.max_subdivisions = 7; sc.cycles.max_bounces = 4; sc.render.threads_mode = "FIXED"; sc.render.threads = 3
-    sc.render.resolution_x, sc.render.resolution_y = res; sc.render.resolution_percentage = 100
-    sc.view_settings.view_transform = "AgX"; sc.view_settings.look = "AgX - Medium High Contrast"
-    w = bpy.data.worlds.new("W"); sc.world = w; w.use_nodes = True
-    nt = w.node_tree; nt.nodes.clear()
-    sky = nt.nodes.new("ShaderNodeTexSky")
-    for k, v in sky_kw.items(): setattr(sky, k, v)
-    bg = nt.nodes.new("ShaderNodeBackground"); bg.inputs[1].default_value = SKY_K
-    out = nt.nodes.new("ShaderNodeOutputWorld"); nt.links.new(sky.outputs[0], bg.inputs[0]); nt.links.new(bg.outputs[0], out.inputs[0])
-    sun = bpy.data.objects.new("Sun", bpy.data.lights.new("Sun", "SUN")); sc.collection.objects.link(sun)
-    sv = Vector(_sun_vec(math.degrees(sky_kw["sun_elevation"]), math.degrees(sky_kw["sun_rotation"])))   # lamp: its own vector
-    sun.rotation_euler = (-sv).to_track_quat("-Z", "Y").to_euler()
-    sun.data.energy = SUN_E; sun.data.angle = math.radians(0.53); sun.data.color = (1.0, 0.94, 0.86)
-    return sc
-
-
-def _cam(sc, loc, look, hfov, name="Cam"):
-    import bpy
-    from mathutils import Vector
-    c = bpy.data.objects.new(name, bpy.data.cameras.new(name)); sc.collection.objects.link(c)
-    c.location = loc; c.rotation_euler = (Vector(look) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
-    c.data.sensor_fit = "HORIZONTAL"; c.data.angle = math.radians(hfov); c.data.clip_start = 0.05; c.data.clip_end = 20000
-    sc.camera = c
-    return c
-
-
-def _lake(sc, z, haze, sky_kw):
-    import bpy
-    o = _mesh("Lake", [(-6000, -6000, z), (6000, -6000, z), (6000, -470, z), (-6000, -470, z)], [[0, 1, 2, 3]])
-    m = bpy.data.materials.new("Lake"); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear(); N = _N(nt)
-    b = N.node("ShaderNodeBsdfPrincipled"); b.inputs["Base Color"].default_value = (0.02, 0.035, 0.045, 1); b.inputs["Roughness"].default_value = 0.06
-    bp = N.node("ShaderNodeBump"); bp.inputs["Strength"].default_value = 0.08
-    N.link(N.noise(N.vmath("MULTIPLY", N.node("ShaderNodeTexCoord").outputs["Object"], (0.3, 1.0, 1.0)), 0.8, 4)["Fac"], bp.inputs["Height"]); N.link(bp.outputs[0], b.inputs["Normal"])
-    out = N.node("ShaderNodeOutputMaterial"); sh = b.outputs[0]
-    if haze: sh = _haze(N, sh, sky_kw, haze)
-    N.link(sh, out.inputs["Surface"]); o.data.materials.append(m); sc.collection.objects.link(o)
-
-
-def _render(sc, path):
-    import bpy
-    sc.render.filepath = path; sc.render.image_settings.file_format = "PNG"
-    import time; t = time.time(); bpy.ops.render.render(write_still=True); print("rendered", path, f"{time.time() - t:.0f}s")
-
-
-def _sky_kw():
-    return sky_kw_for(SUN_EL, SUN_AZ)
-
-
-def _sun_vec(el, az):
-    el, az = math.radians(el), math.radians(az)
-    return (math.sin(az) * math.cos(el), math.cos(az) * math.cos(el), math.sin(el))
-
-
-def sky_kw_for(el, az, aerosol=0.3):
-    """Sky node settings. Blender 5.3 scattering skies read sun_elevation / sun_rotation (azimuth clockwise from north,
-    radians), as sky_tod.aim(); the node's direction-vector property is ignored by them, so it is never set here."""
-    return dict(sky_type="MULTIPLE_SCATTERING", sun_disc=False, sun_elevation=math.radians(el), sun_rotation=math.radians(az % 360.0),
-                altitude=340.0, air_density=1.0, aerosol_density=aerosol)
-
-
-def _reset():
-    import bpy
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-
-
-def preview_far():
-    from PIL import Image
-    _reset()
-    h, dx, origin, lake = synth_mesa(2.0)
-    kw = _sky_kw()
-    sc = _scene((960, 284), 48, kw)
-    build(h, dx, origin, "far", season="photo", haze=HAZE_LV, sky_kw=kw, cam=None)
-    _lake(sc, lake, HAZE_LV, kw)
-    # the photo camera (assumed 64 deg HFOV), rendered only inside the mesa crop via a render border
-    k = 960 / (CROP[2] - CROP[0])
-    sc.render.resolution_x, sc.render.resolution_y = round(1280 * k), round(853 * k)
-    sc.render.use_border = sc.render.use_crop_to_border = True
-    sc.render.border_min_x, sc.render.border_max_x = CROP[0] / 1280, CROP[2] / 1280
-    sc.render.border_min_y, sc.render.border_max_y = 1 - CROP[3] / 853, 1 - CROP[1] / 853
-    look = (CAM[0], CAM[1] + 1000, CAM[2] + 1000 * math.tan(math.radians(CAM_PITCH)))
-    _cam(sc, CAM, look, PHOTO_HFOV)
-    p = os.path.join(OUT, "mesa_far.png"); _render(sc, p)
-    ren = Image.open(p).convert("RGB")
-    ref = Image.open(REF).crop(CROP).resize(ren.size, Image.LANCZOS)
-    sbs = Image.new("RGB", (ren.size[0], ren.size[1] * 2 + 6), "white"); sbs.paste(ref, (0, 0)); sbs.paste(ren, (0, ren.size[1] + 6))
-    sbs.save(os.path.join(OUT, "mesa_vs_photo.png"))
-    # the whole photo frame, for context
-    sc.render.use_border = False; sc.render.resolution_x, sc.render.resolution_y = 960, 640
-    _render(sc, os.path.join(OUT, "mesa_wide.png"))
-
-
-NEAR_SHOTS = {   # name: (region (x0,y0,x1,y1), camera, look-at, hfov) -- found on the synthetic mesa by _find_spots()
-}
-
-
-def _find_spots(h, dx, origin):
-    """A sunlit cliff face whose lowest flow (the columnar one) is exposed. Returns spot xyz, outward face normal n (xy), hb, info."""
-    hb, info = benchify(h, dx, origin)
-    X, Y = _grid(h.shape, dx, origin)
-    gy, gx = np.gradient(hb.astype(np.float64), dx)
-    g = np.hypot(gx, gy) + 1e-9
-    s = np.array([math.sin(math.radians(SUN_AZ)), math.cos(math.radians(SUN_AZ))])
-    lit = (-gx / g) * s[0] + (-gy / g) * s[1]
-    F = info["F"]
-    inner = (X > X.min() + 150) & (X < X.max() - 150) & (Y > Y.min() + 150) & (Y < Y.max() - 150)
-    fr = F - np.floor(F)
-    score = np.where((info["cliff"] > 0.6) & (hb > 390) & (info["colk"] > 0.5) & (fr > 0.1) & (fr < 0.4) & inner, np.clip(lit, 0, 1) * (ndimage.maximum_filter(hb, 15) - ndimage.minimum_filter(hb, 15)), 0)   # tall, sunlit
-    score = ndimage.uniform_filter(score, 9)
-    i, j = np.unravel_index(np.argmax(score), score.shape)
-    n = np.array([-gx[i, j], -gy[i, j]]) / g[i, j]
-    return np.array([X[i, j], Y[i, j], hb[i, j]]), n, hb, info
-
-
-NEAR_SUN = (215.0, 24.0)   # detail crops only: a raking SW sun so column / talus relief reads (the mesa tests use SUN_AZ/SUN_EL)
-
-
-def preview_near():
-    global SUN_AZ, SUN_EL
-    SUN_AZ, SUN_EL = NEAR_SUN
-    h, dx, origin, lake = synth_mesa(2.0)
-    c, n, hb, info = _find_spots(h, dx, origin)
-    t = np.array([-n[1], n[0]])                      # along the face
-    print("colonnade spot", c, "normal", n)
-    pts = np.array([c[:2], c[:2] + n * 80 + t * 45, c[:2] + n * 80 - t * 45, c[:2] - n * 15 + t * 45, c[:2] - n * 15 - t * 45])
-    region = (pts[:, 0].min(), pts[:, 1].min(), pts[:, 0].max(), pts[:, 1].max())
-    kw = _sky_kw()
-    shots = [  # name, camera = spot + n*a + t*b (+ eye height), look = spot + n*a' + t*b' + z
-        ("near_colonnade", (45, 8, 0), (0, 0, 6), 50),
-        ("near_talus", (65, -16, 4), (22, 4, -10), 55),
-        ("near_lichen", (6, 1.5, 0), (0, 0, 3.0), 40),
-    ]
-    only = [a for a in sys.argv if a.startswith("near_")]
-    for nm, co, lo, fov in shots:
-        if only and nm not in only: continue
-        _reset()
-        sc = _scene((960, 640), 48, kw)
-        build(h, dx, origin, "far", season="photo", haze=HAZE_LV, sky_kw=kw, hole=region, cam=None)
-        objs, hbn, infn = build(h, dx, origin, "near", region=region, season="photo", haze=HAZE_LV, sky_kw=kw, cam=None)
-        _lake(sc, lake, HAZE_LV, kw)
-        sm = lambda q: float(_sample(hbn, NEAR_DX, region[:2], np.array([q[0]]), np.array([q[1]]))[0])
-        cxy = c[:2] + n * co[0] + t * co[1]
-        cam = (*cxy, sm(cxy) + 1.7 + co[2])
-        lxy = c[:2] + n * lo[0] + t * lo[1]
-        look = (*lxy, (sm(c[:2] + n * 3) if nm == "near_lichen" else c[2]) + lo[2])
-        _cam(sc, cam, look, fov)
-        _render(sc, os.path.join(OUT, nm + ".png"))
-    if only: return
-    montage()
-
-
-def montage():
-    from PIL import Image
-    ims = [Image.open(os.path.join(OUT, n + ".png")).convert("RGB").resize((480, 320), Image.LANCZOS) for n in ("near_colonnade", "near_talus", "near_lichen")]
-    m = Image.new("RGB", (480 * 3 + 12, 320), "white")
-    for k, im in enumerate(ims): m.paste(im, (k * 486, 0))
-    m.save(os.path.join(OUT, "near_details.png"))
-
-
-if __name__ == "__main__":
-    os.makedirs(OUT, exist_ok=True)
-    what = next((a for a in sys.argv[1:] if a in ("far", "near", "all", "montage")), "all")
-    if what == "montage": montage()
-    if what in ("far", "all"): preview_far()
-    if what in ("near", "all"): preview_near()
+    return objs, hf, infos[0]
