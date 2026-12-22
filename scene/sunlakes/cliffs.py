@@ -141,7 +141,7 @@ def fetch_textures():
 
 # ============================================================================ materials
 SEASON = {   # linear albedo
-    "photo": dict(grass=(0.118, 0.101, 0.068), green=(0.066, 0.067, 0.044), sage=(0.050, 0.058, 0.040), bunch=(0.17, 0.17, 0.07), bunch_tip=(0.30, 0.25, 0.12)),
+    "photo": dict(grass=(0.150, 0.123, 0.074), green=(0.066, 0.067, 0.044), sage=(0.050, 0.058, 0.040), bunch=(0.17, 0.17, 0.07), bunch_tip=(0.30, 0.25, 0.12)),
     "july": dict(grass=(0.30, 0.23, 0.11), green=(0.115, 0.110, 0.060), sage=(0.10, 0.11, 0.085), bunch=(0.36, 0.28, 0.13), bunch_tip=(0.48, 0.38, 0.20)),
 }
 
@@ -204,7 +204,7 @@ def _basalt(N, P, Nrm, T, tone, joint, lich, dust=0.7):
     det = N.vmath("DOT_PRODUCT", N.img(T[("dark_rock_02", "Diffuse")], N.vmath("SCALE", P, 0.45))[0], (0.33, 0.33, 0.33))
     det = N.math("ADD", 0.35, N.math("MULTIPLY", det, 0.65 / 0.075))                                  # grain around 1
     c = N.mix(tone, (0.014, 0.012, 0.013, 1), (0.082, 0.071, 0.066, 1))
-    c = N.mix(N.math("MULTIPLY", N.ss(N.noise(P, 0.11, 4)["Fac"], 0.56, 0.70), 0.6), c, (0.105, 0.062, 0.044, 1))   # oxidised red-brown patches
+    c = N.mix(N.math("MULTIPLY", N.ss(N.noise(P, 0.11, 4)["Fac"], 0.50, 0.68), 0.65), c, (0.110, 0.064, 0.045, 1))   # oxidised red-brown patches
     c = N.mix(N.math("MULTIPLY", N.ss(N.sep(Nrm)[2], 0.45, 0.85), dust), c, (0.125, 0.112, 0.090, 1))               # dust on up-facing breaks
     c = N.mix(1.0, c, N.comb(det, det, det), "MULTIPLY")
     wash = N.ss(N.noise(N.vmath("MULTIPLY", P, (1.0, 1.0, 0.06)), 0.8, 4)["Fac"], 0.52, 0.66)
@@ -235,7 +235,7 @@ def _ground_material(T, season, displaced):
     j_cl, j_co, j_bl = N.ss(cle, 0.10, 0.0), N.ss(coe, 0.10, 0.02), N.ss(blke, 0.08, 0.0)
     cut = N.math("FRACT", N.math("DIVIDE", add(X[2], mul(cor[0], 5.0)), add(0.8, mul(cor[1], 1.2))))   # cross joints: each column breaks at its own heights
     j_h = mul(N.ss(N.math("ABSOLUTE", sub(cut, 0.5)), 0.465, 0.495), colk)
-    e_cl, e_co, e_bl = N.ss(cle, 0.0, 0.32), N.ss(coe, 0.0, 0.16), N.ss(blke, 0.0, 0.16)                 # each block's own offset fades to 0 at its joint: continuous relief, no torn steps
+    e_cl, e_co, e_bl = N.ss(cle, 0.0, 0.17), N.ss(coe, 0.0, 0.07), N.ss(blke, 0.0, 0.08)                 # each block's own offset fades to 0 at its joint: continuous relief, no torn steps
     h_col = sub(add(mul(mul(add(0.5, clr[0]), e_cl), 0.9), mul(mul(add(0.5, cor[0]), e_co), 0.30)), mul(j_h, 0.04))
     h_blk = add(mul(mul(add(0.3, blr[0]), e_bl), 0.38), mul(mul(add(0.4, clr[0]), e_cl), 0.7))
     h_rock = add(add(mul(h_col, colk), mul(h_blk, sub(1.0, colk))), mul(N.ss(bed, 0.44, 0.56), 1.0))
@@ -573,12 +573,13 @@ def build(h, dx, origin, lod="far", season="photo", close=None, seed=0, rmax=250
         wat = ndimage.distance_transform_edt(hp > 0.3) * dp if (hp <= 0.3).any() else np.full(hp.shape, 1e3)
         a["road"] = (_sstep(9, 6, a["slope"]) * _sstep(4, 6, wat) * _sstep(19, 16, wat) * (hp > 1.2) * (hp < 6)).astype(np.float32)   # the lidar's own road bench
         mv = ndimage.binary_dilation((a["slope"] > 45) & (hp > 0.5), iterations=2)
+        if cull: mv &= cam.visible(X, Y, hp, 1e4, 60.0)                          # steep ground outside the photo's view keeps the lidar shape with bump only
         dm = np.clip((ndimage.distance_transform_edt(mv) - 1.0) / 1.5, 0, 1).astype(np.float32)
         fr = mv[:-1, :-1] & mv[:-1, 1:] & mv[1:, :-1] & mv[1:, 1:]
         at = {k: a[k] for k in ("rock", "ledge", "talus", "streak", "clump", "colk", "relief", "road")}
         nm = f"Cliffs_far_{pi}"
         rk = _grid_mesh(nm + "_rock3d", hp, dp, op, {**at, "rock": np.maximum(a["rock"], dm * 0.6), "dmask": dm}, holes=holes, faces=fr, mat=rmat)
-        meshes = [(rk, 2.0)]
+        meshes = [(rk, 2.0 if dp == 1.0 else 4.0)]
         if close and pi == 0:                                                    # the ground around a close-up is displaced too
             nr = np.hypot(X - close[0], Y - close[1]) < close[2]; nf = (nr[:-1, :-1] & nr[1:, 1:]) & ~fr
             dn = np.clip(ndimage.distance_transform_edt(nr & ~mv) - 1, 0, 1).astype(np.float32)
