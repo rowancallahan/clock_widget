@@ -20,7 +20,7 @@ from mathutils import Vector
 SHADOW_PX = {"corner": (485, 669), "top": (0, 658), "diag": (255, 853)}
 GRASS_H = 0.035                 # the shadow falls on the blades, not on the soil
 L, W = 7.6, 6.0                 # wall footprint (m): along the ridge, across
-FLOOR, WALL_H = 0.95, 2.48      # floor above the lowest ground under the cabin; floor to wall plate
+FLOOR, WALL_H = 0.55, 2.48      # floor above the lowest ground under the cabin; floor to wall plate
 PITCH = math.radians(24.0)      # ~5.3:12
 EAVE_OH, RAKE_OH = 0.60, 0.45
 COURSE = 0.145                  # shingle exposure

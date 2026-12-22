@@ -39,7 +39,7 @@ Atmosphere (clear, dry shrub-steppe air): Nishita multiple-scattering sky (Blend
 (Langhe: aerosol 1.0-1.6, milky Po valley). Aerial perspective: Beer-Lambert per RGB channel, Rayleigh (5.8, 13.5, 33.1)e-6 /m at sea level,
 H 8 km, plus a desert aerosol 2.2e-5 /m at 550 nm (Angstrom 1.3, H 1.5 km): visibility ~100 km. Optical depth is integrated exactly along
 the ray (tau = sigma(z_cam) d (1 - e^-x)/x, x = dz/H, like exterior/aerial.py). At 3 km: T = 0.93 / 0.89 / 0.80 (R/G/B): the dark basalt gets
-a clear blue veil and loses contrast, as in the photo; at 300 m: 1 %. In-scatter = AIRLIGHT_K (0.5) x horizon sky radiance in the view azimuth (the
+a clear blue veil and loses contrast, as in the photo; at 300 m: 1 %. In-scatter = AIRLIGHT_K (0.3) x horizon sky radiance in the view azimuth (the
 same Nishita sky, 2 deg above the horizon) x (1 - T).
 
 Units: scene-linear Rec.709. The Nishita sky node's own scale (Blender's sky texture is roughly in kW/m2/sr units of the real sky); the Sun lamp
@@ -64,7 +64,7 @@ AIR, AEROSOL, OZONE = 1.0, 0.35, 1.0
 SIG_R0, H_R = np.array([5.8e-6, 13.5e-6, 33.1e-6]), 8000.0          # Rayleigh extinction at sea level (1/m), scale height
 SIG_A0, H_A = 2.2e-5 * (np.array([0.61, 0.55, 0.465]) / 0.55) ** -1.3, 1500.0   # aerosol at 550 nm, Angstrom 1.3, at the lake level
 SUN_ANGLE = math.radians(0.545)
-AIRLIGHT_K = 0.5   # airlight source = 0.5 x the sky 2 deg above the horizon: that radiance integrates the whole (bright, multiply scattered) horizon path,
+AIRLIGHT_K = 0.3   # airlight source = 0.3 x the sky 2 deg above the horizon: that radiance integrates the whole (bright, multiply scattered) horizon path,
                    # the 1-5 km path to the cliffs runs in the lower, darker part of it. v4 (K = 1) put the shaded cliff at 0.24 x the sunlit lawn vs 0.09 in the photo
 K_ADAPT, K_DARK, EV_NIGHT_MAX, EV_BIAS = 0.5, 0.62, 19.0, 2.23   # day / below-horizon share of the illuminance change the eye compensates
 CAL = os.path.join(HERE, "data", "sky_tod_cal.json")

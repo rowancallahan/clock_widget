@@ -21,7 +21,7 @@ Need a change in a file you don't own? Write it in your report; don't edit it. T
 Setup: `bash scene/sunlakes/setup_env.sh`, then use `.venv/bin/python`. Paths in the older notes (/tmp/claude-0/..., layout_venv, sunwt) are from the old machine: use this checkout and .venv. The render lock is no longer needed (one session per machine), but run one Blender render at a time: 4 CPUs, 15 GB RAM. data/dem.npz is committed, so the 1 GB lidar download is not needed unless a file says so.
 
 Measured targets: SPEC.md. Earlier review: review_notes.md. Latest frame beside the photo: v6_side.jpg.
-World: x east, y north, z metres above the lake. Camera: data/camera.json (heading 193, 1.6 m eye height). Photo sun: az 107.0, el 31.0 (fitted to the photo's shadows, sunfit.py); walls facing the camera are in shade.
+World: x east, y north, z metres above the lake. Camera: data/camera.json (heading 193, 1.6 m eye height). Photo sun: az 97.8, el 26.1 (final; fitted to the photo's shadows, sun_fit.py); walls facing the camera are in shade.
 Shade: keep it physical. It is lighter than in the photo on purpose, because the camera crushed the shadows.
 Blender 5.3 Sky nodes ignore sun_direction: set sun_elevation and sun_rotation (sky_tod.aim).
 Test traps: a new bpy scene contains a default cube at the origin; remove it.
