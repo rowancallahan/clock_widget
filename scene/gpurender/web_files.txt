@@ -1,5 +1,6 @@
 index.html
 app.js
+alive.js
 ics.js
 calendar.js
 todos.js

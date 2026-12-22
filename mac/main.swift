@@ -1,7 +1,7 @@
 // Clock Scene: the pre-rendered study with the live grandfather clock as a desktop wallpaper (the web build of scene/gpurender/run.sh sprites,
 // bundled as Resources/web by build.sh). Menu-bar item: Desktop = one borderless window per screen at wallpaper level (desktop icons stay on top,
 // clicks go to the desktop); Full screen = a normal-level borderless window over the main screen, menu bar and Dock hidden, Esc back to Desktop.
-// Calendar (optional): put your secret iCal address in ~/Clock/ical.txt. No file, no calendar. The app downloads it every 5 min and hands the
+// Calendar (optional): put your secret iCal address in ~/Clock/ical.txt. No file, no calendar. The app downloads it every minute and hands the
 // text to the page (setCalendarICS): the page itself never touches the network.
 // Pomodoro (menu: Start 25 min, Break 5 min, Long break 15 min, Stop; full screen: P start/pause, B break, Esc stop): state in UserDefaults,
 // handed to the page after every load (setPomodoro); at the end a notification, the Glass chime and an offer of the break.
@@ -50,6 +50,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
     var backs: [NSImageView] = []       // the last picture, behind each page: a reload never shows white
     var ics: String?, icsSent = Date.distantPast, calendarNote = ""
     var deaths = 0, swing = UserDefaults.standard.bool(forKey: "swing")   // the pendulum hangs still unless asked
+    var alive = UserDefaults.standard.object(forKey: "alive") as? Bool ?? true, aliveItem: NSMenuItem!   // the quiet movement in the room (alive.js)
+    var icsAt: Date?, icsCount = 0, icsBusy = false
     var swingItem: NSMenuItem!, useItem: NSMenuItem!, calItem: NSMenuItem!
     var lastUse: (at: Date, cpu: [pid_t: Double]) = (Date(), [:])
     var pendingScreens: DispatchWorkItem?
@@ -75,6 +77,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
         cal.target = self; menu.addItem(cal)
         calItem = cal
         swingItem = NSMenuItem(title: "Swinging pendulum", action: #selector(toggleSwing), keyEquivalent: ""); swingItem.target = self; swingItem.state = swing ? .on : .off; menu.addItem(swingItem)
+        aliveItem = NSMenuItem(title: "Quiet movement in the room", action: #selector(toggleAlive), keyEquivalent: ""); aliveItem.target = self; aliveItem.state = alive ? .on : .off; menu.addItem(aliveItem)
+        NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in self?.webs.forEach { $0.evaluateJavaScript(self!.motion) } }
         useItem = NSMenuItem(title: "Measuring…", action: nil, keyEquivalent: ""); menu.addItem(useItem); menu.delegate = self
         let login = NSMenuItem(title: "Start at login", action: #selector(toggleLogin(_:)), keyEquivalent: "")
         login.target = self; login.state = SMAppService.mainApp.status == .enabled ? .on : .off; menu.addItem(login)
@@ -95,9 +99,11 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
         if let p = pomo, p.paused == nil, p.end <= Pomodoro.now() { setPomo(nil) } else { schedulePomo() }   // expired while the app was not running
         build()
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.screensChanged() }
-        Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.calendar(); self?.keepPicture(); self?.deaths = 0; log(self?.useText() ?? "") }
+        Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.keepPicture(); self?.deaths = 0; log(self?.useText() ?? "") }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             log("woke"); self?.schedulePomo(); DispatchQueue.main.asyncAfter(deadline: .now() + 20) { self?.calendar() } }   // the network needs a moment
+        Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.calendar() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in _ = self?.useText(); DispatchQueue.main.asyncAfter(deadline: .now() + 60) { log("first minute: " + (self?.useText() ?? "")) } }
         log("started"); calendar()
     }
 
@@ -187,8 +193,12 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
         if dt > 1 { lastUse = (Date(), cpu) }
         return String(format: "Uses %.1f %% of one core, %.0f MB", used / max(dt, 1) * 100, mb)
     }
-    func menuWillOpen(_ menu: NSMenu) { useItem.title = useText(); calItem.title = "Calendar link…" + calendarNote }
+    func menuWillOpen(_ menu: NSMenu) { useItem.title = useText(); calendar()   // also look for changes now
+        let t = icsAt.map { DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) }
+        calItem.title = "Calendar link…" + (calendarNote.isEmpty && t != nil ? " (checked \(t!), \(icsCount) meeting\(icsCount == 1 ? "" : "s") today and tomorrow)" : calendarNote) }
 
+    var motion: String { "setSwing(\(swing));setAlive(\(alive && !ProcessInfo.processInfo.isLowPowerModeEnabled))" }   // Low Power Mode: no quiet movement
+    @objc func toggleAlive() { alive.toggle(); UserDefaults.standard.set(alive, forKey: "alive"); aliveItem.state = alive ? .on : .off; webs.forEach { $0.evaluateJavaScript(motion) } }
     @objc func toggleSwing() { swing.toggle(); UserDefaults.standard.set(swing, forKey: "swing"); swingItem.state = swing ? .on : .off; webs.forEach { $0.evaluateJavaScript("setSwing(\(swing))") } }
 
     // The clock's own folder and the same path in the screensaver's sandbox, which it reads
@@ -206,15 +216,19 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
     func calendar() {
         guard let s = try? String(contentsOf: icalFile, encoding: .utf8) else { return }   // no file: no calendar
         guard let url = URL(string: s.trimmingCharacters(in: .whitespacesAndNewlines)), url.scheme == "https" else { calendarNote = " (not a valid link)"; log("ical.txt holds no https link"); return }
-        URLSession.shared.dataTask(with: url) { data, resp, err in
+        if icsBusy { return }; icsBusy = true
+        URLSession.shared.dataTask(with: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 30)) { data, resp, err in   // never a stored copy
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0, text = data.flatMap { String(data: $0, encoding: .utf8) }
             DispatchQueue.main.async {
+                self.icsBusy = false
                 guard err == nil, code == 200, let text, text.contains("BEGIN:VCALENDAR") else {   // offline, or a wrong link: keep the last meetings and say so in the menu
                     self.calendarNote = code == 0 ? " (offline)" : code == 200 ? " (not a calendar)" : " (error \(code))"; log("calendar: code \(code) \((err as NSError?)?.code ?? 0)"); return }
-                self.calendarNote = ""
-                if text == self.ics && Date().timeIntervalSince(self.icsSent) < 3600 { return }   // hourly anyway: the page keeps today and tomorrow
+                self.calendarNote = ""; self.icsAt = Date()
+                let bare = { (s: String) in s.split(separator: "\n").filter { !$0.hasPrefix("DTSTAMP") }.joined(separator: "\n") }   // Google stamps every download anew
+                if let old = self.ics, bare(text) == bare(old), Date().timeIntervalSince(self.icsSent) < 3600 { return }   // hourly anyway: the page keeps today and tomorrow
                 self.ics = text; self.icsSent = Date(); self.share(text, "calendar.ics"); self.setScripts()
-                self.webs.forEach { $0.evaluateJavaScript("setCalendarICS(\(self.quoted(text)))") }
+                log("calendar: new text")
+                self.webs.forEach { $0.evaluateJavaScript("setCalendarICS(\(self.quoted(text)))") { n, _ in self.icsCount = n as? Int ?? 0 } }
             }
         }.resume()
     }
@@ -240,7 +254,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
     }
 
     // ---- Pomodoro
-    func webView(_ web: WKWebView, didFinish nav: WKNavigation!) { web.evaluateJavaScript("setPomodoro(\(pomo?.js ?? "null"));setSwing(\(swing))"); DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in self?.keepPicture() } }   // after every (re)load
+    func webView(_ web: WKWebView, didFinish nav: WKNavigation!) { web.evaluateJavaScript("setPomodoro(\(pomo?.js ?? "null"));" + motion); DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in self?.keepPicture() } }   // after every (re)load
 
     @objc func pomoMenu(_ it: NSMenuItem) { setPomo(.new(it.representedObject as! String)) }
     @objc func pomoStop() { setPomo(nil) }

@@ -36,7 +36,7 @@ M["dial"], M["notes"] = G["dial"], G["notes"]; M["notes"]["inkmul"] = json.load(
 shutil.copy(f"{d}/dial.js", f"{o}/sprites/dial.js")
 font = base64.b64encode(open(os.path.join(os.path.dirname(HERE), "overlay", "Caveat.ttf"), "rb").read()).decode()
 open(f"{o}/sprites/font.js", "w").write(f"window.CAVEAT_B64='{font}';\n")
-shutil.copy(f"{HERE}/app.html", f"{o}/index.html"); shutil.copy(f"{HERE}/app.js", f"{o}/app.js"); shutil.copy(f"{HERE}/player.html", f"{o}/fx.html")
+shutil.copy(f"{HERE}/app.html", f"{o}/index.html"); shutil.copy(f"{HERE}/app.js", f"{o}/app.js"); shutil.copy(f"{HERE}/alive.js", f"{o}/alive.js"); shutil.copy(f"{HERE}/player.html", f"{o}/fx.html")
 MD = sys.argv[3] if len(sys.argv) > 3 else os.path.join(os.path.dirname(os.path.abspath(d)), "movie")
 mv = sorted(f for f in os.listdir(f"{MD}/png8") if f.startswith("frame_") and f.endswith(".png")) if os.path.isdir(f"{MD}/png8") else []
 MOVIE = None

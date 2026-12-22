@@ -15,7 +15,7 @@ async function open(browser, q, {tz = "Europe/Rome", time, cal, dsf = 1} = {}) {
   await page.route("**/*", r => r.request().url().startsWith("file:") ? r.continue() : (blocked.push(r.request().url()), r.abort()));
   if (cal) await page.addInitScript(c => { window.CALENDAR_OVERRIDE = c; }, cal);
   if (time !== undefined) { await page.clock.install({time}); await page.clock.pauseAt(time + 1); }   // paused: time moves only with runFor
-  await page.goto(url + "?" + q);
+  await page.goto(url + "?alive=0&" + q);   // exact pixels: without the grain and movement
   const ready = () => page.evaluate(() => document.documentElement.dataset.ready === "1");
   if (time !== undefined) { for (let i = 0; !(await ready()); i++) { assert(i < 600, "app not ready"); await page.clock.runFor(20); await page.waitForTimeout(50); } }
   else await page.waitForFunction(() => document.documentElement.dataset.ready === "1", null, {timeout: 120000});

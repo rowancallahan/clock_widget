@@ -29,6 +29,7 @@ Everything is in the 🕰 menu:
 | Desktop / Full screen | Wallpaper behind your icons, or the whole screen (Esc goes back) |
 | Start 25 min, Break 5 min, Long break 15 min, Stop | A Pomodoro: a coloured band on the clock that shrinks to nothing |
 | Calendar link… | Shows your meetings as coloured slices on the clock |
+| Quiet movement in the room | On by default: faint grain, drifting light, leaves and dust. Pauses in Low Power Mode |
 | Swinging pendulum | Off by default: the pendulum hangs still, which uses far less power |
 | Uses … % of one core | What the clock costs your Mac right now |
 | Start at login | Starts the clock when you log in |
@@ -37,7 +38,7 @@ In full screen, **P** starts or pauses the Pomodoro, **B** starts a break and **
 
 ### Calendar
 
-Until you add your calendar, the wallpaper shows made-up meetings. In Google Calendar, open Settings > your calendar > Integrate calendar, copy the **secret address in iCal format**, and paste it into **Calendar link…**. It is saved only on your Mac, in `~/Clock/ical.txt`, and read every 5 minutes. Anyone with that address can read your calendar, so don't share it.
+Until you add your calendar, the wallpaper shows made-up meetings. In Google Calendar, open Settings > your calendar > Integrate calendar, copy the **secret address in iCal format**, and paste it into **Calendar link…**. It is saved only on your Mac, in `~/Clock/ical.txt`, and checked every minute, though Google itself can take a while to pass changes on. Anyone with that address can read your calendar, so don't share it.
 
 ### If something looks wrong
 
