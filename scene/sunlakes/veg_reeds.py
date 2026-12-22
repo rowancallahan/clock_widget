@@ -162,7 +162,7 @@ def build_protos(coll_, july):
             [("P", rng.uniform(1.5, 1.85), True) for _ in range(3)] + [("C", rng.uniform(1.2, 1.5), True) for _ in range(2)] + [("B", 1.45, True)]
     for i, (kind, H, far) in enumerate(specs):
         if kind == "C":
-            g = proto_cattail(rng, H, spike=rng.random() < 0.3 and july or i == N_PROTO_PHRAG or july and i == 13 + 3, far=far)
+            g = proto_cattail(rng, H, spike=(rng.random() < 0.3 or i in (N_PROTO_PHRAG, 13 + 3)) and july, far=far)
         else:
             g = proto_phrag(rng, H, broken=kind == "B", far=far, plume=july or i % 3 == 0)
         V, F, sw, pt, lu = g.cat()
@@ -384,8 +384,8 @@ def reed_mat(season):
     ri = nt.n("ShaderNodeAttribute"); ri.attribute_name = "rnd"; ri.attribute_type = "INSTANCER"
     rnd = nt.math("ADD", nt.attr("rnd"), ri.outputs["Fac"])          # realized stems: mesh attribute; far instances: instancer attribute
     if season == "photo":     # last year's dead reeds: pale straw to warm gold, greyer old leaves, buff plumes, dark brown cattails
-        straw = nt.ramp(rnd, (0.36, 0.245, 0.17), (0.90, 0.69, 0.51))          # pinkish straw: photo 176,141,112
-        leaf = nt.ramp(nt.math("ADD", rnd, nt.math("MULTIPLY", lu, 0.3)), (0.27, 0.175, 0.12), (0.88, 0.67, 0.49))
+        straw = nt.ramp(rnd, (0.33, 0.215, 0.145), (0.86, 0.645, 0.465))          # pinkish straw: photo 176,141,112
+        leaf = nt.ramp(nt.math("ADD", rnd, nt.math("MULTIPLY", lu, 0.3)), (0.24, 0.150, 0.10), (0.82, 0.61, 0.435))
         plume = (0.62, 0.55, 0.45)
     else:                     # July: green culms and leaves, drying gold from the leaf tips, gold-brown plumes
         straw = nt.ramp(rnd, (0.20, 0.34, 0.08), (0.36, 0.44, 0.12))
