@@ -1,3 +1,20 @@
+# Cliffs report, third round (branch sunlakes-build)
+
+Sheet: `cliffs/sheet3.jpg` (photo, before, after; 48 spp, trees left out; July before and after). Shader nodes and displacement only, no OSL or script nodes. Not tested on a GPU.
+
+1. **Net of cells: gone.** It came from drawn crack lines and from vertical column cells cut by a leaning face. The rock now depends only on the position along the cliff and the height.
+2. **Bands:** tiers with their own tone, pale ledges, undercut feet, gullies. The left wall is darker than its grass.
+3. **Columns:** 2-4 m wide, uneven, broken off at different heights, with gaps; restarted in every tier except the colonnade.
+4. **Rim:** flat block, sharp corner and notch, taken from the photo's outline. This edits the lidar there: up to 6.9 m lower and 2.8 m higher, in `_photo_rim`.
+5. **Talus:** broad fans, one smooth scree tone, scattered dark bushes. Drier in July.
+
+Full frame (rk, 960x640, 24 spp): A1 1.9 / 8.4 px, A2, A4, A11, A12 pass. Left cliffs dE 3.4 (4.1 in i1), mesa 1.5 (0.7 in i1). B 54/59, B8 clipping 1.02 % (limit 1 %, FAIL): 87 % of those pixels are in the sky behind the tree, 7 % in the band of cliffs, lake and reeds, so the rock is not the cause. Peak RSS 7.2 GB.
+
+Still off: cliffL_rimband is 4.4 L* too dark. In the near-left window gullies and ledges still cross a little too regularly, and one straight joint is left where two wall directions meet.
+The photo's boulder field is still denser. The mesa's rust-red rim patches are weaker than in the photo.
+
+The rest of this file is the second round.
+
 # Cliffs report (branch sunlakes-cliffs), second round
 
 Everything here uses the agreed sun (97.8 / 26.1) and haze (`AIRLIGHT_K` 0.3), merged from sunlakes-build. Crops are in `handoff/cliffs/`: photo above, render below. The mesa, far, columns and face crops predate the last small change, which only touches the seams on the left wall.

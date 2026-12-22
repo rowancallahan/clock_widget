@@ -7,9 +7,10 @@ INTERFACE   objs, h, info = build(h, dx, origin, lod="far", season="photo"|"july
       rock     slope > 45 deg, or a knob that stands out of its 7 m surroundings     -> basalt; risers are dark
       ledges   gentler ground between risers                                           -> grey-tan grass and dust; this is the layering
       talus    over 30 deg                                                               -> dark scree with streaks that follow the fall line
-    Steep cells are their own mesh ("*_rock3d"): true geometry by adaptive subdivision, displaced along the face normal into column
-    clusters, columns, joints, beds and hackles; the displacement is 0 on the seam with the ground mesh, so there are no cracks.
-    One columnar band (photo y 296-312: z 49-63 m on the left wall) has full columns; other risers are blocky with weak ones.
+    Steep cells are their own mesh ("*_rock3d"): true geometry by adaptive subdivision, displaced along the face normal; 0 on the seam with the ground mesh, so no cracks.
+    The rock is drawn in wall coordinates (metres along the cliff, height): buttresses and gullies ~7 m apart, lava tiers of 3-9 m that pinch out, in each tier its own columns
+    2-4 m wide with broken tops and fallen gaps, dusty ledges, undercut feet; weak tiers are rubble. No cell pattern is cut by the leaning face, so no net can appear.
+    In the colonnade (photo y 296-312: z 49-63 m on the left wall) the columns run through the tiers.
     Boulders, sagebrush, riprap, bunchgrass and shore shrubs are instanced meshes.
     close=(x, y, r): small stones, bunchgrass and displaced ground within r metres of a point, for close-up cameras.
 Asserted: no instance stands where the ground is <= DRY_Z (0.3 m) at its base or at 4 footprint points; process peak RSS < 3 GB.
