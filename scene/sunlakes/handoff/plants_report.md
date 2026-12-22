@@ -31,7 +31,7 @@ Region means (RGB), last photo render against the photo: reeds left 167,140,114 
 ## Wind
 - `wind/bake_band.py` bakes the full band on the CPU in 4 processes: 24,798 stems, 480 frames, 16 s. July took 14 min while a render was also running.
 - July loop: seam step 5.9 mm RMS against 6.0 mm for an ordinary frame; sway 49 mm; largest tip displacement 1.35 m (a few stems, not inspected).
-- PHOTO_BAKE
+- Photo-season loop: took 7 min; seam step 4.1 mm against 4.2 mm for an ordinary frame; sway 21 mm; 5,351 culms leaning more than 50 deg are held still. Not played through the rig.
 - Synthetic bake through the reed rig: 1 micrometre error on the bending stems.
 - Only the front 0.7 m (884 stems) bends; the rest tilt rigidly, to save memory. Use `rigid_closeup` for close shots.
 - Bakes are not committed. Re-run `veg_reeds.export_stems` and `bake_band.py` after any change to stem placement.
