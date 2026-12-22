@@ -5,14 +5,14 @@
     python gpu_stills.py --files                                      print the input files and their size, and stop
 Order: check inputs -> build both seasons -> first still at 1 spp (thrown away) -> the four stills, each in a fresh process, saved as soon as it is done.
 The horizontal field of view is the photo camera's; 2880x1864 is wider than the photo's 3:2, so the photo's top and bottom are cropped, nothing is gained.
-The look is pinned: LOOK holds the git hashes of the plant files in commit 9703c90, the version the user liked. Any other version stops the job.
+The look is pinned: LOOK holds the git hashes of the approved plant files (lawn as in 9703c90, newer tree and willow, no stub). Any other version stops the job.
 """
 import argparse, hashlib, json, os, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__)); SCENE = os.path.dirname(HERE); OUT = os.path.join(HERE, "out", "stills")
 STILLS = {"photo": ("photo", -1), "july_1010": ("july", 610), "july_1300": ("july", 780), "july_2015": ("july", 1215)}   # season, minute (-1: the photo's sun)
 LOOK = {"veg.py": "dc828b8d90af838bd493e1dc0b13cdb149c46db7", "veg_common.py": "b950244e80c70c7477c3f82baa6460a27611b636", "veg_lawn.py": "b1a7a892ba2ee4a31e903301767f1cd0883b689a",
-        "veg_tree.py": "23674611f13f505ad6107fa822aaf49f3476957c", "veg_reeds.py": "d2b5b518ad11d1e205987bb8b5077b4a0d9539fe", "veg_trace.py": "903cf5561d8ffc2879299c0fc246ad398e5e6723",
-        "data/tree_trace.json": "0664cf9771c37a7c3808aaeacc176bd206d8156e"}
+        "veg_tree.py": "afd6a10aee278043e85f647557c95416388af08e", "veg_reeds.py": "1e074e31c728e3d443004b567ed55dfc84a1fcd3", "veg_trace.py": "b840870a531a5b0ee6b3f96c81406657acd85f5c",
+        "data/tree_trace.json": "56fc46b53ecd9fb7354530080a5abcf658d6d789"}
 PH = {"aerial_grass_rock": ("Diffuse", "nor_gl"), "dark_rock_02": ("Diffuse", "Displacement", "Rough", "nor_gl"), "lichen_rock": ("Diffuse", "Rough", "nor_gl"), "rocks_ground_02": ("Diffuse", "Rough", "nor_gl")}
 FILES = ([f"sunlakes/{f}" for f in LOOK] + [f"sunlakes/{m}.py" for m in ("gpu_stills", "build", "camera", "terrain", "cliffs", "water", "ground", "cabin", "resort", "sky_tod", "eyepost")]
          + [f"sunlakes/data/{f}" for f in ("camera.json", "dem.npz", "cliffs_1m.npz", "cliffs_far_3m.npz", "sky_tod_cal.json", "skyline_ref.json", "cache/stars/bsc5.json")]
@@ -29,7 +29,7 @@ def check_inputs():
 def check_look():
     for f, h in LOOK.items():
         b = open(os.path.join(HERE, f), "rb").read(); got = hashlib.sha1(b"blob %d\0" % len(b) + b).hexdigest()
-        assert got == h, f"{f} is not the version the user liked (commit 9703c90, branch sunlakes)"
+        assert got == h, f"{f} is not the approved version (branch sunlakes-mix)"
 
 
 def build_season(season, res, spp):
@@ -37,6 +37,14 @@ def build_season(season, res, spp):
     S = build.build(season, 610 if season == "july" else None, res, spp, 512, 5.0)   # lod and cliff grid as in preview.py
     assert set(build.status.values()) == {"REAL"}, build.status
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, season + ".blend"), compress=False); build.mem("build " + season)
+
+
+def log_preview(out, png, w=1200):
+    """A small JPEG as base64 lines in the log: the only way to see a picture before the job ends (log_pics.py takes them out again)."""
+    import base64, io, textwrap
+    from PIL import Image
+    im = Image.open(png).convert("RGB"); im.thumbnail((w, w)); b = io.BytesIO(); im.save(b, "JPEG", quality=85)
+    print(f"PIC {out} BEGIN", *textwrap.wrap(base64.b64encode(b.getvalue()).decode(), 1000), f"PIC {out} END", sep="\n", flush=True)
 
 
 def still(name, res, spp, cpu, out):
@@ -54,6 +62,7 @@ def still(name, res, spp, cpu, out):
     if not cpu: assert gpu.PEAK[0] - idle > 0.5, f"GPU memory rose only {gpu.PEAK[0] - idle:.2f} GB: the GPU did not render this"; print(f"VRAM peak {gpu.PEAK[0]:.1f} GB", flush=True)
     a = splitlib.read_exr(f + ".exr")[..., :3]; assert a.shape == (res[1], res[0], 3) and abs(a).max() < 1e9 and a.std() > 1e-3, (a.shape, a.std())   # NaN fails too
     E.write(E.eye(a * 2.0 ** S.view_settings.exposure, float(S["sl_sun_el"])), f + "_eye_p3_16.png", f + "_eye_srgb_8.png")
+    log_preview(out, f + "_eye_srgb_8.png")
     build.mem(out); print(f"STILL {out}: {res[0]}x{res[1]}, {spp} spp, {t:.0f} s render, sun el {S['sl_sun_el']:.1f}", flush=True)
 
 
