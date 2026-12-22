@@ -13,7 +13,7 @@ Per-stem point attributes on VegReedPoints (one point = one stem, index = stem_i
     kind int: 0 phragmites, 1 cattail, 2 broken culm (wind/reedsim KIND_NAMES order; exported, so the simulation need not decode idx).
 Prototypes 0-12 are the near LOD (0-5 phragmites, 6-9 cattail, 10-12 broken, as wind/reedsim.kind_of_idx assumes); 13-18 are a light far
 LOD (13-15 phragmites, 16-17 cattail, 18 broken) used beyond 7 m from the lawn edge: use the exported 'kind', not idx, for those.
-    far int: 1 = stem more than 1.0 m beyond the lawn edge: a rigidly tilting instance (memory), near or far LOD prototype.
+    far int: 1 = stem more than 0.7 m beyond the lawn edge: a rigidly tilting instance (memory), near or far LOD prototype.
 The geometry-nodes modifier "Wind" (node group VegReedWind) stores pivot = point position, instances the prototypes, and
   * near stems (far = 0): realizes them (every vertex carries sway, part, leafu, pivot, phase, stiff, hgt, rnd, stem_id) and bends
     each about its pivot as below; afterwards it drops all attributes but part / leafu / rnd (modifier input "Keep Attributes" = 1
@@ -107,7 +107,7 @@ def proto_phrag(rng, H, broken=False, far=False, plume=True):
         curve[:, 2] = np.maximum(curve[:, 2], 0.03)
     sw = np.clip(curve[:, 2] / H, 0, 1) if not broken else np.linspace(0, 1, 12)
     g.tube(curve, np.linspace(0.0045, 0.002, 12), 3 if far else 4, sw, 0)
-    nl = rng.integers(2, 4) if far else rng.integers(5, 9)
+    nl = rng.integers(4, 7) if far else rng.integers(5, 9)
     for i in range(nl):
         t = 0.2 + 0.7 * i / nl + rng.uniform(-0.03, 0.03)
         k = int(t * 11); p0 = curve[k]
@@ -116,8 +116,8 @@ def proto_phrag(rng, H, broken=False, far=False, plume=True):
         L = rng.uniform(0.30, 0.62) * (1.2 - 0.5 * t)
         kink = (rng.uniform(0.3, 0.8), rng.uniform(0.5, 1.2)) if rng.random() < 0.55 else None
         nn = 4 if far else 7
-        pth = leaf_path(rng, p0, d0, L * (1.4 if far else 1.0), rng.uniform(0.3, 0.9), nn, kink)
-        w = (0.011 if far else 0.0075) * np.sin(np.pi * np.clip(np.linspace(0.08, 1, nn), 0, 1)) ** 0.6 + 0.001
+        pth = leaf_path(rng, p0, d0, L * (1.2 if far else 1.0), rng.uniform(0.3, 0.9), nn, kink)
+        w = (0.0065 if far else 0.006) * np.sin(np.pi * np.clip(np.linspace(0.08, 1, nn), 0, 1)) ** 0.6 + 0.001
         g.ribbon(pth, w, [-math.sin(az), math.cos(az), 0], np.clip(sw[k] + np.linspace(0, L / H, nn) * 0.5, 0, 1), 1)
     if not broken and plume:   # plume: drooping panicle of fine branchlets at the top
         top = curve[-1]; nb = 4 if far else 14
@@ -132,7 +132,7 @@ def proto_phrag(rng, H, broken=False, far=False, plume=True):
 
 def proto_cattail(rng, H, spike=True, far=False):
     g = G()
-    nl = rng.integers(4, 6) if far else rng.integers(7, 12)
+    nl = rng.integers(6, 9) if far else rng.integers(7, 12)
     for i in range(nl):
         az = rng.uniform(0, 6.28)
         d0 = np.array([math.cos(az) * 0.3, math.sin(az) * 0.3, 1.0])
@@ -140,7 +140,7 @@ def proto_cattail(rng, H, spike=True, far=False):
         kink = (rng.uniform(0.35, 0.85), rng.uniform(0.9, 2.2)) if rng.random() < 0.8 else None
         nn = 5 if far else 10
         pth = leaf_path(rng, np.array([math.cos(az) * 0.02, math.sin(az) * 0.02, 0]), d0, L, rng.uniform(0.25, 0.75), nn, kink)
-        w = np.linspace(0.011 if far else 0.0075, 0.003, nn) * rng.uniform(0.8, 1.2)
+        w = np.linspace(0.0075 if far else 0.0065, 0.0025, nn) * rng.uniform(0.8, 1.2)
         g.ribbon(pth, w, [-math.sin(az), math.cos(az), 0], np.clip(np.clip(pth[:, 2] / H, 0, 1) * 0.5 + np.linspace(0, 0.5, nn) * L / H, 0, 1), 1, fold=0.35)
     if spike:
         lean = rng.normal(0, 0.04, 2); z = np.linspace(0, H * 1.08, 10)
@@ -162,7 +162,7 @@ def build_protos(coll_, july):
             [("P", rng.uniform(1.5, 1.85), True) for _ in range(3)] + [("C", rng.uniform(1.2, 1.5), True) for _ in range(2)] + [("B", 1.45, True)]
     for i, (kind, H, far) in enumerate(specs):
         if kind == "C":
-            g = proto_cattail(rng, H, spike=rng.random() < 0.3 or i in (N_PROTO_PHRAG, 13 + 3), far=far)
+            g = proto_cattail(rng, H, spike=rng.random() < 0.3 and july or i == N_PROTO_PHRAG or july and i == 13 + 3, far=far)
         else:
             g = proto_phrag(rng, H, broken=kind == "B", far=far, plume=july or i % 3 == 0)
         V, F, sw, pt, lu = g.cat()
@@ -182,7 +182,7 @@ def top_world(col, d):
     return C.CAM["pos"][2] - (row - C.CAM["row_horizon"]) * d / C.CAM["f_px"]
 
 
-def stem_points(protos, density=60.0, seed=8, x_range=(-27.0, 26.0), near=7.0, bend=1.0, max_stems=60000):
+def stem_points(protos, density=60.0, july=False, seed=8, x_range=(-27.0, 26.0), near=7.0, bend=0.7, max_stems=60000):
     """Stems from the lawn edge (C.front_line) to the open water (C.back_line + 1 m): density 'density' / m2 at the edge falling to
     ~10 / m2 deep in the band; near-LOD prototypes within 'near' m of the edge, light far-LOD prototypes beyond. Heights follow the
     photo's reed-top line (so the band's top lands on SPEC 3.1's near-water rows), ragged, with lodged patches."""
@@ -229,14 +229,16 @@ def stem_points(protos, density=60.0, seed=8, x_range=(-27.0, 26.0), near=7.0, b
     sweep = np.stack([0.20 * np.sin(P[:, 1] * 0.9 + 1.7 * np.sin(P[:, 0] * 0.35)), 0.34 * np.sin(P[:, 0] * 0.62 + 0.5 * P[:, 1] + 1.1 * np.sin(P[:, 1] * 0.5)) + 0.10], -1)
     lean = rng.normal(0, 0.36, (n, 2)) + sweep + lodge[:, None] * np.array([0.35, 0.45]) * rng.uniform(0.5, 1.2, (n, 1))
     lean += (rng.random((n, 1)) < 0.25) * rng.normal(0, 0.65, (n, 2))                                # fallen / leaning culms
+    lean *= (0.55 if july else 1.0) * np.minimum(1.0, 1.2 / np.maximum(np.hypot(*lean.T), 1e-6))[:, None]            # at most ~70 deg from upright; green reeds stand better
     rot = np.stack([lean[:, 0], lean[:, 1], rng.uniform(0, 2 * np.pi, n)], -1)
     sx = np.sqrt(hfac)
     scl = np.stack([sx * rng.uniform(0.9, 1.1, n), sx * rng.uniform(0.9, 1.1, n), hfac], -1)
     pos = np.stack([P[:, 0], P[:, 1], z - 0.03], -1)
+    tone = 0.5 + 0.5 * np.sin(0.9 * P[:, 0] + 2.0 * np.sin(0.55 * P[:, 1])) * np.sin(0.8 * P[:, 1] + 1.6 * np.sin(0.7 * P[:, 0]))      # weathered dark and pale patches
     spike = np.array([p["has_spike"] for p, _, _ in protos], np.int32)
     kind = np.array([{"P": 0, "C": 1, "B": 2}[k] for k in kinds], np.int32)[idx]
     return dict(pos=pos, idx=idx.astype(np.int32), kind=kind, far=rigid.astype(np.int32), has_spike=spike[idx], rot=rot, scl=scl, phase=rng.uniform(0, 2 * np.pi, n),
-                stiff=rng.uniform(0.6, 1.6, n) * (0.8 + 0.4 * (kind == 1)), hgt=hgt, rnd=rng.random(n), stem_id=np.arange(n, dtype=np.int32))
+                stiff=rng.uniform(0.6, 1.6, n) * (0.8 + 0.4 * (kind == 1)), hgt=hgt, rnd=np.clip(0.55 * rng.random(n) + 0.45 * tone, 0, 1), stem_id=np.arange(n, dtype=np.int32))
 
 
 # ------------------------------------------------------------------ geometry nodes: instancing + wind
@@ -382,8 +384,8 @@ def reed_mat(season):
     ri = nt.n("ShaderNodeAttribute"); ri.attribute_name = "rnd"; ri.attribute_type = "INSTANCER"
     rnd = nt.math("ADD", nt.attr("rnd"), ri.outputs["Fac"])          # realized stems: mesh attribute; far instances: instancer attribute
     if season == "photo":     # last year's dead reeds: pale straw to warm gold, greyer old leaves, buff plumes, dark brown cattails
-        straw = nt.ramp(rnd, (0.44, 0.29, 0.185), (0.95, 0.74, 0.53))          # pinkish straw: photo 176,141,112
-        leaf = nt.ramp(nt.math("ADD", rnd, nt.math("MULTIPLY", lu, 0.3)), (0.34, 0.22, 0.14), (0.90, 0.69, 0.49))
+        straw = nt.ramp(rnd, (0.36, 0.245, 0.17), (0.90, 0.69, 0.51))          # pinkish straw: photo 176,141,112
+        leaf = nt.ramp(nt.math("ADD", rnd, nt.math("MULTIPLY", lu, 0.3)), (0.27, 0.175, 0.12), (0.88, 0.67, 0.49))
         plume = (0.62, 0.55, 0.45)
     else:                     # July: green culms and leaves, drying gold from the leaf tips, gold-brown plumes
         straw = nt.ramp(rnd, (0.20, 0.34, 0.08), (0.36, 0.44, 0.12))
@@ -406,7 +408,7 @@ def build(season, coll_, parent=None, density=60.0):
     pc = bpy.data.collections.new("VegReedProtos"); coll_.children.link(pc)
     pc.hide_render = False
     protos = build_protos(pc, season == "july")
-    d = stem_points(protos, density)
+    d = stem_points(protos, density, season == "july")
     n = len(d["pos"])
     me = bpy.data.meshes.new("VegReedPoints"); me.vertices.add(n); me.vertices.foreach_set("co", d["pos"].astype(np.float32).ravel())
     for an, ty in (("idx", "INT"), ("rot", "FLOAT_VECTOR"), ("scl", "FLOAT_VECTOR"), ("phase", "FLOAT"), ("stiff", "FLOAT"), ("hgt", "FLOAT"), ("rnd", "FLOAT"), ("stem_id", "INT"), ("has_spike", "INT"), ("kind", "INT"), ("far", "INT")):

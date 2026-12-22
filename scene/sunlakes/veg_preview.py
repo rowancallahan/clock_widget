@@ -22,7 +22,7 @@ def scene_setup(res, spp):
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"; sc.cycles.device = "CPU"; sc.cycles.samples = spp; sc.cycles.use_denoising = True
     sc.cycles.denoiser = "OPENIMAGEDENOISE"; sc.cycles.max_bounces = 4; sc.cycles.transparent_max_bounces = 24
-    sc.cycles.use_adaptive_sampling = True
+    sc.cycles.use_adaptive_sampling = True; sc.cycles.adaptive_threshold = 0.03
     sc.render.threads_mode = "FIXED"; sc.render.threads = 4
     sc.render.resolution_x = res; sc.render.resolution_y = int(round(res / 1.5)); sc.render.resolution_percentage = 100
     sc.render.fps = 24
@@ -361,7 +361,7 @@ def main():
         return sbs(a.season)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     t = time.time()
-    v = veg.build(a.season, parts=tuple(a.parts.split(",")), reed_density=8.0 if a.quick else 60.0, lawn_dens=(30.0, 10.0) if a.quick else (480.0, 75.0))
+    v = veg.build(a.season, parts=tuple(a.parts.split(",")), reed_density=8.0 if a.quick else 60.0, lawn_dens=(30.0, 10.0) if a.quick else (220.0, 42.0))
     print(f"built veg {a.season} in {time.time() - t:.0f} s", flush=True)
     rss("built")
     co = scene_setup(a.res, a.spp)
