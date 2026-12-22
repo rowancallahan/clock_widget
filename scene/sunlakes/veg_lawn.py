@@ -119,35 +119,36 @@ def ribbon(V, F, A, pts, w, side, fold=0.3):
     A.append(np.repeat(np.linspace(0, 1, n), 3))
 
 
-def blade_clump(rng, nb, hr, r0max=0.03):
+def blade_clump(rng, nb, hr, r0max=0.03, lying=0.2, hw=(0.0005, 0.0010)):
+    """nb ribbons on a disc; lying: share of blades bent over (they carry the glints); returns V, F, bu, br (one random number per blade)."""
     V, F, A = [], [], []
     for _ in range(nb):
         ph, bend = rng.uniform(0, 2 * np.pi), rng.uniform(0, 2 * np.pi)
         r0 = r0max * math.sqrt(rng.random()); h = rng.uniform(*hr) * (1.25 if rng.random() < 0.04 else 1.0)
         base = np.array([r0 * math.cos(ph), r0 * math.sin(ph), -0.005])
         d = np.array([math.cos(bend), math.sin(bend), 0.0]); side = np.array([-d[1], d[0], rng.normal(0, 0.3)])
-        flop = rng.uniform(0.05, 0.5) if rng.random() < 0.8 else rng.uniform(0.6, 1.2)      # mown turf stands; a few blades lie over
+        flop = rng.uniform(0.05, 0.5) if rng.random() > lying else rng.uniform(0.6, 1.4)
         ts = np.linspace(0, 1, 5)
         pts = base + d[None] * (h * flop * ts ** 2)[:, None] + np.array([0, 0, 1.0])[None] * (h * (ts - 0.35 * flop * ts ** 2))[:, None]
         cut = rng.random() < 0.7                                   # mown: blunt, slightly frayed tip
-        w = rng.uniform(0.0005, 0.0010) * ((1 - ts) ** 0.5 * (0.0 if not cut else 0.0) + (1 - 0.65 * ts ** 2 if cut else (1 - ts) ** 0.7)) + 0.0002
+        w = rng.uniform(*hw) * (1 - 0.65 * ts ** 2 if cut else (1 - ts) ** 0.7) + 0.0002
         ribbon(V, F, A, pts, w, side)
-    return np.concatenate(V), np.concatenate(F), np.concatenate(A)
+    return np.concatenate(V), np.concatenate(F), np.concatenate(A), np.repeat(rng.random(nb), 15)
 
 
-def dandelion(rng, flowers, puffs, leaf_r=0.075):
+def dandelion(rng, flowers, puffs, leaf_r=0.055):
     V, F, A, P = [], [], [], []
     def add(fn, part):
         nv = sum(len(v) for v in V); fn(); nv2 = sum(len(v) for v in V); P.append(np.full(nv2 - nv, part, float))
-    nl = rng.integers(8, 14)
+    nl = rng.integers(10, 17)
     for i in range(nl):                       # toothed leaves arching just over the mown turf
         az = i * 2.4 + rng.normal(0, 0.3); L = leaf_r * rng.uniform(0.6, 1.1)
         ts = np.linspace(0, 1, 9)
-        pts = np.stack([np.cos(az) * L * ts, np.sin(az) * L * ts, 0.040 * np.sin(np.pi * ts) ** 0.6 + 0.012 * ts + 0.004], -1)
-        w = 0.0050 * np.sin(np.pi * np.clip(ts * 1.05, 0, 1)) ** 0.7 * (0.65 + 0.35 * np.abs(np.sin(ts * 18)))
+        pts = np.stack([np.cos(az) * L * ts, np.sin(az) * L * ts, 0.017 * np.sin(np.pi * ts) ** 0.6 + 0.010 * ts + 0.004], -1)
+        w = 0.0060 * np.sin(np.pi * np.clip(ts * 1.05, 0, 1)) ** 0.7 * (0.65 + 0.35 * np.abs(np.sin(ts * 18)))
         add(lambda: ribbon(V, F, A, pts, w, np.array([-np.sin(az), np.cos(az), 0.0]), 0.15), 0)
     for k in range(flowers + puffs):          # stems + heads
-        az = rng.uniform(0, 6.3); hgt = rng.uniform(0.055, 0.080) * (1.8 if k >= flowers else 1.0)
+        az = rng.uniform(0, 6.3); hgt = rng.uniform(0.035, 0.055) * (2.2  if k >= flowers else 1.0)
         top = np.array([np.cos(az) * 0.03, np.sin(az) * 0.03, hgt])
         pts = np.linspace([0, 0, 0], top, 5) + np.array([0, 0, 0])
         add(lambda: ribbon(V, F, A, pts, np.full(5, 0.0012), np.array([1.0, 0, 0]), 1.0), 1)
@@ -204,41 +205,46 @@ def clover(rng, nleaves, flowers):
 
 
 # ------------------------------------------------------------------ materials
-def blade_mat(season):
-    m, nt = C.new_mat("VegBlade_" + season)
+def blade_mat(season, fringe=False):
+    m, nt = C.new_mat("VegBlade_" + season + "_fringe" * fringe)
     bu = nt.attr("bu"); rnd = nt.attr_any("rnd")
-    g0, g1 = ((0.17, 0.19, 0.03), (0.65, 0.62, 0.125)) if season == "photo" else ((0.06, 0.18, 0.025), (0.14, 0.29, 0.045))
-    col = nt.ramp(rnd, g0, g1)
+    br = nt.attr("br"); ph = season == "photo"                                                         # every blade has its own colour
+    col = nt.ramp(br, *(((0.05, 0.075, 0.008), (0.47, 0.525, 0.07)) if ph else ((0.045, 0.14, 0.02), (0.17, 0.32, 0.055))))
+    col = nt.mix(nt.maprange(br, 0.84, 0.90, 0.0, 0.85 if ph else 0.4), col, (0.86, 0.76, 0.30))       # pale, dry blades: the glints
+    col = nt.mix(nt.maprange(rnd, 0.0, 0.7, 0.55, 0.0), col, (0.05, 0.075, 0.012))
     gp = nt.n("ShaderNodeNewGeometry").outputs["Position"]                                              # lawn mottling at 0.2-3 m
     m1 = nt.noise(gp, 0.45, 3).outputs["Fac"]; m2 = nt.noise(gp, 3.5, 2).outputs["Fac"]
-    col = nt.mix(nt.maprange(m1, 0.35, 0.65, 0.0, 0.7), col, (0.12, 0.15, 0.025))
-    col = nt.mix(nt.maprange(m2, 0.45, 0.7, 0.0, 0.5), col, (0.50, 0.45, 0.12))
+    col = nt.mix(nt.maprange(m1, 0.35, 0.65, 0.0, 0.35), col, (0.12, 0.17, 0.03))
+    col = nt.mix(nt.maprange(m2, 0.45, 0.7, 0.0, 0.35 if ph else 0.12), col, (0.50, 0.43, 0.17))
     col = nt.mix(nt.maprange(nt.attr_any("dry"), 0.0, 1.0, 0.0, 0.9), col, (0.78, 0.65, 0.36))         # the photo's straw-dry patches
-    col = nt.mix(nt.maprange(bu, 0.3, 0.9, 0.95, 0.0), col, (0.035, 0.05, 0.012))                       # dark base (self-shadowed thatch)
-    col = nt.mix(nt.math("MULTIPLY", nt.maprange(bu, 0.8, 1.0, 0.0, 1.0), nt.maprange(rnd, 0.5, 1.0, 0.0, 0.8)), col, (0.42, 0.40, 0.16))  # mown tips dry
-    C.plant_surface(nt, col, trans=0.35, rough=0.45, spec=0.45, trans_tint=(1.15, 1.3, 0.5))
+    col = nt.mix(nt.maprange(bu, 0.1, 0.8, 0.97, 0.0), col, (0.018, 0.024, 0.005))                        # dark base (self-shadowed thatch)
+    if fringe:                                                                                          # rank, unmown: deeper green
+        col = nt.mix(nt.maprange(bu, 0.0, 0.5, 0.8, 0.0), nt.ramp(br, (0.045, 0.07, 0.010), (0.24, 0.28, 0.05)), (0.015, 0.025, 0.005))
+    C.plant_surface(nt, col, trans=0.25, rough=0.42, spec=0.3, trans_tint=(1.1, 1.2, 0.4))
     return m
 
 
 def flower_mat(season):
     m, nt = C.new_mat("VegLawnFlora_" + season)
     pt = nt.attr("part"); rnd = nt.attr_any("rnd")
-    leaf = nt.ramp(rnd, (0.09, 0.13, 0.022), (0.30, 0.32, 0.06))
+    leaf = nt.ramp(rnd, (0.07, 0.095, 0.015), (0.30, 0.31, 0.075)) if season == "photo" else nt.ramp(rnd, (0.07, 0.13, 0.022), (0.20, 0.28, 0.06))
     col = nt.mix(nt.math("COMPARE", pt, 1.0), leaf, (0.10, 0.16, 0.04))
     col = nt.mix(nt.math("COMPARE", pt, 2.0), col, (0.50, 0.355, 0.001))      # dandelion yellow, dark enough to stay under the eye post's shoulder (brighter clips to white)
     col = nt.mix(nt.math("COMPARE", pt, 3.0), col, (0.80, 0.80, 0.78))       # seed clock
-    col = nt.mix(nt.math("COMPARE", pt, 4.0), col, nt.ramp(nt.attr("bu"), (0.12, 0.19, 0.03), (0.20, 0.27, 0.05)))  # clover leaflets
+    col = nt.mix(nt.math("COMPARE", pt, 4.0), col, nt.ramp(nt.attr("bu"), (0.10, 0.14, 0.022), (0.21, 0.25, 0.045)))  # clover leaflets
     col = nt.mix(nt.math("COMPARE", pt, 5.0), col, (0.85, 0.82, 0.78))       # clover flower
-    C.plant_surface(nt, col, trans=0.3, rough=0.7, spec=0.12)
+    C.plant_surface(nt, col, trans=0.12, rough=0.6, spec=0.2)
     return m
 
 
 # ------------------------------------------------------------------ placement
-def frustum_pts(rng, dens, y0, y1, extra_r=0.0, half=0.78, margin=1.5):
+def frustum_pts(rng, dens, y0, y1, extra_r=0.0, half=0.78, margin=1.5, even=False):
     """Uniform random points in the camera wedge |x| < margin + half * y for y in [y0, y1] (plus a disc of radius extra_r at the feet)."""
     w1 = margin + half * y1
-    n = int(dens * (y1 - y0) * 2 * w1)
-    P = np.stack([rng.uniform(-w1, w1, n), rng.uniform(y0, y1, n)], -1)
+    if even:                                                    # jittered grid: no holes in the turf
+        d = dens ** -0.5; P = np.stack(np.meshgrid(np.arange(-w1, w1, d), np.arange(y0, y1, d)), -1).reshape(-1, 2); P = P + rng.uniform(-0.4 * d, 0.4 * d, P.shape)
+    else:
+        n = int(dens * (y1 - y0) * 2 * w1); P = np.stack([rng.uniform(-w1, w1, n), rng.uniform(y0, y1, n)], -1)
     keep = (np.abs(P[:, 0]) < margin + half * np.maximum(P[:, 1], 0)) | (np.hypot(P[:, 0], P[:, 1]) < extra_r)
     return P[keep]
 
@@ -262,13 +268,13 @@ def build(season, coll_, parent=None, dens0=220.0, dens1=42.0):
     nv0 = 12
     for i in range(nv0 * 2):
         big = i >= nv0
-        V, F, A = blade_clump(rng, 330 if big else 270, (0.040, 0.047), 0.14 if big else 0.07)   # mown to 4-6 cm
-        me = C.mesh_from(f"VegBladeClump{i:02d}", V, F, {"bu": ("POINT", A)})
+        V, F, A, B = blade_clump(rng, 330 if big else 250, (0.015, 0.028), 0.15 if big else 0.066, 0.75, (0.0012, 0.0022) if big else (0.0007, 0.0015))
+        me = C.mesh_from(f"VegBladeClump{i:02d}", V, F, {"bu": ("POINT", A), "br": ("POINT", B)})
         me.materials.append(bm)
         o = C.obj(me.name, me, bc); o.location = (0, 0, -500)
     out = {"VegLawnGround": ground}
     for lod, (dens, y0, y1, er) in enumerate(((dens0, -2.5, 9.0, 2.5), (dens1, 9.0, 26.0, 0.0))):
-        P = lawn_ok(rng, frustum_pts(rng, dens, y0, y1, er))
+        P = lawn_ok(rng, frustum_pts(rng, dens, y0, y1, er, even=True))
         n = len(P)
         z = C.ground_z(P[:, 0], P[:, 1])
         idx = rng.integers(0, nv0, n) + (nv0 if lod else 0)
@@ -280,13 +286,13 @@ def build(season, coll_, parent=None, dens0=220.0, dens1=42.0):
         out[o.name] = o
     C.exclude(bc)
     # un-mown grass fringe at the reed foot (photo: columns 290-690, 6-10 px high; thin beyond)
-    gc = C.proto_coll("VegFringeProtos", coll_)
+    gc = C.proto_coll("VegFringeProtos", coll_); fm_ = blade_mat(season, True)
     for i in range(6):
-        V, F, A = blade_clump(rng, 34, (0.09, 0.24), 0.06); me = C.mesh_from(f"VegFringeClump{i}", V, F, {"bu": ("POINT", A)}); me.materials.append(bm)
+        V, F, A, B = blade_clump(rng, 46, (0.09, 0.21), 0.07, 0.35, (0.0014, 0.0026)); me = C.mesh_from(f"VegFringeClump{i}", V, F, {"bu": ("POINT", A), "br": ("POINT", B)}); me.materials.append(fm_)
         o = C.obj(me.name, me, gc); o.location = (0, 0, -500)
-    F_ = C.front_line(); xf = rng.uniform(-9.0, 16.0, 9000); yf = np.interp(xf, F_[:, 0], F_[:, 1]) + rng.normal(0.0, 0.16, len(xf))
+    F_ = C.front_line(); xf = rng.uniform(-9.0, 16.0, 16000); yf = np.interp(xf, F_[:, 0], F_[:, 1]) + rng.normal(-0.10, 0.14, len(xf))
     uf = C.project(np.stack([xf, yf, C.ground_z(xf, yf)], -1))[:, 0]
-    w_ = np.interp(uf, [60, 270, 330, 660, 720, 1060, 1100, 1280], [0.10, 0.15, 0.9, 1.0, 0.25, 0.12, 0.4, 0.5]) * (0.55 + 0.45 * np.sin(xf * 2.1 + np.sin(xf * 5.3)))
+    w_ = np.interp(uf, [60, 270, 330, 660, 720, 1060, 1100, 1280], [0.25, 0.35, 0.9, 1.0, 0.15, 0.07, 0.25, 0.3]) * (0.55 + 0.45 * np.sin(xf * 2.1 + np.sin(xf * 5.3)))
     k = rng.random(len(xf)) < w_; xf, yf, w_ = xf[k], yf[k], w_[k]; n = len(xf); s = rng.uniform(0.6, 1.1, n) * (0.6 + 0.4 * w_)
     o = C.instancer("VegLawnFringe", gc, coll_, np.stack([xf, yf, C.ground_z(xf, yf) - 0.005], -1), rng.integers(0, 6, n), np.stack([rng.normal(0, 0.15, n), rng.normal(0, 0.15, n), rng.uniform(0, 6.28, n)], -1),
                     np.stack([s, s, s], -1), {"rnd": rng.random(n) * 0.5}, parent)
