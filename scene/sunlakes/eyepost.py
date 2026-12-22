@@ -35,7 +35,7 @@ RADIUS, EPS = 1 / 40.0, 0.35
 COMPRESS, COMPRESS_HI, DETAIL, MICRO, MICRO_SIGMA = 0.92, 0.90, 1.10, 0.30, 1.2
 SHOULDER = 0.62
 VIG = 0.97
-CH_MAX = 0.972          # largest display-linear channel (sRGB 252/255): a smooth shoulder instead of 8-bit clipping
+CH_MAX = 0.955          # largest display-linear channel (sRGB 250/255): a smooth shoulder instead of 8-bit clipping
 GLARE_CAP = 12.0
 LUM = VP.LUM
 M709_TO_P3 = np.linalg.inv(VP.P3_TO_709).astype(np.float32)
@@ -71,7 +71,7 @@ def shoulder(y):
     z = y * (Yd / Y)[..., None]
     mx = z.max(-1)
     over = mx > CH_MAX
-    if over.any():   # mix towards grey of the same luminance until the largest channel fits under CH_MAX (8-bit <= 252 + dither: no clipped sky)
+    if over.any():   # mix towards grey of the same luminance until the largest channel fits under CH_MAX (8-bit <= 250 + dither: no clipped sky)
         Yz = np.minimum((z @ LUM)[..., None], CH_MAX); t = np.clip((mx - CH_MAX) / np.maximum(mx - Yz[..., 0], 1e-9), 0, 1)[..., None]
         z = np.where(over[..., None], z + (Yz - z) * t, z)
     return np.clip(z, 0.0, CH_MAX)

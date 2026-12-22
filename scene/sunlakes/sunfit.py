@@ -1,11 +1,11 @@
 """Which sun explains the lit / shaded pattern on the mesa and the saddle? Lidar ray casting only (7 s): python sunfit.py. Result in handoff/build_report.md."""
-import sys,json,time; sys.path.insert(0,'/home/user/clock_widget/scene/sunlakes'); sys.path.insert(0,'/home/user/clock_widget/scene/sunlakes/out/review')
+import os,sys,json,time; H=os.path.dirname(os.path.abspath(__file__))+'/'; sys.path[:0]=[H,H+'out/review']
 import numpy as np, terrain, measure
 from PIL import Image
 from scipy.ndimage import uniform_filter
 t0=time.time()
-lv,_=terrain.load(); j=json.load(open('/home/user/clock_widget/scene/sunlakes/data/camera.json'))
-P=np.asarray(Image.open('/home/user/clock_widget/scene/sunlakes/ref/Park_Lake_5145.jpg').convert('RGB'),float); L=measure.lab(P)[...,0]; L=uniform_filter(L,3)
+lv,_=terrain.load(); j=json.load(open(H+'data/camera.json'))
+P=np.asarray(Image.open(H+'ref/Park_Lake_5145.jpg').convert('RGB'),float); L=measure.lab(P)[...,0]; L=uniform_filter(L,3)
 rx,ry,rz=np.radians(j['blender_rotation_euler_xyz_deg']); c,s=np.cos,np.sin
 Rx=np.array([[1,0,0],[0,c(rx),-s(rx)],[0,s(rx),c(rx)]]);Ry=np.array([[c(ry),0,s(ry)],[0,1,0],[-s(ry),0,c(ry)]]);Rz=np.array([[c(rz),-s(rz),0],[s(rz),c(rz),0],[0,0,1]])
 R=Rz@Ry@Rx; o=np.array(j['position']); f=j['f_px']
