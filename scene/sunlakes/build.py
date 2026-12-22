@@ -20,6 +20,7 @@ Layout (world frame of terrain.py: x east, y north, z above the lake surface, me
   veg      veg.build(season) then veg.place_root(root, camera foot, heading CCW from east).
   sky/sun  sky_tod.apply(S, minute, season).
   ground   ground.apply(S, terrain, cam, zf, season): shrub-steppe material + near 3D scatter, lawn blend, shore bank.
+  resort   resort.apply(...): lawn beyond veg's patch, more cabins, trees, reeds, road; all outside the photo frame.
   cabin    cabin.build(S, cam_obj, cam, *photo_sun()): visible resort cabin off-frame left, its eave corner placed so that the shadow
            corner lands on photo pixel (485, 669) under the photo sun (SPEC 3.4, A11). Stand-in: "CabinShadowCaster", an invisible slab.
 """
@@ -236,6 +237,23 @@ def water(S, lk, season):
     real("water").apply(S, lk, season)
 
 
+VEG_TEX = {"bark_brown_02": (("Diffuse", "2k"), ("Rough", "2k"), ("nor_gl", "2k"), ("Displacement", "1k"))}   # read by veg_common.bark_mat / bark_height
+
+
+def veg_textures():
+    """Poly Haven (CC0) bark scans that veg_common reads from data/cache/veg: downloaded once on a fresh machine, md5 checked."""
+    import hashlib, urllib.request
+    d = os.path.join(DATA, "cache", "veg"); os.makedirs(d, exist_ok=True)
+    get = lambda u: urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "scene-build/1"}), timeout=120).read()
+    for a, maps in VEG_TEX.items():
+        todo = [(m, r, os.path.join(d, f"{a}_{m}_{r}.jpg")) for m, r in maps]
+        todo = [t for t in todo if not os.path.isfile(t[2])]
+        j = json.loads(get("https://api.polyhaven.com/files/" + a)) if todo else None
+        for m, r, p in todo:
+            b = get(j[m][r]["jpg"]["url"]); assert hashlib.md5(b).hexdigest() == j[m][r]["jpg"]["md5"], p
+            open(p, "wb").write(b); print("fetched", os.path.basename(p), flush=True)
+
+
 def veg(S, cam, season):
     if not have("veg"):
         standin("veg", f"(season {season}: lawn box, reed box, trunk cylinder, willow spheres)")
@@ -247,6 +265,7 @@ def veg(S, cam, season):
         for n, loc, r in (("SI_willow_right", (13, 25, 4.5), 5.5), ("SI_willow_left", (-5, 17, 1.6), 1.5), ("SI_willow_centre", (1, 26, 1.8), 1.6)):
             bpy.ops.mesh.primitive_uv_sphere_add(radius=r, location=loc); o = bpy.context.object; o.name = n; o.data.materials.append(lm)
         return
+    veg_textures()
     V = real("veg")
     v = V.build(season)
     V.place_root(v["root"], (cam.x, cam.y, cam.foot), 90.0 - cam.heading)
@@ -283,7 +302,7 @@ def cabin(S, c, cam):
         standin("cabin", "(invisible shadow-only roof slab)")
         shadow_caster(S, c, cam, *photo_sun())
         return
-    real("cabin").build(S, c, cam, *photo_sun())
+    return real("cabin").build(S, c, cam, *photo_sun())
 
 
 def standin_root(S, cam):
@@ -359,7 +378,8 @@ def build(season="photo", minute=None, res=(960, 640), spp=16, lod=1024, cliff_d
     S["season"], S["minute"] = season, minute
     print(f"BUILD season={season} minute={minute} ({minute // 60:02d}:{minute % 60:02d}) res={res} spp={spp}", flush=True)
     global camera_pose
-    c, cam, cj = camera(S); camera_pose = cam
+    c, cam, cj = camera(S); camera_pose = cam; S["cam_pose"] = [cam.x, cam.y, cam.z, cam.heading, cam.hfov, cam.z - cam.foot]
+    S.cycles.debug_use_compact_bvh = True; S.cycles.dicing_rate = 1.0; S.cycles.offscreen_dicing_scale = 16.0; S.cycles.dicing_camera = c   # cliffs' adaptive subdivision: fine only where the photo camera looks (memory)
     rect = cliff_rect(cam) if have("cliffs") else None
     ter, zf = terrain(S, cam, lod, rect, have("veg"))
     mem("terrain")
@@ -374,12 +394,15 @@ def build(season="photo", minute=None, res=(960, 640), spp=16, lod=1024, cliff_d
     ground(S, ter, cam, zf, season)
     mem("ground")
     mem("veg")
+    cab = cabin(S, c, cam)   # before the sky: sky_tod adds the aerial perspective to every material present
+    if have("resort"):
+        real("resort").apply(S, c, cam, zf, season, cab, photo_sun())
+    mem("resort")
     st = sky(S, minute, season)
     mem("sky")
     if st:
         print("sky_tod:", st, flush=True)
     standin_root(S, cam)
-    cabin(S, c, cam)
     S["status"] = json.dumps(status)
     print("BUILD STATUS:", " ".join(f"{k}={v}" for k, v in status.items()), flush=True)
     return S

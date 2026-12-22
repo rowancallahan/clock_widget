@@ -67,14 +67,14 @@ def fit_modes(X, X0, hgt):
                                dz_nodes_vs_tipdz_sway2_rms_m=rms(dzn - dz[:, :, None] * s ** 2), dz_nodes_vs_tipdz_sway3_rms_m=rms(dzn - dz[:, :, None] * s ** 3))
 
 
-def simulate(stems, season, T, fps, sub, warm, xfade, U, dir_deg, seed, nseg=8, xp=np, free=None, gust=1.5, log=print):
+def simulate(stems, season, T, fps, sub, warm, xfade, U, dir_deg, seed, nseg=8, xp=np, free=None, gust=1.5, log=print, hc=None):
     stems0_stiff = stems["stiff"]
     stems = dict(stems); stems["stiff"] = np.array(stems["stiff"], float)
     t0 = time.time()
     for it in range(6):       # stems that would lodge under their own weight (rest pose sagging > SAG_MAX from the root direction) are stiffened
         rod = R.rods(stems, season, nseg)
         wind = R.Wind(rod["piv"][:, :2], T=T, U=U, dir_deg=dir_deg, seed=seed, gust=gust, xp=xp)
-        sim = R.Sim(rod, wind, xp=xp, dtype=np.float32, free=free)
+        sim = R.Sim(rod, wind, xp=xp, dtype=np.float32, free=free, hc=hc)
         X0 = sim.relax(4.0, 1 / 120)
         X0 = np.asarray(X0.get() if hasattr(X0, "get") else X0, np.float64)
         cosang = (X0[:, -1] * rod["droot"]).sum(-1) / np.linalg.norm(X0[:, -1], axis=-1)
@@ -96,8 +96,8 @@ def simulate(stems, season, T, fps, sub, warm, xfade, U, dir_deg, seed, nseg=8, 
     return rod, wind, X0, q0, rec, timing
 
 
-def bake(stems, name, season="july", T=16.0, fps=30, sub=8, warm=8.0, xfade=1.0, U=3.5, dir_deg=200.0, seed=1, xp=np, free=None, gust=1.5, log=print):
-    rod, wind, X0, q0, rec, timing = simulate(stems, season, T, fps, sub, warm, xfade, U, dir_deg, seed, xp=xp, free=free, gust=gust, log=log)
+def bake(stems, name, season="july", T=16.0, fps=30, sub=8, warm=8.0, xfade=1.0, U=3.5, dir_deg=200.0, seed=1, xp=np, free=None, gust=1.5, log=print, hc=None):
+    rod, wind, X0, q0, rec, timing = simulate(stems, season, T, fps, sub, warm, xfade, U, dir_deg, seed, xp=xp, free=free, gust=gust, log=log, hc=hc)
     F = round(T * fps)
     loop, seam = close_loop(rec, F, lambda q: R.positions(q, rod)[:, :, -1, :2])
     X = R.positions(loop, rod)

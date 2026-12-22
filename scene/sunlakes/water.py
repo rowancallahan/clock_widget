@@ -3,16 +3,17 @@
 What it does:
   * Material "SL_Water" on the lake plane: an opaque turbid-lake approximation. Principled BSDF, IOR 1.333 (dielectric Fresnel: ~2 % head-on,
     60-90 % at the 0.1-2 deg grazing angles of the 300 m - 2 km lake band), base colour = the light scattered back out of the slightly turbid,
-    green-blue water body (DEPTH_RGB, linear albedo ~3 %), which Principled weights by (1 - Fresnel). No transmission: the DEM is flat at the
+    green-blue water body (DEPTH_RGB, linear albedo ~4 %), which Principled weights by (1 - Fresnel). No transmission: the DEM is flat at the
     lake level (no lake bed), so a refracting plane would only see the void.
   * Fine wind ripples (procedural normal map, world xy in metres): capillary ripples ~3-8 cm and wavelets ~0.3-1.2 m, elongated across a
     light WSW breeze (WIND_AZ, ~1.5 m/s), modulated by ~60-250 m "cat's-paw" patches vs glassy slicks (SLICK) -> the light/dark streaks of the
     photo's lake band.
-  * Distance prefilter (stable at 64 spp): the ripple normal map fades out between NEAR0 and NEAR1 metres from the camera and is replaced by
-    its statistical equivalent, a GGX roughness from the Cox-Munk slope variance (sigma^2 = 0.003 + 0.00512 U, here x 0.5 for the lake's
-    short fetch is too calm: the photo's lake band is ~40 % of the horizon sky, which needs facets tilted enough to see
-    sky above the far cliffs; alpha 0.25 -> Blender roughness 0.50 in the ruffled patches (65 %), 0.20 (alpha 0.04) on slicks). Close up the ripples are geometry-like
-    normals on a near-mirror (roughness 0.03).
+  * Distance prefilter (stable at 64 spp): beyond NEAR1 the single ripples are smaller than a pixel. What the eye gets at 1-3 deg grazing angle is the facets that
+    lean towards it (the others are hidden behind crests), so the normal is tilted towards the viewer by TILT_RUFFLED (0.052 rad, about the rms slope of a light
+    breeze on a short fetch): they mirror the sky ~7-10 deg up at ~50 % Fresnel reflectance, the photo's lake / sky ratio (0.44). The spread of the facets is a GGX
+    roughness. Glassy slicks are nearly level mirrors: they show the dark far wall, i.e. the photo's dark streaks. Wave groups (3-30 m) modulate the tilt: the grain.
+  * SLICKS: the calm patches the photo shows (rows / columns of the photo, fixed on the lake): the dark streaks at y 398-410 and the sheltered strip under the far bank.
+    The rest of the pattern is noise.
   * The reflection of the cliffs and the sky is real (Cycles glossy rays): the sky through the SL_Sky world (sky_tod.py), the cliffs through
     their own materials, hazed by SL_Aerial on glossy rays.
   * Shoreline wetness band: every Principled BSDF in the materials of objects TERRAIN_OBJS (default "Terrain" plus any object with
@@ -27,11 +28,13 @@ import math, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-DEPTH_RGB = (0.018, 0.034, 0.033)      # linear albedo of the water body (slightly turbid, green-blue)
+DEPTH_RGB = (0.034, 0.045, 0.039)      # linear albedo of the water body (slightly turbid, blue-green)
 WIND_AZ = 245.0                        # wind FROM (deg); ripple crests run across it
-RIP_ROUGH_NEAR, ROUGH_RUFFLED, ROUGH_SLICK = 0.03, 0.50, 0.20
-NEAR0, NEAR1 = 40.0, 250.0             # ripple normals fade out between these distances (m) -> roughness takes over
-SLICK = 0.35                           # share of the surface that is slick (glassy)
+RIP_ROUGH_NEAR, ROUGH_RUFFLED, ROUGH_SLICK = 0.03, 0.22, 0.07
+TILT_RUFFLED, TILT_SLICK, TILT_GROUPS = 0.055, 0.008, 0.080      # rad; groups: amplitude of the modulation by wave groups
+SLICKS = [(345, 401.8, 112, 3.0), (300, 408.6, 36, 1.3), (225, 397.5, 50, 1.6), (280, 390.0, 190, 3.8)]   # photo px: centre x, y, half width, half height
+NEAR0, NEAR1 = 10.0, 55.0             # ripple normals fade out between these distances (m) -> roughness takes over
+SLICK = 0.24                           # share of the surface that is slick (glassy)
 WET_H, WET_DARK, WET_ROUGH = 0.30, 0.45, 0.15
 Z_LIFT = 0.03
 TERRAIN_OBJS = ("Terrain",)
@@ -75,13 +78,36 @@ def water_material():
     L(N.math("MULTIPLY", h2, amp), b2.inputs["Height"]); L(b1.outputs[0], b2.inputs["Normal"])
     for b in (b1, b2):
         b.inputs["Strength"].default_value = 1.0
-    # roughness: near mirror with normals close up, Cox-Munk equivalent far away
-    far_r = N.math("ADD", ROUGH_SLICK, N.math("MULTIPLY", ruff, ROUGH_RUFFLED - ROUGH_SLICK))
+    # the photo's slicks: position -> photo pixel (camera.json), ellipses with ragged ends
+    import json
+    from mathutils import Euler
+    j = json.load(open(os.path.join(HERE, "data", "camera.json"))); R = Euler([math.radians(v) for v in j["blender_rotation_euler_xyz_deg"]]).to_matrix()
+    q = N.vmath("SUBTRACT", pos, tuple(j["position"])).outputs[0]
+    cx, cy, cz = (N.vmath("DOT_PRODUCT", q, tuple(R.col[i])).outputs["Value"] for i in range(3)); dep = N.math("MAXIMUM", N.math("MULTIPLY", cz, -1.0), 5.0)
+    px, py = N.math("ADD", 640.0, N.math("MULTIPLY", N.math("DIVIDE", cx, dep), j["f_px"])), N.math("SUBTRACT", 426.5, N.math("MULTIPLY", N.math("DIVIDE", cy, dep), j["f_px"]))
+    cmb = N.node("ShaderNodeCombineXYZ"); L(N.math("MULTIPLY", px, 1 / 26.0), cmb.inputs[0]); L(N.math("MULTIPLY", py, 0.9), cmb.inputs[1])
+    rag = N.node("ShaderNodeTexNoise", noise_dimensions="2D"); rag.inputs["Scale"].default_value, rag.inputs["Detail"].default_value = 1.0, 7.0; L(cmb.outputs[0], rag.inputs["Vector"])
+    front = N.ramp(cz, -60.0, -90.0); calm = 0.0
+    for x0, y0, a, b in SLICKS:
+        e = N.math("ADD", N.math("POWER", N.math("DIVIDE", N.math("SUBTRACT", px, x0), a), 2.0), N.math("POWER", N.math("DIVIDE", N.math("SUBTRACT", py, y0), b), 2.0))
+        calm = N.math("MAXIMUM", calm, N.ramp(N.math("ADD", e, N.math("MULTIPLY", N.math("SUBTRACT", rag.outputs["Fac"], 0.5), 3.6)), 1.25, 0.55))
+    ruff_far = N.math("MULTIPLY", ruff, N.math("SUBTRACT", 1.0, N.math("MULTIPLY", calm, front)))
+    # far normal: tilted towards the viewer, modulated by wave groups; near: ripple normals on a near mirror
+    grp = N.math("ADD", N.math("SUBTRACT", noise(1 / 14.0, 5, 0.65, (1.0, 1.6, 1.0), rot, (5.0, 2.0, 0.0)), 0.5), N.math("MULTIPLY", N.math("SUBTRACT", noise(1 / 90.0, 3, 0.5, (1.0, 1.8, 1.0), rot, (1.0, 9.0, 0.0)), 0.5), 0.7))
+    gc = N.node("ShaderNodeCombineXYZ"); L(N.math("MULTIPLY", px, 1 / 3.0), gc.inputs[0]); L(N.math("MULTIPLY", py, 1.1), gc.inputs[1])   # wave trains seen edge-on: short, one row high
+    gn = N.node("ShaderNodeTexNoise", noise_dimensions="2D"); gn.inputs["Scale"].default_value, gn.inputs["Detail"].default_value = 1.0, 2.0; L(gc.outputs[0], gn.inputs["Vector"])
+    grp = N.math("ADD", grp, N.math("MULTIPLY", N.math("SUBTRACT", gn.outputs["Fac"], 0.5), N.math("MULTIPLY", front, 1.6)))
+    tilt = N.math("ADD", TILT_SLICK, N.math("MULTIPLY", ruff_far, N.math("ADD", TILT_RUFFLED - TILT_SLICK, N.math("MULTIPLY", grp, 2 * TILT_GROUPS))))
+    hv = N.vmath("NORMALIZE", N.vmath("MULTIPLY", geo.outputs["Incoming"], (1.0, 1.0, 0.0)).outputs[0]).outputs[0]
+    gz = N.node("ShaderNodeSeparateXYZ"); L(geo.outputs["Incoming"], gz.inputs[0]); graz = N.ramp(gz.outputs["Z"], 0.35, 0.08)   # only grazing views hide the far sides of the waves
+    sc = N.vmath("SCALE", hv); L(N.math("MULTIPLY", N.math("MAXIMUM", tilt, 0.004), N.math("MULTIPLY", graz, N.math("SUBTRACT", 1.0, near))), sc.inputs["Scale"])
+    nrm = N.vmath("NORMALIZE", N.vmath("ADD", b2.outputs[0], sc.outputs[0]).outputs[0]).outputs[0]
+    far_r = N.math("ADD", ROUGH_SLICK, N.math("MULTIPLY", ruff_far, ROUGH_RUFFLED - ROUGH_SLICK))
     r = N.node("ShaderNodeMix", data_type="FLOAT"); L(near, r.inputs[0]); L(far_r, r.inputs[2]); r.inputs[3].default_value = RIP_ROUGH_NEAR
     bs = N.node("ShaderNodeBsdfPrincipled")
     bs.inputs["Base Color"].default_value = (*DEPTH_RGB, 1); bs.inputs["IOR"].default_value = 1.333
     bs.inputs["Specular IOR Level"].default_value = 0.5
-    L(r.outputs[0], bs.inputs["Roughness"]); L(b2.outputs[0], bs.inputs["Normal"])
+    L(r.outputs[0], bs.inputs["Roughness"]); L(nrm, bs.inputs["Normal"])
     out = N.node("ShaderNodeOutputMaterial"); L(bs.outputs[0], out.inputs[0])
     return m
 

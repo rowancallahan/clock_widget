@@ -53,9 +53,9 @@
    "shoreline_rms_px": 3.69
   }
  },
- "sun_az_deg": 107.0,
- "sun_el_deg": 31.0,
- "sun_note": "27 April about 09:07 PDT. Fitted to the photo's lit / shaded pattern by ray casting the lidar (sunfit.py): per-point agreement on the saddle 0.70 (was 0.54 with 118.0 / 40.8), on the mesa 0.93 (was 0.85); see handoff/build/sun_check.jpg. Inside SPEC A13 (el 26-38).",
+ "sun_az_deg": 97.8,
+ "sun_el_deg": 26.1,
+ "sun_note": "Final. 27 April 2017 08:29 PDT, a real sun position. Fitted by the cliffs session on the raw 1 m lidar (sun_fit.py): 7504 pixels, 90 % of lit / shaded points right; handoff/cliffs/mesa_fitted_sun_2880.jpg.",
  "origin_latlon": [
   47.59157,
   -119.39841
