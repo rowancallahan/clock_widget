@@ -41,6 +41,32 @@ def render_main(S, base):
     assert os.path.isfile(base + ".exr") and os.path.isfile(base + ".png")
 
 
+def geo_lines(S, base):
+    """Ray-cast geometry lines of the photo camera (photo pixels, every 4th column): the land's skyline and the far waterline, straight from the
+    terrain, cliff and lake meshes (no trees, no pixels). -> <base>_geo.npz, read by compare.geometry for gates A1, A2, A4."""
+    from mathutils import Vector
+    dg = bpy.context.evaluated_depsgraph_get(); c = S.camera; o = c.matrix_world.translation; R = c.matrix_world.to_3x3(); f = c.data.lens / c.data.sensor_width * PW
+    land = [ob.evaluated_get(dg) for ob in S.objects if ob.type == "MESH" and (ob.name == "Terrain" or (ob.name.startswith("Cliffs_") and len(ob.data.polygons) > 5000))]; assert len(land) >= 3, land
+    inv = [(ob, ob.matrix_world.inverted()) for ob in land]; lake = S.objects["Lake"].matrix_world.translation.z
+    def dist(x, y):   # nearest land hit along the pixel's ray (its forward depth), inf if none
+        d = R @ Vector(((x - 640.0) / f, -(y - 426.5) / f, -1.0)); L = d.length; best = np.inf
+        for ob, m in inv:
+            ok, p, *_ = ob.ray_cast(m @ o, m.to_3x3() @ d)
+            if ok: best = min(best, ((ob.matrix_world @ p) - o).length / L)
+        return best, ((lake - o.z) / d.z if d.z < 0 else np.inf)
+    xs = np.arange(200, 1041, 4); sky, wat = [], []
+    for x in xs:
+        a, b = 150.0, 372.0                                  # sky above a, land at b
+        assert not np.isfinite(dist(x, a)[0]) and np.isfinite(dist(x, b)[0]), x
+        while b - a > 0.25:
+            m = (a + b) / 2; a, b = (a, m) if np.isfinite(dist(x, m)[0]) else (m, b)
+        sky.append(b)
+        y = b
+        while dist(x, y)[0] < dist(x, y)[1] and y < 430: y += 0.5
+        wat.append(y)
+    np.savez(base + "_geo.npz", x=xs, skyline=np.array(sky), water=np.array(wat))
+
+
 def post(base, el, ev, tag, season):
     """Fresh process (no scene in memory): eye post on the EXR, then compare (photo season)."""
     final = base + ".png"
@@ -54,7 +80,7 @@ def post(base, el, ev, tag, season):
         print(f"eyepost: el {el:.1f} ev {ev:+.2f} {E.eye.info}", flush=True)
         final = base + "_eye_srgb_8.png"
     if season == "photo":
-        compare.main(final, os.path.join(OUT, f"{tag}_compare.png"))
+        compare.main(final, os.path.join(OUT, f"{tag}_compare.png"), geo=base + "_geo.npz")
     build.check_rss("preview post")
 
 
@@ -82,10 +108,12 @@ ORBIT_RES, ORBIT_SPP, ORBIT_HFOV = (480, 320), 8, 70.0
 
 
 def orbit_views(cam):
-    """Three off-axis views in the camera ground frame (u right, v forward, w up from the camera foot): (name, eye, target)."""
+    """Off-axis views in the camera ground frame (u right, v forward, w up from the camera foot): (name, eye, target)."""
     return [("side40", (40.0, 0.0, 1.6), (0.0, 20.0, 1.5)),        # 40 m to the right of the camera, looking at the tree / reeds
             ("above150", (0.0, -60.0, 150.0), (0.0, 400.0, 0.0)),   # 150 m up, looking down the view
-            ("reverse", (0.0, 22.0, 1.6), (0.0, 0.0, 1.2))]         # from the reeds back toward the camera
+            ("reverse", (3.0, 13.0, 1.7), (-2.0, 0.0, 1.9)),        # from the reed edge back toward the camera
+            ("cabin", (3.0, 1.0, 1.7), (-10.0, 9.0, 2.0)),          # the shadow-casting cabin
+            ("site", (30.0, 55.0, 32.0), (-8.0, -10.0, 0.0))]       # over the lake, looking back at the resort
 
 
 def suspects(S):
@@ -103,7 +131,7 @@ def suspects(S):
     return out
 
 
-def orbit(S, cam, base):
+def orbit(S, cam, base, only=None):
     """--orbit: render ORBIT views at ORBIT_RES / ORBIT_SPP with the same scene, into <base>_orbit/<name>.png, plus a contact sheet."""
     import math
     from mathutils import Vector
@@ -116,13 +144,15 @@ def orbit(S, cam, base):
     w = lambda u, v, z: Vector((cam.x + u * math.cos(h) + v * math.sin(h), cam.y - u * math.sin(h) + v * math.cos(h), cam.foot + z))
     tiles = []
     for n, e, t in orbit_views(cam):
+        if only and n not in only:
+            continue
         oc.location = w(*e); oc.rotation_euler = (w(*t) - w(*e)).to_track_quat("-Z", "Y").to_euler()
         S.render.filepath = os.path.join(base + "_orbit", n + ".png"); S.render.image_settings.file_format = "PNG"
         bpy.ops.render.render(write_still=True); tiles.append(S.render.filepath)
     S.camera = main; S.render.resolution_x, S.render.resolution_y, S.cycles.samples = rx, ry, sp
-    sheet = Image.new("RGB", (ORBIT_RES[0] * 3, ORBIT_RES[1]))
+    sheet = Image.new("RGB", (ORBIT_RES[0] * 3, ORBIT_RES[1] * math.ceil(len(tiles) / 3)))
     for i, f in enumerate(tiles):
-        sheet.paste(Image.open(f).convert("RGB"), (i * ORBIT_RES[0], 0))
+        sheet.paste(Image.open(f).convert("RGB"), (i % 3 * ORBIT_RES[0], i // 3 * ORBIT_RES[1]))
     sheet.save(base + "_orbit.png")
     sus = suspects(S)
     print("ORBIT views:", ", ".join(n for n, *_ in orbit_views(cam)), "->", base + "_orbit.png", flush=True)
@@ -138,15 +168,21 @@ if __name__ == "__main__":
     ap.add_argument("--lod", type=int, default=512); ap.add_argument("--cliff-dx", type=float, default=5.0)
     ap.add_argument("--crops", action="store_true", help="also re-render the detail crops (opt-in)")
     ap.add_argument("--orbit", action="store_true", help="also render 3 off-axis views (side 40 m, above 150 m, reverse from the reeds) to catch cards / holes / backdrops")
+    ap.add_argument("--views", default="", help="comma list: only these orbit views, and no main frame (quick look)")
+    ap.add_argument("--res", default="960x640")
     ap.add_argument("--ev", type=float, default=0.0, help="diagnostic only: offset (stops) added to the exposure sky_tod set (printed loudly)")
     a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])
     t0 = time.time()
-    S = build.build(a.season, a.minute, (960, 640), a.spp, a.lod, a.cliff_dx)
+    S = build.build(a.season, a.minute, tuple(int(v) for v in a.res.split('x')), a.spp, a.lod, a.cliff_dx)
     base = os.path.join(OUT, f"{a.tag}_{a.season}")
     if a.ev:
         print(f"EV OFFSET: view exposure {S.view_settings.exposure:+.2f} (sky_tod) {a.ev:+.2f} -> {S.view_settings.exposure + a.ev:+.2f}", flush=True)
         S.view_settings.exposure += a.ev
+    if a.views:
+        orbit(S, build.camera_pose, base, a.views.split(",")); build.check_rss("views", "full"); sys.exit(0)
     build.save_and_render(S, base + ".blend")
+    if a.season == "photo":
+        geo_lines(S, base)
     render_main(S, base); t1 = time.time(); build.mem("render")
     if a.crops:
         os.makedirs(base + "_crops", exist_ok=True)

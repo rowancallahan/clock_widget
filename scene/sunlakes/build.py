@@ -20,6 +20,7 @@ Layout (world frame of terrain.py: x east, y north, z above the lake surface, me
   veg      veg.build(season) then veg.place_root(root, camera foot, heading CCW from east).
   sky/sun  sky_tod.apply(S, minute, season).
   ground   ground.apply(S, terrain, cam, zf, season): shrub-steppe material + near 3D scatter, lawn blend, shore bank.
+  resort   resort.apply(...): lawn beyond veg's patch, more cabins, trees, reeds, road; all outside the photo frame.
   cabin    cabin.build(S, cam_obj, cam, *photo_sun()): visible resort cabin off-frame left, its eave corner placed so that the shadow
            corner lands on photo pixel (485, 669) under the photo sun (SPEC 3.4, A11). Stand-in: "CabinShadowCaster", an invisible slab.
 """
@@ -301,7 +302,7 @@ def cabin(S, c, cam):
         standin("cabin", "(invisible shadow-only roof slab)")
         shadow_caster(S, c, cam, *photo_sun())
         return
-    real("cabin").build(S, c, cam, *photo_sun())
+    return real("cabin").build(S, c, cam, *photo_sun())
 
 
 def standin_root(S, cam):
@@ -392,12 +393,15 @@ def build(season="photo", minute=None, res=(960, 640), spp=16, lod=1024, cliff_d
     ground(S, ter, cam, zf, season)
     mem("ground")
     mem("veg")
+    cab = cabin(S, c, cam)   # before the sky: sky_tod adds the aerial perspective to every material present
+    if have("resort"):
+        real("resort").apply(S, c, cam, zf, season, cab, photo_sun())
+    mem("resort")
     st = sky(S, minute, season)
     mem("sky")
     if st:
         print("sky_tod:", st, flush=True)
     standin_root(S, cam)
-    cabin(S, c, cam)
     S["status"] = json.dumps(status)
     print("BUILD STATUS:", " ".join(f"{k}={v}" for k, v in status.items()), flush=True)
     return S

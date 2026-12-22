@@ -20,7 +20,7 @@ from mathutils import Vector
 SHADOW_PX = {"corner": (485, 669), "top": (0, 658), "diag": (255, 853)}
 GRASS_H = 0.035                 # the shadow falls on the blades, not on the soil
 L, W = 7.6, 6.0                 # wall footprint (m): along the ridge, across
-FLOOR, WALL_H = 0.72, 2.42      # floor above the lowest ground under the cabin; floor to wall plate
+FLOOR, WALL_H = 0.95, 2.48      # floor above the lowest ground under the cabin; floor to wall plate
 PITCH = math.radians(24.0)      # ~5.3:12
 EAVE_OH, RAKE_OH = 0.60, 0.45
 COURSE = 0.145                  # shingle exposure
@@ -75,7 +75,7 @@ def _glass():
 
 def materials():
     return {"siding": _mat("CabinSiding", (0.36, 0.34, 0.27), 0.75, scale=(5, 5, 0.8), vary=0.10), "trim": _mat("CabinTrim", (0.66, 0.62, 0.52), 0.55, vary=0.06),
-            "shingle": _mat("CabinShingle", (0.27, 0.095, 0.055), 0.92, 0.2, vary=0.35, scale=(7, 7, 7), bump=0.004), "soffit": _mat("CabinSoffit", (0.50, 0.47, 0.40), 0.7, vary=0.06),
+            "shingle": _mat("CabinShingle", (0.21, 0.075, 0.045), 0.92, 0.2, vary=0.35, scale=(7, 7, 7), bump=0.004), "soffit": _mat("CabinSoffit", (0.50, 0.47, 0.40), 0.7, vary=0.06),
             "wood": _mat("CabinDeck", (0.22, 0.155, 0.10), 0.8, vary=0.25, scale=(12, 1.5, 12)), "skirt": _mat("CabinSkirt", (0.13, 0.12, 0.10), 0.9),
             "door": _mat("CabinDoor", (0.10, 0.045, 0.03), 0.5, vary=0.08), "metal": _mat("CabinMetal", (0.45, 0.45, 0.44), 0.4, 0.5, vary=0.05),
             "curtain": _mat("CabinCurtain", (0.62, 0.56, 0.45), 0.9, scale=(25, 25, 0.5)), "room": _mat("CabinRoom", (0.25, 0.20, 0.14), 0.9),
@@ -143,6 +143,13 @@ def model():
     t0, t1 = -EAVE_OH, L + RAKE_OH; PORCH = 2.0            # the porch is cut out of the gable (far) end, under the main roof
     M.box("skirt", (0.03, 0.03, -1.6), (L - 0.03, W - 0.03, FLOOR - 0.12)); M.box("trim", (-0.02, -0.02, FLOOR - 0.12), (L + 0.02, W + 0.02, FLOOR))
     Lw = L - PORCH
+    for i in range(int(L / 0.19)):                          # skirting boards with gaps, a framed crawl-space vent
+        for u, s in ((0.03, -1), (W - 0.03, 1)):
+            M.box("siding", (0.02 + i * 0.19, u, -1.6), (0.02 + i * 0.19 + 0.175, u + s * 0.022, FLOOR - 0.12))
+    for i in range(int(W / 0.19)):
+        M.box("siding", (0.03, 0.02 + i * 0.19, -1.6), (0.008, 0.02 + i * 0.19 + 0.175, FLOOR - 0.12))
+    for a in (0.9, 4.2):
+        M.box("trim", (0.008, a, 0.36), (-0.015, a + 0.5, 0.62)); M.box("skirt", (-0.015, a + 0.04, 0.40), (-0.02, a + 0.46, 0.58))
     win = lambda a, w=1.15: (a, FLOOR + 0.95, w, 1.05, "win")
     wall(M, 1, 0.0, -1, 0.0, Lw, FLOOR, zp, [win(0.9), win(3.5)]); wall(M, 1, W, 1, 0.0, Lw, FLOOR, zp, [win(0.9, 0.75), win(3.3)])
     wall(M, 0, 0.0, -1, 0.0, W, FLOOR, zp, [win(1.0), win(3.7)]); wall(M, 0, Lw, 1, 0.0, W, FLOOR, zp, [win(0.7, 1.5), (3.2, FLOOR, 0.9, 2.05, "door")])
@@ -232,14 +239,15 @@ def ground_objs(S):
 
 
 def _ground_ray(S, c, px, py):
-    """Lawn point seen at photo pixel (px, py)."""
-    return _hit(ground_objs(S), c.matrix_world.translation, c.matrix_world.to_3x3() @ Vector(((px - 640.0) / _f(c), -(py - 426.5) / _f(c), -1.0)))
+    """Point on the blade tips (GRASS_H above the soil) seen at photo pixel (px, py)."""
+    d = c.matrix_world.to_3x3() @ Vector(((px - 640.0) / _f(c), -(py - 426.5) / _f(c), -1.0)); assert d.z < 0
+    return _hit(ground_objs(S), c.matrix_world.translation, d) + d * (GRASS_H / d.z)
 
 
 def build(S, c, cam, sun_az, sun_el):
     bpy.context.view_layer.update()
     a, e = math.radians(sun_az), math.radians(sun_el); sv = Vector((math.sin(a) * math.cos(e), math.cos(a) * math.cos(e), math.sin(e)))
-    G = {k: _ground_ray(S, c, *p) + UP * GRASS_H for k, p in SHADOW_PX.items()}; Gc = G["corner"]; go = ground_objs(S)
+    G = {k: _ground_ray(S, c, *p) for k, p in SHADOW_PX.items()}; Gc = G["corner"]; go = ground_objs(S)
     e1 = G["top"] - Gc; e1.z = 0; e1.normalize(); e2 = Vector((-e1.y, e1.x, 0)); gb = G["diag"] - Gc; gb.z = 0; gb.normalize()
     if e2.dot(gb) < 0:
         e2 = -e2                                              # the cabin lies on the shadow's side
