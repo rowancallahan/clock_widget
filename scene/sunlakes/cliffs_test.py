@@ -30,6 +30,7 @@ def scene(season, lod=512, sun=None, haze=1.0, **kw):
     S.render.engine = "CYCLES"; S.cycles.device = "CPU"; S.cycles.use_denoising = True; S.cycles.max_bounces = 4
     S.cycles.dicing_rate = 1.0; S.cycles.offscreen_dicing_scale = 16.0
     S.render.image_settings.file_format = "OPEN_EXR"; S.render.image_settings.color_depth = "32"
+    S["season"] = season
     return S, c
 
 
@@ -53,7 +54,7 @@ def photo_shot(S, tag, name, w, spp):
     eyepost.write(eyepost.eye(F, S["sl_sun_el"]), f + "_p3.png", f + "_full.png"); os.remove(f + "_p3.png")
     R = Image.open(f + "_full.png").convert("RGB"); box = (j0, i0, j0 + a.shape[1], i0 + a.shape[0])
     side(P.crop(box), R.crop(box), f + "_side.png"); R.crop(box).save(f + ".png")
-    stats(R, (x0, y0, x1, y1))
+    if S["season"] == "photo": stats(R, (x0, y0, x1, y1))           # july is not the photo
 
 
 def free_shot(S, c, tag, name, loc, look, hfov, res, spp):

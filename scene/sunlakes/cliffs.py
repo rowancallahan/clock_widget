@@ -250,10 +250,10 @@ def _ground_material(T, season, displaced, wall):
     own = add(mul(cor[2], colk), mul(blr[1], sub(1.0, colk)))                                        # each column / block has its own shade
     tone = add(mul(N.ss(bed, 0.44, 0.60), 0.60), add(mul(add(mul(clr[1], colk), mul(c2r[1], sub(1.0, colk))), 0.25), mul(own, 0.35)))
     tint, wallL = N.attr("tint"), N.attr("wallL"); red, dark = N.math("MAXIMUM", tint, 0.0), N.math("MAXIMUM", mul(tint, -1.0), 0.0)
-    zs = add(sub(X[2], N.attr("dip")), mul(sub(N.noise(P, 0.03, 3)["Fac"], 0.5), 3.0)); seam = lip = 0.0
+    zs = add(sub(X[2], N.attr("dip")), mul(sub(N.noise(P, 0.045, 4, 0.6)["Fac"], 0.5), 6.0)); seam = lip = 0.0
     for z0 in BEDS_Z:                                                                                          # dark recessed seam, pale ledge on top of the next bed
         seam = N.math("MAXIMUM", seam, N.ss(N.math("ABSOLUTE", sub(zs, z0)), 1.7, 0.7)); lip = N.math("MAXIMUM", lip, N.ss(N.math("ABSOLUTE", sub(zs, z0 - 2.6)), 1.3, 0.5))
-    brk = mul(N.ss(N.noise(P, 0.05, 3)["Fac"], 0.34, 0.50), wallL); seam, lip = mul(seam, brk), mul(lip, brk)      # broken along the wall
+    brk = mul(N.ss(N.noise(P, 0.06, 4)["Fac"], 0.38, 0.54), wallL); off = add(0.55, mul(rock, 0.45)); seam, lip = mul(mul(seam, brk), off), mul(mul(lip, brk), off)      # broken along the wall, faint where grass and scree cover them
     tone = mul(tone, sub(1.0, mul(dark, 0.7)))
     rc, rr = _basalt(N, P, Ng, T, tone, joint, 0.5)
     rc = N.mix(mul(red, N.ss(N.noise(P, 0.16, 4)["Fac"], 0.32, 0.58)), rc, N.mix(tone, (0.045, 0.029, 0.023, 1), (0.150, 0.100, 0.075, 1)))
