@@ -11,10 +11,10 @@ A Mac desktop wallpaper and screensaver: a study in a farmhouse in the Langhe hi
 You need macOS 13 or later and about 3 GB free. Open **Terminal** and paste:
 
 ```
-cd ~/Downloads && curl -fL https://github.com/rowancallahan/clock_widget/releases/latest/download/clock-app.tar | tar xf - && bash clock-app/install.sh
+cd ~/Downloads && curl -fL https://github.com/rowancallahan/clock_widget/archive/refs/heads/download.tar.gz | tar xzf - && bash clock_widget-download/install.sh
 ```
 
-It downloads about 520 MB, builds the app on your Mac and starts it. If it says `swiftc` is missing, run `xcode-select --install`, then paste the line again.
+It downloads about 500 MB, builds the app on your Mac and starts it. When it's done you can delete `clock_widget-download` from Downloads. If it says `swiftc` is missing, run `xcode-select --install`, then paste the line again.
 
 You get:
 - **The wallpaper**: `~/Applications/Clock.app`, running, with a 🕰 in the menu bar.
@@ -50,6 +50,7 @@ rm -rf ~/Applications/Clock.app ~/Library/"Screen Savers"/Clock.saver ~/Library/
 The room is a Blender scene rendered as 354 pictures through one July day, with one every minute around sunrise and sunset. The app fades between them and draws the hands, pendulum, meetings, Pomodoro and notes on top, lit to match. The page itself makes no network requests; the app only downloads your calendar.
 
 - `scene/`: the Blender scene. `scene/gpurender/` renders and packs it, `scene/live/` is the live clock page.
+- The `download` branch: the ready-to-install package (large; to work on the code only, clone with `--single-branch`).
 - `mac/`: the app, the screensaver and the installer ([details](mac/README.md)). Each change is built and run on a Mac by GitHub Actions.
 
 ## Credits

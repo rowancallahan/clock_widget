@@ -4,12 +4,11 @@
 # Clock.app (~/Applications, via build.sh, which also starts it) and Clock.saver (~/Library/Screen Savers). Needs only swiftc.
 # SKIP_BUILD=1: unpack + verify only (runs on Linux).
 set -euo pipefail
-TGZ="$(cd "$(dirname "${1:?usage: install.sh study_render.tgz}")" && pwd)/$(basename "$1")"
-[ -f "$TGZ" ] || { echo "ASSERT: no tarball $TGZ"; exit 1; }
+TGZ="$(cd "$(dirname "${1:?usage: install.sh study_render.tgz (or a folder that holds web/)}")" && pwd)/$(basename "$1")"
+[ -e "$TGZ" ] || { echo "ASSERT: no $TGZ"; exit 1; }
 cd "$(dirname "$0")"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-tar xzf "$TGZ" -C "$T"
-WEB="$T/web"
+if [ -d "$TGZ" ]; then WEB="$TGZ/web"; else tar xzf "$TGZ" -C "$T"; WEB="$T/web"; fi
 while read -r f; do [ -s "$WEB/$f" ] || { echo "ASSERT: web/$f missing or empty in $TGZ"; exit 1; }; done < ../scene/gpurender/web_files.txt
 grep -q "window.setCalendarICS" "$WEB/app.js" || { echo "ASSERT: app.js has no setCalendarICS (old web build?)"; exit 1; }
 echo "web build ok: $(du -sh "$WEB" | cut -f1), $(find "$WEB/sprites" -path '*/movie/*.js' | wc -l | tr -d ' ') movie frames"
