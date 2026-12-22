@@ -11,13 +11,16 @@ Per-stem point attributes on VegReedPoints (one point = one stem, index = stem_i
     hgt float (stem height m after scale), rnd float (0..1 colour), stem_id int (= point index), has_spike int (cattail with a flower spike),
     rigid int (optional, 1 = stem removed here because rigid_closeup() plays it from a point cache).
     kind int: 0 phragmites, 1 cattail, 2 broken culm (wind/reedsim KIND_NAMES order; exported, so the simulation need not decode idx).
-Prototypes 0-12 are the near LOD (0-5 phragmites, 6-9 cattail, 10-12 broken, as wind/reedsim.kind_of_idx assumes); 13-18 are a light far
-LOD (13-15 phragmites, 16-17 cattail, 18 broken) used beyond 7 m from the lawn edge: use the exported 'kind', not idx, for those.
-    far int: 1 = stem more than 0.7 m beyond the lawn edge: a rigidly tilting instance (memory), near or far LOD prototype.
+Prototypes: 0-5, 13-15 phragmites, 6-9, 16-17 cattail, 10-12, 18 broken culms; all are used across the whole band (resort.py plants 13-18 along
+the rest of the shore). Use the exported 'kind', not idx: wind/reedsim.kind_of_idx only knows 0-12.
+    far int: 1 = stem more than 0.7 m beyond the lawn edge: a rigidly tilting instance (memory).
+    lrnd  float  one random number per leaf / culm (shader); UV "UV": u along the fibre (m), v across the blade (anisotropic highlight, streaks).
+Leaves and bow sweep towards the prototype's +x, and stem_points turns +x to the way the stem leans, so a clump is combed one way.
+Two objects do not sway (build_understorey): VegReedThatch, the mat of fallen old leaves inside the band, and VegReedFoot, the rank grass at its foot.
 The geometry-nodes modifier "Wind" (node group VegReedWind) stores pivot = point position, instances the prototypes, and
   * near stems (far = 0): realizes them (every vertex carries sway, part, leafu, pivot, phase, stiff, hgt, rnd, stem_id) and bends
-    each about its pivot as below; afterwards it drops all attributes but part / leafu / rnd (modifier input "Keep Attributes" = 1
-    keeps them, for bake checks and rigid_closeup());
+    each about its pivot as below; afterwards it drops all attributes but sway / part / leafu / lrnd / rnd (modifier input "Keep Attributes" = 1
+    keeps the rest, for bake checks and rigid_closeup());
   * far stems (far = 1): stay instances (memory) and tilt rigidly about the base so the tip moves by the same D.
 Bending of the near stems:
     D(stem, t)  horizontal tip displacement (m)
@@ -118,22 +121,19 @@ def proto_cattail(rng, H, july, spike=True, far=False):
     """Cattail: a fan of long straps. Dead ones are snapped at different heights, hang, curl and lie across each other; july's stand and arch."""
     g = G(rng)
     for i in range(rng.integers(12, 17) if july else rng.integers(15, 21)):
-        az = rng.normal(0, 1.2); L = H * (rng.uniform(0.75, 1.2) if july else rng.uniform(0.45, 1.1)); n = 13; w = rng.uniform(0.006, 0.0105) if july else rng.uniform(0.0048, 0.0100)
+        az = rng.normal(0, 1.2); L = H * (rng.uniform(0.75, 1.2) if july else rng.uniform(0.45, 1.1)); n = 13; w = rng.uniform(0.006, 0.0105) if july else rng.uniform(0.0052, 0.0110)
         if july:
             kw = dict(arch=rng.uniform(0.1, 0.9), kinks=[(rng.uniform(0.5, 0.85), rng.uniform(0.8, 2.0))] * (rng.random() < 0.25), swirl=rng.normal(0, 0.3), twist=rng.normal(0, 1.2)); tilt = abs(rng.normal(0.08, 0.10))
         else:
             r = rng.random(); tilt = abs(rng.normal(0.12, 0.16)); base = dict(swirl=rng.normal(0, 1.0), twist=rng.normal(0, 3.0))
-            kw = dict(arch=rng.uniform(0.9, 2.6), **base) if r < 0.45 else dict(arch=rng.uniform(0.2, 1.2), kinks=[(rng.uniform(0.3, 0.88), rng.uniform(0.9, 2.5))], **base) if r < 0.8 else \
+            kw = dict(arch=rng.uniform(0.5, 1.9), **base) if r < 0.4 else dict(arch=rng.uniform(0.1, 0.8), kinks=[(rng.uniform(0.35, 0.88), rng.uniform(1.3, 2.8))], **base) if r < 0.8 else \
                 dict(arch=rng.uniform(0.1, 0.6), kinks=[(rng.uniform(0.2, 0.45), rng.uniform(0.6, 1.3)), (rng.uniform(0.55, 0.9), rng.uniform(-1.8, 1.4))], **base)
         g.strap([math.cos(az) * 0.025, math.sin(az) * 0.025, 0], az, tilt, L, blade_w(n, w), n, (0.0, min(1.0, 0.95 * L / H)), 1, **kw)
     if spike:
         ln = rng.normal(0, 0.10, 2); z = np.linspace(0, H * 1.05, 10); path = np.stack([ln[0] * z ** 2 / H, ln[1] * z ** 2 / H, z], -1); sw = z / z[-1]
         g.tube(path, np.linspace(0.005, 0.003, 10), 4, sw, 0); top = path[-1]; hl = rng.uniform(0.13, 0.2); hz = np.linspace(-hl - 0.04, -0.04, 7)
         hp = top + np.stack([ln[0] * 2 * hz / H, ln[1] * 2 * hz / H, hz], -1)
-        g.tube(hp, (0.0135 if july else 0.017) * np.sin(np.pi * np.linspace(0.1, 0.9, 7)) ** 0.3, 8, np.ones(7), 3)
-        if not july:                                    # last year's head has burst: tufts of pale down
-            for i in range(60):
-                g.strap(hp[rng.integers(0, 7)], rng.uniform(0, 6.28), rng.uniform(0.6, 2.2), rng.uniform(0.02, 0.05), np.linspace(0.004, 0.002, 3), 3, (1.0, 1.0), 2, arch=0.6, fold=0.6)
+        g.tube(hp, 0.0135 * np.sin(np.pi * np.linspace(0.1, 0.9, 7)) ** 0.3, 8, np.ones(7), 3)
         g.tube(np.stack([top, top + np.array([0, 0, 0.12])]), [0.002, 0.001], 3, [1, 1], 4)
     return g
 
@@ -145,10 +145,10 @@ def build_protos(coll_, july):
             [("B", rng.uniform(1.3, 1.6), False) for _ in range(N_PROTO_BROKEN)] + \
             [("P", rng.uniform(1.5, 1.85), True) for _ in range(3)] + [("C", rng.uniform(1.2, 1.5), True) for _ in range(2)] + [("B", 1.45, True)]
     for i, (kind, H, far) in enumerate(specs):
-        g = proto_cattail(rng, H, july, spike=i in ((6, 8, 16) if july else (16,))) if kind == "C" else proto_phrag(rng, H, july, broken=kind == "B", plume=july or i in (0, 3, 13))
+        g = proto_cattail(rng, H, july, spike=july and i in (6, 8, 16)) if kind == "C" else proto_phrag(rng, H, july, broken=kind == "B", plume=july or i in (0, 3, 13))
         o = C.obj(f"VegReedProto{i:02d}{kind}", g.mesh(f"VegReedProto{i:02d}{kind}"), coll_)
         o.location = (0, 0, -500.0)                    # protos must not render (Reset Children ignores it)
-        o["has_spike"] = int(i in ((6, 8, 16) if july else (16,))); o["far"] = int(far)
+        o["has_spike"] = int(july and i in (6, 8, 16)); o["far"] = int(far)
         objs.append((o, kind, H))
     return objs
 
@@ -167,7 +167,7 @@ def build_understorey(season, coll_, parent, mat, seed=5):
         me = g.mesh(f"VegReedThatch{k}"); me.materials.append(mat); C.obj(me.name, me, tc).location = (0, 0, -500)
     n = 9000; P = np.stack([rng.uniform(-24, 24, n), rng.uniform(14, 56, n)], -1); s = C.front_dist(*P.T); u = C.project(np.stack([P[:, 0], P[:, 1], 0 * P[:, 0]], -1))[:, 0]
     k = (s > np.interp(u, [600, 720], [0.35, 0.0]) + 0.3 * rng.random(n)) & (C.back_dist(*P.T) < -0.5) & (u > -100) & (u < 1060); P, s, u = P[k], s[k], u[k]; n = len(P)
-    h = np.interp(s, [0.3, 1.5, 5], [0.3, 0.55, 0.8]) * rng.uniform(0.7, 1.15, n) * (0.75 if july else 1.0); pale = np.interp(u, [450, 750], [0.0, 0.35]) * C.smoothstep(4, 1, s)
+    h = np.interp(s, [0.3, 1.5, 5], [0.2, 0.42, 0.8]) * rng.uniform(0.7, 1.15, n) * (0.75 if july else 1.0); pale = np.interp(u, [450, 750], [0.0, 0.35]) * C.smoothstep(4, 1, s)
     C.instancer("VegReedThatch", tc, coll_, np.stack([*P.T, C.ground_z(*P.T) - 0.04], -1), rng.integers(0, 5, n), np.stack([rng.normal(0, 0.12, (n)), rng.normal(0, 0.12, n), rng.uniform(0, 6.28, n)], -1),
                 np.stack([rng.uniform(0.8, 1.1, n), rng.uniform(0.8, 1.1, n), h], -1), {"rnd": 0.4 * rng.random(n) + pale, "old": np.ones(n)}, parent)
     fc = C.proto_coll("VegReedFootProtos", coll_); gm = foot_mat(season)
@@ -185,13 +185,6 @@ def build_understorey(season, coll_, parent, mat, seed=5):
 
 
 # ------------------------------------------------------------------ placement
-def top_world(col, d):
-    """World height (m above the lake) at forward distance d of the photo's reed-top line above column col (veg_common.TOP_PX)."""
-    B = np.array(C.TOP_PX, float)
-    row = np.interp(col, B[:, 0], B[:, 1])
-    return C.CAM["pos"][2] - (row - C.CAM["row_horizon"]) * d / C.CAM["f_px"]
-
-
 def stem_points(protos, density=60.0, july=False, seed=8, x_range=(-27.0, 26.0), bend=0.7, max_stems=60000):
     """Stems from the lawn edge (C.front_line) to the open water (C.back_line + 1 m), in CLUMPS (about 2.4 / m2, 0.2 m wide): the stems of a clump
     share height, tone and lean and spread outwards like a fountain, with thin places between clumps. 'density' / m2 at the edge falling to a
@@ -205,7 +198,8 @@ def stem_points(protos, density=60.0, july=False, seed=8, x_range=(-27.0, 26.0),
     patch = 0.5 + 0.5 * np.sin(1.3 * kx + 1.9 * np.sin(0.7 * ky)) * np.sin(1.1 * ky + 1.4 * np.sin(0.5 * kx))                               # thick and thin places
     crest = C.smoothstep(-10.0, -4.0, bd(K))                                    # the last rows stand close and even enough to hide the marsh behind
     cnt = rng.poisson(density / 2.4 * (0.36 + 0.64 * np.exp(-np.clip(fd(K), 0, None) / 8.0)) * (0.55 + 0.6 * patch) * rng.uniform(0.3, 1.7, m) ** (1 - 0.7 * crest) * (1 + 0.6 * crest))
-    khgt = np.clip(1.04 + rng.normal(0, 0.10, m) - 0.12 * (1 - patch), 0.7, 1.16) * np.where(rng.random(m) < 0.14, rng.uniform(0.5, 0.75, m), 1.0); khgt += crest * (1.08 - khgt) * 0.8; klean = rng.normal(0, 0.16, (m, 2)); ktone = rng.beta(0.8, 0.8, m); krow = rng.exponential(1.8, m) - 1.0
+    khgt = np.clip(1.04 + rng.normal(0, 0.10, m) - 0.12 * (1 - patch), 0.7, 1.16) * np.where(rng.random(m) < 0.14, rng.uniform(0.5, 0.75, m), 1.0); khgt += crest * (np.interp(kx / ky, [-0.12, -0.06, 0.09, 0.16], [1.30, 1.42, 1.42, 1.14]) - khgt) * 0.8; pocket = C.smoothstep(0.45, 0.7, np.sin(2.3 * kx + 2.0 * np.sin(1.1 * ky)) * np.sin(1.9 * ky + 2.0 * np.sin(1.3 * kx + 1))); khgt *= 1 - 0.25 * pocket * (1 - crest)          # sunk, dark places
+    klean = rng.normal(0, 0.16, (m, 2)); ktone = rng.beta(0.8, 0.8, m); krow = rng.exponential(1.8, m) - 1.0
     c = np.repeat(np.arange(m), cnt); off = rng.normal(0, 0.17, (len(c), 2)); P = K[c] + off
     s = fd(P); col = C.project(np.stack([P[:, 0], P[:, 1], np.zeros(len(P))], -1))[:, 0]
     taper = C.smoothstep(1105, 1000, col)                                   # thins out and shortens into the right willow
@@ -216,15 +210,14 @@ def stem_points(protos, density=60.0, july=False, seed=8, x_range=(-27.0, 26.0),
     kinds = np.array([k for _, k, _ in protos]); Hs = np.array([h for _, _, h in protos])
     wet = 0.5 + 0.5 * np.sin(0.45 * x + 2.2 * np.sin(0.3 * y))              # stands of cattail and of phragmites
     u = rng.random(n); pick = lambda k_: np.where(kinds == k_)[0][rng.integers(0, (kinds == k_).sum(), n)]
-    calm = np.array([bool(p["has_spike"]) and not july for p, _, _ in protos])
-    pc = 0.50 + 0.3 * wet; idx = np.where(u < pc, pick("C"), np.where(u < pc + (0.08 if july else 0.2), pick("B"), pick("P")))
-    idx = np.where(calm[idx] & (rng.random(n) < 0.95), 7, idx); idx = np.where(np.isin(idx, (0, 3, 13)) & (rng.random(n) < 0.6) & (not july), 2, idx)        # April: few heads are left
+    pc = np.maximum(0.50 + 0.3 * wet, 0.85 * (s < 2.5)); idx = np.where(u < pc, pick("C"), np.where(u < pc + (0.08 if july else 0.2), pick("B"), pick("P")))
+    idx = np.where(np.isin(idx, (0, 3, 13)) & (rng.random(n) < 0.6) & (not july), 2, idx)        # April: few heads are left
     plume = np.isin(idx, (0, 3, 13)); stray = plume & (rng.random(n) < np.interp(col, [600, 700], [0.09, 0.02]))
     B_ = np.array(C.TOP_PX, float); row = np.interp(col, B_[:, 0], B_[:, 1]) + np.where(stray, -rng.uniform(0, 9, n), krow[c])               # the row this stem's top may reach
     zt = C.CAM["h"] - (row - C.CAM["row_horizon"]) * y / C.CAM["f_px"] - z
-    hgt = np.clip(zt, 0.4, 2.3) * np.where(stray, 1.0, khgt[c] * rng.uniform(0.72 + 0.12 * crest[c], 1.06)) * (1 - 0.48 * C.smoothstep(3.0, 0.0, s)) * (0.55 + 0.45 * taper)
+    hgt = np.clip(zt, 0.4, 2.3) * np.where(stray, 1.0, khgt[c] * rng.uniform(0.72 + 0.12 * crest[c], 1.06)) * (1 - 0.40 * C.smoothstep(3.0, 0.0, s)) * (0.55 + 0.45 * taper)
     wv = lambda a, b, c_, q: np.sin(a * x + q * np.sin(b * y + c_)) * np.sin(b * y + q * np.sin(a * x + 2 * c_))
-    lodge = C.smoothstep(0.15, 0.5, wv(1.15, 0.9, 1.3, 1.4)) * (rng.random(n) < 0.8) * ~stray                                               # patches 1-2 m wide beaten over
+    lodge = C.smoothstep(0.15, 0.5, wv(1.15, 0.9, 1.3, 1.4)) * (rng.random(n) < 0.8) * ~stray * C.smoothstep(0.5, 2.5, s)                                               # patches 1-2 m wide beaten over
     laz = 2.2 * np.sin(0.8 * x + 1.1) + 1.7 * np.sin(0.7 * y + 0.6 * x)
     sweep = np.stack([0.16 * np.sin(y * 0.9 + 1.7 * np.sin(x * 0.35)), 0.20 * np.sin(x * 0.62 + 0.5 * y + 1.1 * np.sin(y * 0.5))], -1)      # last winter's wind
     lean = sweep + klean[c] + off * 1.0 + rng.normal(0, 0.15, (n, 2)) + lodge[:, None] * np.stack([np.cos(laz), np.sin(laz)], -1) * rng.uniform(0.4, 1.05, (n, 1))
@@ -236,7 +229,7 @@ def stem_points(protos, density=60.0, july=False, seed=8, x_range=(-27.0, 26.0),
     tone = 0.5 + 0.5 * np.sin(0.9 * x + 2.0 * np.sin(0.55 * y)) * np.sin(0.8 * y + 1.6 * np.sin(0.7 * x))                                  # weathered dark and pale patches
     spike = np.array([p["has_spike"] for p, _, _ in protos], np.int32); kind = np.array([{"P": 0, "C": 1, "B": 2}[k] for k in kinds], np.int32)[idx]
     return dict(pos=np.stack([x, y, z - 0.03], -1), idx=idx.astype(np.int32), kind=kind, far=(s > bend).astype(np.int32), has_spike=spike[idx], rot=rot, scl=scl, phase=rng.uniform(0, 2 * np.pi, n),
-                stiff=rng.uniform(0.6, 1.6, n) * (0.8 + 0.4 * (kind == 1)), hgt=hgt, rnd=np.clip(0.22 * rng.random(n) + 0.45 * ktone[c] + 0.33 * tone + np.interp(col, [450, 750], [-0.05, 0.14]), 0, 1), stem_id=np.arange(n, dtype=np.int32))
+                stiff=rng.uniform(0.6, 1.6, n) * (0.8 + 0.4 * (kind == 1)), hgt=hgt, rnd=np.clip(0.22 * rng.random(n) + 0.45 * ktone[c] + 0.33 * tone + np.interp(col, [450, 750], [-0.02, 0.12]) - 0.36 * pocket[c] - np.interp(col, [600, 700], [0.05, 0.22]) * crest[c], 0, 1), stem_id=np.arange(n, dtype=np.int32))
 
 
 # ------------------------------------------------------------------ geometry nodes: instancing + wind
@@ -399,22 +392,22 @@ def reed_mat(season):
     stain = nt.noise(m2.outputs[0], 1.0, 3.0).outputs["Fac"]
     v = nt.math("ADD", nt.math("MULTIPLY", rnd, 0.5), nt.math("MULTIPLY", lr, 0.5))
     def dead(k=1.0):
-        r = nt.n("ShaderNodeValToRGB"); e = r.color_ramp.elements; e[0].position, e[1].position = 0.12, 0.85
+        r = nt.n("ShaderNodeValToRGB"); e = r.color_ramp.elements; e[0].position, e[1].position = 0.20, 0.88
         e[0].color, e[1].color = (0.13 * k, 0.062 * k, 0.030 * k, 1), (1.0 * k, 0.84 * k, 0.63 * k, 1)
-        for p, c in ((0.33, (0.41, 0.225, 0.115)), (0.60, (0.80, 0.55, 0.34))):
+        for p, c in ((0.42, (0.41, 0.235, 0.120)), (0.66, (0.80, 0.57, 0.35))):
             e.new(p).color = (*[q * k for q in c], 1)
         nt.l(v, r.inputs[0]); return r.outputs[0]
     if season == "photo":     # last year's dead reeds: brown to orange tan to bleached straw
-        blade = dead(); plume = (0.72, 0.58, 0.45); head = (0.30, 0.17, 0.09)
+        blade = dead(); plume = (0.72, 0.58, 0.45); head = (0.42, 0.28, 0.17)
     else:                     # July: green, drying gold from the leaf tips; the mat below ('old' = 1) stays last year's
         g = nt.ramp(v, (0.10, 0.20, 0.035), (0.34, 0.42, 0.10), 0.1, 0.9)
         blade = nt.mix(nt.maprange(nt.math("ADD", lu, nt.math("MULTIPLY", v, 0.45)), 0.75, 1.3), g, (0.70, 0.52, 0.24)); plume = (0.52, 0.36, 0.20); head = (0.20, 0.10, 0.045)
         ob = nt.n("ShaderNodeAttribute"); ob.attribute_name = "old"; ob.attribute_type = "INSTANCER"; blade = nt.mix(ob.outputs["Fac"], blade, dead(0.75))
     col = nt.mix(1.0, blade, grey(nt, streak, 0.66, 1.22), "MULTIPLY"); col = nt.mix(1.0, col, nt.ramp(stain, (0.62, 0.52, 0.46), (1.06, 1.05, 1.04), 0.30, 0.52), "MULTIPLY")
-    col = nt.mix(1.0, col, nt.ramp(sway, (0.38, 0.33, 0.31), (1.0, 1.0, 1.0), 0.0, 0.5), "MULTIPLY")                                    # damp, rotten foot
+    col = nt.mix(1.0, col, nt.mix(1.0, nt.ramp(sway, (0.36, 0.31, 0.29), (1.0, 1.0, 1.0), 0.0, 0.5), nt.ramp(sway, (1.0, 1.0, 1.0), (0.70, 0.66, 0.62), 0.5, 1.0) if season == "photo" else (1.0, 1.0, 1.0), "MULTIPLY"), "MULTIPLY")                                    # damp, rotten foot; weathered tips
     for k, c in ((2.0, plume), (3.0, head), (4.0, (0.45, 0.33, 0.20))):
         col = nt.mix(nt.math("COMPARE", part, k), col, c)
-    fibre_surface(nt, col, 0.34 if season == "photo" else 0.45, 0.42, (1.2, 1.05, 0.8) if season == "photo" else (1.35, 1.15, 0.6))
+    fibre_surface(nt, col, 0.28 if season == "photo" else 0.45, 0.42, (1.2, 1.05, 0.8) if season == "photo" else (1.35, 1.15, 0.6))
     return m
 
 
