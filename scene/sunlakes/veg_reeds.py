@@ -145,10 +145,10 @@ def build_protos(coll_, july):
             [("B", rng.uniform(1.3, 1.6), False) for _ in range(N_PROTO_BROKEN)] + \
             [("P", rng.uniform(1.5, 1.85), True) for _ in range(3)] + [("C", rng.uniform(1.2, 1.5), True) for _ in range(2)] + [("B", 1.45, True)]
     for i, (kind, H, far) in enumerate(specs):
-        g = proto_cattail(rng, H, july, spike=july and i in (6, 8, 16)) if kind == "C" else proto_phrag(rng, H, july, broken=kind == "B", plume=july or i in (0, 3, 13))
+        g = proto_cattail(rng, H, july, spike=july and i == 8) if kind == "C" else proto_phrag(rng, H, july, broken=kind == "B", plume=july or i in (0, 3, 13))
         o = C.obj(f"VegReedProto{i:02d}{kind}", g.mesh(f"VegReedProto{i:02d}{kind}"), coll_)
         o.location = (0, 0, -500.0)                    # protos must not render (Reset Children ignores it)
-        o["has_spike"] = int(july and i in (6, 8, 16)); o["far"] = int(far)
+        o["has_spike"] = int(july and i == 8); o["far"] = int(far)
         objs.append((o, kind, H))
     return objs
 
@@ -229,7 +229,7 @@ def stem_points(protos, density=60.0, july=False, seed=8, x_range=(-27.0, 26.0),
     tone = 0.5 + 0.5 * np.sin(0.9 * x + 2.0 * np.sin(0.55 * y)) * np.sin(0.8 * y + 1.6 * np.sin(0.7 * x))                                  # weathered dark and pale patches
     spike = np.array([p["has_spike"] for p, _, _ in protos], np.int32); kind = np.array([{"P": 0, "C": 1, "B": 2}[k] for k in kinds], np.int32)[idx]
     return dict(pos=np.stack([x, y, z - 0.03], -1), idx=idx.astype(np.int32), kind=kind, far=(s > bend).astype(np.int32), has_spike=spike[idx], rot=rot, scl=scl, phase=rng.uniform(0, 2 * np.pi, n),
-                stiff=rng.uniform(0.6, 1.6, n) * (0.8 + 0.4 * (kind == 1)), hgt=hgt, rnd=np.clip(0.22 * rng.random(n) + 0.45 * ktone[c] + 0.33 * tone + np.interp(col, [450, 750], [-0.02, 0.12]) - 0.36 * pocket[c] - np.interp(col, [600, 700], [0.05, 0.22]) * crest[c], 0, 1), stem_id=np.arange(n, dtype=np.int32))
+                stiff=rng.uniform(0.6, 1.6, n) * (0.8 + 0.4 * (kind == 1)), hgt=hgt, rnd=np.clip(0.22 * rng.random(n) + 0.45 * ktone[c] + 0.33 * tone + np.interp(col, [450, 750], [-0.02, 0.12]) - 0.36 * pocket[c] - np.interp(col, [600, 700], [0.05, 0.34]) * crest[c], 0, 1), stem_id=np.arange(n, dtype=np.int32))
 
 
 # ------------------------------------------------------------------ geometry nodes: instancing + wind
@@ -393,21 +393,21 @@ def reed_mat(season):
     v = nt.math("ADD", nt.math("MULTIPLY", rnd, 0.5), nt.math("MULTIPLY", lr, 0.5))
     def dead(k=1.0):
         r = nt.n("ShaderNodeValToRGB"); e = r.color_ramp.elements; e[0].position, e[1].position = 0.20, 0.88
-        e[0].color, e[1].color = (0.13 * k, 0.062 * k, 0.030 * k, 1), (1.0 * k, 0.84 * k, 0.63 * k, 1)
+        e[0].color, e[1].color = (0.13 * k, 0.062 * k, 0.030 * k, 1), (0.94 * k, 0.78 * k, 0.56 * k, 1)
         for p, c in ((0.42, (0.41, 0.235, 0.120)), (0.66, (0.80, 0.57, 0.35))):
             e.new(p).color = (*[q * k for q in c], 1)
         nt.l(v, r.inputs[0]); return r.outputs[0]
     if season == "photo":     # last year's dead reeds: brown to orange tan to bleached straw
         blade = dead(); plume = (0.72, 0.58, 0.45); head = (0.42, 0.28, 0.17)
     else:                     # July: green, drying gold from the leaf tips; the mat below ('old' = 1) stays last year's
-        g = nt.ramp(v, (0.10, 0.20, 0.035), (0.34, 0.42, 0.10), 0.1, 0.9)
-        blade = nt.mix(nt.maprange(nt.math("ADD", lu, nt.math("MULTIPLY", v, 0.45)), 0.75, 1.3), g, (0.70, 0.52, 0.24)); plume = (0.52, 0.36, 0.20); head = (0.20, 0.10, 0.045)
+        g = nt.ramp(v, (0.070, 0.155, 0.030), (0.21, 0.31, 0.075), 0.1, 0.9)
+        blade = nt.mix(nt.maprange(nt.math("ADD", lu, nt.math("MULTIPLY", v, 0.45)), 0.98, 1.45), g, (0.70, 0.52, 0.24)); plume = (0.52, 0.36, 0.20); head = (0.20, 0.10, 0.045)
         ob = nt.n("ShaderNodeAttribute"); ob.attribute_name = "old"; ob.attribute_type = "INSTANCER"; blade = nt.mix(ob.outputs["Fac"], blade, dead(0.75))
     col = nt.mix(1.0, blade, grey(nt, streak, 0.66, 1.22), "MULTIPLY"); col = nt.mix(1.0, col, nt.ramp(stain, (0.62, 0.52, 0.46), (1.06, 1.05, 1.04), 0.30, 0.52), "MULTIPLY")
     col = nt.mix(1.0, col, nt.mix(1.0, nt.ramp(sway, (0.36, 0.31, 0.29), (1.0, 1.0, 1.0), 0.0, 0.5), nt.ramp(sway, (1.0, 1.0, 1.0), (0.70, 0.66, 0.62), 0.5, 1.0) if season == "photo" else (1.0, 1.0, 1.0), "MULTIPLY"), "MULTIPLY")                                    # damp, rotten foot; weathered tips
     for k, c in ((2.0, plume), (3.0, head), (4.0, (0.45, 0.33, 0.20))):
         col = nt.mix(nt.math("COMPARE", part, k), col, c)
-    fibre_surface(nt, col, 0.28 if season == "photo" else 0.45, 0.42, (1.2, 1.05, 0.8) if season == "photo" else (1.35, 1.15, 0.6))
+    fibre_surface(nt, col, 0.28 if season == "photo" else 0.45, 0.42, (1.2, 1.05, 0.8) if season == "photo" else (1.15, 1.2, 0.5))
     return m
 
 
