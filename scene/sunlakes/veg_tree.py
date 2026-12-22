@@ -445,16 +445,9 @@ def old_tree_acc(season, seed=7):
     acc = TG.Acc()
     fh = C.furrow_height()
     trunk, tr, _ = br[0]
-    trunk_tube(acc, trunk, tr, fh)
-    stub, rs = br[1][0], br[1][1]
-    TG.tube(acc, stub, rs * 0.97, 0.02, 48, tile=0.6, height=fh, amp=0.10, shade=0.5, mi=2, wob=lambda uu, vv: 0.008 * np.sin(5 * np.pi * uu + 6 * vv))
+    trunk_tube(acc, trunk, tr, fh)      # br[1], the photo's broken stub (and the knob above it), is left out on purpose
     near = [b for b in br[2:2 + len(mains)] if b[2] == 1]; tubes(acc, near, fh, ring0=0.012, ring1=0.018, amp=0.13, tile=0.45, thin=0.05, twig_mi=1, full=0.10)     # traced limbs: rough, furrowed
     tubes(acc, [b for b in br[2:] if not any(b is q for q in near)], fh, amp=0.06, twig_mi=1)
-    e = unit(stub[-1] - stub[-2])
-    TG.blob(acc, rng, stub[-1] - e * 0.03, float(rs[-1]) * 0.98, 16, 0.12, 0.3, 1.0, mi=2)      # a weathered, rounded end
-    kz = float(depth_of(stub[0])[0])                                         # the broken-off knob above the stub (columns 44-62, rows 255-278)
-    for (u_, v_, r_) in ((50, 266, 0.10), (45, 277, 0.12)):
-        TG.blob(acc, rng, eye() + kz * ray(u_, v_)[0], r_, 16, 0.15, 0.3, 0.9, mi=2)
     return acc, sprays, ctr, mains
 
 
