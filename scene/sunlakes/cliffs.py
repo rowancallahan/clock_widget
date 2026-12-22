@@ -83,7 +83,19 @@ def _along(h, dx, X, Y):
     function of this and of the height, so no pattern can cut a leaning face into cells."""
     gy, gx = np.gradient(ndimage.gaussian_filter(h.astype(np.float64), 25.0 / dx), dx); k = np.round(np.arctan2(gy, gx) / (np.pi / 4)).astype(int) % 8
     k = np.argmax([ndimage.uniform_filter((k == q).astype(np.float32), max(3, int(21 / dx))) for q in range(8)], 0); a = k * np.pi / 4 + 0.13
-    return (-np.sin(a) * X + np.cos(a) * Y + 300.0 * k).astype(np.float32), np.clip((ndimage.distance_transform_edt(ndimage.maximum_filter(k, 3) == ndimage.minimum_filter(k, 3)) * dx - 1) / 3, 0, 1).astype(np.float32)
+    # each patch of one direction gets the offset that makes the coordinate run on across its borders, fitted where the borders cross steep ground
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.linalg import lsqr
+    lab = np.zeros(h.shape, int); n = 0
+    for q in range(8):
+        l, m = ndimage.label(k == q); lab += np.where(l, l + n, 0); n += m
+    s = -np.sin(a) * X + np.cos(a) * Y; w = np.clip(np.hypot(*np.gradient(ndimage.gaussian_filter(h.astype(np.float64), 3.0 / dx), dx)) - 0.5, 0, 1) + 1e-3; E = []
+    for p, q in ((np.s_[:, :-1], np.s_[:, 1:]), (np.s_[:-1], np.s_[1:])):
+        b = lab[p] != lab[q]; E.append((lab[p][b] - 1, lab[q][b] - 1, (s[q] - s[p])[b], np.minimum(w[p], w[q])[b]))
+    p, q, d, w = (np.concatenate(v) for v in zip(*E)); e = np.arange(p.size)
+    off = lsqr(coo_matrix((np.r_[w, -w], (np.r_[e, e], np.r_[p, q])), (p.size, n)).tocsr(), w * d, damp=1e-6)[0]
+    edge = ndimage.maximum_filter(lab, 3) != ndimage.minimum_filter(lab, 3)
+    return (s + off[lab - 1]).astype(np.float32), np.clip(0.5 + ndimage.distance_transform_edt(~edge) * dx / 5, 0, 1).astype(np.float32)
 
 
 def _fall_streaks(h, dx, seed, wl, length, mask):
@@ -238,10 +250,10 @@ def _ground_material(T, season, displaced, wall):
     # ---- rock relief (m), in wall coordinates: metres along the cliff and height. Lava flows make tiers of 3-9 m that pinch out; each tier has its own columns (blocky, 1-4 m
     # wide, split by thinner ones), broken off at uneven heights, with fallen gaps, a ledge on top and an undercut foot. Weak tiers are rubbly instead of columnar
     n01 = lambda v: sub(v, 0.5)
-    arc = N.attr("arc"); zt = add(sub(X[2], N.attr("dip")), add(mul(n01(N.noise(P, 0.022, 3, 0.55)["Fac"]), 12.0), mul(n01(N.noise(P, 0.30, 3, 0.6)["Fac"]), 1.6)))
-    ok = N.attr("arcok"); lean0 = add(arc, mul(n01(N.noise(N.vmath("MULTIPLY", P, (1.0, 1.0, 0.5)), 0.07, 4, 0.6)["Fac"]), 7.0))
-    w0 = mul(lean0, 1 / 7.5); r0 = N.sep(N.vor1(w0)["Color"]); e0 = N.vor1(w0, "DISTANCE_TO_EDGE")["Distance"]; g0 = N.ss(e0, 0.0, 0.10)      # buttresses 4-12 m wide with gullies between them, through all tiers
-    zt = add(zt, mul(n01(r0[1]), 3.4))                                                                # each buttress has its ledges at its own height
+    arc = N.attr("arc"); zt = add(sub(X[2], N.attr("dip")), add(mul(n01(N.noise(P, 0.022, 4, 0.6)["Fac"]), 19.0), mul(n01(N.noise(P, 0.30, 3, 0.6)["Fac"]), 1.6)))
+    ok = N.attr("arcok"); lean0 = add(arc, mul(n01(N.noise(N.vmath("MULTIPLY", P, (1.0, 1.0, 0.5)), 0.07, 4, 0.6)["Fac"]), 13.0))
+    w0 = add(mul(lean0, 1 / 9.0), mul(n01(N.noise(N.comb(mul(arc, 1 / 38.0), mul(X[2], 1 / 90.0), 0.0), 1.0, 2)["Fac"]), 3.2)); r0 = N.sep(N.vor1(w0)["Color"]); e0 = N.vor1(w0, "DISTANCE_TO_EDGE")["Distance"]; deep = N.ss(N.noise(N.vmath("MULTIPLY", P, (1.0, 1.0, 1.4)), 0.055, 3, 0.6)["Fac"], 0.40, 0.60); g0 = add(mul(N.ss(e0, 0.0, 0.10), deep), sub(1.0, deep))      # buttresses 4-12 m wide with gullies between them, through all tiers
+    zt = add(zt, mul(n01(r0[1]), 4.6))                                                                # each buttress has its ledges at its own height
     tc = N.comb(mul(arc, 1 / 85.0), mul(zt, 1 / TIER), 0.0); tv = N.voronoi(tc, 1.0, "F1", "2D", 0.85); tr = N.sep(tv["Color"]); v = sub(mul(zt, 1 / TIER), N.sep(tv["Position"])[1]); some = N.ss(N.noise(P, 0.075, 4, 0.6)["Fac"], 0.36, 0.60)   # v: -0.5 foot .. 0.5 top of the tier
     tfade = N.ss(N.voronoi(tc, 1.0, "DISTANCE_TO_EDGE", "2D", 0.85)["Distance"], 0.0, 0.07)
     colm = N.math("MAXIMUM", colk, mul(N.ss(add(tr[0], mul(n01(N.noise(P, 0.05, 2)["Fac"]), 0.5)), 0.30, 0.50), 0.95)); colm = mul(colm, ok); rub = sub(1.0, colm)      # how columnar
@@ -259,7 +271,7 @@ def _ground_material(T, season, displaced, wall):
     h_rock = add(add(mul(h_col, colm), mul(h_rub, rub)), sub(add(mul(mul(mul(tr[1], tfade), 1.2), sub(1.0, mul(colk, 0.75))), mul(mul(r0[0], g0), 2.0)), mul(mul(mul(foot_, some), 0.8), sub(1.0, mul(colk, 0.8)))))
     h_rock = add(mul(h_rock, add(0.3, mul(ok, 0.7))), add(mul(N.noise(P, 2.3, 6, 0.65)["Fac"], 0.20), mul(N.noise(P, 14.0, 5, 0.6)["Fac"], 0.025)))
     fresh = N.ss(N.noise(P, 0.35, 3)["Fac"], 0.35, 0.60)                                                  # cracks show here and close up there
-    joint = N.math("MAXIMUM", mul(mul(add(mul(N.ss(e1, 0.05, 0.0), 0.8), mul(N.ss(e2, 0.06, 0.0), 0.35)), colm), fresh), N.math("MAXIMUM", mul(gap, 0.6), add(mul(mul(foot_, some), 0.22), mul(mul(N.ss(e0, 0.07, 0.0), ok), 0.45))))
+    joint = N.math("MAXIMUM", mul(mul(add(mul(N.ss(e1, 0.05, 0.0), 0.8), mul(N.ss(e2, 0.06, 0.0), 0.35)), colm), fresh), N.math("MAXIMUM", mul(gap, 0.6), add(mul(mul(foot_, some), 0.22), mul(mul(mul(N.ss(e0, 0.07, 0.0), deep), ok), 0.40))))
     tread = mul(N.ss(add(v, mul(n01(crumb), 0.25)), 0.24, 0.40), mul(some, sub(0.75, mul(colk, 0.45))))                 # ledge on top of the tier: dust, dry grass, sky light
     tone = add(add(add(0.0, mul(r0[2], 0.25)), mul(tr[1], 0.28)), add(mul(mul(r1[0], colm), 0.34), add(mul(mul(r2[2], colm), 0.10), mul(N.ss(crumb, 0.35, 0.65), 0.18))))
     tint, wallL = N.attr("tint"), N.attr("wallL"); red, dark = N.math("MAXIMUM", tint, 0.0), N.math("MAXIMUM", mul(tint, -1.0), 0.0)
@@ -267,9 +279,10 @@ def _ground_material(T, season, displaced, wall):
     for z0 in BEDS_Z:                                                                                          # dark recessed seam, pale ledge on top of the next bed
         seam = N.math("MAXIMUM", seam, N.ss(N.math("ABSOLUTE", sub(zs, z0)), 2.0, 0.3)); lip = N.math("MAXIMUM", lip, N.ss(N.math("ABSOLUTE", sub(zs, z0 - 2.6)), 1.3, 0.5))
     brk = mul(N.ss(N.noise(P, 0.06, 4)["Fac"], 0.38, 0.54), wallL); off = add(0.55, mul(rock, 0.45)); seam, lip = mul(mul(seam, brk), off), mul(mul(lip, brk), off)      # broken along the wall, faint where grass and scree cover them
-    tone = mul(mul(tone, sub(1.0, mul(dark, 0.6))), sub(1.0, mul(wallL, 0.45)))
+    rimL = mul(N.ss(zs, 101.0, 108.0), wallL); tone = add(mul(mul(tone, sub(1.0, mul(dark, 0.6))), sub(1.0, mul(sub(wallL, rimL), 0.45))), mul(rimL, 0.22))
     rc, rr = _basalt(N, P, Ng, T, tone, joint, 0.35, 0.7, 0.35)
-    rc = N.mix(mul(red, N.ss(N.noise(P, 0.16, 4)["Fac"], 0.32, 0.58)), rc, N.mix(tone, (0.045, 0.029, 0.023, 1), (0.150, 0.100, 0.075, 1)))
+    rc = N.mix(mul(mul(rimL, sub(1.0, mul(joint, 0.8))), add(0.30, mul(N.ss(N.noise(P, 0.14, 5, 0.65)["Fac"], 0.38, 0.60), 0.50))), rc, (0.120, 0.116, 0.098, 1))      # the left wall's rim is pale, weathered
+    rc = N.mix(mul(red, N.ss(N.noise(P, 0.16, 4)["Fac"], 0.26, 0.50)), rc, N.mix(tone, (0.058, 0.032, 0.023, 1), (0.200, 0.115, 0.076, 1)))
     rc = N.mix(mul(mul(tread, sub(1.0, dark)), N.ss(N.noise(P, 0.35, 4)["Fac"], 0.28, 0.50)), rc, (*[0.5 * (p + q) for p, q in zip(S["grass"], S["green"])], 1))
     # ---- ground: stones, grass, green patches
     Pr = N.vmath("ADD", P, N.vmath("SCALE", N.noise(P, 1.7, 5, 0.7)["Color"], 0.7))                  # ragged, not tiled
@@ -677,7 +690,7 @@ def build(h, dx, origin, lod="far", season="photo", close=None, seed=0, rmax=250
         L["boulders"].append(take((1 - rk_) * (0.010 * ta * (st > 0.6) + 0.006 * fl * foot + 0.55 * np.clip(knobs, 0, 0.6) * (hp < 60)), pareto(0.8, 1.5, 3.5), 0.15))
         if dp == 1.0:                                                            # the slide bench under the mesa: big dark blocks in clusters
             ub = cam.project(X, Y, hp)[0]; bench = (ub > 555) * (ub < 890) * lakeside * _sstep(32, 25, a["slope"]) * (hp > 5) * _sstep(44, 32, hp) * _sstep(0.30, 0.55, fbm(X, Y, 45.0, seed + 90, 3) + 0.45)
-            L["rubble"].append(take(0.17 * bench, pareto(1.5, 1.7, 6.0), 0.12))
+            L["rubble"].append(take(0.24 * bench, pareto(1.4, 1.7, 6.0), 0.12))
         L["sage"].append(take((1 if dp == 1.0 else 0.3) * (1 - rk_) * (0.030 * fl * (0.3 + cp + 2 * foot * (hp < 60)) + 0.02 * ta + 0.03 * a["ledge"]), lambda n: rng.uniform(0.35, 1.0, n), 0.05))
         L["sage"].append(take((1 - rk_) * 0.07 * ta * _sstep(0.40, 0.85, cp), lambda n: rng.uniform(0.8, 2.6, n), 0.05))          # bigger bushes on the talus only: none stick out of the rim
         if dp == 1.0:                                                            # a block on each knob the lidar shows, as wide as the knob
@@ -709,7 +722,7 @@ def build(h, dx, origin, lod="far", season="photo", close=None, seed=0, rmax=250
     sm = _plant_material("Sagebrush", S["sage"], tuple(c * 1.6 for c in S["sage"]), 0.15)
     inst("Cliffs_far_boulders", _boulder_protos(_boulder_material(T), np.random.default_rng(11)), L["boulders"], 0.25)
     inst("Cliffs_far_sage", _sage_protos(sm, np.random.default_rng(12)), L["sage"], 0.08)
-    inst("Cliffs_far_rubble", _boulder_protos(_boulder_material(T, (0.0, 0.40), 0.15), np.random.default_rng(16), 1.7), L["rubble"], 0.35)
+    inst("Cliffs_far_rubble", _boulder_protos(_boulder_material(T, (0.10, 0.55), 0.30), np.random.default_rng(16), 1.7), L["rubble"], 0.35)
     inst("Cliffs_far_riprap", _boulder_protos(mats["riprap"], np.random.default_rng(14)), L["riprap"], 0.3)
     if close: inst("Cliffs_close_bunch", _bunch_protos(_plant_material("Bunchgrass", S["bunch"], S["bunch_tip"], 0.3), np.random.default_rng(13)), L["bunch"], 0.1, True)
     P = np.array([next(p for p in (cam.cast(zf, u, v) for v in np.arange(398.0, 370.0, -0.5)) if p[2] > DRY_Z + 1.4) for u in SHRUB_U])
