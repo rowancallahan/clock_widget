@@ -84,11 +84,17 @@ def real_sky(season, minute):
     print("sky:", st, flush=True)
 
 
+def rss(stage):
+    """Current and peak resident memory (MB)."""
+    d = dict(l.split(":", 1) for l in open("/proc/self/status") if l.startswith(("VmRSS", "VmHWM")))
+    print(f"MEM {stage}: rss {int(d['VmRSS'].split()[0]) / 1024:.0f} MB, peak {int(d['VmHWM'].split()[0]) / 1024:.0f} MB", flush=True)
+
+
 def lin_render(path):
     """Render to a linear EXR -> exposed scene-linear array (h, w, 3)."""
     from gpurender import splitlib
     sc = bpy.context.scene; f = sc.render.image_settings; f.file_format = "OPEN_EXR"; f.color_depth = "32"
-    render(path); f.file_format = "PNG"; f.color_depth = "8"
+    render(path); rss("after render, before the eye post"); f.file_format = "PNG"; f.color_depth = "8"
     a = splitlib.read_exr(path)[..., :3] * 2.0 ** sc.view_settings.exposure; os.remove(path)
     return a
 
@@ -355,8 +361,9 @@ def main():
         return sbs(a.season)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     t = time.time()
-    v = veg.build(a.season, parts=tuple(a.parts.split(",")), reed_density=8.0 if a.quick else 60.0, lawn_dens=(30.0, 10.0) if a.quick else (900.0, 230.0))
+    v = veg.build(a.season, parts=tuple(a.parts.split(",")), reed_density=8.0 if a.quick else 60.0, lawn_dens=(30.0, 10.0) if a.quick else (480.0, 75.0))
     print(f"built veg {a.season} in {time.time() - t:.0f} s", flush=True)
+    rss("built")
     co = scene_setup(a.res, a.spp)
     sc = bpy.context.scene
     sc.frame_set(1)

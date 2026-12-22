@@ -30,7 +30,7 @@ import veg_common as C          # noqa: E402
 import veg_tree, veg_reeds, veg_lawn   # noqa: E402
 
 
-def build(season="july", parts=("trees", "reeds", "lawn"), reed_density=60.0, lawn_dens=(900.0, 230.0)):
+def build(season="july", parts=("trees", "reeds", "lawn"), reed_density=60.0, lawn_dens=(480.0, 75.0)):
     C.season_ok(season)
     root_coll = C.coll("Veg")
     root = bpy.data.objects.new("VegRoot", None); root_coll.objects.link(root)
