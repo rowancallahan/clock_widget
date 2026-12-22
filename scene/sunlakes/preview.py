@@ -1,6 +1,6 @@
 """Quick, poorly rendered preview: build the scene (build.py), Cycles CPU at 960x640 / few spp + OIDN, eye post, compare, detail crops.
 
-    python preview.py --season photo [--minute N] --tag v2 [--spp 16] [--lod 512] [--crops [--crop-spp 8]] [--orbit] [--ev OFFSET]
+    python preview.py --season photo [--minute N] --tag v2 [--spp 16] [--lod 512] [--crops [--crop-spp 8]] [--orbit] [--minutes 780,1215] [--sun az,el] [--views cabin,site]
 Run under the render lock:  flock out/.render.lock timeout 1500 <python> preview.py ...
 Writes in out/build/:
   <tag>_<season>.blend, <tag>_<season>.exr (scene-linear), <tag>_<season>.png (Blender AgX view),
@@ -140,7 +140,6 @@ def orbit(S, cam, base, only=None):
     os.makedirs(base + "_orbit", exist_ok=True)
     cd = bpy.data.cameras.new("OrbitCam"); oc = bpy.data.objects.new("OrbitCam", cd); S.collection.objects.link(oc)
     cd.sensor_fit = "HORIZONTAL"; cd.sensor_width = 36; cd.lens = 18 / math.tan(math.radians(ORBIT_HFOV / 2)); cd.clip_start, cd.clip_end = 0.1, 60000
-    dice = S.cycles.dicing_rate; S.cycles.dicing_rate = 6.0   # the cliffs' adaptive subdivision, diced for the photo camera, costs 3 GB more from here
     main, rx, ry, sp = S.camera, S.render.resolution_x, S.render.resolution_y, S.cycles.samples
     S.camera = oc; S.render.resolution_x, S.render.resolution_y = ORBIT_RES; S.cycles.samples = ORBIT_SPP
     h = math.radians(cam.heading)
@@ -153,7 +152,7 @@ def orbit(S, cam, base, only=None):
         S.render.filepath = os.path.join(base + "_orbit", n + ".exr"); S.render.image_settings.file_format = "OPEN_EXR"
         bpy.ops.render.render(write_still=True); png = S.render.filepath[:-4] + ".png"; tiles.append(png)
         E.write(E.eye(splitlib.read_exr(S.render.filepath)[..., :3] * 2.0 ** S.view_settings.exposure, float(S["sl_sun_el"])), None, png)   # the same eye post as the main frame
-    S.cycles.dicing_rate = dice; S.camera = main; S.render.resolution_x, S.render.resolution_y, S.cycles.samples = rx, ry, sp
+    S.camera = main; S.render.resolution_x, S.render.resolution_y, S.cycles.samples = rx, ry, sp
     sheet = Image.new("RGB", (ORBIT_RES[0] * 3, ORBIT_RES[1] * math.ceil(len(tiles) / 3)))
     for i, f in enumerate(tiles):
         sheet.paste(Image.open(f).convert("RGB"), (i % 3 * ORBIT_RES[0], i // 3 * ORBIT_RES[1]))
@@ -174,6 +173,7 @@ if __name__ == "__main__":
     ap.add_argument("--orbit", action="store_true", help="also render 3 off-axis views (side 40 m, above 150 m, reverse from the reeds) to catch cards / holes / backdrops")
     ap.add_argument("--views", default="", help="comma list: only these orbit views, and no main frame (quick look)")
     ap.add_argument("--res", default="960x640")
+    ap.add_argument("--minutes", default="", help="july: comma list of further minutes, rendered from the same build as <tag>_<HHMM>")
     ap.add_argument("--sun", default="", help="diagnostic: az,el (deg) instead of camera.json's photo sun, for every module of this run")
     ap.add_argument("--ev", type=float, default=0.0, help="diagnostic only: offset (stops) added to the exposure sky_tod set (printed loudly)")
     a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])
@@ -196,11 +196,16 @@ if __name__ == "__main__":
         os.makedirs(base + "_crops", exist_ok=True)
         for n, (cx, cy, w) in CROPS.items():
             crop(S, n, cx, cy, w, os.path.join(base + "_crops", n + ".png"), spp=a.crop_spp)
+    jobs = [(base, a.tag, float(S["sl_sun_el"]), float(S.view_settings.exposure))]
+    for m in (int(v) for v in a.minutes.split(",") if v):   # other times of day: only the sky, the sun and the exposure change
+        import sky_tod
+        assert a.season == "july"; print("sky_tod:", sky_tod.apply(S, m, "july"), flush=True); t = f"{a.tag}_{m // 60:02d}{m % 60:02d}"; b = os.path.join(OUT, f"{t}_{a.season}")
+        render_main(S, b); jobs.append((b, t, float(S["sl_sun_el"]), float(S.view_settings.exposure)))
     if a.orbit:
         orbit(S, build.camera_pose, base)
     build.check_rss("preview build+render", "full")
-    el, ev = float(S.get("sl_sun_el", 30.0)), float(S.view_settings.exposure)
     st = " ".join(f"{k}={v}" for k, v in build.status.items())
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    subprocess.run([sys.executable, os.path.abspath(__file__), "--post", base, str(el), str(ev), a.tag, a.season], check=True)
+    for b, t, el, ev in jobs:
+        subprocess.run([sys.executable, os.path.abspath(__file__), "--post", b, str(el), str(ev), t, a.season], check=True)
     print(f"PREVIEW {a.tag} {a.season}: build+render {t1 - t0:.0f} s, total {time.time() - t0:.0f} s; {st}", flush=True)

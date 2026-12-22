@@ -379,6 +379,7 @@ def build(season="photo", minute=None, res=(960, 640), spp=16, lod=1024, cliff_d
     print(f"BUILD season={season} minute={minute} ({minute // 60:02d}:{minute % 60:02d}) res={res} spp={spp}", flush=True)
     global camera_pose
     c, cam, cj = camera(S); camera_pose = cam
+    S.cycles.debug_use_compact_bvh = True; S.cycles.dicing_rate = 1.0; S.cycles.offscreen_dicing_scale = 16.0; S.cycles.dicing_camera = c   # cliffs' adaptive subdivision: fine only where the photo camera looks (memory)
     rect = cliff_rect(cam) if have("cliffs") else None
     ter, zf = terrain(S, cam, lod, rect, have("veg"))
     mem("terrain")

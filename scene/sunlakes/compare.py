@@ -48,10 +48,13 @@ def skyline_px(A, L):
     return median_filter(y, 9)
 
 
+WATER_Y = {300: 390.0, 880: 381.5}   # foot of the far bank in the photo (this detector on the photo). SPEC 3.1's 393 at x 300 is the lower edge of the bank's dark REFLECTION
+
+
 def waterline_px(A, L, x, y0):
-    """Far waterline at column x: strongest dark-to-light (shore to water) step of the 13-column mean of B - R and L*, within y0 +- 14."""
-    s = (L + 0.5 * (A[..., 2] - A[..., 0]))[:, x - 6:x + 7].mean(1); r = np.arange(y0 - 14, y0 + 15); g = [s[k + 1:k + 5].mean() - s[k - 4:k].mean() for k in r]
-    return float(r[int(np.argmax(g))]) + 0.5
+    """Foot of the far bank at column x: going down from the bank, the first row whose L* (17-column mean) is 20 % of the way from the bank to the open water."""
+    s = L[y0 - 6:y0 + 16, x - 8:x + 9].mean(1); bank, water = np.median(s[2:6]), np.percentile(s, 85); assert water > bank + 8, (x, bank, water)
+    k = 5 + int(np.argmax(s[5:] > bank + 0.2 * (water - bank))); return float(y0 - 6 + k)
 
 
 def geometry(A, geo=None):
@@ -61,7 +64,7 @@ def geometry(A, geo=None):
     A11, A12: threshold halfway between sunlit and shaded lawn, not L* < 30 / 50: the shade is lighter than in the photo on purpose (README)."""
     from scipy.ndimage import binary_opening, label
     L = measure.lab(A)[..., 0]; H, W = L.shape; y = skyline_px(A, L); xs = np.r_[200:336, 348:400, 436:1031]; e = y[xs] - SKYLINE[xs]
-    g = {"A1_img": [float(np.sqrt(np.mean(e ** 2))), float(np.abs(e).max())], "A2_img": [float(y[k]) for k in (300, 640, 900)], "A4_img": [waterline_px(A, L, 300, 393), waterline_px(A, L, 880, 381)]}
+    g = {"A1_img": [float(np.sqrt(np.mean(e ** 2))), float(np.abs(e).max())], "A2_img": [float(y[k]) for k in (300, 640, 900)], "A4_img": [waterline_px(A, L, k, int(v)) for k, v in WATER_Y.items()]}
     if geo is None:
         g["A1"], g["A2"], g["A4"] = g["A1_img"], g["A2_img"], g["A4_img"]
     else:
@@ -77,7 +80,7 @@ def geometry(A, geo=None):
     g.update(A11_iou=iou, A11_corner=[cx, cy], A11_corner_dist=float(np.hypot(cx - 485, cy - 669)), A11_thr=thr, A11_diag_x=[edge(r) for r in (700, 750, 800, 850)],
              A11_top_y=[int(np.nonzero(m[:, c])[0].min()) for c in (50, 200, 350)], A12_dapple_frac=frac("lawn_dapple"), A12_sunmid_frac=frac("lawn_sun_mid"))
     g["pass"] = {"A1": g["A1"][0] <= 5 and g["A1"][1] <= 14, "A2": all(abs(a - b) <= 5 for a, b in zip(g["A2"], (219, 264, 336))),
-                 "A4": abs(g["A4"][0] - 393) <= 4 and abs(g["A4"][1] - 381) <= 4, "A11": iou >= 0.8 and g["A11_corner_dist"] <= 25, "A12": 0.60 <= g["A12_dapple_frac"] <= 0.85 and g["A12_sunmid_frac"] <= 0.15}
+                 "A4": all(abs(a - b) <= 4 for a, b in zip(g["A4"], WATER_Y.values())), "A11": iou >= 0.8 and g["A11_corner_dist"] <= 25, "A12": 0.60 <= g["A12_dapple_frac"] <= 0.85 and g["A12_sunmid_frac"] <= 0.15}
     return g
 
 

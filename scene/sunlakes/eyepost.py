@@ -11,7 +11,7 @@ Chain (scene-linear Rec.709 in, exposure already applied, 1.0 = display white fo
  2. Purkinje shift at dusk: gpurender/timeofday.purkinje(x, el) (identity at el >= -4 deg).
  3. local adaptation instead of a camera tone curve: log2 luminance is split by an edge-aware guided filter (radius RADIUS x width, eps
     EPS stops^2) into a base (adaptation field) and detail. The base is compressed towards the frame's own adaptation level G (log-mean of
-    the base): regions darker than G by COMPRESS (0.85: shadows 3 stops under G show 2.55 stops under, a lift of <= ~5 L*; 0.55 lifted the v4 cabin shadow by +9 L*), brighter ones by COMPRESS_HI (0.90:
+    the base): regions darker than G by COMPRESS (0.92: the rendered sun : shade ratio on the lawn, 8.6, stays 7.3; 0.85 made it 6.4), brighter ones by COMPRESS_HI (0.90:
     the sky and sunlit surfaces keep their brightness; the soft shoulder of step 4 takes the rest), the detail is kept x DETAIL (1.10), plus a fine-scale
     (sigma ~1.2 px) micro-contrast boost x MICRO (+0.30 of the fine detail, in log luminance: crisp edges, no colour fringes). Shadows open
     up, bright areas come down, and the global level (night stays dark) is left to the exposure.
@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 from gpurender import viewpost as VP  # noqa: E402
 
 RADIUS, EPS = 1 / 40.0, 0.35
-COMPRESS, COMPRESS_HI, DETAIL, MICRO, MICRO_SIGMA = 0.85, 0.90, 1.10, 0.30, 1.2
+COMPRESS, COMPRESS_HI, DETAIL, MICRO, MICRO_SIGMA = 0.92, 0.90, 1.10, 0.30, 1.2
 SHOULDER = 0.62
 VIG = 0.97
 CH_MAX = 0.972          # largest display-linear channel (sRGB 252/255): a smooth shoulder instead of 8-bit clipping

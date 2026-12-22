@@ -90,6 +90,19 @@ def _copy(S, objs, M, tag):
     return out
 
 
+def thin_leaves(o, keep=3):
+    """Leaf-point mesh of a far copy: every `keep`-th shoot, each larger so that the leaf area stays (memory: Cycles needs ~1 kB per instance)."""
+    name = f"Resort_{o.data.name}"
+    if name in bpy.data.meshes:
+        return bpy.data.meshes[name]
+    n = len(o.data.vertices); k = np.arange(0, n, keep); me = bpy.data.meshes.new(name); me.vertices.add(len(k))
+    for a in [a for a in o.data.attributes if not a.name.startswith(".")]:   # leading dot: editor selection state
+        f, w = ("vector", 3) if a.data_type == "FLOAT_VECTOR" else ("value", 1); assert a.domain == "POINT" and a.data_type in ("FLOAT_VECTOR", "FLOAT", "INT"), (a.name, a.data_type)
+        x = np.empty(n * w, np.int32 if a.data_type == "INT" else np.float32); a.data.foreach_get(f, x); x = x.reshape(n, w)[k] * (math.sqrt(keep) if a.name == "scl" else 1)
+        (me.attributes.get(a.name) or me.attributes.new(a.name, a.data_type, "POINT")).data.foreach_set(f, x.astype(np.int32 if a.data_type == "INT" else np.float32).ravel())
+    return me
+
+
 def _points(o):
     V = np.empty(len(o.data.vertices) * 3); o.data.vertices.foreach_get("co", V); A = np.array(o.matrix_world); return V.reshape(-1, 3) @ A[:3, :3].T + A[:3, 3]
 
@@ -108,7 +121,7 @@ def reeds(S, cam, zf, season):
     import veg_common as C
     src = bpy.data.collections["VegReedProtos"]; far = [i for i, o in enumerate(src.objects) if int(o.name[12:14]) >= 13]; assert len(far) == 6, far
     rng = np.random.default_rng(9); n = 200000; u, v = rng.uniform(-150, 150, n), rng.uniform(5, 95, n); x, y = to_world(cam, u, v); z = zf(x, y)
-    veg = (u > -17) & (u < 22) & (v < 60)
+    veg = (u > -14.5) & (u < 14.5) & (v < 40)
     ok = (z > 0.02) & (z < 1.5) & (C.front_dist(u, v) > 0.3) & ~veg & ~visible(u, v, 1.0) & (rng.random(n) < 0.35 + drift(u, v, 12.0, 4)); k = np.nonzero(ok)[0][:30000]; n = len(k)
     C.instancer("ResortReeds", src, C.coll("ResortShore"), np.stack([x, y, z - 0.03], 1)[k], np.array(far)[rng.integers(0, 6, n)], np.stack([rng.normal(0, 0.1, n), rng.normal(0, 0.1, n), rng.uniform(0, 6.28, n)], 1), rng.uniform(0.75, 1.15, (n, 1)) * np.ones((1, 3)))
     return n
@@ -128,6 +141,9 @@ def apply(S, c, cam, zf, season, cab, sun):
         o = S.objects[src]; kids = [k for k in S.objects if k.parent == o]; assert kids, src
         P = _points(o); low = P[P[:, 2] < P[:, 2].min() + 0.4].mean(0); x, y = to_world(cam, u, v); z = float(zf(np.array([x]), np.array([y]))[0])
         M = Matrix.Translation((x, y, z - 0.05)) @ Matrix.Rotation(math.radians(turn), 4, "Z") @ Matrix.Diagonal((sxy, sxy, sz, 1)) @ Matrix.Translation((-low[0], -low[1], -P[:, 2].min() - 0.15))
-        new = _copy(S, [o, *kids], M, f"tree{i}"); bpy.context.view_layer.update(); clear_of_frame(c, cam, sv, new, f"tree{i} {src}"); blocks.append((u, v, 0.8))
+        new = _copy(S, [o, *kids], M, f"tree{i}")
+        for k in new:
+            if k.name.endswith("Leaves"): k.data = thin_leaves(k)
+        bpy.context.view_layer.update(); clear_of_frame(c, cam, sv, new, f"tree{i} {src}"); blocks.append((u, v, 0.8))
     nl, nr = lawn(S, cam, zf, season, blocks), reeds(S, cam, zf, season)
     print(f"resort: {len(CABINS)} cabins, {len(TREES)} trees, {nl} turf mats, {nr} reed clumps, all outside the photo frame", flush=True)
