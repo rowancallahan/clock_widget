@@ -1,4 +1,4 @@
-// Clock screensaver: the same web build as Clock.app (Resources/web) in a WKWebView. NOT COMPILER-CHECKED (written on Linux).
+// Clock screensaver: the same web build as Clock.app (Resources/web) in a WKWebView.
 // The bundle is read-only, so web/ is copied once (per install) to <home>/Library/Application Support/Clock/saver-web, where
 // calendar.js / todos.js can be replaced. <home> is NSHomeDirectory(): under legacyScreenSaver's sandbox that is
 // ~/Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data, so Clock.app writes calendar.ics (+ todos.js) there too.

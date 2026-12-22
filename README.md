@@ -1,27 +1,68 @@
-# clock_widget
+# Clock
 
-A Victorian grandfather clock as a live macOS desktop wallpaper: swinging pendulum, ticking hands driven by a simulated gear train, cuckoo on the hour, and an opened-movement view.
+A Mac desktop wallpaper and screensaver: a study in a farmhouse in the Langhe hills, Italy, with a grandfather clock that tells your real time. The light in the room and outside follows the time of day.
 
-## Build (Mac, macOS 13+)
+![The study at 1:47 pm, with a Pomodoro running](previews/clock_app.jpg)
 
-Needs only Apple's `swiftc` (Xcode Command Line Tools).
+![6:20 am, 10:10 am, 5 pm and 8:45 pm](previews/clock_day.jpg)
+
+## Install
+
+You need macOS 13 or later and about 3 GB free. Open **Terminal** and paste:
 
 ```
-cd mac && ./build.sh
+cd ~/Downloads && curl -fL https://github.com/rowancallahan/clock_widget/releases/latest/download/clock-app.tar | tar xf - && bash clock-app/install.sh
 ```
 
-This compiles `main.swift`, packs `clock-desktop.html` into `~/Applications/Clock.app`, signs it locally and starts it. A 🕰 appears in the menu bar: pick Tower / Clock / Movement, turn on **Start at login**, or quit.
+It downloads about 520 MB, builds the app on your Mac and starts it. If it says `swiftc` is missing, run `xcode-select --install`, then paste the line again.
 
-## Calendar (optional)
+You get:
+- **The wallpaper**: `~/Applications/Clock.app`, running, with a 🕰 in the menu bar.
+- **The screensaver**: choose **Clock** in System Settings > Screen Saver.
 
-Easiest: 🕰 menu → **Calendar link…**, paste, Save (empty + Save removes it). Or put your calendar's secret iCal address (Google Calendar → Settings → your calendar → Integrate calendar) in `~/Clock/ical.txt`. With no file there is no calendar. The app downloads it every 5 minutes. Never commit that file: the address gives read access to your calendar.
+## Use
 
-## Layout
+Everything is in the 🕰 menu:
 
-- `mac/`: the macOS wallpaper app.
-  - `main.swift`: one borderless window per screen at wallpaper level, showing the clock in a WKWebView, with a menu bar item.
-  - `build.sh`: builds and installs `~/Applications/Clock.app`.
-  - `clock-desktop.html`: the standalone clock page bundled into the app (generated, see below).
+| Menu | What it does |
+|---|---|
+| Desktop / Full screen | Wallpaper behind your icons, or the whole screen (Esc goes back) |
+| Start 25 min, Break 5 min, Long break 15 min, Stop | A Pomodoro: a coloured band on the clock that shrinks to nothing |
+| Calendar link… | Shows your meetings as coloured slices on the clock |
+| Start at login | Starts the clock when you log in |
+
+In full screen, **P** starts or pauses the Pomodoro, **B** starts a break and **Esc** stops it.
+
+### Calendar
+
+Until you add your calendar, the wallpaper shows made-up meetings. In Google Calendar, open Settings > your calendar > Integrate calendar, copy the **secret address in iCal format**, and paste it into **Calendar link…**. It is saved only on your Mac, in `~/Clock/ical.txt`, and read every 5 minutes. Anyone with that address can read your calendar, so don't share it.
+
+## Uninstall
+
+Quit Clock from the 🕰 menu, then:
+
+```
+rm -rf ~/Applications/Clock.app ~/Library/"Screen Savers"/Clock.saver ~/Library/"Application Support"/Clock
+```
+
+## How it works
+
+The room is a Blender scene rendered as 354 pictures through one July day, with one every minute around sunrise and sunset. The app fades between them and draws the hands, pendulum, meetings, Pomodoro and notes on top, lit to match. The page itself makes no network requests; the app only downloads your calendar.
+
+- `scene/`: the Blender scene. `scene/gpurender/` renders and packs it, `scene/live/` is the live clock page.
+- `mac/`: the app, the screensaver and the installer ([details](mac/README.md)). Each change is built and run on a Mac by GitHub Actions.
+
+## Credits
+
+Contains modified Copernicus Sentinel data (2024). Mountains: Copernicus DEM GLO-30, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under Copernicus by the European Union and ESA; all rights reserved. Nearer terrain: [Terrain Tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md). Models and textures: [Poly Haven](https://polyhaven.com) (CC0). Handwriting: Caveat (SIL OFL).
+
+---
+
+# The earlier clock
+
+The first version, a Victorian clock with a simulated gear train and a cuckoo, is still here:
+
+- `mac/clock-desktop.html`: the standalone clock page (generated, see below).
 - `web/index.html`: the full "Today" page (clock, tower, movement, schedule) as it runs as a Claude artifact with the Google Calendar connector.
 - `web/src/`: pieces inlined into the page. `web/index.html` is the source of truth: some later fixes were made only there, so `sim.js` and `cal.js` can lag behind it.
   - `sim.js`: gear train solver.

@@ -13,8 +13,7 @@ Menu-bar item (🕰):
 
 The mode is remembered (`UserDefaults` key `mode`). `main.swift` also asserts at runtime that each window's level and frame match `spec()`.
 
-**Untested:** none of the Swift here has been compiled or run (the sessions that wrote it ran on Linux without `swiftc`). It was checked by review only,
-until the user builds it on their Mac.
+`mac/test/on_mac.sh` checks an install on a real Mac (the app keeps running, the screensaver loads and draws); GitHub Actions runs it on each change.
 
 `mac/sample/study_render_tiny288.tgz` (3 MB): the tiny 288×186 CPU dry-run web build (`web/`, with a 4-frame movie and 5 sprite light keys), in the
 layout of `run.sh all`'s tarball, to try the install flow before the GPU run. It is noisy (1–4 spp) and has no `frames/` keys.

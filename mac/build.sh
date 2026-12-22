@@ -8,7 +8,9 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 echo "macOS $(sw_vers -productVersion), $(uname -m)"
 # build for macOS 13 explicitly, so the binary's minimum system matches LSMinimumSystemVersion below (launch error -10825 otherwise)
-swiftc -target "$(uname -m)-apple-macos13.0" Mode.swift test_mode.swift -o /tmp/clock_test_mode -framework Cocoa && /tmp/clock_test_mode   # window level/frame per mode
+T=$(mktemp -d); cp Mode.swift "$T"; cp test_mode.swift "$T/main.swift"   # top-level code is only allowed in main.swift
+swiftc -target "$(uname -m)-apple-macos13.0" "$T/Mode.swift" "$T/main.swift" -o "$T/test_mode" -framework Cocoa   # window level/frame per mode
+"$T/test_mode"
 swiftc -O -target "$(uname -m)-apple-macos13.0" main.swift Mode.swift -o "$APP/Contents/MacOS/Clock" -framework Cocoa -framework WebKit -framework ServiceManagement
 WEB=${WEB:-../scene/out/gpu/web}
 [ -f "$WEB/index.html" ] && [ -f "$WEB/sprites/meta.js" ] || { echo "ASSERT: no web build at $WEB (run scene/gpurender/run.sh sprites)"; exit 1; }
