@@ -10,7 +10,8 @@ Method (x 0-600, y 0-520):
   * trunk: centre and width per row from its right edge (half-max of the trunk / background luminance, median-smoothed over the limb
     junctions) and a width profile read by eye where the left edge shows (rows 140-200, 380-420); the cut stub: by eye (STUB).
   * main limbs: shortest thick-weighted paths through the skeleton between anchor points picked by eye (MAIN).
-  * twig widths: sub-pixel, from the integrated darkness across the twig (ink_width).
+  * twig widths: sub-pixel, from the light missing across the twig in linear light (ink_width), then made growth-consistent (tree_widths).
+  * the limbs of the hanging crown (EYE) and the twigs in front of the dark cliff (FAN): by eye on magnified crops; EYE snapped to the ink.
   * twigs: the rest of the skeleton split at junctions into polylines, each attached (parent, at) to the branch it touches, breadth
     first from the trunk and main limbs.
 
@@ -29,13 +30,69 @@ X1, Y1 = 600, 520
 OUT = os.path.join(C.HERE, "data", "tree_trace.json")
 # main limbs: anchor chains (photo px) through which the shortest thick path is taken
 MAIN = {
-    "hero": [(52, 218), (120, 205), (200, 218), (300, 266), (335, 274), (400, 272), (440, 292), (468, 305)],
-    "fork_up": [(338, 270), (340, 215), (342, 190)],
-    "fork_right": [(362, 268), (395, 245), (412, 212), (440, 200)],
+    "hero": [(52, 218), (120, 205), (200, 218), (300, 266), (330, 277), (345, 273), (366, 266)],
     "curl": [(222, 226), (232, 195), (222, 180)],
 }
+# limbs of the hanging crown, read by eye on 12 x gridded crops and snapped to the ink: kind, points, base and tip width (px)
+EYE = {
+    "fork_up": ("main", [(331, 274), (332, 262), (334, 250), (337, 235), (338, 225), (341, 214), (341, 205), (339, 196), (338, 189)], 6.5, 3.8),
+    "fork_right": ("main", [(366, 266), (372, 261), (380, 253), (388, 249), (395, 246), (402, 238), (408, 228), (410, 218), (413, 210), (414, 203), (413, 193), (416, 186), (420, 174), (421, 168)], 6.0, 2.4),
+    "cross": ("main", [(334, 258), (343, 258.5), (350, 259), (360, 262), (372, 268), (385, 274), (400, 278)], 4.6, 4.2),
+    "upright": ("main", [(400, 278), (404, 274), (408, 268), (412, 262), (417, 253), (422, 245), (423, 235), (425, 225), (424, 214)], 3.8, 3.0),
+    "join": ("twig", [(414, 210), (419, 212), (424, 214)], 3.0, 2.6),
+    "u1": ("twig", [(338, 189), (350, 189), (360, 190.5), (372, 191.5), (383, 192), (392, 187), (401, 181), (407, 178)], 2.8, 2.2),
+    "u1b": ("twig", [(340, 194.5), (345, 193), (351, 191)], 2.0, 1.5),
+    "u2": ("twig", [(407, 178), (408, 172), (406, 163), (405, 158)], 2.0, 1.6),
+    "u3": ("twig", [(394, 184), (394, 178), (398, 169), (401, 161), (405, 157)], 1.5, 1.2),
+    "u4": ("twig", [(354, 189), (354, 180), (355, 176), (360, 170), (362, 165), (359, 160), (355, 157), (344, 156), (342, 148), (339, 139), (335, 128), (335, 120), (337, 110), (339, 104), (338, 98), (333, 91), (327, 85)], 2.2, 1.2),
+    "u5": ("twig", [(338, 188), (337, 176), (333, 168), (329, 161), (325, 157)], 1.5, 1.2),
+    "u6": ("twig", [(338, 187), (335, 181), (330, 178), (325, 178)], 1.5, 1.2),
+    "u7": ("twig", [(339, 198), (334, 194), (325, 190)], 1.3, 1.1),
+    "u8": ("twig", [(340, 206), (334, 201), (325, 194)], 1.5, 1.2),
+    "u9": ("twig", [(337, 224), (332, 219), (325, 217.5)], 1.1, 0.9),
+    "b1": ("twig", [(421, 168), (420, 161), (415, 154), (407, 150), (402, 146), (395, 142), (386, 138), (380, 134), (372, 127), (366, 119), (365, 110), (365, 100), (366, 92), (367, 80)], 2.2, 1.0),
+    "b2": ("twig", [(421, 168), (417, 165), (411, 160), (404, 156.5), (398, 150), (390, 143), (383, 137), (375, 130), (368, 125), (360, 118), (350, 112), (340, 107)], 1.8, 1.0),
+    "b3": ("twig", [(398, 150), (390, 145), (380, 140), (375, 136), (368, 133), (360, 131), (350, 130.5), (342, 130)], 1.2, 0.8),
+    "b4": ("twig", [(402, 146), (403, 138), (405, 128), (406, 124), (410, 119), (415, 116.5), (420, 112), (425, 109), (433, 104.5), (445, 99), (460, 98.5), (470, 91)], 1.7, 0.8),
+    "b5": ("twig", [(406, 149), (410, 141), (409, 132), (406, 124), (403, 117), (407, 109), (409, 94)], 1.2, 0.9),
+    "r1": ("twig", [(421, 169), (428, 166), (433, 161), (440, 158), (446, 155), (452, 153.5), (458, 150), (463, 147), (470, 144.5), (480, 142), (487, 141.5), (494, 141.5), (497, 144)], 2.4, 1.2),
+    "r2": ("twig", [(432, 162), (438, 162), (446, 163), (455, 166), (460, 171), (462, 176), (468, 176), (472, 174.5), (478, 172), (485, 171), (492, 170), (497, 167), (502, 165), (510, 164), (520, 164)], 1.7, 0.9),
+    "s1": ("twig", [(424, 214), (430, 215.5), (440, 215.5), (450, 214.5), (460, 212), (463, 214), (470, 217), (480, 218.5), (490, 220.5), (500, 226), (508, 229.5)], 2.6, 1.2),
+    "s2": ("twig", [(424, 213), (429, 208), (435, 206.5), (443, 206.5), (450, 209), (460, 208.5), (468, 206.5), (475, 207), (483, 205.5), (495, 207), (503, 204.5), (511, 204.5), (518, 208), (530, 213), (540, 217), (550, 221)], 2.6, 1.0),
+    "s3": ("twig", [(461, 209), (462, 200), (461.5, 190), (460, 182), (461, 178), (463, 176)], 2.0, 1.6),
+    "s4": ("twig", [(468, 206), (468, 200), (470, 192), (471, 185), (470, 177), (465, 169), (458, 161), (455, 158)], 1.6, 1.1),
+    "s5": ("twig", [(462, 190), (468, 187.5), (475, 188), (485, 189), (494, 189), (499, 192), (504, 195), (515, 195), (530, 196.5), (545, 197)], 1.5, 0.9),
+    "s6": ("twig", [(475, 208), (483, 209), (490, 210), (497, 213), (502, 216), (510, 218.5), (519, 220), (527, 226)], 1.3, 0.9),
+    "s7": ("twig", [(480, 172), (480, 164), (479, 156), (478, 150)], 1.4, 0.8),
+    "s7b": ("twig", [(480, 169), (473, 166), (466, 160), (462, 156)], 1.1, 0.9),
+    "s8": ("twig", [(478, 173), (485, 175), (492, 176), (500, 179.5), (508, 180.5), (514, 180)], 1.5, 1.0),
+    "l1": ("twig", [(424, 241), (431, 240.5), (440, 241), (448, 242), (455, 245)], 1.6, 0.9),
+    "l2": ("twig", [(420, 249), (428, 254), (435, 256), (443, 256)], 1.3, 0.8),
+    "l3": ("twig", [(431, 241.5), (440, 248), (448, 254), (455, 261)], 1.1, 0.8),
+    "l4": ("twig", [(420, 249.5), (414, 250), (408, 252), (404, 259)], 1.4, 1.1),
+    "l5": ("twig", [(443, 240), (448, 234), (455, 227)], 1.0, 0.8),
+}
+# twigs in front of the dark cliff, where the mask finds nothing: read by eye on a 12 x contrast-stretched crop, (u, v), base and tip width (px)
+FAN = [([(400, 279), (410, 281), (417, 288), (424, 294), (432, 298), (440, 304), (448, 311), (456, 320), (465, 330), (473, 337)], 4.0, 1.9),
+       ([(473, 337), (480, 335.5), (490, 332), (497, 334), (501, 337), (506, 342), (512, 344.5), (518, 346), (526, 347), (533, 347)], 1.7, 0.8),
+       ([(473, 337), (477, 343), (482, 349), (490, 351), (498, 355), (506, 359.5), (514, 361)], 1.1, 0.6),
+       ([(490, 332), (496, 328), (500, 323), (499, 319)], 1.0, 0.6),
+       ([(501, 337), (507, 334.5), (515, 331.5), (524, 328), (532, 327)], 0.9, 0.6),
+       ([(506, 342), (510, 348), (514, 352), (520, 357), (525, 359)], 0.9, 0.6),
+       ([(448, 311), (452, 314), (456, 317), (464, 318), (470, 320.5), (478, 321.5), (488, 321), (498, 322)], 1.4, 0.7),
+       ([(400, 279), (408, 285), (415, 291), (421, 298), (428, 302), (434, 310)], 1.3, 0.7),
+       ([(421, 298), (430, 300), (437, 308)], 0.8, 0.5),
+       ([(406, 279), (413, 279.5), (417, 277.5), (424, 277), (430, 278), (435, 280), (441, 277.5)], 2.0, 1.0),
+       ([(413, 279.5), (420, 284), (428, 289), (433, 294), (438, 299), (446, 306)], 1.1, 0.7),
+       ([(435, 280), (440, 284), (446, 288), (451, 294), (455, 299), (461, 306), (466, 309), (472, 312), (477, 317)], 1.1, 0.7),
+       ([(451, 294), (456, 297), (462, 303), (470, 308)], 0.7, 0.5),
+       ([(465, 330), (473, 329), (477, 323)], 0.7, 0.5),
+       ([(390, 278), (396, 284), (400, 286), (407, 284)], 0.8, 0.5),
+       ([(262, 242), (268, 236), (276, 234), (288, 230), (302, 222)], 0.9, 0.5),
+       ([(337, 247), (349, 246), (358, 253), (366, 262)], 2.0, 1.3),
+       ([(362, 249), (376, 249), (382, 254), (388, 262), (396, 273)], 1.6, 1.2)]
 TRUNK_W = ([0, 100, 170, 400, 515], [16, 24, 32, 59, 72])        # trunk width (px) by row, from the visible left edge
-STUB = [(46, 307, 22), (58, 308, 21), (70, 309, 20), (85, 307, 19), (95, 303, 18), (104, 297, 17), (111, 291, 16)]   # (u, v, width) by eye
+STUB = [(46, 305, 32), (58, 308, 27), (70, 310, 24), (85, 308, 22), (95, 304, 21), (104, 299, 20), (111, 295, 18)]   # (u, v, width) by eye
 
 
 def load():
@@ -94,20 +151,60 @@ def refine_across(lum, pts, half=14):
 
 
 def ink_width(lum, pts, w):
-    """Sub-pixel branch width (px): the darkness integrated across the polyline, as a fraction of a fully dark (lum 25) branch in front of
-    the local background. The mask width 2 x dt cannot go below 2 px; a 1-px JPEG twig is 0.4-1 px wide by this measure."""
-    bg = nd.grey_closing(lum, size=(13, 13)); dark = np.clip((bg - lum) / np.maximum(bg - 25.0, 20.0), 0, 1)
+    """Sub-pixel branch width (px): the light missing across the polyline, as a fraction of what a black branch in front of the local
+    background would take. In linear light: a pixel half covered by a twig is half as bright in light, but only 27 % darker in sRGB code."""
+    lin = (lum / 255.0) ** 2.2
+    bg = nd.grey_closing(lin, size=(17, 17)); dark = np.clip((bg - lin) / np.maximum(bg - 0.008, 0.02), 0, 1)
     pts = np.asarray(pts, float); tan = np.gradient(pts, axis=0); tan /= np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-9)
     nrm = np.stack([-tan[:, 1], tan[:, 0]], -1)
     out = []
     for p, n, ww in zip(pts, nrm, w):
-        h = max(ww / 2 + 1.0, 1.75); o = np.arange(-h, h + 1e-6, 0.25)
+        h = ww / 2 + 1.0; o = np.arange(-h, h + 1e-6, 0.25)
         q = p[None] + o[:, None] * n[None]
         out.append(nd.map_coordinates(dark, [q[:, 1], q[:, 0]], order=1, mode="nearest").sum() * 0.25)
-    out = nd.median_filter(np.array(out), min(7, len(out)), mode="nearest")
-    dim = nd.map_coordinates(bg, [pts[:, 1], pts[:, 0]], order=1, mode="nearest") < 110      # on the dark cliff the contrast says little
-    out[dim] = np.minimum(out[dim], 1.6)
-    return np.minimum(out, 1.6 * np.median(out))                             # the first points can lie inside a thick parent limb
+    out = np.array(out)
+    dim = nd.map_coordinates(bg, [pts[:, 1], pts[:, 0]], order=1, mode="nearest") < 0.16     # on the dark cliff the contrast says little
+    out[dim] = np.minimum(out[dim], np.asarray(w)[dim])
+    return nd.median_filter(out, min(5, len(out)), mode="nearest")
+
+
+def snap(lum, P, w):
+    """Move an eye-drawn polyline (at most 2 px across) onto the centroid of the ink under it."""
+    lin = (lum / 255.0) ** 2.2; dark = np.clip(nd.grey_closing(lin, size=(17, 17)) - lin, 0, 1)
+    tan = np.gradient(P, axis=0); tan /= np.linalg.norm(tan, axis=1, keepdims=True); nrm = np.stack([-tan[:, 1], tan[:, 0]], -1)
+    o = np.arange(-4, 4.01, 0.25); s = []
+    for p, n, ww in zip(P, nrm, w):
+        q = p[None] + o[:, None] * n[None]
+        a = nd.map_coordinates(dark, [q[:, 1], q[:, 0]], order=1, mode="nearest") * np.exp(-np.maximum(np.abs(o) - ww / 2, 0) ** 2 / 2)
+        s.append(np.clip((a * o).sum() / max(a.sum(), 1e-6), -2, 2) if a.max() > 0.15 else 0.0)
+    return P + nrm * nd.gaussian_filter1d(nd.median_filter(np.array(s), 5, mode="nearest"), 1.0, mode="nearest")[:, None]
+
+
+def falling(w, wt):
+    """Weighted least-squares fit of w that never grows from base to tip (pool adjacent violators), lightly smoothed."""
+    P = []
+    for a, b in zip(w, wt):
+        P.append([a * b, b, 1])
+        while len(P) > 1 and P[-2][0] / P[-2][1] < P[-1][0] / P[-1][1]:
+            q = P.pop(); P[-1] = [P[-1][k] + q[k] for k in range(3)]
+    f = np.concatenate([np.full(n, a / b) for a, b, n in P])
+    return nd.uniform_filter1d(f, 5, mode="nearest")
+
+
+def tree_widths(B):
+    """Growth-consistent widths: each branch falls from base to tip, no branch starts thicker than its parent there, and a parent carries
+    at least its thickest child up to the point where that child leaves."""
+    for b in B[2:]:
+        w = np.asarray(b["w"], float); wt = np.ones(len(w))
+        if b["kind"] == "twig":                                             # the first points lie inside the parent
+            d = np.linalg.norm(np.asarray(b["pts"], float) - np.asarray(B[b["parent"]]["pts"], float)[b["at"]], axis=1)
+            wt[d < 0.6 * B[b["parent"]]["w"][b["at"]] + 1] = 0.05
+        b["w"] = falling(w, wt)
+    for b in B[:1:-1]:
+        if b["parent"] > 1:
+            p = B[b["parent"]]; p["w"][:b["at"] + 1] = np.maximum(p["w"][:b["at"] + 1], 0.95 * min(b["w"][0], 1.6 * p["w"][b["at"]]))
+    for b in B[2:]:
+        b["w"] = np.minimum(b["w"], B[b["parent"]]["w"][b["at"]] if b["parent"] > 1 else 99.0)
 
 
 def branch_mask(lum, trunk):
@@ -258,7 +355,7 @@ def trace():
     for bi in range(len(B)):
         stamp(bi)
     taken = np.zeros_like(sk)
-    for name in ("hero", "fork_up", "fork_right", "curl"):
+    for name in ("hero", "curl"):
         P, w = mains[name]
         P = P[::2]; w = nd.median_filter(w, 7)[::2]
         if name == "hero":
@@ -273,6 +370,18 @@ def trace():
         for (u, v), ww in zip(mains[name][0].astype(int), mains[name][1]):
             r = int(ww // 2 + 1)
             taken[max(v - r, 0):v + r + 1, max(u - r, 0):u + r + 1] = True
+    for name, kind, P, w0, w1 in [(n, *q) for n, q in EYE.items()] + [(f"fan{i}", "twig", *q) for i, q in enumerate(FAN)]:
+        P = np.array(P, float); L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; q = np.linspace(0, L[-1], max(4, int(L[-1] / 2.5)))
+        P = np.stack([nd.gaussian_filter1d(np.interp(q, L, P[:, c]), 1.0, mode="nearest") for c in (0, 1)], -1); w = np.linspace(w0, w1, len(q))
+        if name in EYE:
+            P = snap(lum, P, w)
+        near = [(float(np.min(np.linalg.norm(np.asarray(b["pts"]) - P[0], axis=1) - np.asarray(b["w"]) / 2)), bi) for bi, b in enumerate(B) if bi > 1]
+        assert min(near)[0] < 6, (name, "starts off the tree", P[0], min(near))
+        bi = min(near)[1]; at = int(np.argmin(np.linalg.norm(np.asarray(B[bi]["pts"]) - P[0], axis=1)))
+        B.append(dict(name=name, kind=kind, eye=True, parent=bi, at=at, pts=P, w=w))
+        stamp(len(B) - 1)
+        for (u, v), ww in zip(P.astype(int), w):
+            r = int(max(1, ww // 2 + 1)); taken[max(v - r, 0):v + r + 1, max(u - r, 0):u + r + 1] = True
     # twigs: shortest-path tree over the skeleton from the trunk / main limbs; branches = leaf-to-tree walks, longest first
     G, ys, xs, idx = pix_graph(sk & ~taken | (sk & (lab >= 0)), np.ones_like(wmap))
     seed = np.nonzero(lab[ys, xs] >= 0)[0]
@@ -290,15 +399,20 @@ def trace():
         if len(walk) < 5 or owner[root] < 0:
             continue
         P = np.stack([xs[walk], ys[walk]], -1).astype(float)
-        w = np.maximum(wmap[ys[walk], xs[walk]], 1.0)
+        w = np.maximum(wmap[ys[walk], xs[walk]] - 1.0, 1.0)
         sub = np.r_[np.arange(0, len(P) - 1, 2), len(P) - 1]
         bi = len(B)
         B.append(dict(name=f"t{bi}", kind="twig", parent=int(owner[root]), at=int(oat[root]),
                       pts=nd.uniform_filter1d(P, 3, axis=0, mode="nearest")[sub], w=nd.median_filter(w, 3)[sub]))
         owner[walk] = bi; oat[walk] = np.searchsorted(sub, np.arange(len(walk))).clip(0, len(sub) - 1)
     for b in B:
-        if b["kind"] == "twig":
-            b["w"] = ink_width(lum, b["pts"], b["w"])
+        if b.get("eye"):
+            b["w"] = np.clip(ink_width(lum, b["pts"], b["w"]), 0.8 * b["w"], 1.3 * b["w"])
+        elif b["kind"] == "twig":
+            b["w"] = np.minimum(ink_width(lum, b["pts"], b["w"]), np.interp(np.asarray(b["pts"])[:, 0], [30, 110, 160], [1.1, 1.5, 1.8]))   # dense tangles merge
+        elif b["name"] in MAIN:
+            b["w"] = np.maximum(np.asarray(b["w"]) - 1.0, 1.0)                # mask width -> branch width
+    tree_widths(B)
     todo = [0] * nleft
     print(f"trace: {len(B)} branches, {sum(len(b['pts']) for b in B)} points, {len(todo)} skeleton pixels unreachable")
     js = dict(image="ref/Park_Lake_5145.jpg", size=[1280, 853], method=__doc__.split("Method")[1].split("JSON")[0].strip(),
@@ -311,11 +425,12 @@ def trace():
 def draw(js, path):
     from PIL import ImageDraw
     im = Image.open(C.REF).convert("RGB").crop((0, 0, X1, Y1)).resize((X1 * 2, Y1 * 2))
-    d = ImageDraw.Draw(im)
+    im = im.resize((X1 * 3, Y1 * 3)); d = ImageDraw.Draw(im)
     col = dict(trunk=(255, 40, 40), main=(255, 200, 0), twig=(0, 255, 255))
     for b in js["branches"]:
-        P = [(u * 2, v * 2) for u, v in b["pts"]]
-        d.line(P, fill=col[b["kind"]], width=3 if b["kind"] != "twig" else 1)
+        P = [(u * 3, v * 3) for u, v in b["pts"]]
+        for p, q, w in zip(P[:-1], P[1:], b["w"]):
+            d.line([p, q], fill=col[b["kind"]], width=max(1, round(3 * w)))
     im.save(path)
 
 

@@ -87,8 +87,10 @@ def _extend(L, x0, x1):
 
 
 _LINES = {}
-FRONT_PX = [(45, 514), (300, 510), (580, 505), (700, 497), (780, 493), (860, 488), (940, 485), (1010, 482), (1070, 479), (1250, 479)]
-BACK_PX = [(100, 424), (220, 423), (500, 421), (640, 414), (720, 413), (800, 408), (880, 405)]
+# lawn edge and reed tops measured on 3 x gridded crops of the photo (SPEC 3.1's 479-482 at x > 1000 is the edge of the shadow on the lawn, not the lawn's)
+FRONT_PX = [(45, 514), (170, 511), (300, 509), (420, 508), (500, 502), (560, 498), (650, 493), (720, 487), (800, 479), (860, 474), (920, 471), (1000, 467), (1060, 464), (1100, 462), (1200, 459), (1280, 457)]
+BACK_PX = [(100, 424), (220, 425), (480, 423), (640, 418), (720, 413), (800, 408), (880, 405)]
+TOP_PX = [(-100, 428), (100, 426), (200, 426), (300, 425), (400, 424), (480, 423), (640, 424), (655, 419), (672, 415), (720, 414), (790, 409), (880, 406), (905, 408), (960, 418), (1000, 428), (1040, 439), (1085, 455)]
 REED_TOP_WORLD = 1.95          # reed tops over the marsh (world z): sets where the photo's near-water rows put the back edge
 
 
@@ -329,8 +331,23 @@ def plant_surface(nt, col, trans=0.35, rough=0.6, alpha=None, nrm=None, spec=0.2
     nt.l(sh, nt.out.inputs["Surface"])
 
 
+def fetch_bark(asset="bark_brown_02"):
+    """Poly Haven CC0 bark scan -> data/cache/veg (fresh machine); md5 checked."""
+    import hashlib, subprocess
+    os.makedirs(CACHE, exist_ok=True)
+    want = {(k, r): os.path.join(CACHE, f"{asset}_{k}_{r}.jpg") for k, r in (("Diffuse", "2k"), ("Rough", "2k"), ("nor_gl", "2k"), ("Displacement", "1k"))}
+    if all(os.path.exists(p) for p in want.values()):
+        return
+    d = json.loads(subprocess.check_output(["curl", "-sSf", "https://api.polyhaven.com/files/" + asset]))
+    for (k, r), p in want.items():
+        e = d[k][r]["jpg"]; b = subprocess.check_output(["curl", "-sSf", e["url"]])
+        assert hashlib.md5(b).hexdigest() == e["md5"], e["url"]
+        open(p, "wb").write(b)
+
+
 def bark_mat(name, asset, tint, tile_scale=1.0, nstrength=1.4, sat=1.0):
     """Poly Haven bark scan (copied into data/cache/veg) on the treegen tube UVs; tint multiplies the colour; per-object random tone."""
+    fetch_bark(asset)
     m, nt = new_mat(name)
     p = lambda k, cs: nt.img(os.path.join(CACHE, f"{asset}_{k}"), cs)
     uv = nt.n("ShaderNodeUVMap"); uv.uv_map = "UV"
