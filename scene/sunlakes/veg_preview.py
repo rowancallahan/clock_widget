@@ -347,6 +347,20 @@ def sway_strip(v, co, season, res, spp):
     sc.frame_set(1)
 
 
+def bake_gif(v, co, season, npz, every=12):
+    """The baked band (wind/bake_band.py) played through the geometry-nodes rig: every 12th frame of the 16 s loop -> out/veg/wind_<season>.gif."""
+    from PIL import Image
+    sc = bpy.context.scene; o = v["reeds"]; F, N = np.load(npz)["tip"].shape[:2]
+    assert N == len(o.data.vertices), ("bake and band differ", N, len(o.data.vertices))
+    os.makedirs(C.CACHE, exist_ok=True); veg_reeds.set_baked(o, veg_reeds.bake_to_exr(npz, os.path.join(C.CACHE, f"band_{season}.exr")), F)
+    show(v, set(v["trees"]) - tree_names(v) | {"VegReeds", "VegLawnGround", "VegLawnFringe", "PreviewMarsh"}); cam_look(co, gp(1.0, 11.0, 1.5), gp(-1.5, 24.0, 0.9), 32)
+    sc.render.resolution_x, sc.render.resolution_y = 400, 240; sc.cycles.samples = 10; sc.view_settings.exposure += 0.6; ims = []
+    for f in range(0, F, every):
+        sc.frame_set(f); p = os.path.join(C.OUT, "_g.png"); render(p); ims.append(Image.open(p).convert("RGB"))
+    pal = ims[0].quantize(96); ims = [i.quantize(palette=pal, dither=Image.Dither.NONE) for i in ims]
+    ims[0].save(os.path.join(C.OUT, f"wind_{season}.gif"), save_all=True, append_images=ims[1:], duration=int(1000 * every / 30), loop=0, optimize=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--season", default="photo"); ap.add_argument("--views", default="main")
@@ -372,13 +386,13 @@ def main():
     trees = set(v.get("trees", {})); lawn = {"VegLawnGround", "VegLawnBlades0", "VegLawnBlades1", "VegLawnFlora", "VegLawnFringe"}
     for view in views:
         sc.render.resolution_x = a.res; sc.render.resolution_y = int(round(a.res / 1.5)); sc.cycles.samples = a.spp
-        p = os.path.join(C.OUT, f"{view}_{a.season}.png")
+        p = os.path.join(C.OUT, f"{view}_{a.season}{"" if a.spp >= 16 and a.res >= 960 else "_test"}.png")                 # quick tests never overwrite a judged frame
         if view.startswith("crop:"):
             show(v, allv); cam_photo(co); render_crop(view[5:], a.tag, a.season)
         elif view == "main":
             show(v, allv); cam_photo(co); sc.render.resolution_y = int(round(a.res * 853 / 1280)); f_ = lin_render(p[:-4] + ".exr")
             eye_png(f_, p)
-            if a.res == 1280:
+            if a.res == 1280 and a.spp >= 16:
                 np.save(p[:-4] + ".npy", f_)
         elif view == "tree":
             tx, ty = veg_tree.OLD_TREE
@@ -399,6 +413,8 @@ def main():
             tree_overlay(v, co, a.season)
         elif view == "orbit":
             tree_orbit(v, co, a.season, a.res, a.spp)
+        elif view == "bakegif":
+            bake_gif(v, co, a.season, os.path.join(C.HERE, "out", "wind", f"reed_band_{a.season}.npz"))
         elif view == "bakecheck":
             check_bake(v)
         else:

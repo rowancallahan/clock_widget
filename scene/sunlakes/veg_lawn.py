@@ -135,25 +135,25 @@ def blade_clump(rng, nb, hr, r0max=0.03):
     return np.concatenate(V), np.concatenate(F), np.concatenate(A)
 
 
-def dandelion(rng, flowers, puffs, leaf_r=0.085):
+def dandelion(rng, flowers, puffs, leaf_r=0.075):
     V, F, A, P = [], [], [], []
     def add(fn, part):
         nv = sum(len(v) for v in V); fn(); nv2 = sum(len(v) for v in V); P.append(np.full(nv2 - nv, part, float))
-    nl = rng.integers(6, 10)
+    nl = rng.integers(8, 14)
     for i in range(nl):                       # toothed leaves arching just over the mown turf
         az = i * 2.4 + rng.normal(0, 0.3); L = leaf_r * rng.uniform(0.6, 1.1)
         ts = np.linspace(0, 1, 9)
         pts = np.stack([np.cos(az) * L * ts, np.sin(az) * L * ts, 0.040 * np.sin(np.pi * ts) ** 0.6 + 0.012 * ts + 0.004], -1)
-        w = 0.0075 * np.sin(np.pi * np.clip(ts * 1.05, 0, 1)) ** 0.7 * (0.65 + 0.35 * np.abs(np.sin(ts * 18)))
+        w = 0.0050 * np.sin(np.pi * np.clip(ts * 1.05, 0, 1)) ** 0.7 * (0.65 + 0.35 * np.abs(np.sin(ts * 18)))
         add(lambda: ribbon(V, F, A, pts, w, np.array([-np.sin(az), np.cos(az), 0.0]), 0.15), 0)
     for k in range(flowers + puffs):          # stems + heads
-        az = rng.uniform(0, 6.3); hgt = rng.uniform(0.05, 0.075) * (1.8 if k >= flowers else 1.0)
+        az = rng.uniform(0, 6.3); hgt = rng.uniform(0.055, 0.080) * (1.8 if k >= flowers else 1.0)
         top = np.array([np.cos(az) * 0.03, np.sin(az) * 0.03, hgt])
         pts = np.linspace([0, 0, 0], top, 5) + np.array([0, 0, 0])
         add(lambda: ribbon(V, F, A, pts, np.full(5, 0.0012), np.array([1.0, 0, 0]), 1.0), 1)
         if k < flowers:                       # head: 3 rings of ligules, an open shallow cup
             def head():
-                for ring, (n, ln, tilt) in enumerate(((22, 0.013, 0.2), (16, 0.010, 0.5), (10, 0.006, 0.9))):
+                for ring, (n, ln, tilt) in enumerate(((22, 0.011, 0.2), (16, 0.008, 0.5), (10, 0.005, 0.9))):
                     for j in range(n):
                         a = 2 * np.pi * (j + 0.5 * ring) / n
                         d = np.array([np.cos(a) * math.cos(tilt), np.sin(a) * math.cos(tilt), math.sin(tilt)])
@@ -225,7 +225,7 @@ def flower_mat(season):
     pt = nt.attr("part"); rnd = nt.attr_any("rnd")
     leaf = nt.ramp(rnd, (0.09, 0.13, 0.022), (0.30, 0.32, 0.06))
     col = nt.mix(nt.math("COMPARE", pt, 1.0), leaf, (0.10, 0.16, 0.04))
-    col = nt.mix(nt.math("COMPARE", pt, 2.0), col, (0.74, 0.50, 0.004))       # dandelion yellow
+    col = nt.mix(nt.math("COMPARE", pt, 2.0), col, (0.50, 0.355, 0.001))      # dandelion yellow, dark enough to stay under the eye post's shoulder (brighter clips to white)
     col = nt.mix(nt.math("COMPARE", pt, 3.0), col, (0.80, 0.80, 0.78))       # seed clock
     col = nt.mix(nt.math("COMPARE", pt, 4.0), col, nt.ramp(nt.attr("bu"), (0.12, 0.19, 0.03), (0.20, 0.27, 0.05)))  # clover leaflets
     col = nt.mix(nt.math("COMPARE", pt, 5.0), col, (0.85, 0.82, 0.78))       # clover flower
@@ -297,7 +297,7 @@ def build(season, coll_, parent=None, dens0=220.0, dens1=42.0):
     kinds = []
     for i in range(10):
         if season == "photo":
-            fl, pf = (1, 0) if i < 4 else (0, 0)            # most rosettes have no open flower
+            fl, pf = (1, 0) if i < 3 else (0, 0)            # most rosettes have no open flower
         else:
             fl, pf = (1, 0) if i < 2 else (0, 1) if i < 4 else (0, 0)
         V, F, A, Pp = dandelion(rng, fl, pf)
