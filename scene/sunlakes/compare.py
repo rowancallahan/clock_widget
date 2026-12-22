@@ -31,7 +31,7 @@ HEAD = {   # headline region -> SPEC regions
 COLS = {"sky": "#4af", "cliffs-left": "#f80", "mesa": "#f0f", "lake": "#0ff", "reeds": "#ff0", "lawn-sun": "#0f0", "lawn-shadow": "#080", "tree": "#f00"}
 SUNLIT = ["sky_zenith", "sky_mid", "sky_horizon", "lake", "reeds", "lawn_sun_near", "lawn_sun_mid", "lawn_sun_far", "mesa_cap_lit",
           "mesa_leftslope_lit", "mesa_bench_lit", "far_benches", "willow_left", "willow_centre", "willow_right", "dry_patch_a", "dry_patch_b", "dirt_patch_1"]
-FREE = ["lake_dark_streak"]   # printed, not judged: the lake has its own calm patches since December 2026, not the photo's streak
+FREE = ["lake_dark_streak"]   # printed, not judged: the calm areas are frayed and drift, they no longer have to match the photo's streak
 SHADED = ["cliffL_rimband", "cliffL_upper", "cliffL_colonnade", "cliffL_talus", "cliffL_roadband", "mesa_face_shade", "tree_trunk",
           "tree_branch", "lawn_cabin_shadow", "dirt_patch_2"]
 FS = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
