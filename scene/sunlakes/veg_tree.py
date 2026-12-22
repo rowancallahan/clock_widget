@@ -298,7 +298,7 @@ def old_tree_skeleton(season, seed=7):
     f = C.CAM["f_px"]
     br = []
     # trunk: the axis at the depth of its base contact (+ radius), slight lean away with height
-    t0 = T[0]; P2 = np.array(t0["pts"]); W2 = np.array(t0["w"])
+    t0 = T[0]; P2 = np.array(t0["pts"]); W2 = np.array(t0["w"]); P2[:, 0] -= 3.0          # furrow ridges and lumps stand ~3 px proud of the tube (trunk_edge)
     G = C.pix_to_ground(P2[0, 0], P2[0, 1] + W2[0] * 0.05)
     zb = float(depth_of(G)[0]); rb = W2[0] / 2 * zb / f; z0 = zb + rb
     Rr = ray(P2[:, 0], P2[:, 1])
@@ -416,7 +416,7 @@ def buttress(r0):
         zt = vv * 1.2
         fl = np.exp(-np.clip(zt, 0, None) / 0.45)
         lobes = 0.5 + 0.5 * np.cos(5 * a + 0.7 * np.sin(2 * a))
-        return r0 * (0.55 * fl * (0.4 + lobes)) + 0.025 * np.sin(3 * a + zt * 1.3) + 0.02 * np.sin(7 * a - zt * 2.1)
+        return r0 * (0.20 * fl * (0.4 + lobes)) + 0.025 * np.sin(3 * a + zt * 1.3) + 0.02 * np.sin(7 * a - zt * 2.1)
     return w
 
 

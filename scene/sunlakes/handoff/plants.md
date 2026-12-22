@@ -1,3 +1,5 @@
+> **Superseded by plants_report.md** (current state). Kept for the method notes and the failed attempts.
+
 # Vegetation hand-off (veg agent)
 
 Files I own (scene/sunlakes/): veg.py, veg_common.py, veg_tree.py, veg_reeds.py, veg_lawn.py, veg_preview.py, veg_trace.py,

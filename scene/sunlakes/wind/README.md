@@ -7,6 +7,7 @@ that tiles in time. CPU prototype in numpy; the same kernel runs on CuPy (`bake_
 |---|---|
 | `reedsim.py` | the model: stem table -> rods, the periodic wind field, the time stepper (array code on `xp`) |
 | `bake.py` | CPU entry point: simulate, close the loop, measure the seam, write the bake |
+| `bake_band.py` | the whole band from `veg_reeds.export_stems` on the CPU: 4 processes, merged; lodged culms (> 50 deg) stay still |
 | `bake_gpu.py` | the same on CuPy, for a production bake (untested: no GPU allowed in this session) |
 | `apply.py` | apply a bake to vertices (compact formula, full rod deformation, `.pc2` writer) |
 | `preview.py` | GIFs and plots in `out/wind/` |

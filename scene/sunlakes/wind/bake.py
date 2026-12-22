@@ -71,20 +71,20 @@ def simulate(stems, season, T, fps, sub, warm, xfade, U, dir_deg, seed, nseg=8, 
     stems0_stiff = stems["stiff"]
     stems = dict(stems); stems["stiff"] = np.array(stems["stiff"], float)
     t0 = time.time()
-    for it in range(6):       # stems that would lodge under their own weight (rest pose sagging > SAG_MAX from the root direction) are stiffened
+    for it in range(10):       # stems that would lodge under their own weight (rest pose sagging > SAG_MAX from the root direction) are stiffened
         rod = R.rods(stems, season, nseg)
         wind = R.Wind(rod["piv"][:, :2], T=T, U=U, dir_deg=dir_deg, seed=seed, gust=gust, xp=xp)
         sim = R.Sim(rod, wind, xp=xp, dtype=np.float32, free=free, hc=hc)
         X0 = sim.relax(4.0, 1 / 120)
         X0 = np.asarray(X0.get() if hasattr(X0, "get") else X0, np.float64)
         cosang = (X0[:, -1] * rod["droot"]).sum(-1) / np.linalg.norm(X0[:, -1], axis=-1)
-        bad = (cosang < math.cos(math.radians(SAG_MAX))) & (rod["sgn"] > 0)          # hanging twigs are meant to hang
+        bad = ~(cosang >= math.cos(math.radians(SAG_MAX))) & (rod["sgn"] > 0)       # hanging twigs are meant to hang; a stem that fell over is NaN: bad too
         if log:
             log(f"  relax pass {it}: {int(bad.sum())} of {rod['S']} stems sag more than {SAG_MAX} deg")
         if not bad.any():
             break
         stems["stiff"][bad] *= 1.6
-    assert not bad.any()
+    assert not bad.any() and np.isfinite(X0).all()
     q0 = np.asarray(sim.q0.get() if hasattr(sim.q0, "get") else sim.q0)
     t1 = time.time()
     rec = R.run_loop(sim, T, fps, sub, warm, xfade, log=(lambda f, q: log(f"  frame {f:5d}  max|q| {q:.3f}  {time.time() - t1:6.1f} s")) if log else None)
