@@ -276,7 +276,7 @@ def _ground_material(T, season, displaced, wall):
     big = N.voronoi(P, 1 / 1.9, "F1"); str_, bigr = N.sep(st["Color"]), N.sep(big["Color"])
     mid = N.noise(P, 0.42, 3, 0.6)["Fac"]                                                                         # 1-3 m: the finest thing a photo pixel resolves
     stone = mul(add(0.10, add(mul(str_[0], 0.6), mul(bigr[0], 0.9))), N.ss(mid, 0.28, 0.66)); stone = add(mul(stone, 1.45), 0.18)
-    stone = N.math("ADD", mul(stone, sub(1.0, mul(talus, 0.55))), mul(talus, 0.42))                         # a slide of small stones reads as one tone from here
+    stone = N.math("ADD", mul(stone, sub(1.0, mul(talus, 0.35))), mul(talus, 0.27))                         # a slide of small stones reads as one tone from here
     scree = N.mix(1.0, (0.037, 0.034, 0.037, 1), N.comb(stone, stone, stone), "MULTIPLY")
     scree = N.mix(mul(N.ss(ste, 0.05, 0.0), 0.3), scree, (0.012, 0.011, 0.012, 1))
     tuft = N.noise(P, 0.55, 5, 0.7)["Fac"]; patch = N.noise(P, 0.045, 4, 0.6)["Fac"]
@@ -290,12 +290,13 @@ def _ground_material(T, season, displaced, wall):
     scrub = mul(N.ss(dot["Distance"], add(0.08, mul(dotr[0], 0.17)), add(0.02, mul(dotr[0], 0.12))), N.ss(add(dotr[1], mul(veg, 0.4)), 0.50, 0.55))   # scattered dark bushes
     ta = N.mix(mul(N.ss(streak, 0.80, 1.0), 0.18), scree, N.mix(1.0, (0.095, 0.088, 0.078, 1), N.comb(stone, stone, stone), "MULTIPLY"))
     ta = N.mix(1.0, ta, N.mix(N.ss(mott, 0.30, 0.70), (0.84, 0.84, 0.86, 1), (1.20, 1.18, 1.14, 1)), "MULTIPLY")
-    ta = N.mix(veg, ta, N.mix(N.ss(tuft, 0.35, 0.65), (*[c * 0.75 for c in S["green"]], 1), (*[c * 1.25 for c in S["green"]], 1))); ta = N.mix(mul(scrub, 0.75), ta, (*[c * 0.32 for c in S["green"]], 1))
+    slope = S["green"] if season == "photo" else [0.35 * p + 0.45 * q for p, q in zip(S["green"], S["grass"])]      # July: dry
+    ta = N.mix(veg, ta, N.mix(N.ss(tuft, 0.35, 0.65), (*[c * 0.75 for c in slope], 1), (*[c * 1.25 for c in slope], 1))); ta = N.mix(mul(scrub, 0.75), ta, (*[c * 0.32 for c in S["green"]], 1))
     g = N.mix(talus, gr, ta)
     g = N.mix(mul(mul(N.ss(relief, -0.10, -0.60), 0.6), sub(1.0, talus)), g, (*[c * 0.5 for c in S["green"]], 1))                      # hollows are greener and darker
     g = N.mix(N.attr("pale"), g, N.mix(1.0, g, (2.3, 2.25, 2.2, 1), "MULTIPLY"))                          # far treads: bare dry grass
     c = N.mix(rock, g, rc); c = N.mix(mul(seam, 0.5), N.mix(mul(lip, 0.4), c, (0.105, 0.095, 0.072, 1)), (0.012, 0.011, 0.012, 1)); c = N.mix(N.attr("road"), c, (0.085, 0.082, 0.080, 1))
-    h_g = add(mul(sub(mul(str_[0], 0.22), mul(N.ss(ste, 0.08, 0.0), 0.12)), add(0.15, mul(talus, 0.25))), mul(N.noise(P, 1.1, 5, 0.65)["Fac"], sub(0.22, mul(talus, 0.08))))
+    h_g = add(mul(sub(mul(str_[0], 0.22), mul(N.ss(ste, 0.08, 0.0), 0.12)), add(0.15, mul(talus, 0.50))), mul(N.noise(P, 1.1, 5, 0.65)["Fac"], sub(0.22, mul(talus, 0.08))))
     if displaced: h_g = add(mul(sub(N.noise(P, 0.9, 6, 0.6)["Fac"], 0.5), 0.25), add(mul(sub(N.noise(P, 9.0, 5, 0.6)["Fac"], 0.5), 0.05), mul(N.ss(N.voronoi(Pr, 40.0)["Distance"], 0.75, 0.15), 0.008)))     # close up the stones are real meshes
     height = add(mul(h_rock, rock), mul(h_g, sub(1.0, rock)))
     bsdf = N.node("ShaderNodeBsdfPrincipled"); N.link(c, bsdf.inputs["Base Color"]); N.link(add(mul(rr, rock), mul(0.92, sub(1.0, rock))), bsdf.inputs["Roughness"])
