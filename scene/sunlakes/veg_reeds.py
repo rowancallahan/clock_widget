@@ -399,15 +399,15 @@ def reed_mat(season):
         nt.l(v, r.inputs[0]); return r.outputs[0]
     if season == "photo":     # last year's dead reeds: brown to orange tan to bleached straw
         blade = dead(); plume = (0.72, 0.58, 0.45); head = (0.42, 0.28, 0.17)
-    else:                     # July: green, drying gold from the leaf tips; the mat below ('old' = 1) stays last year's
-        g = nt.ramp(v, (0.070, 0.155, 0.030), (0.21, 0.31, 0.075), 0.1, 0.9)
-        blade = nt.mix(nt.maprange(nt.math("ADD", lu, nt.math("MULTIPLY", v, 0.45)), 0.98, 1.45), g, (0.70, 0.52, 0.24)); plume = (0.52, 0.36, 0.20); head = (0.20, 0.10, 0.045)
+    else:                     # mid-July: mature, slightly bluish green, only the leaf tips dry; every fifth leaf and the mat below ('old' = 1) are last year's straw
+        g = nt.ramp(v, (0.050, 0.098, 0.034), (0.135, 0.200, 0.072), 0.1, 0.9)
+        blade = nt.mix(nt.maprange(nt.math("ADD", lu, nt.math("MULTIPLY", v, 0.45)), 1.12, 1.60), g, (0.46, 0.36, 0.19)); blade = nt.mix(nt.math("GREATER_THAN", lr, 0.80), blade, dead(0.62)); plume = (0.40, 0.31, 0.21); head = (0.20, 0.10, 0.045)
         ob = nt.n("ShaderNodeAttribute"); ob.attribute_name = "old"; ob.attribute_type = "INSTANCER"; blade = nt.mix(ob.outputs["Fac"], blade, dead(0.75))
     col = nt.mix(1.0, blade, grey(nt, streak, 0.66, 1.22), "MULTIPLY"); col = nt.mix(1.0, col, nt.ramp(stain, (0.62, 0.52, 0.46), (1.06, 1.05, 1.04), 0.30, 0.52), "MULTIPLY")
     col = nt.mix(1.0, col, nt.mix(1.0, nt.ramp(sway, (0.36, 0.31, 0.29), (1.0, 1.0, 1.0), 0.0, 0.5), nt.ramp(sway, (1.0, 1.0, 1.0), (0.70, 0.66, 0.62), 0.5, 1.0) if season == "photo" else (1.0, 1.0, 1.0), "MULTIPLY"), "MULTIPLY")                                    # damp, rotten foot; weathered tips
     for k, c in ((2.0, plume), (3.0, head), (4.0, (0.45, 0.33, 0.20))):
         col = nt.mix(nt.math("COMPARE", part, k), col, c)
-    fibre_surface(nt, col, 0.28 if season == "photo" else 0.45, 0.42, (1.2, 1.05, 0.8) if season == "photo" else (1.15, 1.2, 0.5))
+    fibre_surface(nt, col, 0.28 if season == "photo" else 0.45, 0.42, (1.2, 1.05, 0.8) if season == "photo" else (1.1, 1.15, 0.6))
     return m
 
 
