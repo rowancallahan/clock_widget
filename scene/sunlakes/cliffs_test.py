@@ -30,6 +30,7 @@ def scene(season, lod=512, sun=None, haze=1.0, **kw):
     S.render.engine = "CYCLES"; S.cycles.device = "CPU"; S.cycles.use_denoising = True; S.cycles.max_bounces = 4
     S.cycles.dicing_rate = 1.0; S.cycles.offscreen_dicing_scale = 16.0
     S.render.image_settings.file_format = "OPEN_EXR"; S.render.image_settings.color_depth = "32"
+    S["season"] = season
     return S, c
 
 
@@ -53,7 +54,7 @@ def photo_shot(S, tag, name, w, spp):
     eyepost.write(eyepost.eye(F, S["sl_sun_el"]), f + "_p3.png", f + "_full.png"); os.remove(f + "_p3.png")
     R = Image.open(f + "_full.png").convert("RGB"); box = (j0, i0, j0 + a.shape[1], i0 + a.shape[0])
     side(P.crop(box), R.crop(box), f + "_side.png"); R.crop(box).save(f + ".png")
-    stats(R, (x0, y0, x1, y1))
+    if S["season"] == "photo": stats(R, (x0, y0, x1, y1))           # july is not the photo
 
 
 def free_shot(S, c, tag, name, loc, look, hfov, res, spp):
@@ -113,7 +114,7 @@ def stats(R, box):
               f"  hf {hr[m].std():4.1f}/{hp[m].std():4.1f}  std {lr[m][:, 0].std():4.1f}/{lp[m][:, 0].std():4.1f}")
     if box[0] <= 200 and box[2] >= 1040:
         g, gp = compare.geometry(R), compare.geometry(P)
-        print("skyline A1 rms/max %.2f/%.0f (photo's own %.2f)  A2 %s" % (g["A1_skyline_rms"], g["A1_skyline_max"], gp["A1_skyline_rms"], g["A2_y300_640_900"]))
+        print("skyline A1 rms/max %.2f/%.0f (photo's own %.2f/%.0f)  A2 %s" % (*g["A1_img"], *gp["A1_img"], g["A2_img"]))
 
 
 if __name__ == "__main__":
