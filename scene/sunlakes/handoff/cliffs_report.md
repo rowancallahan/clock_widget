@@ -3,6 +3,14 @@
 Crops are in `handoff/cliffs/`: photo above, render below. The photo-camera renders show cliffs, terrain, lake and sky only (no tree, reeds or willows),
 with the real sky module and the eye post. The close-ups use an evening sun (az 290, el 22), because the photo sun leaves this wall in shade.
 
+## Update: the lead's sun, 107 / 31
+camera.json on this branch is now the same file as on sunlakes-build. Where this report says "current" or "camera.json's sun", it means the old 118 / 40.8.
+- My shadow fit scores 107 / 31 at 87 % of pixels right, against 78 % for 118 / 40.8 and 90 % for 98 / 26. It is a clear improvement: the left wall has no sunlit patches.
+- What is left: the left wall's shadow reaches the foot of the slope about 35 photo px too far left (`band_lead_sun_1920.jpg`; `mesa_fitted_sun_2880.jpg` shows 98 / 26).
+  98 / 26 is at the edge of the SPEC A13 range (65-95 deg left, el 26-38).
+- Shade with 107 / 31 and the haze unchanged (render / photo, L*): upper wall 29.4 / 18.9 (just over the +10 limit), columnar band 28.2 / 20.4, talus 29.6 / 20.7, mesa face 32.1 / 26.6 (all three pass).
+  The haze finding (point 2 below) still stands. Rock colours are unchanged: with thinner haze they already match.
+
 ## Two findings outside cliffs.py that need the lead's decision
 1. **The photo sun in camera.json looks wrong: 118 / 40.8 should be about 98 / 26.** I cast shadows on the 1 m lidar and compared lit and shaded pixels
    with the photo over the mesa and the slope beside it (7504 pixels, az 84-120, el 16-42 in 2 deg steps). Best fit: az 96-98, el 26, with 90 % of the pixels
