@@ -4,7 +4,7 @@
 """
 import os, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE]; sys.path.append(os.path.dirname(HERE))
-WIN = {"lawn": (620, 770, 250), "reeds": (330, 440, 200), "mesa": (740, 295, 190), "bark": (75, 300, 130), "willow": (1120, 260, 180)}   # centre x, y and width in photo px
+WIN = {"lawn": (620, 769, 250), "reeds": (330, 440, 200), "mesa": (740, 295, 190), "bark": (75, 300, 130), "willow": (1120, 260, 180)}   # centre x, y and width in photo px
 RES = (720, 480)
 
 if __name__ == "__main__":

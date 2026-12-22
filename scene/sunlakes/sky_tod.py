@@ -66,7 +66,7 @@ SIG_A0, H_A = 2.2e-5 * (np.array([0.61, 0.55, 0.465]) / 0.55) ** -1.3, 1500.0   
 SUN_ANGLE = math.radians(0.545)
 AIRLIGHT_K = 0.5   # airlight source = 0.5 x the sky 2 deg above the horizon: that radiance integrates the whole (bright, multiply scattered) horizon path,
                    # the 1-5 km path to the cliffs runs in the lower, darker part of it. v4 (K = 1) put the shaded cliff at 0.24 x the sunlit lawn vs 0.09 in the photo
-K_ADAPT, K_DARK, EV_NIGHT_MAX, EV_BIAS = 0.5, 0.55, 19.0, 2.23   # day / below-horizon share of the illuminance change the eye compensates
+K_ADAPT, K_DARK, EV_NIGHT_MAX, EV_BIAS = 0.5, 0.62, 19.0, 2.23   # day / below-horizon share of the illuminance change the eye compensates
 CAL = os.path.join(HERE, "data", "sky_tod_cal.json")
 CAL_ELS = (-3, -2, -1, 0, 1, 2, 3, 4, 5, 7, 10, 14, 20, 30, 45, 64)
 DOME = 50000.0
@@ -198,7 +198,7 @@ def illum(el):
 
 def exposure(el):
     """Eye-like partial adaptation: a white Lambert card under the el=45 deg sun+sky maps to 1.0, and the eye compensates part of any
-    change of the illuminance ... K_ADAPT = 0.5 of it while the sun is up (0.75 made the low-sun sky milky white under AgX), K_DARK = 0.55 of the further fall after
+    change of the illuminance ... K_ADAPT = 0.5 of it while the sun is up (0.75 made the low-sun sky milky white under AgX), K_DARK = 0.62 of the further fall after
     sunset (dusk must read darker than sunset, also as a screen in a dark room; 0.8 kept 21:15 as bright as 20:15), capped at EV_NIGHT_MAX.
     EV_BIAS (+2.23) calibrates it on the photo: in the v3 build at the photo sun (el 40.8-46), EV -2.80 puts the sunlit lawn at Y 0.33 and the
     mid sky at Y ~0.81 after eyepost (photo 0.325 / 0.822). The lawn's albedo is ~0.08, so this is ~2.2 stops brighter than "white card = 1":
