@@ -164,7 +164,7 @@ def build_protos(coll_, july):
         if kind == "C":
             g = proto_cattail(rng, H, spike=(rng.random() < 0.3 or i in (N_PROTO_PHRAG, 13 + 3)) and july, far=far)
         else:
-            g = proto_phrag(rng, H, broken=kind == "B", far=far, plume=july or i % 3 == 0)
+            g = proto_phrag(rng, H, broken=kind == "B", far=far, plume=july or i in (0, 13))
         V, F, sw, pt, lu = g.cat()
         me = C.mesh_from(f"VegReedProto{i:02d}{kind}", V, F, {"sway": ("POINT", sw), "part": ("POINT", pt), "leafu": ("POINT", lu)})
         o = C.obj(me.name, me, coll_)
@@ -215,7 +215,7 @@ def stem_points(protos, density=60.0, july=False, seed=8, x_range=(-27.0, 26.0),
     u = np.where(rng.random(n) < 0.15, 0.80 + 0.2 * rng.random(n), u)       # more broken culms (photo: tangled, snapped)
     idx = np.where(isfar, pick(True), pick(False))
     ht = np.clip(top_world(col, P[:, 1]) - (z + C.foot()), 0.5, 2.1)                                   # height that reaches the top line
-    hgt = ht * rng.uniform(0.70, 1.0, n) * (1 - 0.25 * C.smoothstep(0.6, 0.0, s)) * (0.55 + 0.45 * taper)
+    hgt = ht * rng.uniform(0.60, 1.0, n) * (1 - 0.62 * C.smoothstep(3.2, 0.0, s)) * (0.55 + 0.45 * taper)
     # no top may rise above the photo's reed-top line (near-water rows, BACK_PX): shorten, drop the hopeless ones
     lim = np.interp(col, np.array(C.TOP_PX, float)[:, 0], np.array(C.TOP_PX, float)[:, 1]) - 2.0
     zt = C.CAM["h"] - (lim - C.CAM["row_horizon"]) * P[:, 1] / C.CAM["f_px"] - z                 # max height above the ground
@@ -224,12 +224,14 @@ def stem_points(protos, density=60.0, july=False, seed=8, x_range=(-27.0, 26.0),
     P, s, col, z, hgt, u, rigid, idx = P[ok], s[ok], col[ok], z[ok], hgt[ok], u[ok], rigid[ok], idx[ok]
     n = len(P)
     hfac = hgt / Hs[idx]
-    lodge = C.smoothstep(0.55, 0.85, np.sin(P[:, 0] * 0.55 + 1.3) * np.sin(P[:, 1] * 0.41 + 0.4))   # lodged patches
+    x_, y_ = P[:, 0], P[:, 1]; wv = lambda a, b, c, k: np.sin(a * x_ + k * np.sin(b * y_ + c)) * np.sin(b * y_ + k * np.sin(a * x_ + 2 * c))
+    lodge = C.smoothstep(0.10, 0.45, wv(1.15, 0.9, 1.3, 1.4)) * (rng.random(n) < 0.8)                  # patches 1-2 m wide, beaten flat by winter: each with its own direction
+    laz = 2.2 * np.sin(0.8 * x_ + 1.1) + 1.7 * np.sin(0.7 * y_ + 0.6 * x_); hgt = hgt * (1 - 0.15 * lodge)
     # tangle: each culm its own way, on top of patches that were swept the same way by last winter's wind
     sweep = np.stack([0.20 * np.sin(P[:, 1] * 0.9 + 1.7 * np.sin(P[:, 0] * 0.35)), 0.34 * np.sin(P[:, 0] * 0.62 + 0.5 * P[:, 1] + 1.1 * np.sin(P[:, 1] * 0.5)) + 0.10], -1)
-    lean = rng.normal(0, 0.36, (n, 2)) + sweep + lodge[:, None] * np.array([0.35, 0.45]) * rng.uniform(0.5, 1.2, (n, 1))
-    lean += (rng.random((n, 1)) < 0.25) * rng.normal(0, 0.65, (n, 2))                                # fallen / leaning culms
-    lean *= (0.55 if july else 1.0) * np.minimum(1.0, 1.2 / np.maximum(np.hypot(*lean.T), 1e-6))[:, None]            # at most ~70 deg from upright; green reeds stand better
+    lean = rng.normal(0, 0.36, (n, 2)) + sweep + lodge[:, None] * np.stack([np.cos(laz), np.sin(laz)], -1) * rng.uniform(0.6, 1.25, (n, 1))
+    lean += (rng.random((n, 1)) < 0.35) * rng.normal(0, 0.75, (n, 2))                                # fallen / leaning culms
+    lean *= (0.55 if july else 1.0) * np.minimum(1.0, 1.3 / np.maximum(np.hypot(*lean.T), 1e-6))[:, None]            # at most ~75 deg from upright; green reeds stand better
     rot = np.stack([lean[:, 0], lean[:, 1], rng.uniform(0, 2 * np.pi, n)], -1)
     sx = np.sqrt(hfac)
     scl = np.stack([sx * rng.uniform(0.9, 1.1, n), sx * rng.uniform(0.9, 1.1, n), hfac], -1)
@@ -238,7 +240,7 @@ def stem_points(protos, density=60.0, july=False, seed=8, x_range=(-27.0, 26.0),
     spike = np.array([p["has_spike"] for p, _, _ in protos], np.int32)
     kind = np.array([{"P": 0, "C": 1, "B": 2}[k] for k in kinds], np.int32)[idx]
     return dict(pos=pos, idx=idx.astype(np.int32), kind=kind, far=rigid.astype(np.int32), has_spike=spike[idx], rot=rot, scl=scl, phase=rng.uniform(0, 2 * np.pi, n),
-                stiff=rng.uniform(0.6, 1.6, n) * (0.8 + 0.4 * (kind == 1)), hgt=hgt, rnd=np.clip(0.55 * rng.random(n) + 0.45 * tone, 0, 1), stem_id=np.arange(n, dtype=np.int32))
+                stiff=rng.uniform(0.6, 1.6, n) * (0.8 + 0.4 * (kind == 1)), hgt=hgt, rnd=np.clip(0.72 * rng.random(n) + 0.38 * tone - 0.05, 0, 1), stem_id=np.arange(n, dtype=np.int32))
 
 
 # ------------------------------------------------------------------ geometry nodes: instancing + wind
@@ -384,8 +386,8 @@ def reed_mat(season):
     ri = nt.n("ShaderNodeAttribute"); ri.attribute_name = "rnd"; ri.attribute_type = "INSTANCER"
     rnd = nt.math("ADD", nt.attr("rnd"), ri.outputs["Fac"])          # realized stems: mesh attribute; far instances: instancer attribute
     if season == "photo":     # last year's dead reeds: pale straw to warm gold, greyer old leaves, buff plumes, dark brown cattails
-        straw = nt.ramp(rnd, (0.36, 0.23, 0.15), (0.95, 0.72, 0.52))          # pinkish straw: photo 176,141,112
-        leaf = nt.ramp(nt.math("ADD", rnd, nt.math("MULTIPLY", lu, 0.3)), (0.26, 0.160, 0.105), (0.92, 0.69, 0.49))
+        straw = nt.ramp(rnd, (0.24, 0.120, 0.062), (0.98, 0.70, 0.46))          # pinkish straw: photo 176,141,112
+        leaf = nt.ramp(nt.math("ADD", rnd, nt.math("MULTIPLY", lu, 0.3)), (0.20, 0.095, 0.050), (0.98, 0.70, 0.46))
         plume = (0.62, 0.55, 0.45)
     else:                     # July: green culms and leaves, drying gold from the leaf tips, gold-brown plumes
         straw = nt.ramp(rnd, (0.20, 0.34, 0.08), (0.36, 0.44, 0.12))
@@ -396,8 +398,8 @@ def reed_mat(season):
     col = nt.mix(nt.math("COMPARE", part, 2.0), col, plume)
     col = nt.mix(nt.math("COMPARE", part, 3.0), col, (0.20, 0.11, 0.05) if season == "july" else (0.28, 0.18, 0.10))
     col = nt.mix(nt.math("COMPARE", part, 4.0), col, (0.45, 0.36, 0.22))
-    oc = nt.n("ShaderNodeAmbientOcclusion"); oc.inputs["Distance"].default_value = 0.25; oc.samples = 8; nt.l(col, oc.inputs["Color"])
-    base = nt.mix(nt.maprange(oc.outputs["AO"], 0, 1, 0.3, 1.0), (0.0, 0.0, 0.0), oc.outputs["Color"])   # dark tangled interior of the band
+    oc = nt.n("ShaderNodeAmbientOcclusion"); oc.inputs["Distance"].default_value = 0.4; oc.samples = 8; nt.l(col, oc.inputs["Color"])
+    base = nt.mix(nt.maprange(oc.outputs["AO"], 0, 1, 0.15, 1.0), (0.0, 0.0, 0.0), oc.outputs["Color"])   # dark tangled interior of the band
     C.plant_surface(nt, base, trans=0.32 if season == "photo" else 0.45, rough=0.5, spec=0.4, trans_tint=(1.35, 1.15, 0.7))   # side / back lit: sun left-front
     return m
 

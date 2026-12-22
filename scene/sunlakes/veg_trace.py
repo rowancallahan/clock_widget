@@ -389,6 +389,7 @@ def trace():
     has_child = np.zeros(len(ys), bool); ok = pred >= 0; has_child[pred[ok]] = True
     owner = -np.ones(len(ys), int); oat = -np.ones(len(ys), int)
     owner[seed] = lab[ys[seed], xs[seed]]; oat[seed] = labi[ys[seed], xs[seed]]
+    sky = nd.gaussian_filter(nd.maximum_filter(lum[:Y1, :X1], 15), 4)
     leaves = np.nonzero(~has_child & np.isfinite(dist) & (owner < 0))[0]
     nleft = int((~np.isfinite(dist)).sum())
     for lf in leaves[np.argsort(-dist[leaves])]:
@@ -396,7 +397,7 @@ def trace():
         while owner[walk[-1]] < 0 and pred[walk[-1]] >= 0:
             walk.append(pred[walk[-1]])
         root = walk[-1]; walk = walk[:-1][::-1]
-        if len(walk) < 5 or owner[root] < 0:
+        if len(walk) < 5 or owner[root] < 0 or np.mean(sky[ys[walk], xs[walk]] > 190) > 0.5:      # twigs on the sky: fine()
             continue
         P = np.stack([xs[walk], ys[walk]], -1).astype(float)
         w = np.maximum(wmap[ys[walk], xs[walk]] - 1.0, 1.0)
@@ -413,6 +414,12 @@ def trace():
         elif b["name"] in MAIN:
             b["w"] = np.maximum(np.asarray(b["w"]) - 1.0, 1.0)                # mask width -> branch width
     tree_widths(B)
+    for b in B:
+        if b["kind"] == "twig" and not b.get("eye"):
+            n_ = len(b["pts"]); b["pts"], b["w"] = straighten(np.asarray(b["pts"], float), np.asarray(b["w"], float)); b["rs"] = (len(b["pts"]) - 1) / max(n_ - 1, 1)
+    for b in B[1:]:                                                       # resampled parents: move the junction index along
+        b["at"] = int(round(b["at"] * B[b["parent"]].get("rs", 1.0)))
+    fine(B, lum)
     todo = [0] * nleft
     print(f"trace: {len(B)} branches, {sum(len(b['pts']) for b in B)} points, {len(todo)} skeleton pixels unreachable")
     js = dict(image="ref/Park_Lake_5145.jpg", size=[1280, 853], method=__doc__.split("Method")[1].split("JSON")[0].strip(),
@@ -422,13 +429,63 @@ def trace():
     return js, m
 
 
+def straighten(P, w, sig=2.0):
+    """Skeleton walk (pixel stairs) -> smooth, nearly straight internodes; the first point stays on the parent."""
+    L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; q = np.linspace(0, L[-1], max(3, int(L[-1] / 2.5)))
+    S = np.stack([np.interp(q, L, P[:, c]) for c in (0, 1)], -1); d = S - np.linspace(S[0], S[-1], len(S))      # deviation from the chord: both ends keep their place
+    return np.linspace(S[0], S[-1], len(S)) + nd.gaussian_filter1d(d, sig, axis=0, mode="nearest") * np.minimum(1, np.minimum(np.arange(len(S)), np.arange(len(S))[::-1]) / 2)[:, None], np.interp(q, L, w)
+
+
+def fine(B, lum, t=0.06, share=0.75, bridge=4.0):
+    """The last, sub-pixel twigs the mask misses: cheapest paths over the sky's thin dark lines (Hessian ridges), from the tree out to every unexplained
+    ridge pixel, farthest first; kept where at least `share` of the path lies on a ridge."""
+    g = lum[:Y1, :X1].astype(float); sky = nd.gaussian_filter(nd.maximum_filter(g, 15), 4)
+    H = [nd.gaussian_filter(g / sky, 0.7, order=o) for o in ((2, 0), (0, 2), (1, 1))]
+    ink = np.where(sky > 170, np.clip((H[0] + H[1]) / 2 + np.hypot((H[0] - H[1]) / 2, H[2]), 0, None), 0)
+    own, at = np.full(g.shape, -1), np.zeros(g.shape, int); used = np.zeros(g.shape, bool)
+
+    def mark(bi):
+        P, w = np.asarray(B[bi]["pts"], float), np.asarray(B[bi]["w"], float)
+        L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; q = np.arange(0, L[-1] + 0.5, 0.5); k_ = np.interp(q, L, np.arange(len(P))).round().astype(int)
+        for u, v, r, k in zip(np.interp(q, L, P[:, 0]), np.interp(q, L, P[:, 1]), np.interp(q, L, w) / 2 + 1.0, k_):
+            y, x = np.mgrid[max(int(v - r), 0):min(int(v + r) + 2, Y1), max(int(u - r), 0):min(int(u + r) + 2, X1)]; near = np.hypot(x - u, y - v) <= r; used[y[near], x[near]] = True
+            y0, x0 = min(max(int(round(v)), 0), Y1 - 1), min(max(int(round(u)), 0), X1 - 1)
+            if own[y0, x0] < 0:
+                own[y0, x0], at[y0, x0] = bi, k
+    n0 = len(B)
+    for bi in range(n0):
+        mark(bi)
+    on = (ink > t) & (nd.minimum_filter(sky, 9) > 190) & (np.arange(Y1)[:, None] < skyline()[None] - 4); free0 = on & ~used
+    from scipy.sparse import coo_matrix
+    idx = np.arange(Y1 * X1).reshape(Y1, X1); cost = np.where(on, np.clip(0.10 / np.maximum(ink, 1e-6), 0.15, 1.5), bridge); a_, b_, c_ = [], [], []
+    for dy, dx in ((0, 1), (1, 0), (1, 1), (1, -1)):
+        A = idx[:Y1 - dy, max(0, -dx):X1 - max(0, dx)]; Bq = idx[dy:, max(0, dx):X1 + min(0, dx)]
+        a_.append(A.ravel()); b_.append(Bq.ravel()); c_.append((cost.ravel()[A.ravel()] + cost.ravel()[Bq.ravel()]) / 2 * np.hypot(dx, dy))
+    G = coo_matrix((np.concatenate(c_), (np.concatenate(a_), np.concatenate(b_))), (idx.size, idx.size)).tocsr()
+    seed = np.nonzero(own.ravel() >= 0)[0]; dist, pred, _ = dijkstra(G, directed=False, indices=seed, min_only=True, return_predecessors=True)
+    end = np.nonzero(free0.ravel())[0]
+    for e in end[np.argsort(-dist[end])]:
+        if used.ravel()[e]:
+            continue
+        walk = [e]
+        while own.ravel()[walk[-1]] < 0:
+            walk.append(pred[walk[-1]])
+        walk = np.array(walk[::-1]); new = ~used.ravel()[walk]
+        if new.sum() < 4 or on.ravel()[walk[1:]].mean() < share:
+            continue
+        P = np.stack([walk % X1, walk // X1], -1).astype(float); w = np.interp(ink.ravel()[walk], [t, 0.45], [0.6, 1.4]); P, w = straighten(P, nd.uniform_filter1d(w, 5), 1.0)
+        B.append(dict(name=f"f{len(B)}", kind="twig", parent=int(own.ravel()[walk[0]]), at=int(at.ravel()[walk[0]]), pts=P, w=w)); mark(len(B) - 1)
+    L = sum(np.linalg.norm(np.diff(b["pts"], axis=0), axis=1).sum() for b in B[n0:])
+    print(f"fine twigs: {len(B) - n0}, {L:.0f} px; sky ridge pixels explained {(on & used).sum() / on.sum():.2f} (before {1 - free0.sum() / on.sum():.2f})")
+
+
 def draw(js, path):
     from PIL import ImageDraw
     im = Image.open(C.REF).convert("RGB").crop((0, 0, X1, Y1)).resize((X1 * 2, Y1 * 2))
     im = im.resize((X1 * 3, Y1 * 3)); d = ImageDraw.Draw(im)
     col = dict(trunk=(255, 40, 40), main=(255, 200, 0), twig=(0, 255, 255))
     for b in js["branches"]:
-        P = [(u * 3, v * 3) for u, v in b["pts"]]
+        P = [(u * 3 + 1.5, v * 3 + 1.5) for u, v in b["pts"]]
         for p, q, w in zip(P[:-1], P[1:], b["w"]):
             d.line([p, q], fill=col[b["kind"]], width=max(1, round(3 * w)))
     im.save(path)
