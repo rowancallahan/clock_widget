@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.dirname(HERE)); import skyaim   # scene/
 UNIFIED = os.environ.get("SKY_UNIFIED", "0") == "1"  # 1: camera rays see the lighting sky itself (no sunward/saturation grades, no 0.03-0.10 camera scale; AgX takes the ratio)
 CLOUDS = os.environ.get("SKY_CLOUDS", "0") == "1"   # procedural world-shader clouds: off, the cloud agents own the clouds (blotchy noise otherwise)
 SKY = {}     # interface for other ext modules (clouds, alps), filled by build_sky: sun_dir, sun_color, horizon_rgb, sky_world, mode
+WARM = float(os.environ.get("SKY_WARM", 0.0))   # hand-made sunset grade (sunward warm multiply, extra saturation at low sun), 0 = off: it faked a sunset on a sky that was stuck at 15 deg; the real one needs none, and Night Shift warms the screen in the evening anyway
 SUN_R = math.radians(0.2665)      # solar angular radius
 SIGMA0 = 1.25e-4                  # extinction at the valley floor (1/m): milky plain, V ~ 15-20 km at the floor
 Z_FLOOR = -202.0                  # room-local z of the Po/Cuneo plain (house ground is -2.5 m, ~450 m asl; plain ~250 m asl)
@@ -221,10 +222,10 @@ def _world(B, el, az):
     aa = N.math("ARCCOSINE", N.math("MINIMUM", cosa, 1.0))
     wsun = N.math("MULTIPLY", N.math("EXPONENT", N.math("MULTIPLY", N.math("DIVIDE", aa, math.radians(26.0)), -1.0)), low)
     wm = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
-    wm.inputs[7].default_value = (2.7, 0.95, 0.28, 1.0)
+    wm.inputs[7].default_value = (*_lerp((1.0, 1.0, 1.0), (2.7, 0.95, 0.28), WARM), 1.0)
     nt.links.new(wsun, wm.inputs[0]); nt.links.new(bm.outputs[2], wm.inputs[6])
     hs = N.node("ShaderNodeHueSaturation")               # Nishita in thick haze is milky: push chroma, pull value
-    hs.inputs["Saturation"].default_value = 1.15 + 0.85 * low; hs.inputs["Value"].default_value = 0.62 + 0.3 * k
+    hs.inputs["Saturation"].default_value = 1.15 + 0.85 * low * WARM; hs.inputs["Value"].default_value = 0.62 + 0.3 * k
     nt.links.new(wm.outputs[2], hs.inputs["Color"])
     # clear soft-blue upper sky (the Nishita sunset zenith goes violet): blend towards a blue above ~6 deg, less so right round the sun
     ub = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MIX")
@@ -410,9 +411,9 @@ def _horizon_colour(B, N, nt, el, az):
     nt.links.new(d, sk.inputs["Vector"])
     ang = N.math("ARCCOSINE", N.math("MINIMUM", N.vmath("DOT_PRODUCT", d, sv).outputs["Value"], 1.0))
     wsun = N.math("MULTIPLY", N.math("EXPONENT", N.math("MULTIPLY", N.math("DIVIDE", ang, math.radians(26.0)), -1.0)), low)
-    wm = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY"); wm.inputs[7].default_value = (2.7, 0.95, 0.28, 1.0)
+    wm = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY"); wm.inputs[7].default_value = (*_lerp((1.0, 1.0, 1.0), (2.7, 0.95, 0.28), WARM), 1.0)
     nt.links.new(wsun, wm.inputs[0]); nt.links.new(sk.outputs[0], wm.inputs[6])
-    hs = N.node("ShaderNodeHueSaturation"); hs.inputs["Saturation"].default_value = 1.15 + 0.85 * low; hs.inputs["Value"].default_value = 0.62 + 0.3 * k
+    hs = N.node("ShaderNodeHueSaturation"); hs.inputs["Saturation"].default_value = 1.15 + 0.85 * low * WARM; hs.inputs["Value"].default_value = 0.62 + 0.3 * k
     nt.links.new(wm.outputs[2], hs.inputs["Color"])
     tone = N.vmath("SCALE", hs.outputs[0]); tone.inputs["Scale"].default_value = 0.03 + 0.07 * k
     return tone.outputs[0]
