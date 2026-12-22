@@ -12,7 +12,7 @@ Writes in out/build/:
   <tag>_<season>_crops/<name>.png (--crops only): each crop re-renders the same camera with a narrowed FOV (lens x k, sensor shift to the crop centre:
   exactly the magnified sub-frame, not an upscale), AgX view, beside the matching crop of the reference photo.
 """
-import argparse, os, subprocess, sys, time
+import argparse, json, os, subprocess, sys, time
 import numpy as np
 import bpy
 from PIL import Image
@@ -65,6 +65,23 @@ def geo_lines(S, base):
         while dist(x, y)[0] < dist(x, y)[1] and y < 430: y += 0.5
         wat.append(y)
     np.savez(base + "_geo.npz", x=xs, skyline=np.array(sky), water=np.array(wat))
+
+
+def render_job(blend, base, minute, what):
+    """Fresh process: load the saved scene; what "" = the photo camera's frame (minute >= 0: retimed to that July minute), "crops:SPP", "all" or a comma list of orbit views."""
+    bpy.ops.wm.open_mainfile(filepath=blend); S = bpy.context.scene
+    if minute >= 0:
+        import sky_tod
+        print("sky_tod:", sky_tod.apply(S, minute, S["season"]), flush=True)
+    if what.startswith("crops:"):
+        os.makedirs(base + "_crops", exist_ok=True)
+        for n, (cx, cy, w) in CROPS.items():
+            crop(S, n, cx, cy, w, os.path.join(base + "_crops", n + ".png"), spp=int(what[6:]))
+    elif what:
+        orbit(S, build.Cam(*S["cam_pose"]), base, None if what == "all" else what.split(","))
+    else:
+        render_main(S, base); json.dump({"el": float(S["sl_sun_el"]), "ev": float(S.view_settings.exposure)}, open(base + "_view.json", "w"))
+    build.check_rss(f"render {os.path.basename(base)} {what}", "full")
 
 
 def post(base, el, ev, tag, season):
@@ -165,6 +182,8 @@ def orbit(S, cam, base, only=None):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--post"]:
         base, el, ev, tag, season = sys.argv[2:7]; post(base, float(el), float(ev), tag, season); sys.exit(0)
+    if sys.argv[1:2] == ["--render"]:
+        blend, base, minute, what = sys.argv[2:6]; render_job(blend, base, int(minute), what); sys.exit(0)
     ap = argparse.ArgumentParser()
     ap.add_argument("--season", choices=("photo", "july"), default="photo"); ap.add_argument("--minute", type=int, default=None)
     ap.add_argument("--tag", default="v4"); ap.add_argument("--spp", type=int, default=16); ap.add_argument("--crop-spp", type=int, default=8)
@@ -187,25 +206,20 @@ if __name__ == "__main__":
         print(f"EV OFFSET: view exposure {S.view_settings.exposure:+.2f} (sky_tod) {a.ev:+.2f} -> {S.view_settings.exposure + a.ev:+.2f}", flush=True)
         S.view_settings.exposure += a.ev
     if a.views:
-        orbit(S, build.camera_pose, base, a.views.split(",")); build.check_rss("views", "full"); sys.exit(0)
+        build.save_and_render(S, base + ".blend"); bpy.ops.wm.read_factory_settings(use_empty=True)
+        sys.exit(subprocess.run([sys.executable, os.path.abspath(__file__), "--render", base + ".blend", base, "-1", a.views], check=True).returncode)
     build.save_and_render(S, base + ".blend")
     if a.season == "photo":
         geo_lines(S, base)
-    render_main(S, base); t1 = time.time(); build.mem("render"); build.check_rss("main render", "full")
-    if a.crops:
-        os.makedirs(base + "_crops", exist_ok=True)
-        for n, (cx, cy, w) in CROPS.items():
-            crop(S, n, cx, cy, w, os.path.join(base + "_crops", n + ".png"), spp=a.crop_spp)
-    jobs = [(base, a.tag, float(S["sl_sun_el"]), float(S.view_settings.exposure))]
-    for m in (int(v) for v in a.minutes.split(",") if v):   # other times of day: only the sky, the sun and the exposure change
-        import sky_tod
-        assert a.season == "july"; print("sky_tod:", sky_tod.apply(S, m, "july"), flush=True); t = f"{a.tag}_{m // 60:02d}{m % 60:02d}"; b = os.path.join(OUT, f"{t}_{a.season}")
-        render_main(S, b); jobs.append((b, t, float(S["sl_sun_el"]), float(S.view_settings.exposure)))
+    mins = [int(v) for v in a.minutes.split(",") if v]; assert a.season == "july" or not mins
+    st = " ".join(f"{k}={v}" for k, v in build.status.items()); build.check_rss("build")
+    bpy.ops.wm.read_factory_settings(use_empty=True); t1 = time.time()
+    run = lambda *v: subprocess.run([sys.executable, os.path.abspath(__file__), *map(str, v)], check=True)   # every render and every post in a fresh process: memory is not returned between renders
+    for m in [-1] + mins:
+        t = a.tag if m < 0 else f"{a.tag}_{m // 60:02d}{m % 60:02d}"; b = os.path.join(OUT, f"{t}_{a.season}"); run("--render", base + ".blend", b, m, "")
+        j = json.load(open(b + "_view.json")); run("--post", b, j["el"], j["ev"], t, a.season)
     if a.orbit:
-        orbit(S, build.camera_pose, base)
-    build.check_rss("preview build+render", "full")
-    st = " ".join(f"{k}={v}" for k, v in build.status.items())
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    for b, t, el, ev in jobs:
-        subprocess.run([sys.executable, os.path.abspath(__file__), "--post", b, str(el), str(ev), t, a.season], check=True)
-    print(f"PREVIEW {a.tag} {a.season}: build+render {t1 - t0:.0f} s, total {time.time() - t0:.0f} s; {st}", flush=True)
+        run("--render", base + ".blend", base, -1, "all")
+    if a.crops:
+        run("--render", base + ".blend", base, -1, f"crops:{a.crop_spp}")
+    print(f"PREVIEW {a.tag} {a.season}: build {t1 - t0:.0f} s, total {time.time() - t0:.0f} s; {st}", flush=True)
