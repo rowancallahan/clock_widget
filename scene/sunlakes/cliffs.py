@@ -229,7 +229,7 @@ def _ground_material(T, season, displaced):
     co, coe = N.voronoi(plan, 1 / 0.85, "F1", "2D", 0.85), N.voronoi(plan, 1 / 0.85, "DISTANCE_TO_EDGE", "2D", 0.85)["Distance"]
     clr, cor = N.sep(cl["Color"]), N.sep(co["Color"])
     bed = N.noise(N.vmath("MULTIPLY", Pw, (0.012, 0.012, 0.17)), 1.0, 4, 0.62)["Fac"]                 # beds ~6 m and thinner that pinch out along the wall
-    tread = mul(N.ss(N.math("ABSOLUTE", sub(bed, 0.53)), 0.030, 0.008), sub(1.0, mul(colk, 0.9)))      # narrow ledge where a bed ends: dust and grass
+    tread = mul(N.ss(N.math("ABSOLUTE", sub(bed, 0.53)), 0.045, 0.015), sub(1.0, mul(colk, 0.9)))      # narrow ledge where a bed ends: dust and grass
     blk = N.voronoi(N.vmath("MULTIPLY", Pw, (1.0, 1.0, 0.75)), 1 / 1.3, "F1")
     blke = N.voronoi(N.vmath("MULTIPLY", Pw, (1.0, 1.0, 0.75)), 1 / 1.3, "DISTANCE_TO_EDGE")["Distance"]
     blr = N.sep(blk["Color"])
@@ -243,24 +243,25 @@ def _ground_material(T, season, displaced):
     h_rock = add(h_rock, add(mul(N.noise(P, 2.3, 6, 0.65)["Fac"], 0.16), mul(N.noise(P, 14.0, 5, 0.6)["Fac"], 0.025)))
     joint = N.math("MAXIMUM", N.math("MAXIMUM", mul(j_cl, add(0.45, mul(colk, 0.45))), mul(add(mul(j_co, 0.8), j_h), colk)), mul(mul(j_bl, 0.3), sub(1.0, colk)))
     own = add(mul(cor[2], colk), mul(blr[1], sub(1.0, colk)))                                        # each column / block has its own shade
-    tone = add(mul(N.ss(bed, 0.42, 0.62), 0.55), add(mul(clr[1], 0.20), mul(own, 0.25)))
+    tone = add(mul(N.ss(bed, 0.44, 0.60), 0.60), add(mul(clr[1], 0.25), mul(own, 0.35)))
     rc, rr = _basalt(N, P, Ng, T, tone, joint, 0.5)
-    rc = N.mix(mul(tread, N.ss(N.noise(P, 0.35, 4)["Fac"], 0.35, 0.60)), rc, (*[0.5 * (p + q) for p, q in zip(S["grass"], S["green"])], 1))
+    rc = N.mix(mul(tread, N.ss(N.noise(P, 0.35, 4)["Fac"], 0.28, 0.50)), rc, (*[0.5 * (p + q) for p, q in zip(S["grass"], S["green"])], 1))
     # ---- ground: stones, grass, green patches
     Pr = N.vmath("ADD", P, N.vmath("SCALE", N.noise(P, 1.7, 5, 0.7)["Color"], 0.7))                  # ragged, not tiled
     st, ste = N.voronoi(Pr, 1 / 0.45, "F1"), N.voronoi(Pr, 1 / 0.45, "DISTANCE_TO_EDGE")["Distance"]
     big = N.voronoi(P, 1 / 1.9, "F1"); str_, bigr = N.sep(st["Color"]), N.sep(big["Color"])
-    stone = add(0.35, add(mul(str_[0], 0.8), mul(bigr[0], 0.55)))
+    mid = N.noise(P, 0.42, 3, 0.6)["Fac"]                                                                         # 1-3 m: the finest thing a photo pixel resolves
+    stone = mul(add(0.10, add(mul(str_[0], 0.6), mul(bigr[0], 0.9))), N.ss(mid, 0.28, 0.66)); stone = add(mul(stone, 1.45), 0.18)
     scree = N.mix(1.0, (0.037, 0.035, 0.037, 1), N.comb(stone, stone, stone), "MULTIPLY")
     scree = N.mix(mul(N.ss(ste, 0.05, 0.0), 0.3), scree, (0.012, 0.011, 0.012, 1))
     tuft = N.noise(P, 0.55, 5, 0.7)["Fac"]; patch = N.noise(P, 0.045, 4, 0.6)["Fac"]
-    gr = N.mix(1.0, (*S["grass"], 1), N.mix(N.ss(tuft, 0.30, 0.70), (0.45, 0.45, 0.45, 1), (1.45, 1.42, 1.35, 1)), "MULTIPLY")
+    gr = N.mix(1.0, (*S["grass"], 1), N.mix(N.ss(tuft, 0.30, 0.70), (0.35, 0.36, 0.37, 1), (1.62, 1.58, 1.48, 1)), "MULTIPLY")
     gr = N.mix(mul(N.ss(patch, 0.48, 0.64), 0.75), gr, (*S["green"], 1))
     gr = N.mix(N.ss(N.math("ADD", tuft, mul(bigr[1], 0.18)), 0.70, 0.76), gr, scree)                          # stones showing through
     mott = N.noise(P, 0.16, 4, 0.6)["Fac"]                                                                       # 3-8 m patches: what 1 to 6 photo pixels can show
     veg = N.ss(add(add(mul(clump, 0.42), mul(patch, 0.55)), mul(mott, 0.55)), 0.76, 0.86)                         # green-grey vegetation in clumps along the fall line
     chute = N.math("MAXIMUM", mul(N.ss(streak, 0.86, 0.98), 0.45), mul(N.ss(relief, -0.08, -0.35), 0.7))          # paler debris chutes: the lidar's own grooves, plus streaks
-    ta = N.mix(1.0, N.mix(chute, scree, N.mix(1.0, (0.125, 0.115, 0.098, 1), N.comb(stone, stone, stone), "MULTIPLY")), N.mix(N.ss(mott, 0.38, 0.62), (0.55, 0.55, 0.57, 1), (1.35, 1.32, 1.28, 1)), "MULTIPLY")
+    ta = N.mix(1.0, N.mix(chute, scree, N.mix(1.0, (0.125, 0.115, 0.098, 1), N.comb(stone, stone, stone), "MULTIPLY")), N.mix(N.ss(mott, 0.38, 0.62), (0.42, 0.42, 0.44, 1), (1.60, 1.56, 1.50, 1)), "MULTIPLY")
     ta = N.mix(mul(veg, 0.9), ta, N.mix(N.ss(tuft, 0.38, 0.60), (*[c * 0.45 for c in S["green"]], 1), (*[c * 1.6 for c in S["green"]], 1)))
     g = N.mix(talus, gr, ta)
     g = N.mix(mul(mul(N.ss(relief, -0.10, -0.60), 0.6), sub(1.0, talus)), g, (*[c * 0.5 for c in S["green"]], 1))                      # hollows are greener and darker
@@ -610,8 +611,8 @@ def build(h, dx, origin, lod="far", season="photo", close=None, seed=0, rmax=250
         ta, fl, rk_, cp, st = a["talus"], a["flat"], a["rock"], a["clump"], a["streak"]
         knobs = ndimage.gaussian_filter(((a["relief"] > 0.2) & (a["slope"] < 60)).astype(np.float32), 5.0 / dp)
         foot = np.clip(ndimage.gaussian_filter(((a["slope"] > 26) & (hp > 6)).astype(np.float32), 25.0 / dp) * 2, 0, 1)     # flats within ~40 m of a slope
-        L["boulders"].append(take((1 - rk_) * (0.010 * ta * (st > 0.6) + 0.006 * fl * foot + 0.30 * np.clip(knobs, 0, 0.6) * (hp < 60)), pareto(0.8, 1.5, 3.5), 0.15))
-        L["sage"].append(take((1 if dp == 1.0 else 0.3) * (1 - rk_) * (0.030 * fl * (0.3 + cp) + 0.02 * ta + 0.03 * a["ledge"]), lambda n: rng.uniform(0.35, 1.0, n), 0.05))
+        L["boulders"].append(take((1 - rk_) * (0.010 * ta * (st > 0.6) + 0.006 * fl * foot + 0.55 * np.clip(knobs, 0, 0.6) * (hp < 60)), pareto(0.8, 1.5, 3.5), 0.15))
+        L["sage"].append(take((1 if dp == 1.0 else 0.3) * (1 - rk_) * (0.030 * fl * (0.3 + cp + 2 * foot * (hp < 60)) + 0.02 * ta + 0.03 * a["ledge"]), lambda n: rng.uniform(0.35, 1.0, n), 0.05))
         L["sage"].append(take((1 - rk_) * 0.07 * ta * _sstep(0.40, 0.85, cp), lambda n: rng.uniform(0.8, 2.6, n), 0.05))          # bigger bushes on the talus only: none stick out of the rim
         if dp == 1.0:                                                            # a block on each knob the lidar shows, as wide as the knob
             rl = np.where((a["slope"] < 60) & (hp < 60) & (a["near_rock"] < 0.12) & (a["road"] < 0.3), a["relief"], 0)
