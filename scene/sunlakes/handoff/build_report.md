@@ -1,6 +1,7 @@
 # Build, ground, cabin, lake and look: report
 
 State: final photo sun 97.8 / 26.1, haze AIRLIGHT_K 0.3, round 2 of plants and cliffs merged. Photo-season run i1: 1280x853, 48 spp, CPU. July run ij: 960x640, 24 spp.
+The plants in every render here are slightly newer than in the version the user liked (9703c90 on `sunlakes`): lawn dry patches and tree crown.
 Sheets are in handoff/build/, made by sheets.py (twigs.jpg by a throwaway script). No GPU or cloud render was used.
 
 ## The lead's list
