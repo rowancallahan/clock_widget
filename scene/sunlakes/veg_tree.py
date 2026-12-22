@@ -350,7 +350,7 @@ def old_tree_skeleton(season, seed=7):
         if b["kind"] == "main":
             mains[b["name"]] = (P[npre:], r[npre:])
         if b["kind"] == "twig" and season == "july":                         # july: leafy sprays on the traced twigs
-            for k_ in range(1, len(P), 4):
+            for k_ in range(1 + i % 3, len(P), 7):
                 spray(sp, P[k_], unit(P[k_] - P[k_ - 1]) + rng.normal(0, 0.5, 3), rng.uniform(0.18, 0.34), rng); fixed.append(True)
         if b["kind"] == "twig" and season == "photo":                         # spurs and buds, 1-4 px: finer than the photo resolves
             for k_ in range(1, len(P)):
@@ -540,7 +540,7 @@ def cluster_acc(kind, rng, per=14, L=0.30, scale=1.0):
 
 
 # ------------------------------------------------------------------ willows: stems -> branches -> wands -> leafy shoots
-def willow_grow(name, seed=11):
+def willow_grow(name, season="photo", seed=11):
     """Branches [(path, radii, order)] and shoot sites (P, D) of one plant, in CGF metres. Whatever leaves the photo outline (with a per-part
     random slack of ~5 px, so the edge stays feathery) is cut; to the right of the frame the envelope is a half ellipse."""
     q = WILLOWS[name]; rng = np.random.default_rng(seed + sum(map(ord, name)))
@@ -576,7 +576,7 @@ def willow_grow(name, seed=11):
             br.append((p, r, 3)); return
         if not big:                                                         # the right willow's shoots overlap along the wand and carry its twig themselves
             br.append((p, r, 3))
-        s_ = np.arange(0.06, L * len(p) / n, q["gap"]) + rng.uniform(0, 0.05); k = np.minimum((s_ / (L / (n - 1))).astype(int), len(p) - 2)
+        s_ = np.arange(0.06, L * len(p) / n, q["gap"] * (1.0 if season == "photo" or big else 0.5)) + rng.uniform(0, 0.05); k = np.minimum((s_ / (L / (n - 1))).astype(int), len(p) - 2)
         SP.extend(p[k]); SD.extend(unit(p[k + 1] - p[k]))
 
     def branch(p0, d0_, L, r0, upb=0.12):
@@ -613,12 +613,12 @@ def willow_grow(name, seed=11):
     return br, np.array(SP), np.array(SD), B, H
 
 
-def shoots(name, q, P, D, coll_, parent, mats, seed):
+def shoots(name, q, P, D, coll_, parent, mats, seed, season):
     """Leafy shoots (8 prototypes of q["per"] real leaves) along the wands: local +y = wand direction, random roll."""
     from scipy.spatial.transform import Rotation
     rng = np.random.default_rng(seed); pc = C.proto_coll(name + "Protos", coll_)
     for i in range(8):
-        me = C.acc_mesh(f"{name}Proto{i}", cluster_acc(q["leaf"][0], rng, q["per"], 0.36 if name == "VegWillowRightLeaves" else 0.20, q["leaf"][1])); me.materials.append(mats[0]); me.materials.append(mats[1])
+        me = C.acc_mesh(f"{name}Proto{i}", cluster_acc(q["leaf"][0], rng, q["per"], 0.36 if name == "VegWillowRightLeaves" else 0.20, q["leaf"][1] * (1.0 if season == "photo" else 1.2))); me.materials.append(mats[0]); me.materials.append(mats[1])
         o = C.obj(me.name, me, pc); o.location = (0, 0, -500.0)
     n = len(P); Y = unit(D + rng.normal(0, 0.28, (n, 3))); Z = unit(np.array([0, 0, 1.0]) + rng.normal(0, 0.6, (n, 3))); Z = unit(Z - (Z * Y).sum(1, keepdims=True) * Y); X = np.cross(Y, Z)
     s_ = rng.uniform(0.75, 1.25, n)
@@ -628,7 +628,6 @@ def shoots(name, q, P, D, coll_, parent, mats, seed):
 
 
 N_SPRAY = 10
-LEAF_BASE = np.array([0.30, 0.40, 0.10])                 # leaf albedo before the per-plant tint
 
 
 def build(season, coll, parent=None):
@@ -643,7 +642,7 @@ def build(season, coll, parent=None):
     o["main_limbs"] = {k: np.asarray(v[0]).ravel().tolist() for k, v in mains.items()}
     out[o.name] = o
     # twig sprays (leafy in july): a few prototypes, instanced
-    lm = leaf_mat("VegLeafCottonwood", LEAF_BASE * (0.75, 0.95, 0.8), trans=0.4, src="mesh")
+    lm = leaf_mat("VegLeafCottonwood", ((0.055, 0.105, 0.028), (0.16, 0.225, 0.065)), trans=0.35, src="mesh")
     pc = C.proto_coll("VegCottonwoodSprayProtos", coll)
     rng = np.random.default_rng(77)
     for i in range(N_SPRAY):
@@ -655,13 +654,13 @@ def build(season, coll, parent=None):
     C.exclude(pc)
     out[so.name] = so
     for name, q in WILLOWS.items():
-        br, P, D, B, H = willow_grow(name)
+        br, P, D, B, H = willow_grow(name, season)
         acc = TG.Acc(); tubes(acc, [(p - B, r, o_) for p, r, o_ in br], None, ring0=0.05 if name == "WillowRight" else 0.03, thin=0.3 if name == "WillowRight" else 0.15)
         bark_w = C.bark_mat("VegBark" + name, "bark_brown_02", q["bark"], 3.0, 0.8, sat=0.7)
         o = C.obj("Veg" + name, C.acc_mesh("Veg" + name, acc), coll, parent); o.location = B
         o.data.materials.append(bark_w)
         lm = leaf_mat("VegLeaf" + name, q[season], trans=0.44, src="mesh")
-        lo = shoots("Veg" + name + "Leaves", q, P - B, D, coll, o, (bark_w, lm), sum(map(ord, name)))
+        lo = shoots("Veg" + name + "Leaves", q, P - B, D, coll, o, (bark_w, lm), sum(map(ord, name)), season)
         print(f"{name}: H {H:.1f} m at {B[1]:.1f} m, {len(br)} branches, {len(P)} shoots, {len(P) * q['per']} leaves", flush=True)
         out[o.name] = o; out[lo.name] = lo
     return out
