@@ -135,9 +135,12 @@ def orbit(S, cam, base, only=None):
     """--orbit: render ORBIT views at ORBIT_RES / ORBIT_SPP with the same scene, into <base>_orbit/<name>.png, plus a contact sheet."""
     import math
     from mathutils import Vector
+    import eyepost as E
+    from gpurender import splitlib
     os.makedirs(base + "_orbit", exist_ok=True)
     cd = bpy.data.cameras.new("OrbitCam"); oc = bpy.data.objects.new("OrbitCam", cd); S.collection.objects.link(oc)
     cd.sensor_fit = "HORIZONTAL"; cd.sensor_width = 36; cd.lens = 18 / math.tan(math.radians(ORBIT_HFOV / 2)); cd.clip_start, cd.clip_end = 0.1, 60000
+    dice = S.cycles.dicing_rate; S.cycles.dicing_rate = 6.0   # the cliffs' adaptive subdivision, diced for the photo camera, costs 3 GB more from here
     main, rx, ry, sp = S.camera, S.render.resolution_x, S.render.resolution_y, S.cycles.samples
     S.camera = oc; S.render.resolution_x, S.render.resolution_y = ORBIT_RES; S.cycles.samples = ORBIT_SPP
     h = math.radians(cam.heading)
@@ -147,9 +150,10 @@ def orbit(S, cam, base, only=None):
         if only and n not in only:
             continue
         oc.location = w(*e); oc.rotation_euler = (w(*t) - w(*e)).to_track_quat("-Z", "Y").to_euler()
-        S.render.filepath = os.path.join(base + "_orbit", n + ".png"); S.render.image_settings.file_format = "PNG"
-        bpy.ops.render.render(write_still=True); tiles.append(S.render.filepath)
-    S.camera = main; S.render.resolution_x, S.render.resolution_y, S.cycles.samples = rx, ry, sp
+        S.render.filepath = os.path.join(base + "_orbit", n + ".exr"); S.render.image_settings.file_format = "OPEN_EXR"
+        bpy.ops.render.render(write_still=True); png = S.render.filepath[:-4] + ".png"; tiles.append(png)
+        E.write(E.eye(splitlib.read_exr(S.render.filepath)[..., :3] * 2.0 ** S.view_settings.exposure, float(S["sl_sun_el"])), None, png)   # the same eye post as the main frame
+    S.cycles.dicing_rate = dice; S.camera = main; S.render.resolution_x, S.render.resolution_y, S.cycles.samples = rx, ry, sp
     sheet = Image.new("RGB", (ORBIT_RES[0] * 3, ORBIT_RES[1] * math.ceil(len(tiles) / 3)))
     for i, f in enumerate(tiles):
         sheet.paste(Image.open(f).convert("RGB"), (i % 3 * ORBIT_RES[0], i // 3 * ORBIT_RES[1]))
@@ -170,9 +174,13 @@ if __name__ == "__main__":
     ap.add_argument("--orbit", action="store_true", help="also render 3 off-axis views (side 40 m, above 150 m, reverse from the reeds) to catch cards / holes / backdrops")
     ap.add_argument("--views", default="", help="comma list: only these orbit views, and no main frame (quick look)")
     ap.add_argument("--res", default="960x640")
+    ap.add_argument("--sun", default="", help="diagnostic: az,el (deg) instead of camera.json's photo sun, for every module of this run")
     ap.add_argument("--ev", type=float, default=0.0, help="diagnostic only: offset (stops) added to the exposure sky_tod set (printed loudly)")
     a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])
     t0 = time.time()
+    if a.sun:
+        import sky_tod
+        sun = tuple(float(v) for v in a.sun.split(",")); sky_tod.photo_sun = lambda *_: sun; print(f"SUN OVERRIDE: az {sun[0]} el {sun[1]} (camera.json not used)", flush=True)
     S = build.build(a.season, a.minute, tuple(int(v) for v in a.res.split('x')), a.spp, a.lod, a.cliff_dx)
     base = os.path.join(OUT, f"{a.tag}_{a.season}")
     if a.ev:
@@ -183,7 +191,7 @@ if __name__ == "__main__":
     build.save_and_render(S, base + ".blend")
     if a.season == "photo":
         geo_lines(S, base)
-    render_main(S, base); t1 = time.time(); build.mem("render")
+    render_main(S, base); t1 = time.time(); build.mem("render"); build.check_rss("main render", "full")
     if a.crops:
         os.makedirs(base + "_crops", exist_ok=True)
         for n, (cx, cy, w) in CROPS.items():

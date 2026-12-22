@@ -73,9 +73,10 @@ def lawn(S, cam, zf, season, blocks):
     ok &= C.front_dist(u, v) < -0.4                                                              # not in the reeds
     for bu, bv, rad in blocks:
         ok &= np.hypot(u - bu, v - bv) > rad
-    box = (u > -21) & (u < 23) & (v > -3) & (v < 33); z = np.where(box, C.ground_z(u, v) + cam.foot, z)
-    e = 0.5; gx, gy = (zf(x + e, y) - zf(x - e, y)) / (2 * e), (zf(x, y + e) - zf(x, y - e)) / (2 * e); k = ok; n = int(k.sum())
-    N = np.stack([-gx, -gy, np.ones(len(gx))], 1)[k]; rot = np.stack([np.arctan(-N[:, 1]), np.arctan(N[:, 0]), rng.integers(0, 4, n) * np.pi / 2 + rng.normal(0, 0.1, n)], 1)
+    import cabin
+    k = ok; n = int(k.sum()); go = cabin.ground_objs(S); down = Vector((0, 0, -1))             # on the meshes as built (their cells are up to 0.7 m here), highest of 5 points: no mat is buried
+    H = np.array([[cabin._hit(go, Vector((a + p, b + q, 60.0)), down).z for p, q in ((0, 0), (0.25, 0), (-0.25, 0), (0, 0.25), (0, -0.25))] for a, b in zip(x[k], y[k])])
+    z[k] = 0.5 * H.mean(1) + 0.5 * H.max(1); N = np.stack([(H[:, 2] - H[:, 1]) / 0.5, (H[:, 4] - H[:, 3]) / 0.5, np.ones(n)], 1); rot = np.stack([np.arctan(-N[:, 1]), np.arctan(N[:, 0]), rng.integers(0, 4, n) * np.pi / 2 + rng.normal(0, 0.1, n)], 1)
     C.instancer("ResortLawnTiles", pc, coll, np.stack([x, y, z + 0.012], 1)[k], rng.integers(0, 6, n), rot, np.ones((n, 3)) * rng.uniform(0.9, 1.15, (n, 1)))
     return n
 

@@ -3,7 +3,7 @@
 What it does:
   * Material "SL_Water" on the lake plane: an opaque turbid-lake approximation. Principled BSDF, IOR 1.333 (dielectric Fresnel: ~2 % head-on,
     60-90 % at the 0.1-2 deg grazing angles of the 300 m - 2 km lake band), base colour = the light scattered back out of the slightly turbid,
-    green-blue water body (DEPTH_RGB, linear albedo ~5 %), which Principled weights by (1 - Fresnel). No transmission: the DEM is flat at the
+    green-blue water body (DEPTH_RGB, linear albedo ~3 %), which Principled weights by (1 - Fresnel). No transmission: the DEM is flat at the
     lake level (no lake bed), so a refracting plane would only see the void.
   * Fine wind ripples (procedural normal map, world xy in metres): capillary ripples ~3-8 cm and wavelets ~0.3-1.2 m, elongated across a
     light WSW breeze (WIND_AZ, ~1.5 m/s), modulated by ~60-250 m "cat's-paw" patches vs glassy slicks (SLICK) -> the light/dark streaks of the
@@ -28,7 +28,7 @@ import math, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-DEPTH_RGB = (0.046, 0.054, 0.042)      # linear albedo of the water body (spring lake: silt and algae)
+DEPTH_RGB = (0.020, 0.036, 0.036)      # linear albedo of the water body (slightly turbid, blue-green)
 WIND_AZ = 245.0                        # wind FROM (deg); ripple crests run across it
 RIP_ROUGH_NEAR, ROUGH_RUFFLED, ROUGH_SLICK = 0.03, 0.22, 0.07
 TILT_RUFFLED, TILT_SLICK, TILT_GROUPS = 0.055, 0.008, 0.080      # rad; groups: amplitude of the modulation by wave groups
