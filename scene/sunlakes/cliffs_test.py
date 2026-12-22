@@ -1,6 +1,6 @@
 """Cliffs-only renders from the photo camera under the scene's real sky, eye post and sun, next to the same crop of the photo.
 
-    python cliffs_test.py TAG [band] [left] [mesa] [far] [close] [orbit] [--w 2880] [--spp 48] [--season photo]
+    python cliffs_test.py TAG [band] [left] [mesa] [far] [close] [orbit] [--w 2880] [--spp 48] [--season photo] [--sun 98,26] [--haze 1]
 Photo shots render a border of the full photo frame at --w px wide. The frame outside the border is filled with the linearised photo,
 so the eye post adapts as it does in the full scene. Out: out/cliffs/TAG_<shot>.png (render) and TAG_<shot>_side.png (photo above, render below).
 Prints the SPEC region colours, hf and std of L*, and the skyline difference against the DEM ray-cast."""
@@ -16,12 +16,15 @@ OUT = C.OUT
 SHOTS = {"band": (190, 190, 1060, 400), "left": (200, 200, 560, 400), "mesa": (460, 250, 900, 400), "far": (840, 300, 1060, 400)}
 
 
-def scene(season, lod=512):
+def scene(season, lod=512, sun=None, haze=1.0, **kw):
+    """sun=(az, el) and haze (airlight factor) override sky_tod for tests only."""
+    if sun: sky_tod.photo_sun = lambda *a: sun
+    sky_tod.AIRLIGHT_K *= haze
     bpy.ops.wm.read_factory_settings(use_empty=True)
     S = bpy.context.scene
     c, cam, _ = B.camera(S); rect = B.cliff_rect(cam)
     _, zf = B.terrain(S, cam, lod, rect, False)
-    B.cliffs(S, season, zf, rect, 5.0)
+    b0 = C.build; C.build = lambda *a, **k: b0(*a, **k, **kw); B.cliffs(S, season, zf, rect, 5.0); C.build = b0
     lk = B.lake(S, False); B.water(S, lk, season)
     B.sky(S, None if season == "photo" else 19 * 60, season)
     S.render.engine = "CYCLES"; S.cycles.device = "CPU"; S.cycles.use_denoising = True; S.cycles.max_bounces = 4
@@ -75,8 +78,9 @@ def stats(R, box):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("tag"); ap.add_argument("shots", nargs="+"); ap.add_argument("--w", type=int, default=2880)
-    ap.add_argument("--spp", type=int, default=48); ap.add_argument("--season", default="photo"); a = ap.parse_args()
+    ap.add_argument("--spp", type=int, default=48); ap.add_argument("--season", default="photo")
+    ap.add_argument("--sun", type=lambda t: tuple(map(float, t.split(",")))); ap.add_argument("--haze", type=float, default=1.0); a = ap.parse_args()
     os.makedirs(OUT, exist_ok=True)
-    S, c = scene(a.season)
+    S, c = scene(a.season, sun=a.sun, haze=a.haze)
     for s in a.shots:
         photo_shot(S, a.tag, s, a.w, a.spp)
