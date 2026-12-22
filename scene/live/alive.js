@@ -1,12 +1,13 @@
-// The room is a still picture; this makes it feel lived in. One WebGL canvas at half size over the stage, 12 frames a second, stops while hidden.
-//   grain   film grain, about 1/255: people prefer clean video to visible grain (Electronic Imaging 2024), so it sits near the threshold
-//   breath  the light wanders by up to 3 % over many seconds (steep 1/f: the slow end is what people like best; 10-20 Hz is what they notice most)
+// The room is a still picture; this makes it feel lived in. One WebGL canvas at half size over the stage, 8 frames a second, stops while hidden.
+//   grain   film grain, under 1/255: people prefer clean video to visible grain (Electronic Imaging 2024), so it sits near the threshold
+//   breath  the light wanders by up to 2 % over many seconds (steep 1/f: the slow end is what people like best; 10-20 Hz is what they notice most)
 //   sway    vines, trees and the pot plant stir by about a pixel, added as light and dark only ("Deformation Lamps", Kawabe et al. 2016)
+//   gleam   highlights on the glass, brass and water jug on the desk shift by a few percent, each at its own time
 //   dust    a few specks in the light from the window by day, under the lamp in the evening
 // Output is premultiplied: rgb is light added, alpha is light taken away. ?alive=0 (tests) or setAlive(false) turns it off; ?alive=4 exaggerates it.
 "use strict";
 (() => {
-  const FPS = 12, GAIN = +(Q.get("alive") ?? 1), w = Math.round(W / 2), h = Math.round(H / 2);
+  const FPS = 8, GAIN = +(Q.get("alive") ?? 1), w = Math.round(W / 2), h = Math.round(H / 2);
   let on = GAIN > 0, gl = null, cv = null, P, D2, t0 = 0, timer = 0, tmin = 720, pic = null, dirty = false;
   const small = document.createElement("canvas"); small.width = w; small.height = h; const sg = small.getContext("2d");
   const VS = "attribute vec2 p; varying vec2 v; void main(){ v = p * .5 + .5; gl_Position = vec4(p, 0., 1.); }";
@@ -18,11 +19,13 @@
       float pot = box(p, vec4(2240., 1030., 2480., 1190.), 30.) * green;
       vec2 a = vec2(sin(p.x * .045 + t * 1.1) + .6 * sin(p.x * .11 - p.y * .05 + t * 1.9), .35 * sin(p.x * .07 + t * 1.4)) * gust;
       vec2 b = vec2(sin(p.y * .03 + p.x * .02 + t * .55), .6 * sin(p.x * .05 + t * .43));
-      vec3 d = texture2D(room, uv + (a * 1.3 * out_ + b * .8 * pot) * gain / vec2(${W}., ${H}.)).rgb - c;
+      vec3 d = texture2D(room, uv + (a * .9 * out_ + b * .5 * pot) * gain / vec2(${W}., ${H}.)).rgb - c;
       float win = exp(-dot((p - vec2(1335., 1000.)) / vec2(1500., 1100.), (p - vec2(1335., 1000.)) / vec2(1500., 1100.)));
       float lp = exp(-dot((p - vec2(1815., 1080.)) / vec2(700., 480.), (p - vec2(1815., 1080.)) / vec2(700., 480.)));
-      d += c * (.03 * breath * win * day * (1. - .8 * out_) + .022 * lamp * lp * (1. - day)) * gain;
-      d += c / max(y, .04) * (texture2D(noise, gl_FragCoord.xy / 256. + off).r - .5) * .034 * gain * smoothstep(0., .08, y) * (1. - .6 * smoothstep(.4, .9, y));
+      d += c * (.02 * breath * win * day * (1. - .8 * out_) + .014 * lamp * lp * (1. - day)) * gain;
+      float hi = box(p, vec4(1770., 1010., 2130., 1290.), 30.) * smoothstep(.3, .7, y) * (1. - smoothstep(.02, .1, abs(d.r) * 9.)) * (1. - box(p, vec4(1980., 1235., 2130., 1290.), 8.));   // not the papers
+      d += c * .035 * hi * sin(t * .37 + p.x * .021 + 2. * sin(t * .13 + p.y * .017)) * gain;
+      d += c / max(y, .04) * (texture2D(noise, gl_FragCoord.xy / 256. + off).r - .5) * .022 * gain * smoothstep(0., .08, y) * (1. - .6 * smoothstep(.4, .9, y));
       vec3 neg = max(-d, 0.) / max(c, .02);
       gl_FragColor = vec4(max(d, 0.), min(max(neg.r, max(neg.g, neg.b)), 1.)); }`;
   const VD = "attribute vec4 q; varying float a; void main(){ gl_Position = vec4(q.x * 2. - 1., 1. - q.y * 2., 0., 1.); gl_PointSize = q.z; a = q.w; }";
@@ -43,11 +46,11 @@
   }
   function stop() { clearTimeout(timer); timer = 0; if (cv) cv.remove(); cv = gl = null; }
   const slow = (t, s) => (Math.sin(t * .11 + s) + .6 * Math.sin(t * .27 + 2.1 * s) + .3 * Math.sin(t * .63 + 3.7 * s) + .12 * Math.sin(t * 1.7 + s)) / 1.5;   // steep 1/f: the slow waves are the big ones
-  const N = 14, dust = Array.from({length: N}, () => ({age: 1, life: 0}));
+  const N = 8, dust = Array.from({length: N}, () => ({age: 1, life: 0}));
   function specks(t, dt, day) {
     const o = new Float32Array(N * 4);
     dust.forEach((m, i) => {
-      if (m.age >= m.life) { const [x, y, a, b] = day > .5 ? [.38, .42, .26, .42] : [.59, .5, .13, .14]; Object.assign(m, {x: x + Math.random() * a, y: y + Math.random() * b, age: m.life ? 0 : Math.random() * 14, life: 14 + Math.random() * 14, r: 2.2 + Math.random() * 2.4, b: .05 + .1 * Math.random() ** 2, s: Math.random() * 9}); }
+      if (m.age >= m.life) { const [x, y, a, b] = day > .5 ? [.38, .42, .26, .42] : [.59, .5, .13, .14]; Object.assign(m, {x: x + Math.random() * a, y: y + Math.random() * b, age: m.life ? 0 : Math.random() * 14, life: 14 + Math.random() * 14, r: 2.2 + Math.random() * 2.4, b: .03 + .07 * Math.random() ** 2, s: Math.random() * 9}); }
       m.age += dt; m.x += dt * (.0014 * Math.sin(t * .21 + m.s) + .0006); m.y += dt * (.0011 * Math.sin(t * .17 + 2 * m.s) + .0009);
       o.set([m.x, m.y, m.r, m.b * Math.sin(Math.PI * Math.min(m.age / m.life, 1)) * (.6 + .4 * Math.sin(t * .8 + m.s)) * Math.min(GAIN, 2)], i * 4);
     });

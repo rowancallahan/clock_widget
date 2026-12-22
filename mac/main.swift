@@ -1,7 +1,7 @@
 // Clock Scene: the pre-rendered study with the live grandfather clock as a desktop wallpaper (the web build of scene/gpurender/run.sh sprites,
 // bundled as Resources/web by build.sh). Menu-bar item: Desktop = one borderless window per screen at wallpaper level (desktop icons stay on top,
 // clicks go to the desktop); Full screen = a normal-level borderless window over the main screen, menu bar and Dock hidden, Esc back to Desktop.
-// Calendar (optional): put your secret iCal address in ~/Clock/ical.txt. No file, no calendar. The app downloads it every minute and hands the
+// Calendar (optional): put your secret iCal address in ~/Clock/ical.txt. No file, no calendar. The app downloads it every 5 min and hands the
 // text to the page (setCalendarICS): the page itself never touches the network.
 // Pomodoro (menu: Start 25 min, Break 5 min, Long break 15 min, Stop; full screen: P start/pause, B break, Esc stop): state in UserDefaults,
 // handed to the page after every load (setPomodoro); at the end a notification, the Glass chime and an offer of the break.
@@ -99,10 +99,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
         if let p = pomo, p.paused == nil, p.end <= Pomodoro.now() { setPomo(nil) } else { schedulePomo() }   // expired while the app was not running
         build()
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.screensChanged() }
-        Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.keepPicture(); self?.deaths = 0; log(self?.useText() ?? "") }
+        Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.calendar(); self?.keepPicture(); self?.deaths = 0; log(self?.useText() ?? "") }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             log("woke"); self?.schedulePomo(); DispatchQueue.main.asyncAfter(deadline: .now() + 20) { self?.calendar() } }   // the network needs a moment
-        Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.calendar() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in _ = self?.useText(); DispatchQueue.main.asyncAfter(deadline: .now() + 60) { log("first minute: " + (self?.useText() ?? "")) } }
         log("started"); calendar()
     }

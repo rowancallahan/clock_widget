@@ -12,7 +12,8 @@ mkdir -p ~/Clock; echo https://calendar.invalid/x.ics > ~/Clock/ical.txt; pkill 
 # drawn by the graphics chip? the page's graphics process must hold Metal (IOAccelerator / AGX) and shared surface (IOSurface) memory
 system_profiler SPDisplaysDataType | grep -E "Chipset|Metal" || true
 for p in $(pgrep -f com.apple.WebKit.GPU); do echo "graphics process $p"; vmmap -summary $p 2>/dev/null | grep -iE "IOSurface|IOAccel|Metal|CoreAnimation|CG raster" || true; lsof -p $p 2>/dev/null | grep -iE "Metal.*(bundle|framework)" | awk '{print $NF}' | sort -u | head -5 || true; done
-sleep 65; grep "first minute" "$LOG"; A=$(ps -axo time=,command= | grep -E "[C]lockScene" | head -1); echo "app cpu: $A"
+for c in "no no" "yes no" "no yes"; do set -- $c; pkill -x ClockScene; sleep 2; defaults write local.clockscene.wallpaper swing -bool $1; defaults write local.clockscene.wallpaper alive -bool $2; open ~/Applications/"Clock Scene.app"; sleep 86; echo "COST swing=$1 alive=$2: $(grep "first minute" "$LOG" | tail -1)"; done
+A=$(ps -axo time=,command= | grep -E "[C]lockScene" | head -1); echo "app cpu: $A"
 T=$(mktemp -d); cp ../Mode.swift "$T"; cp paste.swift "$T/main.swift"; swiftc "$T/Mode.swift" "$T/main.swift" -o "$T/paste" -framework Cocoa
 "$T/paste"; if "$T/paste" nomenu; then echo "ASSERT: the paste test passes without the menu too: it tests nothing"; exit 1; fi
 swiftc ../saver/try_saver.swift -o /tmp/try_saver -framework ScreenSaver -framework WebKit
