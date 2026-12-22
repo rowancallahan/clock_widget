@@ -64,8 +64,8 @@ def sink(x, y):
 
 
 def ground_mesh(coll_, parent=None):
-    xs = axes(-5.0, 5.0, 0.04, 0.25, -22.0, 24.0)
-    ys = axes(0.0, 9.0, 0.04, 0.25, -4.0, 34.0)
+    xs = axes(-4.0, 4.0, 0.05, 0.30, -22.0, 24.0)
+    ys = axes(2.0, 8.0, 0.05, 0.30, -4.0, 34.0)
     X, Y = np.meshgrid(xs, ys, indexing="ij")
     Z = C.ground_z(X, Y)
     d1, d2, bank = masks(X, Y)
@@ -91,7 +91,7 @@ def turf_mat(season):
     col = nt.mix(nt.maprange(n3.outputs["Fac"], 0.3, 0.7, 0.0, 0.35), col, (0.08, 0.10, 0.02))               # fine blade-scale speckle
     dry = nt.maprange(nt.noise(P, 1.3, 5).outputs["Fac"], 0.62, 0.72, 0.0, 0.5 if season == "photo" else 0.25)
     col = nt.mix(dry, col, (0.30, 0.30, 0.12))
-    col = nt.mix(1.0, col, (0.72, 0.68, 0.56), "MULTIPLY")                                           # thatch under the blades
+    col = nt.mix(1.0, col, (0.42, 0.40, 0.36), "MULTIPLY")                                           # thatch under the blades
     soil = nt.ramp(nt.noise(P, 30.0, 6).outputs["Fac"], (0.075, 0.048, 0.030), (0.22, 0.150, 0.095))
     col = nt.mix(nt.attr("dirt"), col, soil)
     col = nt.mix(nt.attr("dirt2"), col, (0.42, 0.33, 0.18))
@@ -130,12 +130,12 @@ def blade_clump(rng, nb, hr, r0max=0.03):
         ts = np.linspace(0, 1, 5)
         pts = base + d[None] * (h * flop * ts ** 2)[:, None] + np.array([0, 0, 1.0])[None] * (h * (ts - 0.35 * flop * ts ** 2))[:, None]
         cut = rng.random() < 0.7                                   # mown: blunt, slightly frayed tip
-        w = rng.uniform(0.0009, 0.0018) * ((1 - ts) ** 0.5 * (0.0 if not cut else 0.0) + (1 - 0.65 * ts ** 2 if cut else (1 - ts) ** 0.7)) + 0.0002
+        w = rng.uniform(0.0007, 0.0014) * ((1 - ts) ** 0.5 * (0.0 if not cut else 0.0) + (1 - 0.65 * ts ** 2 if cut else (1 - ts) ** 0.7)) + 0.0002
         ribbon(V, F, A, pts, w, side)
     return np.concatenate(V), np.concatenate(F), np.concatenate(A)
 
 
-def dandelion(rng, flowers, puffs, leaf_r=0.13):
+def dandelion(rng, flowers, puffs, leaf_r=0.085):
     V, F, A, P = [], [], [], []
     def add(fn, part):
         nv = sum(len(v) for v in V); fn(); nv2 = sum(len(v) for v in V); P.append(np.full(nv2 - nv, part, float))
@@ -143,8 +143,8 @@ def dandelion(rng, flowers, puffs, leaf_r=0.13):
     for i in range(nl):                       # toothed leaves arching just over the mown turf
         az = i * 2.4 + rng.normal(0, 0.3); L = leaf_r * rng.uniform(0.6, 1.1)
         ts = np.linspace(0, 1, 9)
-        pts = np.stack([np.cos(az) * L * ts, np.sin(az) * L * ts, 0.045 * np.sin(np.pi * ts) ** 0.7 + 0.012 * ts + 0.004], -1)
-        w = 0.010 * np.sin(np.pi * np.clip(ts * 1.05, 0, 1)) ** 0.7 * (0.65 + 0.35 * np.abs(np.sin(ts * 18)))
+        pts = np.stack([np.cos(az) * L * ts, np.sin(az) * L * ts, 0.040 * np.sin(np.pi * ts) ** 0.6 + 0.012 * ts + 0.004], -1)
+        w = 0.0075 * np.sin(np.pi * np.clip(ts * 1.05, 0, 1)) ** 0.7 * (0.65 + 0.35 * np.abs(np.sin(ts * 18)))
         add(lambda: ribbon(V, F, A, pts, w, np.array([-np.sin(az), np.cos(az), 0.0]), 0.15), 0)
     for k in range(flowers + puffs):          # stems + heads
         az = rng.uniform(0, 6.3); hgt = rng.uniform(0.05, 0.075) * (1.8 if k >= flowers else 1.0)
@@ -207,14 +207,14 @@ def clover(rng, nleaves, flowers):
 def blade_mat(season):
     m, nt = C.new_mat("VegBlade_" + season)
     bu = nt.attr("bu"); rnd = nt.attr_any("rnd")
-    g0, g1 = ((0.17, 0.19, 0.025), (0.46, 0.42, 0.065)) if season == "photo" else ((0.06, 0.18, 0.025), (0.14, 0.29, 0.045))
+    g0, g1 = ((0.17, 0.19, 0.03), (0.62, 0.56, 0.11)) if season == "photo" else ((0.06, 0.18, 0.025), (0.14, 0.29, 0.045))
     col = nt.ramp(rnd, g0, g1)
     gp = nt.n("ShaderNodeNewGeometry").outputs["Position"]                                              # lawn mottling at 0.2-3 m
     m1 = nt.noise(gp, 0.45, 3).outputs["Fac"]; m2 = nt.noise(gp, 3.5, 2).outputs["Fac"]
     col = nt.mix(nt.maprange(m1, 0.35, 0.65, 0.0, 0.7), col, (0.12, 0.15, 0.025))
     col = nt.mix(nt.maprange(m2, 0.45, 0.7, 0.0, 0.5), col, (0.50, 0.45, 0.12))
     col = nt.mix(nt.maprange(nt.attr_any("dry"), 0.0, 1.0, 0.0, 0.9), col, (0.50, 0.42, 0.20))         # the photo's straw-dry patches
-    col = nt.mix(nt.maprange(bu, 0.0, 0.5, 0.55, 0.0), col, (0.04, 0.07, 0.015))                       # dark base (self-shadowed thatch)
+    col = nt.mix(nt.maprange(bu, 0.25, 0.85, 0.85, 0.0), col, (0.035, 0.05, 0.012))                       # dark base (self-shadowed thatch)
     col = nt.mix(nt.math("MULTIPLY", nt.maprange(bu, 0.8, 1.0, 0.0, 1.0), nt.maprange(rnd, 0.5, 1.0, 0.0, 0.8)), col, (0.42, 0.40, 0.16))  # mown tips dry
     C.plant_surface(nt, col, trans=0.35, rough=0.45, spec=0.45, trans_tint=(1.15, 1.3, 0.5))
     return m
@@ -223,9 +223,9 @@ def blade_mat(season):
 def flower_mat(season):
     m, nt = C.new_mat("VegLawnFlora_" + season)
     pt = nt.attr("part"); rnd = nt.attr_any("rnd")
-    leaf = nt.ramp(rnd, (0.15, 0.20, 0.03), (0.28, 0.32, 0.05))
+    leaf = nt.ramp(rnd, (0.09, 0.13, 0.022), (0.30, 0.32, 0.06))
     col = nt.mix(nt.math("COMPARE", pt, 1.0), leaf, (0.10, 0.16, 0.04))
-    col = nt.mix(nt.math("COMPARE", pt, 2.0), col, (0.78, 0.60, 0.012))       # dandelion yellow
+    col = nt.mix(nt.math("COMPARE", pt, 2.0), col, (0.74, 0.50, 0.004))       # dandelion yellow
     col = nt.mix(nt.math("COMPARE", pt, 3.0), col, (0.80, 0.80, 0.78))       # seed clock
     col = nt.mix(nt.math("COMPARE", pt, 4.0), col, nt.ramp(nt.attr("bu"), (0.12, 0.19, 0.03), (0.20, 0.27, 0.05)))  # clover leaflets
     col = nt.mix(nt.math("COMPARE", pt, 5.0), col, (0.85, 0.82, 0.78))       # clover flower
@@ -251,7 +251,7 @@ def lawn_ok(rng, P, edge=0.0):
     return P[ok]
 
 
-def build(season, coll_, parent=None, dens0=480.0, dens1=75.0):
+def build(season, coll_, parent=None, dens0=220.0, dens1=42.0):
     import bpy
     C.season_ok(season)
     rng = np.random.default_rng(21)
@@ -259,10 +259,10 @@ def build(season, coll_, parent=None, dens0=480.0, dens1=75.0):
     # blades
     bc = C.proto_coll("VegBladeProtos", coll_)
     bm = blade_mat(season)
-    nv0 = 8
+    nv0 = 12
     for i in range(nv0 * 2):
         big = i >= nv0
-        V, F, A = blade_clump(rng, 130 if big else 70, (0.042, 0.052), 0.10 if big else 0.045)   # mown to 4-6 cm
+        V, F, A = blade_clump(rng, 260 if big else 190, (0.040, 0.047), 0.14 if big else 0.07)   # mown to 4-6 cm
         me = C.mesh_from(f"VegBladeClump{i:02d}", V, F, {"bu": ("POINT", A)})
         me.materials.append(bm)
         o = C.obj(me.name, me, bc); o.location = (0, 0, -500)
@@ -304,11 +304,11 @@ def build(season, coll_, parent=None, dens0=480.0, dens1=75.0):
         me = C.mesh_from(f"VegDandelion{i}", V, F, {"bu": ("POINT", A), "part": ("POINT", Pp)}); me.materials.append(fm)
         o = C.obj(me.name, me, fc); o.location = (0, 0, -500); kinds.append(0)
     for i in range(6):
-        V, F, A, Pp = clover(rng, int(rng.integers(10, 20)), (int(rng.integers(0, 2)) if season == "photo" else int(rng.integers(1, 4))) if i < 4 else 0)
+        V, F, A, Pp = clover(rng, int(rng.integers(10, 20)), (0 if season == "photo" else int(rng.integers(1, 4))) if i < 4 else 0)
         me = C.mesh_from(f"VegClover{i}", V, F, {"bu": ("POINT", A), "part": ("POINT", Pp)}); me.materials.append(fm)
         o = C.obj(me.name, me, fc); o.location = (0, 0, -500); kinds.append(1)
     kinds = np.array(kinds)
-    cl = frustum_pts(rng, 1.1, 2.0, 18.0)
+    cl = frustum_pts(rng, 1.7, 2.0, 18.0)
     cl = cl[rng.random(len(cl)) < np.where(cl[:, 0] > 0, 1.0, 0.3) * np.clip(1.5 - cl[:, 1] / 10, 0.12, 1)]           # photo: x > 640, y > 690
     pts, idx = [], []
     for c in cl:

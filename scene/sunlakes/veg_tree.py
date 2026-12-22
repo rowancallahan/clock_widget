@@ -28,18 +28,18 @@ DS = float(OLD_TREE[1]) / 13.4                            # the hand-fitted dept
 # skirt: low arching branches; bare: height share under which only every third wand carries leaves; leaf: shape and scale.
 WILLOWS = {
     "WillowLeft": dict(base=("front", 102, 0.9), line=[(60, 268), (80, 266), (104, 278), (120, 296), (142, 290), (166, 298), (186, 316), (197, 326), (190, 350), (182, 362), (200, 384), (208, 408), (196, 428), (168, 446), (150, 520), (80, 520), (55, 460), (40, 360)],
-                       photo=((0.32, 0.33, 0.06), (0.66, 0.60, 0.14)), july=((0.10, 0.18, 0.05), (0.20, 0.30, 0.09)), bark=(0.42, 0.34, 0.26), stems=[(9, (-0.12, 0.12), 0.12, (0.10, 0.0, 1.0), 0.42, (0.7, 1.15))],
+                       photo=((0.24, 0.27, 0.07), (0.60, 0.56, 0.19)), july=((0.10, 0.18, 0.05), (0.20, 0.30, 0.09)), bark=(0.42, 0.34, 0.26), stems=[(9, (-0.12, 0.12), 0.12, (0.10, 0.0, 1.0), 0.42, (0.7, 1.15))],
                        nb=9, lb=0.42, nw=9, lw=(0.35, 0.75), trop=(0.10, 0.0, 0.10), droop=0.35, gap=0.085, skirt=0, bare=0.42, leaf=("willow", 0.62), per=12),
     "WillowCentre": dict(base=("front", 571, 5.0), line=[(534, 366), (552, 358), (568, 355), (580, 364), (588, 376), (590, 388), (600, 380), (612, 392), (630, 398), (640, 420), (634, 440), (612, 490), (540, 490), (500, 436), (490, 418), (500, 402), (520, 402), (534, 388), (542, 376)],
-                         photo=((0.42, 0.42, 0.18), (0.76, 0.72, 0.42)), july=((0.11, 0.18, 0.06), (0.22, 0.30, 0.11)), bark=(0.42, 0.34, 0.26),
+                         photo=((0.38, 0.39, 0.19), (0.76, 0.73, 0.48)), july=((0.11, 0.18, 0.06), (0.22, 0.30, 0.11)), bark=(0.42, 0.34, 0.26),
                          stems=[(4, (-0.06, 0.06), 0.08, (-0.03, 0.0, 1.0), 0.11, (1.0, 1.15)), (6, (-0.15, 0.1), 0.2, (-0.85, 0.0, 0.8), 0.22, (0.6, 0.95)), (6, (0.5, 0.9), 0.2, (0.15, 0.0, 1.0), 0.28, (0.5, 0.8))],
                          nb=9, lb=0.32, nw=7, lw=(0.25, 0.55), trop=(0.0, 0.0, 0.25), droop=0.10, gap=0.10, skirt=0, bare=0.25, leaf=("willow", 0.46), per=11),
     "WillowRight": dict(base=("front", 1235, 1.6), line=[(1016, 322), (1032, 306), (1052, 292), (1046, 268), (1062, 240), (1052, 208), (1064, 190), (1076, 180), (1090, 162), (1112, 168), (1130, 156), (1148, 140), (1160, 122), (1176, 114), (1196, 118), (1208, 128), (1212, 156), (1232, 150), (1258, 152), (1290, 156), (1300, 470), (1100, 466), (1080, 452), (1040, 432), (1004, 424), (998, 402), (1020, 384), (1030, 352), (1040, 334)],
-                        photo=((0.20, 0.25, 0.06), (0.80, 0.80, 0.60)), july=((0.07, 0.14, 0.04), (0.34, 0.40, 0.22)), bark=(2.4, 1.95, 1.6),
-                        stems=[(26, (-3.2, 7.0), 2.0, (-0.42, 0.0, 1.0), 0.17, (0.72, 1.15))],
-                        nb=13, lb=0.24, nw=8, lw=(0.8, 1.7), trop=(-0.50, 0.0, 0.42), droop=0.0, gap=0.17, skirt=170, bare=0.0, leaf=("poplar", 0.85), per=16),
+                        photo=((0.19, 0.23, 0.06), (0.86, 0.85, 0.63)), july=((0.07, 0.14, 0.04), (0.34, 0.40, 0.22)), bark=(2.4, 1.95, 1.6),
+                        stems=[(30, (-3.4, 7.0), 2.0, (-0.42, 0.0, 1.0), 0.15, (0.72, 1.15)), (12, (-4.2, -1.6), 1.6, (-0.50, 0.0, 1.0), 0.18, (0.55, 0.9))],
+                        nb=13, lb=0.24, nw=7, lw=(0.8, 1.7), trop=(-0.50, 0.0, 0.42), droop=0.0, gap=0.25, skirt=170, bare=0.0, leaf=("poplar", 0.85), per=24),
     "ShrubRight": dict(base=("front", 962, 4.5), line=[(898, 392), (906, 372), (930, 364), (948, 372), (962, 368), (976, 378), (992, 358), (1008, 356), (1016, 372), (1010, 400), (1004, 475), (915, 475), (900, 410)],
-                       photo=((0.30, 0.31, 0.07), (0.56, 0.52, 0.16)), july=((0.10, 0.18, 0.05), (0.20, 0.28, 0.09)), bark=(0.45, 0.36, 0.28), stems=[(26, (-1.1, 1.3), 0.5, (0.0, 0.0, 1.0), 0.28, (0.7, 1.15))],
+                       photo=((0.26, 0.28, 0.08), (0.58, 0.55, 0.22)), july=((0.10, 0.18, 0.05), (0.20, 0.28, 0.09)), bark=(0.45, 0.36, 0.28), stems=[(26, (-1.1, 1.3), 0.5, (0.0, 0.0, 1.0), 0.28, (0.7, 1.15))],
                        nb=8, lb=0.32, nw=5, lw=(0.3, 0.6), trop=(0.0, 0.0, 0.25), droop=0.10, gap=0.15, skirt=0, bare=0.2, leaf=("willow", 0.7), per=12),
 }
 
@@ -572,9 +572,10 @@ def willow_grow(name, seed=11):
         p, r = cut(np.array(p), np.linspace(r0, 0.0014, n))
         if p is None:
             return
-        br.append((p, r, 3))
         if p[-1, 2] - B[2] < q["bare"] * H and rng.random() < 0.67:
-            return
+            br.append((p, r, 3)); return
+        if not big:                                                         # the right willow's shoots overlap along the wand and carry its twig themselves
+            br.append((p, r, 3))
         s_ = np.arange(0.06, L * len(p) / n, q["gap"]) + rng.uniform(0, 0.05); k = np.minimum((s_ / (L / (n - 1))).astype(int), len(p) - 2)
         SP.extend(p[k]); SD.extend(unit(p[k + 1] - p[k]))
 
@@ -605,7 +606,7 @@ def willow_grow(name, seed=11):
             for i in range(2, len(p) - 1, 2 if big else 5):                 # short shoots straight off the stem
                 wand(p[i], unit(p[i + 1] - p[i]) * 0.5 + rng.normal(0, 0.6, 3), q["lw"][0], 0.003)
     for _ in range(q["skirt"]):                                             # foliage down to the ground
-        x = rng.uniform(q["stems"][0][1][0] - 2.0, q["stems"][0][1][1]); b = np.array([B[0] + x, B[1] + rng.normal(-0.4, q["stems"][0][2] * 0.8), 0.0]); b[2] = float(C.ground_z(b[0], b[1])) - 0.05
+        x = rng.uniform(q["stems"][0][1][0] - 2.0, q["stems"][0][1][1]); b = np.array([B[0] + x, B[1] + rng.normal(-0.9, q["stems"][0][2] * 0.8), 0.0]); b[2] = float(C.ground_z(b[0], b[1])) - 0.05
         az = rng.uniform(0, 2 * np.pi)
         branch(b, (math.cos(az) - 0.45, math.sin(az) - 0.2, rng.uniform(0.35, 1.1)), rng.uniform(1.3, 3.2), 0.014, upb=0.05)
     assert len(SP) > 200, (name, len(SP))
@@ -617,7 +618,7 @@ def shoots(name, q, P, D, coll_, parent, mats, seed):
     from scipy.spatial.transform import Rotation
     rng = np.random.default_rng(seed); pc = C.proto_coll(name + "Protos", coll_)
     for i in range(8):
-        me = C.acc_mesh(f"{name}Proto{i}", cluster_acc(q["leaf"][0], rng, q["per"], 0.26 if name == "VegWillowRightLeaves" else 0.20, q["leaf"][1])); me.materials.append(mats[0]); me.materials.append(mats[1])
+        me = C.acc_mesh(f"{name}Proto{i}", cluster_acc(q["leaf"][0], rng, q["per"], 0.36 if name == "VegWillowRightLeaves" else 0.20, q["leaf"][1])); me.materials.append(mats[0]); me.materials.append(mats[1])
         o = C.obj(me.name, me, pc); o.location = (0, 0, -500.0)
     n = len(P); Y = unit(D + rng.normal(0, 0.28, (n, 3))); Z = unit(np.array([0, 0, 1.0]) + rng.normal(0, 0.6, (n, 3))); Z = unit(Z - (Z * Y).sum(1, keepdims=True) * Y); X = np.cross(Y, Z)
     s_ = rng.uniform(0.75, 1.25, n)
@@ -659,7 +660,7 @@ def build(season, coll, parent=None):
         bark_w = C.bark_mat("VegBark" + name, "bark_brown_02", q["bark"], 3.0, 0.8, sat=0.7)
         o = C.obj("Veg" + name, C.acc_mesh("Veg" + name, acc), coll, parent); o.location = B
         o.data.materials.append(bark_w)
-        lm = leaf_mat("VegLeaf" + name, q[season], trans=0.5, src="mesh")
+        lm = leaf_mat("VegLeaf" + name, q[season], trans=0.44, src="mesh")
         lo = shoots("Veg" + name + "Leaves", q, P - B, D, coll, o, (bark_w, lm), sum(map(ord, name)))
         print(f"{name}: H {H:.1f} m at {B[1]:.1f} m, {len(br)} branches, {len(P)} shoots, {len(P) * q['per']} leaves", flush=True)
         out[o.name] = o; out[lo.name] = lo
