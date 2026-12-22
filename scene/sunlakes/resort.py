@@ -62,8 +62,8 @@ def lawn(S, cam, zf, season, blocks):
     import ground, veg_common as C
     m = bpy.data.materials["VegBlade_" + season]; coll = C.coll("ResortLawn"); pc = C.proto_coll("ResortTurf", coll); rng = np.random.default_rng(5)
     for i in range(6):
-        n = 1500; base = np.stack([rng.uniform(-0.5, 0.5, n) * TILE * 1.15, rng.uniform(-0.5, 0.5, n) * TILE * 1.15, np.full(n, -0.012)], 1)
-        V, F, r = ground.ribbons(base, rng.uniform(0, 2 * np.pi, n), rng.uniform(0.03, 0.065, n), rng.uniform(0.003, 0.0048, n), rng.uniform(0.3, 1.1, n), rng, 4)
+        n = 4200; base = np.stack([rng.uniform(-0.5, 0.5, n) * TILE * 1.15, rng.uniform(-0.5, 0.5, n) * TILE * 1.15, np.full(n, -0.012)], 1)
+        V, F, r = ground.ribbons(base, rng.uniform(0, 2 * np.pi, n), rng.uniform(0.03, 0.065, n), rng.uniform(0.0035, 0.0055, n), rng.uniform(0.4, 1.2, n), rng, 4)
         me = C.mesh_from(f"ResortTurf{i}", V, F, {"bu": ("POINT", np.tile(np.repeat(np.linspace(0, 1, 4), 2), n)), "rnd": ("POINT", r), "dry": ("POINT", np.zeros(len(V)))}); me.materials.append(m); C.obj(me.name, me, pc).location = (0, 0, -500)
     C.exclude(pc)
     g = np.arange(-R_BLADES, R_BLADES, TILE); u, v = (a.ravel() for a in np.meshgrid(g, g)); u, v = u + rng.uniform(-0.07, 0.07, len(u)), v + rng.uniform(-0.07, 0.07, len(u))
@@ -120,9 +120,9 @@ def clear_of_frame(c, cam, sv, objs, tag):
 def reeds(S, cam, zf, season):
     import veg_common as C
     src = bpy.data.collections["VegReedProtos"]; far = [i for i, o in enumerate(src.objects) if int(o.name[12:14]) >= 13]; assert len(far) == 6, far
-    rng = np.random.default_rng(9); n = 200000; u, v = rng.uniform(-150, 150, n), rng.uniform(5, 95, n); x, y = to_world(cam, u, v); z = zf(x, y)
+    rng = np.random.default_rng(9); n = 260000; u, v = rng.uniform(-95, 95, n), rng.uniform(5, 85, n); x, y = to_world(cam, u, v); z = zf(x, y)
     veg = (u > -14.5) & (u < 14.5) & (v < 40)
-    ok = (z > 0.02) & (z < 1.5) & (C.front_dist(u, v) > 0.3) & ~veg & ~visible(u, v, 1.0) & (rng.random(n) < 0.35 + drift(u, v, 12.0, 4)); k = np.nonzero(ok)[0][:30000]; n = len(k)
+    ok = (z > 0.02) & (z < 2.1) & (C.front_dist(u, v) > 0.3) & ~veg & ~visible(u, v, 1.0) & (rng.random(n) < 0.45 + drift(u, v, 12.0, 4)); k = np.nonzero(ok)[0][:36000]; n = len(k)
     C.instancer("ResortReeds", src, C.coll("ResortShore"), np.stack([x, y, z - 0.03], 1)[k], np.array(far)[rng.integers(0, 6, n)], np.stack([rng.normal(0, 0.1, n), rng.normal(0, 0.1, n), rng.uniform(0, 6.28, n)], 1), rng.uniform(0.75, 1.15, (n, 1)) * np.ones((1, 3)))
     return n
 

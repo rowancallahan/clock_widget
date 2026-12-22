@@ -155,7 +155,7 @@ def scatter(cam, zf, sub, coll):
     rng = np.random.default_rng(11); total = {}
     for kind, d in DENS.items():
         R = R_FAR if kind in ("sage", "bunch") else 170.0; n = int(np.pi * R * R * d); r = R * np.sqrt(rng.random(n)); a = rng.uniform(0, 2 * np.pi, n); u, v = r * np.cos(a), r * np.sin(a)
-        x, y = resort.to_world(cam, u, v); z = zf(x, y); ok = (z > 0.55) & (resort.lawn_sd(u, v, z) < -0.5) & (resort.road_sd(u, v) < -0.6) & (rng.random(n) < np.clip((R - r) / 40, 0, 1))
+        x, y = resort.to_world(cam, u, v); z = zf(x, y); ok = (z > 0.55) & ((C.front_dist(u, v) < 0) | (z > 2.3)) & (resort.lawn_sd(u, v, z) < -0.5) & (resort.road_sd(u, v) < -0.6) & (rng.random(n) < np.clip((R - r) / 40, 0, 1))
         ok &= rng.random(n) < resort.drift(u, v, {"sage": 17.0, "bunch": 6.0}.get(kind, 9.0), {"sage": 1, "bunch": 2}.get(kind, 3))   # plants grow in drifts, not evenly
         x, y, z, n = x[ok], y[ok], z[ok], int(ok.sum()); s = np.exp(rng.normal(0, 0.25, n))[:, None] * np.ones((1, 3)); total[kind] = n
         C.instancer("Ground_" + kind, sub[kind], coll, np.stack([x, y, z - 0.02], 1), rng.integers(0, 5, n), np.stack([rng.normal(0, 0.06, n), rng.normal(0, 0.06, n), rng.uniform(0, 2 * np.pi, n)], 1), s)
