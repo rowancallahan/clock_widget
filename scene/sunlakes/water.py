@@ -54,7 +54,7 @@ def water_material():
     m = bpy.data.materials.new("SL_Water"); nt = m.node_tree; nt.nodes.clear(); N = _N(nt); L = nt.links.new
     mul, add, sub = (lambda a, b, o=o: N.math(o, a, b) for o in ("MULTIPLY", "ADD", "SUBTRACT"))
     geo = N.node("ShaderNodeNewGeometry"); pos = geo.outputs["Position"]; view = geo.outputs["Incoming"]
-    ph = N.node("ShaderNodeValue"); ph.name = ph.label = "SL_Phase"; ph.outputs[0].default_value = 0.0; phase = N.math("FRACT", ph.outputs[0]); fast = N.math("FRACT", mul(phase, LOOP_S / WAVE_S))
+    ph = N.node("ShaderNodeValue"); ph.name = ph.label = "SL_Phase"; ph.outputs[0].default_value = 0.0; phase = N.math("FRACT", ph.outputs[0]); wn = N.node("ShaderNodeValue"); wn.name = wn.label = "SL_Waves"; wn.outputs[0].default_value = 0.0; fast = N.math("FRACT", add(add(mul(phase, LOOP_S / WAVE_S), wn.outputs[0]), 8.0))
     taus = (fast, N.math("FRACT", add(fast, 0.5))); wts = [N.math("SINE", mul(t, math.pi)) for t in taus]     # two copies half a loop apart; each jumps back while its weight is 0; w0^2 + w1^2 = 1
     a = math.radians(90 - WIND_AZ + 180); wind = (math.cos(a), math.sin(a))
 
@@ -110,9 +110,11 @@ def water_material():
     return m
 
 
-def set_phase(phase):
-    """Water state at phase 0..1 of the LOOP_S loop (phase 1 = phase 0)."""
+def set_phase(phase, waves=None):
+    """Water state at phase 0..1 of the LOOP_S loop (phase 1 = phase 0). waves=0..1 sets the ripples on their own (0 = the same ripples in every still, for crossfaded stills);
+    None: they follow the phase, LOOP_S / WAVE_S times as fast."""
     import bpy
+    w = bpy.data.materials["SL_Water"].node_tree.nodes["SL_Waves"].outputs[0]; w.default_value = 0.0 if waves is None else float(waves) - (float(phase) % 1.0) * LOOP_S / WAVE_S
     bpy.data.materials["SL_Water"].node_tree.nodes["SL_Phase"].outputs[0].default_value = float(phase)
 
 

@@ -1,32 +1,31 @@
 # Plants report (branch sunlakes-plants)
 
-Crops, photo beside render: `handoff/plants/<crop>_photo.jpg` and `<crop>_july.jpg`. Whole scene with the real cliffs, lake and cabin beside the photo: `plants/full_scene_photo.jpg`. Reeds moving with the July bake: `plants/wind_july.gif`.
-The crops use the preview scene: real sky, sun, exposure and eye post, but a flat dark hill, a plain lake and no cabin shadow. Judge the plants in them, not the background.
-`full_scene_photo.jpg` was rendered just before the last trunk edit (trunk moved 3 px, smaller root flare). The july crops also predate it.
+Round 2: refitted to the final photo sun (az 97.8, el 26.1), with sunlakes-build merged in. Crops, photo beside render: `handoff/plants/<crop>_photo.jpg` and `<crop>_july.jpg`; whole scene: `plants/full_scene_photo.jpg`; the tree from the side, behind and above: `plants/tree_orbit.jpg`; wind: `plants/wind_july.gif` (round 1, same stems).
+The crops use the preview scene: real sky, sun, exposure and eye post, but a flat hill, a plain lake and no cabin shadow. Judge the plants in them, not the background.
 
-## What the renders show
-- **Big tree.** The long limb, both forks, the crossing lower limb and the twig fan under it follow the photo. Limbs are continuous and the twigs open, without beads or mats. From the side and behind it is a spreading crown on several big limbs, though dense at the top.
-- **Right willow.** Dense, pale, foliage to the ground. Left edge near x 1015 low down, but only about x 1045 at mid height.
-- **Left and centre willows, shrub.** Airy, stems visible, close to the photo outlines.
-- **Reeds.** Pinkish straw, leaning and broken. The lake shows across the width and the band tapers into the right willow.
-- **Lawn.** Blades 4.0-4.7 cm (x 0.8-1.15 per clump). Three bare spots and the dry patches sit where the photo has them; two hand-sized spots added. Few, small yellow dandelions. The tree's shadow band is there.
-- **July (19:00).** Tree in leaf with limbs showing, green reeds with gold tops, darker fuller willows, a few white seed heads.
+## The lead's six points
+1. **Shadow band.** Crown refitted: its low left and front parts now cast the band, which also makes the tree rounder from the side. Parts that would shade the sunlit reeds, the strip along the lawn edge or the lit lawn in front are thinned out. A12 0.82, photo 0.75 by the same detector, wanted 0.60-0.85.
+2. **Right willow.** Separate leaning stems in a fan, silvery leaves, sky between them at the edges.
+3. **Branch ends and stub.** Twigs have their own near-black material without sky sheen and a 0.75 px minimum width. The thinnest still look blue (see below). The stub is thick, dark, cracked and torn at the end.
+4. **Lawn.** Narrower blades (2-4 mm down to 1-2 mm), more of them, darker at the base. July has about a third of the flower clumps, with smaller leaves.
+5. **July leaves.** Pinnate leaves with 3-4.5 cm leaflets, as on a black locust. The species is my inference (bare in late April while the willows are in leaf, dark furrowed bark, zigzag twigs), not confirmed. Object names still say Cottonwood so other files keep working.
+6. **Colour checks.** willow_left, tree_branch and lawn_dapple pass. dry_patch_b still fails B2 (dL -11.5): bright enough to pass, it looked like white paper, so I kept the darker one.
 
 ## Measured
-| | start | now | photo / target |
+| | before round 2 | now | target |
 |---|---|---|---|
-| main limbs, trace to render, RMS | 0.80 px | 0.80 px (more limbs traced) | |
-| twigs, RMS | 1.38 px | 1.13 px | |
-| trunk right edge, RMS | 5.2 px | 2.99 px | < 3 px, no margin |
-| mean dE, full scene | 8.6 | 6.9 | |
-| shadow band share (A12) | 0.08 | 0.75 | 0.74 |
-| SPEC B1-B3 fails, plant and lawn regions | 10 | 3 | 0 |
-| peak memory, plants preview | 4.70 GB (after my first edits; 2.59 at 960 px before them) | see below | < 2.5 GB |
-| peak memory, full scene 960x640 | 7.09 GB | 4.95 GB | |
+| mean dE, full scene (cliffs, haze and sun changed too) | 6.9 | 4.0 | |
+| shadow band A12 under the new sun | 0.30 (lead's figure, for 107 / 31) | 0.82 | 0.60-0.85 |
+| main limbs / twigs, RMS | 0.80 / 1.13 px | 0.79 / 0.99 px | |
+| trunk right edge, RMS | 2.99 px | 3.03 px | < 3 px: missed by a hair |
+| peak memory, plants preview 1280x853, photo | 2.35-2.48 GB | 2.46 GB | < 2.5 GB |
+| peak memory, same, july | 2.42 GB | 2.50 GB | < 2.5 GB: at the limit |
+| peak memory, full scene | 4.95 GB | 6.70 GB (merged scene, denser cliffs) | |
 
-Memory is the peak RSS of the whole Blender process at 1280x853, in units of 1024 MB. Photo 2.35-2.44 GB when rendered first in the process, 2.48 GB when another view ran before it; july 2.42 GB. The same frame with no plants peaks at 1.46 GB, so the plants add about 1 GB. The margin under 2.5 GB is thin.
+Memory is the peak RSS of the whole Blender process, GB = 1024 MB. In round 1 the same frame without plants peaked at 1.46 GB.
+Plant and lawn B1-B3 fails: lawn_sun_far B2 (dL -12) and dry_patch_b B2. All other plant and lawn regions pass.
 
-Region means (RGB), last photo render against the photo: reeds left 167,140,114 / 155,122,97; reeds right 184,154,119 / 197,161,126; lawn near 161,158,74 / 156,151,69; shadow band 106,114,62 / 99,105,50; right willow 134,136,90 / 149,145,98.
+Region means (RGB), preview against photo: reeds left 158,135,113 / 155,122,97; reeds right 177,150,119 / 197,161,126; lawn near 165,160,76 / 156,151,69; shadow band 102,110,60 / 99,105,50; left willow 107,103,62 / 116,109,69; right willow 145,147,101 / 149,145,98.
 
 ## Wind
 - `wind/bake_band.py` bakes the full band on the CPU in 4 processes: 24,798 stems, 480 frames, 16 s. July took 14 min while a render was also running.
@@ -38,16 +37,14 @@ Region means (RGB), last photo render against the photo: reeds left 167,140,114 
 - Fixed in `bake.py`: stems that collapsed to NaN at rest were not caught by the sag check.
 
 ## What still does not match
-- Reeds: the photo is a finer, more matted tangle with darker brown pockets and a soft top edge. Mine still reads a little like a wheat field, and the left half is too bright.
-- Right willow: rounder than the photo's feathered, left-swept outline; leaves look larger; some bare stem feet show at the lawn.
-- Left willow: too grey (b* 13 against 21, fails B1), foliage thinner than the photo.
-- Lawn: contrast too low (std 24 against 37), blades look longer than in the photo, dandelion leaves less visible. The right dry patch is too dark (fails B2).
-- Soil spot 1 lacks the photo's strong dark crescent; the one at the right edge is faint.
-- Tree: thin twigs look bluish against the sky; the densest twigs beside the trunk are thinner than in the photo; the stub is smoother and lighter.
-- Cabin shadow on the lawn is lighter than SPEC allows (fails B3); shade is kept light on purpose.
+- Thin twigs against the sky keep a blue tint. They cover only part of a pixel, and I think the eye post keeps the sky's hue and sharpens it; not tested. Worth a look in `eyepost.py`.
+- Reeds: the photo is a finer, more matted tangle with darker pockets. Mine still reads a little like a wheat field.
+- Right willow: more upright than the photo's left-swept wands, and its upper left is emptier.
+- Lawn: contrast still low (std 25 against 37), and the blades still look longer than in the photo.
+- The strip at the far right lawn edge is still too dark.
+- The crown is dense at the top when seen from the side.
 
 ## For the other owners
-- **ground.py:** `GP_sage3` at about 35 m shows above the reeds near photo pixel (690, 414) and reads as two boulders at the waterline. The user wants no rocks there. Remove it or move it.
 - **SPEC 3.1 / gate A6:** the lawn edge at x > 1000 is row 457-467 in the photo. SPEC's 479-482 is the edge of the shadow on the lawn. `veg_common.FRONT_PX` has the values I measured.
 - `veg.build` has a new default `lawn_dens=(220, 42)` with larger clumps. Do not pass the old densities.
 - The bark scan is now downloaded on first use (Poly Haven, CC0, checksum checked).

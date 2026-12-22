@@ -196,7 +196,7 @@ def illum(el):
     return float(sun_rgb(el) @ LUM) * max(math.sin(math.radians(el)), 0.0) + float(sky_irr(el) @ LUM)
 
 
-def exposure(el):
+def exposure(el, k_dark=None):
     """Eye-like partial adaptation: a white Lambert card under the el=45 deg sun+sky maps to 1.0, and the eye compensates part of any
     change of the illuminance ... K_ADAPT = 0.5 of it while the sun is up (0.75 made the low-sun sky milky white under AgX), K_DARK = 0.62 of the further fall after
     sunset (dusk must read darker than sunset, also as a screen in a dark room; 0.8 kept 21:15 as bright as 20:15), capped at EV_NIGHT_MAX.
@@ -205,7 +205,29 @@ def exposure(el):
     the eye (and the photographer's camera) expose for the lawn, not for a white card. Midday comes out at ~-3.1 EV."""
     e45 = illum(45.0); ev0 = -math.log2(e45 / math.pi)
     D, D0 = -math.log2(max(illum(el), 1e-30) / e45), -math.log2(illum(0.0) / e45)
-    return ev0 + EV_BIAS + min(EV_NIGHT_MAX, K_ADAPT * min(D, D0) + K_DARK * max(D - D0, 0.0))
+    return ev0 + EV_BIAS + min(EV_NIGHT_MAX, K_ADAPT * min(D, D0) + (K_DARK if k_dark is None else k_dark) * max(D - D0, 0.0))
+
+
+# July only: the lawn's own horizon (deg above the lawn, from the DEM). In July it has sun from 06:02 to 19:04; after that the west rim (12-18 deg) shades it
+HZ_AZ, HZ_EL = (50, 56, 62, 68, 74, 80, 92, 104, 110, 122, 230, 236, 242, 254, 266, 278, 290, 302, 308), (9.7, 7.0, 5.6, 5.8, 5.6, 3.1, 2.3, 1.9, 2.4, 5.5, 1.8, 2.6, 6.5, 9.3, 11.7, 13.2, 16.0, 18.3, 18.1)
+
+
+def _ss(t):
+    t = min(max(t, 0.0), 1.0); return t * t * t * (t * (6 * t - 15) + 10)
+
+
+def lawn_light(el, az):
+    """Illuminance the eye on the lawn adapts to: sky + direct sun, which fades out over ~5 deg around the lawn's horizon (15 % stays: sunlit cliffs and hills in view)."""
+    seen = 0.15 + 0.85 * _ss((el - float(np.interp(az, HZ_AZ, HZ_EL)) + 2.5) / 5.0)
+    return seen * float(sun_rgb(el) @ LUM) * max(math.sin(math.radians(el)), 0.0) + float(sky_irr(el) @ LUM)
+
+
+K_DARK_JULY, LOW_EV = 0.74, 0.55   # dusk stays more readable than in exposure(); a little more light while the lawn lies in shade
+
+
+def exposure_july(el, az):
+    """exposure(), but adapted to the light on the lawn: the evening shade opens up instead of being exposed as if the sun still shone on it."""
+    return exposure(el, K_DARK_JULY) + K_ADAPT * math.log2(illum(el) / lawn_light(el, az)) + LOW_EV * _ss((12.0 - el) / 10.0)
 
 
 def blend_weight(*a):
@@ -338,16 +360,54 @@ def twilight(N, colour, vec, tag):
     return out
 
 
+JUL = {   # hue at unit luminance (scaled below) of the layers of a clear, dry summer twilight
+    "blue": (0.50, 1.00, 2.10), "lavender": (1.02, 0.86, 1.55), "pink": (1.38, 0.82, 0.96), "peach": (1.62, 0.88, 0.46), "gold": (1.62, 0.92, 0.26), "orange": (2.10, 0.74, 0.16), "shadow": (0.66, 0.98, 1.75)}
+
+
+def july_state(el):
+    """Strength of each layer for the sun elevation. Order and timing as seen: from ~6 deg the horizon warms; at sunset the belt of Venus rises opposite the sun, above the earth's blue-grey
+    shadow, and is gone by -7 deg; the arch over the sunset point goes from gold to orange and sinks away by about -13 deg."""
+    c = cal(); e = np.array(c["els"], float); mean = float(np.array([np.interp(max(el, -3), e, np.array(c["sky_h"])[:, i]) for i in range(3)]) @ LUM) / math.pi
+    down = _ss((8.0 - el) / 9.0); belt = _ss((3.5 - el) / 4.0) * _ss((el + 8.5) / 5.0); arch = _ss((el + 14.0) / 11.0)
+    return {"All": down, "Belt": belt, "BeltZ": math.sin(math.radians(4.5 + 1.1 * min(max(1.0 - el, 0.0), 9.0))), "Warm": _ss((9.0 - el) / 8.0) * (0.25 + 0.75 * arch) * _ss((el + 14.0) / 6.0),
+            "Red": _ss((1.0 - el) / 6.0), "Glow": mean * _ss((6.0 - el) / 6.0) * arch}
+
+
+def twilight_july(N, colour, vec, tag):
+    """July's version of twilight(): same principle (the sky keeps its luminance and takes the hue of each layer, then a little light is added low down), more layers, all driven by july_state."""
+    nt = N.nt; L = nt.links.new; mul, add, sub = (lambda a, b, o=o: N.math(o, a, b) for o in ("MULTIPLY", "ADD", "SUBTRACT")); V = {}
+    def val(n):
+        if n not in V: v = N.node("ShaderNodeValue"); v.name = "SL_Jul" + n; V[n] = v.outputs[0]
+        return V[n]
+    d = N.vmath("NORMALIZE", vec).outputs[0]; z = N.node("ShaderNodeSeparateXYZ"); L(d, z.inputs[0]); z0 = N.math("MAXIMUM", z.outputs["Z"], 0.0)
+    sun = N.node("ShaderNodeCombineXYZ"); sun.name = "SL_TwSun"; flat = N.vmath("NORMALIZE", N.vmath("MULTIPLY", d, (1.0, 1.0, 0.0)).outputs[0]).outputs[0]
+    cs = N.vmath("DOT_PRODUCT", flat, sun.outputs[0]).outputs["Value"]; near, far = N.ramp(cs, -0.35, 1.0), N.ramp(cs, 0.35, -0.75)      # towards / away from the sun
+    exp_ = lambda h: N.math("EXPONENT", N.math("DIVIDE", z0, -h)); bell = lambda x, c0, w: N.math("EXPONENT", mul(N.math("POWER", N.math("DIVIDE", sub(x, c0), w), 2.0), -1.0))
+    one = lambda k: tuple(float(v) for v in np.array(JUL[k]) / (np.array(JUL[k]) @ LUM)); hue = N.node("ShaderNodeRGB").outputs[0]; hue.default_value = (*one("blue"), 1.0)
+    band = bell(z0, val("BeltZ"), 0.075); under = mul(N.ramp(sub(val("BeltZ"), z0), 0.01, 0.12), far)
+    layers = (("lavender", mul(mul(bell(z0, add(val("BeltZ"), 0.065), 0.080), add(0.32, mul(far, 0.33))), N.math("MAXIMUM", val("Belt"), mul(val("Warm"), 0.5)))),
+              ("peach", mul(mul(exp_(0.125), add(0.75, mul(near, 0.25))), mul(val("Warm"), 1.25))), ("pink", mul(mul(band, far), mul(val("Belt"), 0.54))),
+              ("shadow", mul(mul(under, val("Belt")), mul(val("Red"), 0.45))), ("gold", mul(mul(exp_(0.16), near), mul(val("Warm"), 1.2))), ("orange", mul(mul(exp_(0.065), near), mul(val("Red"), 1.1))))
+    for k, w in layers:
+        m = N.node("ShaderNodeMix", data_type="RGBA"); L(N.math("MINIMUM", w, 1.0), m.inputs[0]); L(hue, m.inputs[6]); m.inputs[7].default_value = (*one(k), 1.0); hue = m.outputs[2]
+    lum = N.vmath("DOT_PRODUCT", colour, tuple(LUM)).outputs["Value"]; tgt = N.vmath("SCALE", hue); L(mul(lum, sub(1.0, mul(mul(under, val("Belt")), 0.18))), tgt.inputs["Scale"])
+    mx = N.node("ShaderNodeMix", data_type="RGBA"); L(val("All"), mx.inputs[0]); L(colour, mx.inputs[6]); L(tgt.outputs[0], mx.inputs[7]); out = mx.outputs[2]
+    for k, w in (("orange", mul(mul(exp_(0.06), near), 2.0)), ("gold", mul(mul(exp_(0.15), near), 0.9)), ("peach", mul(mul(exp_(0.06), sub(1.0, near)), 0.45)), ("pink", mul(mul(band, far), mul(val("Belt"), 0.16)))):
+        t = N.vmath("SCALE", one(k)); L(mul(w, val("Glow")), t.inputs["Scale"]); out = N.vmath("ADD", out, t.outputs[0]).outputs[0]
+    return out
+
+
 def set_twilight(nodes, el, az):
-    b, a = twilight_state(el)
+    b, a = twilight_state(el); J = {"SL_Jul" + k: v for k, v in july_state(el).items()}
     for n in nodes:
         k = n.name.split(".")[0]
+        if k in J: n.outputs[0].default_value = J[k]
         if k == "SL_TwBlue": n.outputs[0].default_value = b
         if k == "SL_TwArch": n.outputs[0].default_value = a
         if k == "SL_TwSun": n.inputs[0].default_value, n.inputs[1].default_value = math.sin(math.radians(az)), math.cos(math.radians(az))
 
 
-def build_world(S, el=30.0, az=200.0):
+def build_world(S, el=30.0, az=200.0, season="photo"):
     """World 'SL_Sky': lighting rays see the Nishita sky without the disc; camera rays see it with its disc. Value node 'SL_Fade' = night fade."""
     import bpy
     w = bpy.data.worlds.get("SL_Sky") or bpy.data.worlds.new("SL_Sky"); S.world = w
@@ -356,21 +416,22 @@ def build_world(S, el=30.0, az=200.0):
     lp = N.node("ShaderNodeLightPath")
     mx = N.node("ShaderNodeMix", data_type="RGBA"); nt.links.new(lp.outputs["Is Camera Ray"], mx.inputs[0])
     dirv = N.node("ShaderNodeTexCoord").outputs["Generated"]
-    nt.links.new(sl.outputs[0], mx.inputs[6]); nt.links.new(sc.outputs[0], mx.inputs[7]); tw = twilight(N, mx.outputs[2], dirv, "w")
+    nt.links.new(sl.outputs[0], mx.inputs[6]); nt.links.new(sc.outputs[0], mx.inputs[7]); tw = (twilight_july if season == "july" else twilight)(N, mx.outputs[2], dirv, "w"); w["season"] = season
     fd = N.node("ShaderNodeValue"); fd.name = "SL_Fade"; fd.outputs[0].default_value = sky_fade(el)
     bg = N.node("ShaderNodeBackground"); nt.links.new(tw, bg.inputs[0]); nt.links.new(fd.outputs[0], bg.inputs[1])
     out = N.node("ShaderNodeOutputWorld"); nt.links.new(bg.outputs[0], out.inputs[0])
     return w
 
 
-def aerial_group():
+def aerial_group(season="photo"):
     """Node group 'SL_Aerial' (Shader in -> Shader out): Beer-Lambert haze vs camera distance and height, in-scatter from the horizon sky."""
     import bpy
     g = bpy.data.node_groups.get("SL_Aerial")
     if g:
+        assert g["season"] == season, "one season per scene"
         return g
     g = bpy.data.node_groups.new("SL_Aerial", "ShaderNodeTree")
-    g.interface.new_socket("Shader", in_out="INPUT", socket_type="NodeSocketShader")
+    g["season"] = season; g.interface.new_socket("Shader", in_out="INPUT", socket_type="NodeSocketShader")
     g.interface.new_socket("Shader", in_out="OUTPUT", socket_type="NodeSocketShader")
     nt = g.nodes; N = _N(g)
     gi, go = N.node("NodeGroupInput"), N.node("NodeGroupOutput")
@@ -401,7 +462,7 @@ def aerial_group():
     one_m = N.node("ShaderNodeCombineXYZ")
     for i in range(3):
         g.links.new(N.math("DIVIDE", N.math("SUBTRACT", 1.0, T[i]), N.math("MAXIMUM", fac, 1e-6)), one_m.inputs[i])
-    sc = N.vmath("SCALE", twilight(N, sk.outputs[0], v, "h")); g.links.new(N.math("MULTIPLY", fd.outputs[0], AIRLIGHT_K), sc.inputs["Scale"])
+    sc = N.vmath("SCALE", (twilight_july if season == "july" else twilight)(N, sk.outputs[0], v, "h")); g.links.new(N.math("MULTIPLY", fd.outputs[0], AIRLIGHT_K), sc.inputs["Scale"])
     col = N.vmath("MULTIPLY", sc.outputs[0], one_m.outputs[0])
     em = N.node("ShaderNodeEmission"); g.links.new(col.outputs[0], em.inputs[0])
     mix = N.node("ShaderNodeMixShader"); g.links.new(fac, mix.inputs[0]); g.links.new(gi.outputs[0], mix.inputs[1]); g.links.new(em.outputs[0], mix.inputs[2])
@@ -412,9 +473,9 @@ def aerial_group():
     return g
 
 
-def add_aerial(mats):
+def add_aerial(mats, season="photo"):
     import bpy
-    g = aerial_group(); n = 0
+    g = aerial_group(season); n = 0
     for m in mats:
         if m is None or not m.use_nodes or m.get("no_aerial") or m.get("sl_aerial"):
             continue
@@ -481,10 +542,11 @@ def apply(S, minute, season="july"):
         p = at(int(minute)); el, az = p["el"], p["az"]
     sv = sun_vec(el, az)
     if "SL_Sky" not in bpy.data.worlds or S.world is None or S.world.name != "SL_Sky":
-        build_world(S, el, az)
+        build_world(S, el, az, season)
+    assert S.world["season"] == season, "one season per scene"
     f = sky_fade(el)
     n_sky = 0
-    for nt in [S.world.node_tree, aerial_group()]:
+    for nt in [S.world.node_tree, aerial_group(season)]:
         set_twilight(nt.nodes, el, az)
         for n in nt.nodes:
             if n.bl_idname == "ShaderNodeTexSky":
@@ -494,7 +556,7 @@ def apply(S, minute, season="july"):
             if n.name == "SL_CamZ" and S.camera is not None:
                 n.outputs[0].default_value = S.camera.matrix_world.translation.z
     assert n_sky == 3, n_sky
-    na = add_aerial(bpy.data.materials)
+    na = add_aerial(bpy.data.materials, season)
     L = S.objects.get("Sun")
     if L is None or L.type != "LIGHT":
         if L is not None:
@@ -506,10 +568,10 @@ def apply(S, minute, season="july"):
     ns = _stars_obj(S, int(minute)) if el < -2 and S.camera is not None else 0
     if el >= -2 and "SL_Stars" in S.objects:
         S.objects["SL_Stars"].hide_render = True
-    S.view_settings.exposure = exposure(el)
+    ev = exposure_july(el, az) if season == "july" else exposure(el); S.view_settings.exposure = ev
     S["sl_minute"], S["sl_sun_el"], S["sl_sun_az"] = int(minute), el, az
     return {"minute": int(minute), "hhmm": p["hhmm"], "sun_az": round(az, 3), "sun_el": round(el, 3), "sun_power": round(sun_power(el), 5),
-            "sky_fade": float(f"{f:.4g}"), "exposure": round(exposure(el), 3), "stars_drawn": ns, "aerial_mats_added": na}
+            "sky_fade": float(f"{f:.4g}"), "exposure": round(ev, 3), "stars_drawn": ns, "aerial_mats_added": na}
 
 
 # ----------------------------------------------------------------------------- calibration (Blender, camera rays only: fast, deterministic)

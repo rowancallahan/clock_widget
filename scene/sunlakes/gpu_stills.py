@@ -11,7 +11,7 @@ import argparse, hashlib, json, os, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__)); SCENE = os.path.dirname(HERE); OUT = os.path.join(HERE, "out", "stills")
 STILLS = {"photo": ("photo", -1), "july_1010": ("july", 610), "july_1300": ("july", 780), "july_2015": ("july", 1215)}   # season, minute (-1: the photo's sun)
 LOOK = {"veg.py": "dc828b8d90af838bd493e1dc0b13cdb149c46db7", "veg_common.py": "b950244e80c70c7477c3f82baa6460a27611b636", "veg_lawn.py": "e92dc7be619ed4a1ec4b355ccf36c06593867e4b",
-        "veg_tree.py": "afd6a10aee278043e85f647557c95416388af08e", "veg_reeds.py": "1e074e31c728e3d443004b567ed55dfc84a1fcd3", "veg_trace.py": "b840870a531a5b0ee6b3f96c81406657acd85f5c",
+        "veg_tree.py": "afd6a10aee278043e85f647557c95416388af08e", "veg_reeds.py": "d8de8614608a36514cc9b2489eec9ff95d063f9a", "veg_trace.py": "b840870a531a5b0ee6b3f96c81406657acd85f5c",
         "data/tree_trace.json": "56fc46b53ecd9fb7354530080a5abcf658d6d789"}
 PH = {"aerial_grass_rock": ("Diffuse", "nor_gl"), "dark_rock_02": ("Diffuse", "Displacement", "Rough", "nor_gl"), "lichen_rock": ("Diffuse", "Rough", "nor_gl"), "rocks_ground_02": ("Diffuse", "Rough", "nor_gl")}
 FILES = ([f"sunlakes/{f}" for f in LOOK] + [f"sunlakes/{m}.py" for m in ("gpu_stills", "build", "camera", "terrain", "cliffs", "water", "ground", "cabin", "resort", "sky_tod", "eyepost")]
