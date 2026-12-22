@@ -113,7 +113,7 @@ def stats(R, box):
               f"  hf {hr[m].std():4.1f}/{hp[m].std():4.1f}  std {lr[m][:, 0].std():4.1f}/{lp[m][:, 0].std():4.1f}")
     if box[0] <= 200 and box[2] >= 1040:
         g, gp = compare.geometry(R), compare.geometry(P)
-        print("skyline A1 rms/max %.2f/%.0f (photo's own %.2f)  A2 %s" % (g["A1_skyline_rms"], g["A1_skyline_max"], gp["A1_skyline_rms"], g["A2_y300_640_900"]))
+        print("skyline A1 rms/max %.2f/%.0f (photo's own %.2f/%.0f)  A2 %s" % (*g["A1_img"], *gp["A1_img"], g["A2_img"]))
 
 
 if __name__ == "__main__":
