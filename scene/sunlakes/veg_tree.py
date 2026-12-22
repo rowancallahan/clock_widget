@@ -207,8 +207,8 @@ def crown_grow(rng, seeds, lobes, n_att=7000, di=4.0, dk=0.55, step=0.28):
     A = A[~in_frame(A, 30.0)]; A = A[~shades_lit_strip(A, rng.uniform(-0.8, 0.8, len(A)))]
     w = base_point(WILLOWS["WillowLeft"]["base"]) + [0.3, 0, 2.6]; q = A - w; q = q - (q @ SUN)[:, None] * SUN        # the photo's left willow stands in the sun
     A = A[(np.linalg.norm(q, axis=1) > 2.1) | (rng.random(len(A)) < 0.12)]
-    g = A - SUN * ((A[:, 2:] + 0.4) / SUN[2])                                # the photo's reeds stand in the sun: thin what would shade them
-    A = A[(C.front_dist(g[:, 0], g[:, 1]) < 0.3) | (g[:, 0] > 14.0) | (rng.random(len(A)) < 0.06)]
+    g = A - SUN * ((A[:, 2:] + 0.4) / SUN[2])                                # the photo's reeds and the strip of lawn before them are in the sun: thin what would shade them
+    A = A[(C.front_dist(g[:, 0], g[:, 1]) < np.interp(g[:, 0], [-2, 3, 9], [0.3, -2.0, -5.0])) | (g[:, 0] > 22.0) | (rng.random(len(A)) < 0.05)]
     assert len(A) > 0.7 * n_att, len(A); A = A[:n_att]
     X, par, dr = [], [], []
     nseed = 0
