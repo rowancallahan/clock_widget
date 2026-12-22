@@ -26,7 +26,13 @@ def masks(d):   # how much of the lift each pixel gets: 0 in the panes (they bri
     return 1 - np.clip(m * 1.5 - .15, 0, 1), 1 - .55 * gaussian_filter(k, 5)
 
 
-def stat(q): d, n = q; y = load(f"{d}/png8/frame_{n}.png")[0][::3, ::3] @ LUM; return float((y * R[::3, ::3]).sum() / R[::3, ::3].sum())
+def stat(q):   # (room mean, the gain that brings it to the target)
+    d, n = q; r, k = R[::3, ::3], N[::3, ::3]; y = np.clip(load(f"{d}/png8/frame_{n}.png")[0][::3, ::3] @ LUM, 1e-6, .9995); room = lambda g: float(((1 - (1 - y) ** (1 + (g - 1) * r * k)) * r).sum() / r.sum())
+    if el(n) < -4 or room(1) >= target(el(n)): return room(1), 1.0
+    lo, hi = 1.0, 8.0; assert room(hi) > target(el(n)), n
+    for _ in range(18): m = (lo + hi) / 2; lo, hi = (m, hi) if room(m) < target(el(n)) else (lo, m)
+    return room(1), hi
+
 
 
 def lift(q):
@@ -44,7 +50,7 @@ def init(d): global R, N; R, N = masks(d)
 if __name__ == "__main__":
     d, o = sys.argv[1:3]; names = sorted(f[6:10] for f in os.listdir(f"{d}/png8") if f.startswith("frame_")); only = sys.argv[4].split(",") if len(sys.argv) > 3 else names; os.makedirs(o, exist_ok=True)
     with ProcessPoolExecutor(3, initializer=init, initargs=(d,)) as P:
-        s = list(P.map(stat, [(d, n) for n in only])); G = {n: (1.0 if el(n) < -4 else float(max(1.0, target(el(n)) / v))) for n, v in zip(only, s)}
+        s, g = zip(*P.map(stat, [(d, n) for n in only])); G = dict(zip(only, g))
         a = list(P.map(lift, [(d, o, n, G[n]) for n in only]))
     json.dump(G, open(f"{o}/daylift.json", "w"), indent=0)
     for n, v, w in zip(only, s, a): print(f"LIFT {n} el {el(n):6.1f} room {v:.4f} -> {w:.4f} gain {G[n]:.2f}")

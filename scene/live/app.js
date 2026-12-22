@@ -121,6 +121,13 @@ window.setPomodoro = p => {   // {start, end, kind: "work"|"break"|"long"} in ep
   assert(p === null || (POMO_COL[p.kind] && (p.paused > 0 ? p.paused <= 3600e3 : Number.isFinite(p.start) && p.end > p.start && p.end - p.start <= 3600e3)), "setPomodoro (<= 60 min) " + JSON.stringify(p));
   POMO = p; if (ready() && SEC) { pomoTick(Date.now()); X.drawImage(bg, ...D.box.slice(0, 2), D.box[2] - D.box[0], D.box[3] - D.box[1], ...D.box.slice(0, 2), D.box[2] - D.box[0], D.box[3] - D.box[1]); update(["hour", "minute", "second"], clockState(Date.now())); }
 };
+let LIFT = 1;   // the room's gain at this minute (M.lift: gpurender/daylift.py, per movie frame), the same curve as there: y' = 1 - (1 - y)^g on linear luminance
+const liftK = (r, g, b) => { if (LIFT <= 1) return 1; const y = Math.min(Math.max(0.2126 * r + 0.7152 * g + 0.0722 * b, 1e-6), 0.9995); return (1 - (1 - y) ** LIFT) / y; };
+function liftAt(ms) {
+  if (!M.lift || !window.MOVIE) return 1;
+  const F = window.MOVIE.frames, [a, b, w] = keyPair(F.map(f => f.t), lightMin(ms)), g = f => { assert(M.lift[f.name] >= 1, "lift " + f.name); return M.lift[f.name]; };
+  return g(F[a]) * (1 - w) + g(F[b]) * w;
+}
 let GEO = null, SEC = null;   // per-subsample angle / radius of the dial box (fixed), and the last sector build (lighting, events, pixels)
 function geo() {
   if (GEO) return GEO;
@@ -147,7 +154,7 @@ function shade(i) {   // pixel i of the dial box: coverage and colour of the Pom
   }
   const cc = m > 0 ? [cr / m, cg / m, cb / m] : [0, 0, 0], mm = Math.min(m, 1), p = i * 3, lin = [0, 0, 0];
   for (let ch = 0; ch < 3; ch++) { const v = j => A[j][p + ch] * (1 - wt) + B[j][p + ch] * wt; lin[ch] = v("none") + mm * (v("d0") + cc[ch] * v("d1")); }
-  lut(lin[0], lin[1], lin[2], o); const vg = vig(D.box[0] + x, D.box[1] + y), q4 = i * 4;
+  lut(lin[0], lin[1], lin[2], o); const vg = vig(D.box[0] + x, D.box[1] + y) * liftK(...o), q4 = i * 4;
   for (let ch = 0; ch < 3; ch++) px[q4 + ch] = Math.round(Math.min(Math.max(enc(o[ch] * vg), 0), 1) * 255);
   px[q4 + 3] = Math.round(Math.min(Math.max((Math.min(x, w - 1 - x, y, h - 1 - y) + 0.5) / D.feather, 0), 1) * 255);   // feather into the base
 }
@@ -260,14 +267,15 @@ async function buildSprites(ms) {
     assert(A.width === B.width && A.height === B.height && A.width === L[k].fw * L[k].angles.length, "strip size " + k);
     for (let i = 0; i < o.length; i += 4) {
       const aa = pa[i + 3] / 255 * (1 - w), ab = pb[i + 3] / 255 * w, al = aa + ab; o[i + 3] = Math.round(al * 255); if (al <= 0) continue;
-      for (let ch = 0; ch < 3; ch++) o[i + ch] = ENC[Math.round((DEC8[pa[i + ch]] * aa + DEC8[pb[i + ch]] * ab) / al * 4096)];
+      const v = [0, 1, 2].map(ch => (DEC8[pa[i + ch]] * aa + DEC8[pb[i + ch]] * ab) / al), lk = liftK(...v);
+      for (let ch = 0; ch < 3; ch++) o[i + ch] = ENC[Math.round(Math.min(v[ch] * lk, 1) * 4096)];
     }
     const c = document.createElement("canvas"); c.width = A.width; c.height = A.height; c.getContext("2d").putImageData(out, 0, 0); L[k].img = c;
   }
   spriteKey = key; live.spriteKey = key;
 }
 async function buildBg(ms) {
-  G.globalCompositeOperation = "source-over"; await background(ms); await buildSprites(ms);
+  G.globalCompositeOperation = "source-over"; await background(ms); LIFT = live.lift = liftAt(ms); await buildSprites(ms);
   sectorC = buildSectors(ms); if (sectorC) G.drawImage(sectorC, D.box[0], D.box[1]);
   if (notesOn) { const [ik, key] = inkAt(ms); if (key !== notesKey) { notesC = buildNotes(ik); notesKey = live.notesKey = key; } }   // the ink follows the light (movie frames)
   if (notesC) { G.globalCompositeOperation = "multiply"; G.drawImage(notesC, 0, 0); G.globalCompositeOperation = "source-over"; }

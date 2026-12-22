@@ -52,6 +52,8 @@ if mv:
     MOVIE = {"frames": fr, "blend": bl if full else None}
     IK = json.load(open(f"{d}/notes_ink_movie.json")); used = have | ({x.replace(":", "") for v in bl.values() for x in v[:2]} if full else set())
     assert used <= set(IK), f"notes ink: no multiplier for movie frames {sorted(used - set(IK))} (rerun notes_ref.py with this movie)"
+    if os.path.exists(f"{MD}/daylift.json"):   # gpurender/daylift.py brightened the room in these frames: the app lifts its own layers (hands, pendulum, sectors) by the same gain
+        M["lift"] = json.load(open(f"{MD}/daylift.json")); assert set(M["lift"]) == have, "daylift.json is not from these frames"
     M["notes"]["inkkeys"] = {n: IK[n] for n in sorted(used)}
     print(f"movie: {len(fr)} frames from {MD}" + ("" if full else f" (blend table needs {len({x for v in bl.values() for x in v[:2]})}: linear crossfade between the {len(fr)} present)"))
 open(f"{o}/sprites/movie.js", "w").write("window.MOVIE=" + json.dumps(MOVIE) + ";   // null: no movie, the static base frame\n")

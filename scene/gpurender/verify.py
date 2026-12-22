@@ -30,7 +30,7 @@ print("frames ok:", len(KEYS), "keys" + (f" (+{len(extra)} extra)" if extra else
 if os.path.isdir(f"{O}/web"):
     S = f"{O}/web/sprites"; M = json.load(open(f"{S}/meta.json")); assert (M["W"], M["H"]) == (W, H), M["W"]
     assert {k: len(L["angles"]) for k, L in M["layers"].items()} == {"pendulum": 16, "hour": 48, "minute": 60, "second": 60} or not full, "crop counts"
-    size(f"{S}/base.jpg", 300_000); size(f"{O}/web/index.html", 1000)
+    size(f"{S}/base.jpg", 300_000); size(f"{O}/web/index.html", 500)
     for f in open(os.path.join(os.path.dirname(__file__), "web_files.txt")).read().split():   # shared with mac/install.sh
         size(f"{O}/web/{f}", 1)
     for k, L in M["layers"].items():
