@@ -92,14 +92,16 @@ def turf_mat(season):
     dry = nt.maprange(nt.noise(P, 1.3, 5).outputs["Fac"], 0.62, 0.72, 0.0, 0.5 if season == "photo" else 0.25)
     col = nt.mix(dry, col, (0.30, 0.30, 0.12))
     col = nt.mix(1.0, col, (0.42, 0.40, 0.36), "MULTIPLY")                                           # thatch under the blades
-    soil = nt.ramp(nt.noise(P, 30.0, 6).outputs["Fac"], (0.075, 0.048, 0.030), (0.22, 0.150, 0.095))
+    crumb = nt.noise(P, 90.0, 8, 0.7); clod = nt.noise(P, 14.0, 4)                                    # crumbs of ~1 cm and damp and dry areas
+    soil = nt.ramp(nt.math("ADD", nt.math("MULTIPLY", crumb.outputs["Fac"], 0.65), nt.math("MULTIPLY", clod.outputs["Fac"], 0.35)), (0.045, 0.028, 0.018), (0.27, 0.185, 0.120), 0.36, 0.64)
     col = nt.mix(nt.attr("dirt"), col, soil)
     col = nt.mix(nt.attr("dirt2"), col, (0.62, 0.50, 0.29))
     litter = nt.ramp(nt.noise(P, 6.0, 5).outputs["Fac"], (0.08, 0.06, 0.035), (0.28, 0.21, 0.12))
     col = nt.mix(nt.attr("bank"), col, litter)
     b = nt.n("ShaderNodeBsdfPrincipled", Roughness=0.9); b.inputs["Specular IOR Level"].default_value = 0.3
     nt.l(col, b.inputs["Base Color"])
-    bp = nt.n("ShaderNodeBump", Strength=0.6, Distance=0.004); nt.l(n3.outputs["Fac"], bp.inputs["Height"]); nt.l(bp.outputs[0], b.inputs["Normal"])
+    bp = nt.n("ShaderNodeBump", Strength=0.6, Distance=0.004); nt.l(n3.outputs["Fac"], bp.inputs["Height"]); 
+    bs = nt.n("ShaderNodeBump", Distance=0.012); nt.l(nt.attr("dirt"), bs.inputs["Strength"]); nt.l(crumb.outputs["Fac"], bs.inputs["Height"]); nt.l(bp.outputs[0], bs.inputs["Normal"]); nt.l(bs.outputs[0], b.inputs["Normal"])
     sheen = nt.n("ShaderNodeBsdfTranslucent"); nt.l(nt.mix(1.0, col, (1.2, 1.2, 0.6), "MULTIPLY"), sheen.inputs["Color"])
     mx = nt.n("ShaderNodeMixShader"); mx.inputs[0].default_value = 0.12; nt.l(b.outputs[0], mx.inputs[1]); nt.l(sheen.outputs[0], mx.inputs[2])
     nt.l(mx.outputs[0], nt.out.inputs["Surface"])
@@ -142,9 +144,10 @@ def dandelion(rng, flowers, puffs, leaf_r=0.075):
     nl = rng.integers(8, 14)
     for i in range(nl):                       # toothed leaves arching just over the mown turf
         az = i * 2.4 + rng.normal(0, 0.3); L = leaf_r * rng.uniform(0.6, 1.1)
-        ts = np.linspace(0, 1, 9)
-        pts = np.stack([np.cos(az) * L * ts, np.sin(az) * L * ts, 0.040 * np.sin(np.pi * ts) ** 0.6 + 0.012 * ts + 0.004], -1)
-        w = 0.0050 * np.sin(np.pi * np.clip(ts * 1.05, 0, 1)) ** 0.7 * (0.65 + 0.35 * np.abs(np.sin(ts * 18)))
+        ts = np.linspace(0, 1, 25); lift = rng.uniform(0.020, 0.034); az_ = az + rng.normal(0, 0.35) * ts ** 2      # flat rosette, half sunk in the turf
+        pts = np.stack([np.cos(az_) * L * ts, np.sin(az_) * L * ts, lift * np.sin(np.pi * np.clip(ts * 0.8, 0, 1)) ** 0.5 + 0.004], -1)
+        lobe = 1 - 0.62 * ((ts * 5.5 + rng.random()) % 1.0) * (ts < 0.86)                                          # saw-toothed lobes pointing back to the root
+        w = 0.0115 * (0.25 + 0.75 * ts ** 0.8) * np.sqrt(np.clip((1 - ts) * 5, 0, 1)) * lobe + 0.0006
         add(lambda: ribbon(V, F, A, pts, w, np.array([-np.sin(az), np.cos(az), 0.0]), 0.15), 0)
     for k in range(flowers + puffs):          # stems + heads
         az = rng.uniform(0, 6.3); hgt = rng.uniform(0.055, 0.080) * (1.8 if k >= flowers else 1.0)
@@ -223,7 +226,7 @@ def blade_mat(season):
 def flower_mat(season):
     m, nt = C.new_mat("VegLawnFlora_" + season)
     pt = nt.attr("part"); rnd = nt.attr_any("rnd")
-    leaf = nt.ramp(rnd, (0.09, 0.13, 0.022), (0.30, 0.32, 0.06))
+    leaf = nt.ramp(rnd, (0.045, 0.085, 0.016), (0.11, 0.165, 0.032))
     col = nt.mix(nt.math("COMPARE", pt, 1.0), leaf, (0.10, 0.16, 0.04))
     col = nt.mix(nt.math("COMPARE", pt, 2.0), col, (0.50, 0.355, 0.001))      # dandelion yellow, dark enough to stay under the eye post's shoulder (brighter clips to white)
     col = nt.mix(nt.math("COMPARE", pt, 3.0), col, (0.80, 0.80, 0.78))       # seed clock
@@ -278,6 +281,11 @@ def build(season, coll_, parent=None, dens0=220.0, dens1=42.0):
         o = C.instancer(f"VegLawnBlades{lod}", bc, coll_, np.stack([P[:, 0], P[:, 1], z], -1), idx, rot, scl,
                          {"rnd": rng.random(n), "dry": masks(P[:, 0], P[:, 1])[1]}, parent)
         out[o.name] = o
+    r2 = np.random.default_rng(77)                                          # sparse tufts creeping into the bare soil (own generator: the lawn's blades stay as they were)
+    P = np.concatenate([np.array(d["c"]) + r2.uniform(-1.3, 1.3, (400, 2)) * d["a"] for d in SOIL]); d1 = masks(P[:, 0], P[:, 1])[0]
+    P = P[(d1 >= 0.03) & (r2.random(len(P)) < 0.45 * (1 - d1) ** 1.5 + 0.02)]; n = len(P); s = r2.uniform(0.35, 0.8, n); assert n > 20, n
+    o = C.instancer("VegSoilTufts", bc, coll_, np.stack([P[:, 0], P[:, 1], C.ground_z(P[:, 0], P[:, 1])], -1), r2.integers(0, nv0, n), np.stack([r2.normal(0, 0.2, n), r2.normal(0, 0.2, n), r2.uniform(0, 6.28, n)], -1),
+                    np.stack([s * 0.7, s * 0.7, s], -1), {"rnd": r2.random(n), "dry": np.full(n, 0.4)}, parent); out[o.name] = o
     C.exclude(bc)
     # un-mown grass fringe at the reed foot (photo: columns 290-690, 6-10 px high; thin beyond)
     gc = C.proto_coll("VegFringeProtos", coll_)
@@ -299,7 +307,7 @@ def build(season, coll_, parent=None, dens0=220.0, dens1=42.0):
         if season == "photo":
             fl, pf = (1, 0) if i < 3 else (0, 0)            # most rosettes have no open flower
         else:
-            fl, pf = (1, 0) if i < 1 else (0, 1) if i < 2 else (0, 0)
+            fl, pf = (1, 0) if i < 1 else (0, 0)            # no seed clocks: at this size they read as mushrooms
         V, F, A, Pp = dandelion(rng, fl, pf)
         me = C.mesh_from(f"VegDandelion{i}", V, F, {"bu": ("POINT", A), "part": ("POINT", Pp)}); me.materials.append(fm)
         o = C.obj(me.name, me, fc); o.location = (0, 0, -500); kinds.append(0)

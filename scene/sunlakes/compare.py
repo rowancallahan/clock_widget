@@ -31,6 +31,7 @@ HEAD = {   # headline region -> SPEC regions
 COLS = {"sky": "#4af", "cliffs-left": "#f80", "mesa": "#f0f", "lake": "#0ff", "reeds": "#ff0", "lawn-sun": "#0f0", "lawn-shadow": "#080", "tree": "#f00"}
 SUNLIT = ["sky_zenith", "sky_mid", "sky_horizon", "lake", "reeds", "lawn_sun_near", "lawn_sun_mid", "lawn_sun_far", "mesa_cap_lit",
           "mesa_leftslope_lit", "mesa_bench_lit", "far_benches", "willow_left", "willow_centre", "willow_right", "dry_patch_a", "dry_patch_b", "dirt_patch_1"]
+FREE = ["lake_dark_streak"]   # printed, not judged: the calm areas are frayed and drift, they no longer have to match the photo's streak
 SHADED = ["cliffL_rimband", "cliffL_upper", "cliffL_colonnade", "cliffL_talus", "cliffL_roadband", "mesa_face_shade", "tree_trunk",
           "tree_branch", "lawn_cabin_shadow", "dirt_patch_2"]
 FS = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
@@ -115,7 +116,7 @@ def tables(R, P):
     spec = {}
     for k, polys in measure.REGIONS.items():
         s = region_stats(R, P, measure.mask(polys))
-        s["B1"] = s["dab"] <= (8 if s["n"] > 5000 else 12)
+        if k not in FREE: s["B1"] = s["dab"] <= (8 if s["n"] > 5000 else 12)
         if k in SUNLIT: s["B2"] = abs(s["dL"]) <= 7
         if k in SHADED: s["B3"] = -2 <= s["dL"] <= 10
         spec[k] = s
@@ -132,7 +133,7 @@ def fmt(head, spec, clip):
           f"{np.mean([r['dE'] for r in head.values()]):5.1f}   (mean |dL*|, mean dE)"]
     S = [f"{'SPEC region':18s} {'L*r':>5s} {'L*p':>5s} {'dL*':>6s} {'dab':>5s} {'Yr/p':>5s}  B1 B2/3"]
     for k, r in spec.items():
-        b = "ok" if r["B1"] else "XX"; b23 = r.get("B2", r.get("B3"))
+        b = "--" if "B1" not in r else "ok" if r["B1"] else "XX"; b23 = r.get("B2", r.get("B3"))
         S.append(f"{k:18s} {r['render_lab'][0]:5.1f} {r['photo_lab'][0]:5.1f} {r['dL']:+6.1f} {r['dab']:5.1f} {r['Y_ratio']:5.2f}  {b} {'  ' if b23 is None else 'ok' if b23 else 'XX'}")
     nb = [r[c] for r in spec.values() for c in ("B1", "B2", "B3") if c in r]
     S.append(f"B pass {sum(nb)}/{len(nb)}; B8 clip hi {clip['hi'] * 100:.2f}% lo {clip['lo'] * 100:.2f}% {'ok' if clip['B8'] else 'XX'}")

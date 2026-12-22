@@ -19,5 +19,6 @@ for n, b in (("lake", (200, 340, 1040, 430)), ("cabin_shadow", (0, 600, 640, 853
     sheet("crop_" + n, [("photo", crop(photo, b)), ("render", crop(R, b))], 1, 1200)
 sheet("orbit", [(n, Image.open(os.path.join(B, p + "_photo_orbit", n + ".png")).convert("RGB")) for n in ("side40", "cabin", "reverse", "site", "above150")], 2, 480)
 sheet("july", [(t, eye(k)) for t, k in (("19 July 10:10", j + "_july"), ("13:00", j + "_1300_july"), ("20:15", j + "_2015_july"), ("21:15", j + "_2115_july"))], 2, 800)
+sheet("details", [(n + ": photo | render, 256 spp (plants slightly newer than 9703c90)", Image.open(os.path.join(B, f"det_{n}.png")).convert("RGB")) for n in ("lawn", "reeds", "mesa", "bark", "willow")], 1, 1446)   # from: details.py PHOTO_TAG det 256
 if len(sys.argv) > 3:
-    b = (300, 190, 1000, 400); sheet("sun_check", [("photo", crop(photo, b)), ("render, old sun 118 / 40.8", crop(eye(sys.argv[3] + "_photo"), b)), ("render, sun 107 / 31 (camera.json now)", crop(R, b))], 1, 1000)
+    b = (300, 190, 1000, 400); sheet("sun_check", [("photo", crop(photo, b)), ("render, old sun 118 / 40.8", crop(eye(sys.argv[3] + "_photo"), b)), ("render, sun 97.8 / 26.1 (camera.json now)", crop(R, b))], 1, 1000)
