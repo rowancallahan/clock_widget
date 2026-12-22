@@ -1,4 +1,4 @@
-# Clock
+# Clock Scene
 
 A Mac desktop wallpaper and screensaver: a study in a farmhouse in the Langhe hills, Italy, with a grandfather clock that tells your real time. The light in the room and outside follows the time of day.
 
@@ -17,8 +17,8 @@ cd ~/Downloads && curl -fL https://github.com/rowancallahan/clock_widget/archive
 It downloads about 500 MB, builds the app on your Mac and starts it. When it's done you can delete `clock_widget-download` from Downloads. If it says `swiftc` is missing, run `xcode-select --install`, then paste the line again.
 
 You get:
-- **The wallpaper**: `~/Applications/Clock.app`, running, with a 🕰 in the menu bar.
-- **The screensaver**: choose **Clock** in System Settings > Screen Saver.
+- **The wallpaper**: `~/Applications/Clock Scene.app`, running, with a 🕰 in the menu bar.
+- **The screensaver**: choose **Clock Scene** in System Settings > Screen Saver.
 
 ## Use
 
@@ -29,6 +29,8 @@ Everything is in the 🕰 menu:
 | Desktop / Full screen | Wallpaper behind your icons, or the whole screen (Esc goes back) |
 | Start 25 min, Break 5 min, Long break 15 min, Stop | A Pomodoro: a coloured band on the clock that shrinks to nothing |
 | Calendar link… | Shows your meetings as coloured slices on the clock |
+| Swinging pendulum | Off by default: the pendulum hangs still, which uses far less power |
+| Uses … % of one core | What the clock costs your Mac right now |
 | Start at login | Starts the clock when you log in |
 
 In full screen, **P** starts or pauses the Pomodoro, **B** starts a break and **Esc** stops it.
@@ -37,12 +39,16 @@ In full screen, **P** starts or pauses the Pomodoro, **B** starts a break and **
 
 Until you add your calendar, the wallpaper shows made-up meetings. In Google Calendar, open Settings > your calendar > Integrate calendar, copy the **secret address in iCal format**, and paste it into **Calendar link…**. It is saved only on your Mac, in `~/Clock/ical.txt`, and read every 5 minutes. Anyone with that address can read your calendar, so don't share it.
 
+### If something looks wrong
+
+The app writes what happened (page reloads, screen changes, failed calendar downloads) to `~/Library/Logs/Clock Scene.log`.
+
 ## Uninstall
 
-Quit Clock from the 🕰 menu, then:
+Quit Clock Scene from the 🕰 menu, then:
 
 ```
-rm -rf ~/Applications/Clock.app ~/Library/"Screen Savers"/Clock.saver ~/Library/"Application Support"/Clock
+rm -rf ~/Applications/"Clock Scene.app" ~/Library/"Screen Savers/Clock Scene.saver" ~/Library/"Application Support"/Clock
 ```
 
 ## How it works

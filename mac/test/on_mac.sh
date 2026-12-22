@@ -1,13 +1,19 @@
 #!/bin/bash
-# After an install, on a Mac: Clock.app keeps running, the saver loads and draws; screenshots go to shots/ (used by .github/workflows/mac.yml).
+# After an install, on a Mac: Clock Scene.app keeps running, the saver loads and draws; screenshots go to shots/ (used by .github/workflows/mac.yml).
 set -euo pipefail
 cd "$(dirname "$0")"; mkdir -p shots; sleep 30
-pgrep -x Clock || { echo "ASSERT: Clock.app is not running"; cat ~/Library/Logs/DiagnosticReports/Clock*.ips 2>/dev/null | head -c 6000; exit 1; }
+pgrep -x ClockScene || { echo "ASSERT: Clock Scene.app is not running"; cat ~/Library/Logs/DiagnosticReports/ClockScene*.ips 2>/dev/null | head -c 6000; exit 1; }
 screencapture -x shots/desktop.png
+# the page's process dies (as when macOS runs short of memory): the last picture must stay, the page and the app must come back
+LOG=~/Library/Logs/"Clock Scene.log"; sleep 5; P=$(pgrep -f com.apple.WebKit.WebContent | tr '\n' ' '); echo "web processes: $P"; kill -9 $P; sleep 0.4; screencapture -x shots/died.png; sleep 12; screencapture -x shots/back.png
+grep "PAGE DIED" "$LOG" || { echo "ASSERT: the page's death was not noticed"; cat "$LOG"; exit 1; }
+# offline calendar link: the app must live on (it used to quit)
+mkdir -p ~/Clock; echo https://calendar.invalid/x.ics > ~/Clock/ical.txt; pkill -x ClockScene; sleep 2; open ~/Applications/"Clock Scene.app"; sleep 20; pgrep -x ClockScene; grep "calendar: code 0" "$LOG"; cat "$LOG"
+A=$(ps -axo time=,command= | grep -E "[C]lockScene" | head -1); echo "app cpu: $A"
 T=$(mktemp -d); cp ../Mode.swift "$T"; cp paste.swift "$T/main.swift"; swiftc "$T/Mode.swift" "$T/main.swift" -o "$T/paste" -framework Cocoa
 "$T/paste"; if "$T/paste" nomenu; then echo "ASSERT: the paste test passes without the menu too: it tests nothing"; exit 1; fi
 swiftc ../saver/try_saver.swift -o /tmp/try_saver -framework ScreenSaver -framework WebKit
 /tmp/try_saver shots/saver.png
-pgrep -x Clock > /dev/null || { echo "ASSERT: Clock.app stopped"; exit 1; }
-for f in desktop saver; do sips -Z 900 -s format jpeg -s formatOptions 60 shots/$f.png --out shots/$f.jpg > /dev/null; echo "PIC $f $(base64 -i shots/$f.jpg | tr -d '\n')"; done
+pgrep -x ClockScene > /dev/null || { echo "ASSERT: Clock Scene.app stopped"; exit 1; }
+for f in desktop died back saver; do sips -Z 900 -s format jpeg -s formatOptions 60 shots/$f.png --out shots/$f.jpg > /dev/null; echo "PIC $f $(base64 -i shots/$f.jpg | tr -d '\n')"; done
 echo ON_MAC_OK

@@ -6,7 +6,7 @@ on:
 permissions: {contents: read}
 jobs:
   install:
-    strategy: {fail-fast: false, matrix: {from: [sample, readme]}}
+    strategy: {fail-fast: false, matrix: {from: "${{ fromJSON(github.ref == 'refs/heads/main' && '[\"sample\",\"readme\"]' || '[\"sample\"]') }}"}}
     runs-on: macos-15
     timeout-minutes: 25
     steps:
