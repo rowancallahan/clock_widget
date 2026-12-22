@@ -196,7 +196,7 @@ def illum(el):
     return float(sun_rgb(el) @ LUM) * max(math.sin(math.radians(el)), 0.0) + float(sky_irr(el) @ LUM)
 
 
-def exposure(el):
+def exposure(el, k_dark=None):
     """Eye-like partial adaptation: a white Lambert card under the el=45 deg sun+sky maps to 1.0, and the eye compensates part of any
     change of the illuminance ... K_ADAPT = 0.5 of it while the sun is up (0.75 made the low-sun sky milky white under AgX), K_DARK = 0.62 of the further fall after
     sunset (dusk must read darker than sunset, also as a screen in a dark room; 0.8 kept 21:15 as bright as 20:15), capped at EV_NIGHT_MAX.
@@ -205,7 +205,7 @@ def exposure(el):
     the eye (and the photographer's camera) expose for the lawn, not for a white card. Midday comes out at ~-3.1 EV."""
     e45 = illum(45.0); ev0 = -math.log2(e45 / math.pi)
     D, D0 = -math.log2(max(illum(el), 1e-30) / e45), -math.log2(illum(0.0) / e45)
-    return ev0 + EV_BIAS + min(EV_NIGHT_MAX, K_ADAPT * min(D, D0) + K_DARK * max(D - D0, 0.0))
+    return ev0 + EV_BIAS + min(EV_NIGHT_MAX, K_ADAPT * min(D, D0) + (K_DARK if k_dark is None else k_dark) * max(D - D0, 0.0))
 
 
 # July only: the lawn's own horizon (deg above the lawn, from the DEM). In July it has sun from 06:02 to 19:04; after that the west rim (12-18 deg) shades it
@@ -222,9 +222,12 @@ def lawn_light(el, az):
     return seen * float(sun_rgb(el) @ LUM) * max(math.sin(math.radians(el)), 0.0) + float(sky_irr(el) @ LUM)
 
 
+K_DARK_JULY, LOW_EV = 0.74, 0.55   # dusk stays more readable than in exposure(); a little more light while the lawn lies in shade
+
+
 def exposure_july(el, az):
     """exposure(), but adapted to the light on the lawn: the evening shade opens up instead of being exposed as if the sun still shone on it."""
-    return exposure(el) + K_ADAPT * math.log2(illum(el) / lawn_light(el, az))
+    return exposure(el, K_DARK_JULY) + K_ADAPT * math.log2(illum(el) / lawn_light(el, az)) + LOW_EV * _ss((12.0 - el) / 10.0)
 
 
 def blend_weight(*a):
@@ -358,7 +361,7 @@ def twilight(N, colour, vec, tag):
 
 
 JUL = {   # hue at unit luminance (scaled below) of the layers of a clear, dry summer twilight
-    "blue": (0.50, 1.00, 2.10), "lavender": (1.02, 0.86, 1.55), "pink": (1.42, 0.78, 0.98), "peach": (1.62, 0.88, 0.46), "gold": (1.62, 0.92, 0.26), "orange": (2.10, 0.74, 0.16), "shadow": (0.66, 0.98, 1.75)}
+    "blue": (0.50, 1.00, 2.10), "lavender": (1.02, 0.86, 1.55), "pink": (1.38, 0.82, 0.96), "peach": (1.62, 0.88, 0.46), "gold": (1.62, 0.92, 0.26), "orange": (2.10, 0.74, 0.16), "shadow": (0.66, 0.98, 1.75)}
 
 
 def july_state(el):
@@ -366,7 +369,7 @@ def july_state(el):
     shadow, and is gone by -7 deg; the arch over the sunset point goes from gold to orange and sinks away by about -13 deg."""
     c = cal(); e = np.array(c["els"], float); mean = float(np.array([np.interp(max(el, -3), e, np.array(c["sky_h"])[:, i]) for i in range(3)]) @ LUM) / math.pi
     down = _ss((8.0 - el) / 9.0); belt = _ss((3.5 - el) / 4.0) * _ss((el + 8.5) / 5.0); arch = _ss((el + 14.0) / 11.0)
-    return {"All": down, "Belt": belt, "BeltZ": math.sin(math.radians(5.0 + 1.6 * min(max(1.0 - el, 0.0), 9.0))), "Warm": _ss((9.0 - el) / 8.0) * (0.25 + 0.75 * arch) * _ss((el + 14.0) / 6.0),
+    return {"All": down, "Belt": belt, "BeltZ": math.sin(math.radians(4.5 + 1.1 * min(max(1.0 - el, 0.0), 9.0))), "Warm": _ss((9.0 - el) / 8.0) * (0.25 + 0.75 * arch) * _ss((el + 14.0) / 6.0),
             "Red": _ss((1.0 - el) / 6.0), "Glow": mean * _ss((6.0 - el) / 6.0) * arch}
 
 
@@ -381,15 +384,15 @@ def twilight_july(N, colour, vec, tag):
     cs = N.vmath("DOT_PRODUCT", flat, sun.outputs[0]).outputs["Value"]; near, far = N.ramp(cs, -0.35, 1.0), N.ramp(cs, 0.35, -0.75)      # towards / away from the sun
     exp_ = lambda h: N.math("EXPONENT", N.math("DIVIDE", z0, -h)); bell = lambda x, c0, w: N.math("EXPONENT", mul(N.math("POWER", N.math("DIVIDE", sub(x, c0), w), 2.0), -1.0))
     one = lambda k: tuple(float(v) for v in np.array(JUL[k]) / (np.array(JUL[k]) @ LUM)); hue = N.node("ShaderNodeRGB").outputs[0]; hue.default_value = (*one("blue"), 1.0)
-    band = bell(z0, val("BeltZ"), 0.065); under = mul(N.ramp(sub(val("BeltZ"), z0), 0.02, 0.09), far)
-    layers = (("lavender", mul(mul(bell(z0, add(val("BeltZ"), 0.12), 0.17), add(0.45, mul(far, 0.45))), N.math("MAXIMUM", val("Belt"), mul(val("Warm"), 0.5)))),
-              ("peach", mul(mul(exp_(0.10), add(0.62, mul(near, 0.38))), mul(val("Warm"), 1.15))), ("pink", mul(mul(band, far), mul(val("Belt"), 0.90))),
-              ("shadow", mul(mul(under, val("Belt")), mul(val("Red"), 0.85))), ("gold", mul(mul(exp_(0.16), near), mul(val("Warm"), 1.2))), ("orange", mul(mul(exp_(0.065), near), mul(val("Red"), 1.1))))
+    band = bell(z0, val("BeltZ"), 0.075); under = mul(N.ramp(sub(val("BeltZ"), z0), 0.01, 0.12), far)
+    layers = (("lavender", mul(mul(bell(z0, add(val("BeltZ"), 0.065), 0.080), add(0.32, mul(far, 0.33))), N.math("MAXIMUM", val("Belt"), mul(val("Warm"), 0.5)))),
+              ("peach", mul(mul(exp_(0.125), add(0.75, mul(near, 0.25))), mul(val("Warm"), 1.25))), ("pink", mul(mul(band, far), mul(val("Belt"), 0.54))),
+              ("shadow", mul(mul(under, val("Belt")), mul(val("Red"), 0.45))), ("gold", mul(mul(exp_(0.16), near), mul(val("Warm"), 1.2))), ("orange", mul(mul(exp_(0.065), near), mul(val("Red"), 1.1))))
     for k, w in layers:
         m = N.node("ShaderNodeMix", data_type="RGBA"); L(N.math("MINIMUM", w, 1.0), m.inputs[0]); L(hue, m.inputs[6]); m.inputs[7].default_value = (*one(k), 1.0); hue = m.outputs[2]
     lum = N.vmath("DOT_PRODUCT", colour, tuple(LUM)).outputs["Value"]; tgt = N.vmath("SCALE", hue); L(mul(lum, sub(1.0, mul(mul(under, val("Belt")), 0.18))), tgt.inputs["Scale"])
     mx = N.node("ShaderNodeMix", data_type="RGBA"); L(val("All"), mx.inputs[0]); L(colour, mx.inputs[6]); L(tgt.outputs[0], mx.inputs[7]); out = mx.outputs[2]
-    for k, w in (("orange", mul(mul(exp_(0.06), near), 2.0)), ("gold", mul(mul(exp_(0.15), near), 0.9)), ("peach", mul(mul(exp_(0.07), sub(1.0, near)), 0.30)), ("pink", mul(mul(band, far), mul(val("Belt"), 0.28)))):
+    for k, w in (("orange", mul(mul(exp_(0.06), near), 2.0)), ("gold", mul(mul(exp_(0.15), near), 0.9)), ("peach", mul(mul(exp_(0.06), sub(1.0, near)), 0.45)), ("pink", mul(mul(band, far), mul(val("Belt"), 0.16)))):
         t = N.vmath("SCALE", one(k)); L(mul(w, val("Glow")), t.inputs["Scale"]); out = N.vmath("ADD", out, t.outputs[0]).outputs[0]
     return out
 

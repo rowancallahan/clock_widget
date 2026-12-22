@@ -1,3 +1,8 @@
+## Fourth round (sheet3.jpg shows this version)
+Straight joint on the near-left wall gone, gullies wander and die out, left rim painted pale and weathered, redder mesa rim, about 1.4 x the boulders.
+Full frame rm (1280x853, 32 spp): all five geometry gates pass, B 55/59, B8 0.00 %, peak RSS 7.3 GB. cliffL_rimband -1.3 L* (was -4.3). Left cliffs dE 3.4, mesa 1.4. The sunlit bench is 4.3 L* too dark. Not tested on a GPU.
+The "Still off" list below is from the third round.
+
 # Cliffs report, third round (branch sunlakes-build)
 
 Sheet: `cliffs/sheet3.jpg` (photo, before, after; 48 spp, trees left out; July before and after). Shader nodes and displacement only, no OSL or script nodes. Not tested on a GPU.

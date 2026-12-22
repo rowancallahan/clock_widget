@@ -17,6 +17,7 @@ Chain (scene-linear Rec.709 in, exposure already applied, 1.0 = display white fo
     up, bright areas come down, and the global level (night stays dark) is left to the exposure.
  4. soft display shoulder: identity up to 0.62 of white, then an exponential roll-off to 1.0 (no S-curve, no toe: mid-tones and shadows
     keep their linear relation), colour by luminance ratio, out-of-gamut colours pulled towards their own luminance (no hue shift).
+ 4b. at a sun below 12 deg (July mornings and evenings) steps 3's compression is stronger (sky: COMPRESS_HI - LOW_HI, shade: COMPRESS - 0.14) and dim colours fade by MESOPIC.
  5. vignette: viewpost.vignette_mask scaled to corner/centre = VIG (0.97: the eye has none, a hint keeps the frame from looking flat).
  6. Rec.709 -> Display P3 (linear), viewpost.write: 16-bit Display P3 PNG + 8-bit sRGB PNG with TPDF dither (no banding).
 No noise is added, no chromatic aberration, no bloom on mid-tones. For photos (display-referred JPEG): sRGB decode as an approximation of
@@ -37,6 +38,7 @@ SHOULDER = 0.62
 VIG = 0.97
 CH_MAX = 0.955          # largest display-linear channel (sRGB 250/255): a smooth shoulder instead of 8-bit clipping
 GLARE_CAP = 12.0
+LOW_HI, MESOPIC = 0.30, 0.25   # at low sun: extra compression of the bright sky; colour lost in dim areas
 LUM = VP.LUM
 M709_TO_P3 = np.linalg.inv(VP.P3_TO_709).astype(np.float32)
 
@@ -82,6 +84,10 @@ def vignette(h, w):
     return 1.0 - (1.0 - m) * (1.0 - VIG) / (1.0 - VP.VIG_CORNER)
 
 
+def _ss(t):
+    t = min(max(t, 0.0), 1.0); return t * t * (3 - 2 * t)
+
+
 def eye(x, el=30.0, glare=True):
     """exposed scene-linear Rec.709 (h, w, 3) -> display-linear Display P3 (h, w, 3) in 0..1."""
     from gpurender import timeofday
@@ -90,7 +96,10 @@ def eye(x, el=30.0, glare=True):
         Y = np.maximum(x @ LUM, 1e-9); xc = x * np.minimum(1.0, GLARE_CAP / Y)[..., None]
         x = x + (VP.glare(xc) - xc)
     x = timeofday.purkinje(x, el)
-    y, info = local_adapt(np.maximum(x, 0))
+    low = _ss((12.0 - el) / 10.0) * _ss((el + 14.0) / 6.0)      # low sun and twilight (0 above 12 deg: the photo season is untouched)
+    if low > 0:   # shaded land under a bright sky: the eye adapts to each on its own, so the sky keeps its colour; dim colours lose some strength (mesopic vision)
+        Y = (x @ LUM)[..., None]; x = Y + (x - Y) * (1.0 - low * MESOPIC * (1.0 - np.clip(Y / 0.25, 0, 1)))
+    y, info = local_adapt(np.maximum(x, 0), COMPRESS - 0.14 * low, COMPRESS_HI - LOW_HI * low)
     d = shoulder(y) * vignette(*x.shape[:2])[..., None]
     p3 = np.clip(d @ M709_TO_P3.T, 0.0, 1.0)
     eye.info = info
