@@ -66,7 +66,7 @@ SIG_A0, H_A = 2.2e-5 * (np.array([0.61, 0.55, 0.465]) / 0.55) ** -1.3, 1500.0   
 SUN_ANGLE = math.radians(0.545)
 AIRLIGHT_K = 0.5   # airlight source = 0.5 x the sky 2 deg above the horizon: that radiance integrates the whole (bright, multiply scattered) horizon path,
                    # the 1-5 km path to the cliffs runs in the lower, darker part of it. v4 (K = 1) put the shaded cliff at 0.24 x the sunlit lawn vs 0.09 in the photo
-K_ADAPT, K_DARK, EV_NIGHT_MAX, EV_BIAS = 0.5, 0.8, 19.0, 2.23   # day / below-horizon share of the illuminance change the eye compensates
+K_ADAPT, K_DARK, EV_NIGHT_MAX, EV_BIAS = 0.5, 0.55, 19.0, 2.23   # day / below-horizon share of the illuminance change the eye compensates
 CAL = os.path.join(HERE, "data", "sky_tod_cal.json")
 CAL_ELS = (-3, -2, -1, 0, 1, 2, 3, 4, 5, 7, 10, 14, 20, 30, 45, 64)
 DOME = 50000.0
@@ -198,8 +198,8 @@ def illum(el):
 
 def exposure(el):
     """Eye-like partial adaptation: a white Lambert card under the el=45 deg sun+sky maps to 1.0, and the eye compensates part of any
-    change of the illuminance ... K_ADAPT = 0.5 of it while the sun is up (0.75 made the low-sun sky milky white under AgX), K_DARK = 0.8 of the further fall after
-    sunset (dark adaptation is strong: twilight landscapes stay readable), capped at EV_NIGHT_MAX.
+    change of the illuminance ... K_ADAPT = 0.5 of it while the sun is up (0.75 made the low-sun sky milky white under AgX), K_DARK = 0.55 of the further fall after
+    sunset (dusk must read darker than sunset, also as a screen in a dark room; 0.8 kept 21:15 as bright as 20:15), capped at EV_NIGHT_MAX.
     EV_BIAS (+2.23) calibrates it on the photo: in the v3 build at the photo sun (el 40.8-46), EV -2.80 puts the sunlit lawn at Y 0.33 and the
     mid sky at Y ~0.81 after eyepost (photo 0.325 / 0.822). The lawn's albedo is ~0.08, so this is ~2.2 stops brighter than "white card = 1":
     the eye (and the photographer's camera) expose for the lawn, not for a white card. Midday comes out at ~-3.1 EV."""
@@ -306,6 +306,47 @@ def _sky_node(N, el, az, disc):
     return s
 
 
+TW_BLUE = (0.63, 1.02, 1.84)      # clear zenith in civil twilight, chromaticity x 0.25, y 0.26, luminance 1 (Blender's sky goes violet there: R / G 0.9)
+TW_ARCH = (((1.0, 0.40, 0.11), 0.07, 2.5), ((1.0, 0.74, 0.44), 0.17, 1.2))   # twilight arch: colour, scale height (sin of elevation), radiance at the horizon below the sun / mean sky
+
+
+def twilight_state(el):
+    """(share of the blue correction, scale of the arch) for the sun elevation: 0 above 3 deg, full below -1; the arch follows the sky's own radiance and sinks away by -12 deg."""
+    ss = lambda t: (lambda c: c * c * (3 - 2 * c))(min(max(t, 0.0), 1.0))
+    c = cal(); e = np.array(c["els"], float); mean = float(np.array([np.interp(max(el, -3), e, np.array(c["sky_h"])[:, i]) for i in range(3)]) @ LUM) / math.pi
+    return ss((3.0 - el) / 4.0), ss((3.0 - el) / 4.0) * mean * ss((el + 12.0) / 9.0)
+
+
+def twilight(N, colour, vec, tag):
+    """Dusk correction of a sky node's colour (view direction vec): once the sun is down Blender's model is violet and has no bright horizon. The sky keeps its luminance but
+    takes a twilight blue overhead, pale yellow and orange low; on the sunset side an arch is added, orange low and pale yellow above (as scene/exterior/sky.py AFTERGLOW). Driven by set_twilight."""
+    nt = N.nt; val = lambda n: (lambda v: (setattr(v, "name", f"SL_Tw{n}"), v.outputs[0])[1])(N.node("ShaderNodeValue"))
+    d = N.vmath("NORMALIZE", vec).outputs[0]; z = N.node("ShaderNodeSeparateXYZ"); nt.links.new(d, z.inputs[0]); z0 = N.math("MAXIMUM", z.outputs["Z"], 0.0)
+    sun = N.node("ShaderNodeCombineXYZ"); sun.name = "SL_TwSun"
+    flat = N.vmath("NORMALIZE", N.vmath("MULTIPLY", d, (1.0, 1.0, 0.0)).outputs[0]).outputs[0]; cs = N.vmath("DOT_PRODUCT", flat, sun.outputs[0]).outputs["Value"]
+    a = N.math("DIVIDE", N.math("ARCCOSINE", N.math("MINIMUM", N.math("MAXIMUM", cs, -1.0), 1.0)), math.radians(55.0))
+    side = N.math("ADD", 0.03, N.math("MULTIPLY", N.math("EXPONENT", N.math("MULTIPLY", N.math("MULTIPLY", a, a), -1.0)), 0.97))
+    one = lambda col: tuple(float(v) for v in np.array(col) / (np.array(col) @ LUM)); hue = N.node("ShaderNodeRGB").outputs[0]; hue.default_value = (*TW_BLUE, 1.0)
+    for (col, h, _), g in ((TW_ARCH[1], 1.6), (TW_ARCH[0], 1.1)):   # hue at unit luminance: blue, pale yellow, orange towards the horizon on the sunset side
+        m = N.node("ShaderNodeMix", data_type="RGBA"); nt.links.new(N.math("MINIMUM", N.math("MULTIPLY", N.math("MULTIPLY", N.math("EXPONENT", N.math("DIVIDE", z0, -h)), side), g), 1.0), m.inputs[0])
+        nt.links.new(hue, m.inputs[6]); m.inputs[7].default_value = (*one(col), 1.0); hue = m.outputs[2]
+    lum = N.vmath("DOT_PRODUCT", colour, tuple(LUM)).outputs["Value"]; tgt = N.vmath("SCALE", hue); nt.links.new(lum, tgt.inputs["Scale"])
+    mx = N.node("ShaderNodeMix", data_type="RGBA"); nt.links.new(val("Blue"), mx.inputs[0]); nt.links.new(colour, mx.inputs[6]); nt.links.new(tgt.outputs[0], mx.inputs[7]); out = mx.outputs[2]
+    arch = N.math("MULTIPLY", side, val("Arch"))
+    for col, h, g in TW_ARCH:
+        t = N.vmath("SCALE", col); nt.links.new(N.math("MULTIPLY", N.math("MULTIPLY", N.math("EXPONENT", N.math("DIVIDE", z0, -h)), arch), g), t.inputs["Scale"]); out = N.vmath("ADD", out, t.outputs[0]).outputs[0]
+    return out
+
+
+def set_twilight(nodes, el, az):
+    b, a = twilight_state(el)
+    for n in nodes:
+        k = n.name.split(".")[0]
+        if k == "SL_TwBlue": n.outputs[0].default_value = b
+        if k == "SL_TwArch": n.outputs[0].default_value = a
+        if k == "SL_TwSun": n.inputs[0].default_value, n.inputs[1].default_value = math.sin(math.radians(az)), math.cos(math.radians(az))
+
+
 def build_world(S, el=30.0, az=200.0):
     """World 'SL_Sky': lighting rays see the Nishita sky without the disc; camera rays see it with its disc. Value node 'SL_Fade' = night fade."""
     import bpy
@@ -314,9 +355,10 @@ def build_world(S, el=30.0, az=200.0):
     sl, sc = _sky_node(N, el, az, False), _sky_node(N, el, az, True); sl.name, sc.name = "SL_SkyLight", "SL_SkyCam"
     lp = N.node("ShaderNodeLightPath")
     mx = N.node("ShaderNodeMix", data_type="RGBA"); nt.links.new(lp.outputs["Is Camera Ray"], mx.inputs[0])
-    nt.links.new(sl.outputs[0], mx.inputs[6]); nt.links.new(sc.outputs[0], mx.inputs[7])
+    dirv = N.node("ShaderNodeTexCoord").outputs["Generated"]
+    nt.links.new(sl.outputs[0], mx.inputs[6]); nt.links.new(sc.outputs[0], mx.inputs[7]); tw = twilight(N, mx.outputs[2], dirv, "w")
     fd = N.node("ShaderNodeValue"); fd.name = "SL_Fade"; fd.outputs[0].default_value = sky_fade(el)
-    bg = N.node("ShaderNodeBackground"); nt.links.new(mx.outputs[2], bg.inputs[0]); nt.links.new(fd.outputs[0], bg.inputs[1])
+    bg = N.node("ShaderNodeBackground"); nt.links.new(tw, bg.inputs[0]); nt.links.new(fd.outputs[0], bg.inputs[1])
     out = N.node("ShaderNodeOutputWorld"); nt.links.new(bg.outputs[0], out.inputs[0])
     return w
 
@@ -359,7 +401,7 @@ def aerial_group():
     one_m = N.node("ShaderNodeCombineXYZ")
     for i in range(3):
         g.links.new(N.math("DIVIDE", N.math("SUBTRACT", 1.0, T[i]), N.math("MAXIMUM", fac, 1e-6)), one_m.inputs[i])
-    sc = N.vmath("SCALE", sk.outputs[0]); g.links.new(N.math("MULTIPLY", fd.outputs[0], AIRLIGHT_K), sc.inputs["Scale"])
+    sc = N.vmath("SCALE", twilight(N, sk.outputs[0], v, "h")); g.links.new(N.math("MULTIPLY", fd.outputs[0], AIRLIGHT_K), sc.inputs["Scale"])
     col = N.vmath("MULTIPLY", sc.outputs[0], one_m.outputs[0])
     em = N.node("ShaderNodeEmission"); g.links.new(col.outputs[0], em.inputs[0])
     mix = N.node("ShaderNodeMixShader"); g.links.new(fac, mix.inputs[0]); g.links.new(gi.outputs[0], mix.inputs[1]); g.links.new(em.outputs[0], mix.inputs[2])
@@ -443,6 +485,7 @@ def apply(S, minute, season="july"):
     f = sky_fade(el)
     n_sky = 0
     for nt in [S.world.node_tree, aerial_group()]:
+        set_twilight(nt.nodes, el, az)
         for n in nt.nodes:
             if n.bl_idname == "ShaderNodeTexSky":
                 aim(n, el, az); n_sky += 1
