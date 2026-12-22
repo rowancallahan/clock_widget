@@ -102,7 +102,7 @@ def base_from_preflight(dst, *prep):   # dst appears only when complete; prep: c
 def smoke_test():   # movie path on the GPU, 2 frames at 1 spp (~5-10 min): GPU-only failures in movie.py (tiles, 2x interior, compositor) show here, not hours into `full`
     so = "scene/out/smoke"; smoke = dict(O=so, NP="1", NI="1", MS="1")
     base_from_preflight(f"{so}/movie/base.blend", "$PY scene/gpurender/txcache.py {b}")
-    pick = ",".join(dict.fromkeys([n for n in names if n in ("0000", "1500", "2100")] or [names[0], names[-1]]))
+    pick = ",".join(dict.fromkeys([n for n in names if n in ("0000", "0600", "1500", "2110")] or [names[0], names[-1]]))
     step("bash scene/gpurender/run.sh movie frames", **smoke); step("bash scene/gpurender/run.sh movie matte", **smoke)
     for st in ("interiors", "plates", "compose", "post"): step(f"bash scene/gpurender/run.sh movie {st}", FRAMES=pick, **smoke)
     os.makedirs(f"{out}/smoke", exist_ok=True)
