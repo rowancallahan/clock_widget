@@ -19,7 +19,7 @@ SOIL = [(588, 746, (0.25, 0.17), 0.045),       # bare soil in sun (544-636, 722-
         (211, 842, (0.23, 0.15), 0.02),        # in the cabin shadow (160-262, 824-853)
         (1262, 575, (0.22, 0.16), 0.015),      # worn spot at the right edge
         (615, 600, (0.08, 0.10), 0.01), (20, 632, (0.12, 0.10), 0.01)]                                      # two hand-sized ones
-DRY = [(728, 744, (0.22, 0.16)), (945, 776, (0.17, 0.14)), (1066, 788, (0.12, 0.05)), (540, 546, (0.42, 0.16)), (1035, 514, (0.45, 0.22)), (1040, 584, (0.24, 0.15))]      # straw-dry patches
+DRY = [(728, 744, (0.20, 0.12)), (945, 776, (0.15, 0.10)), (1066, 788, (0.12, 0.05)), (540, 546, (0.42, 0.16)), (1035, 514, (0.45, 0.22)), (1040, 584, (0.24, 0.15))]      # straw-dry patches
 SOIL = [dict(c=C.pix_to_ground(u, v)[:2], a=a, sink=k) for u, v, a, k in SOIL]
 DRY = [dict(c=C.pix_to_ground(u, v)[:2], a=a) for u, v, a in DRY]
 TREE_BASE = (-7.2, 13.4)
@@ -56,7 +56,7 @@ def masks(x, y):
 def mow(x, y):
     """Blade height factor: worn short round the bare spots and in the dry patches (tall blades in front would hide them at this eye height)."""
     k = np.max([ell(x, y, q["c"], (q["a"][0] + 0.05, q["a"][1] + 0.14), 0.25) for q in SOIL], 0)
-    return (1 - 0.6 * k) * (1 - 0.65 * masks(x, y)[1])
+    return (1 - 0.6 * k) * (1 - 0.45 * masks(x, y)[1])
 
 
 def sink(x, y):
@@ -94,7 +94,7 @@ def turf_mat(season):
     col = nt.mix(1.0, col, (0.42, 0.40, 0.36), "MULTIPLY")                                           # thatch under the blades
     soil = nt.ramp(nt.noise(P, 30.0, 6).outputs["Fac"], (0.075, 0.048, 0.030), (0.22, 0.150, 0.095))
     col = nt.mix(nt.attr("dirt"), col, soil)
-    col = nt.mix(nt.attr("dirt2"), col, (0.42, 0.32, 0.15))
+    col = nt.mix(nt.attr("dirt2"), col, (0.62, 0.50, 0.29))
     litter = nt.ramp(nt.noise(P, 6.0, 5).outputs["Fac"], (0.08, 0.06, 0.035), (0.28, 0.21, 0.12))
     col = nt.mix(nt.attr("bank"), col, litter)
     b = nt.n("ShaderNodeBsdfPrincipled", Roughness=0.9); b.inputs["Specular IOR Level"].default_value = 0.3
@@ -246,7 +246,7 @@ def frustum_pts(rng, dens, y0, y1, extra_r=0.0, half=0.78, margin=1.5):
 def lawn_ok(rng, P, edge=0.0):
     x, y = P[:, 0], P[:, 1]
     d1, d2, bank = masks(x, y)
-    ok = (C.front_dist(x, y) < -0.15 + edge) & (d1 < 0.03) & (rng.random(len(P)) > d2 * 0.6)       # bare soil: no blades; dry: thin
+    ok = (C.front_dist(x, y) < -0.15 + edge) & (d1 < 0.03) & (rng.random(len(P)) > d2 * 0.5)       # bare soil: no blades; dry: thin
     ok &= np.hypot(x - TREE_BASE[0], y - TREE_BASE[1]) > 0.55
     return P[ok]
 

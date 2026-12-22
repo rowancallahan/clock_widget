@@ -35,9 +35,9 @@ WILLOWS = {
                          stems=[(4, (-0.06, 0.06), 0.08, (-0.03, 0.0, 1.0), 0.11, (1.0, 1.15)), (6, (-0.15, 0.1), 0.2, (-0.85, 0.0, 0.8), 0.22, (0.6, 0.95)), (6, (0.5, 0.9), 0.2, (0.15, 0.0, 1.0), 0.28, (0.5, 0.8))],
                          nb=9, lb=0.32, nw=7, lw=(0.25, 0.55), trop=(0.0, 0.0, 0.25), droop=0.10, gap=0.10, skirt=0, bare=0.25, leaf=("willow", 0.46), per=11),
     "WillowRight": dict(base=("front", 1235, 1.6), line=[(1016, 322), (1032, 306), (1052, 292), (1046, 268), (1062, 240), (1052, 208), (1064, 190), (1076, 180), (1090, 162), (1112, 168), (1130, 156), (1148, 140), (1160, 122), (1176, 114), (1196, 118), (1208, 128), (1212, 156), (1232, 150), (1258, 152), (1290, 156), (1300, 470), (1100, 466), (1080, 452), (1040, 432), (1004, 424), (998, 402), (1020, 384), (1030, 352), (1040, 334)],
-                        photo=((0.10, 0.14, 0.03), (0.86, 0.87, 0.60)), july=((0.07, 0.14, 0.04), (0.34, 0.40, 0.22)), bark=(2.4, 1.95, 1.6),
+                        photo=((0.07, 0.12, 0.018), (0.92, 0.93, 0.54)), july=((0.07, 0.14, 0.04), (0.34, 0.40, 0.22)), bark=(2.4, 1.95, 1.6),
                         fan=0.10, stems=[(17, (-1.4, 4.2), 1.3, (-0.44, 0.0, 1.0), 0.12, (0.80, 1.25)), (8, (5.0, 10.0), 1.6, (-0.40, 0.0, 1.0), 0.12, (0.7, 1.1)), (16, (-4.4, -0.4), 1.4, (-0.55, 0.0, 1.0), 0.18, (0.35, 0.9))],
-                        nb=17, lb=0.15, nw=7, lw=(0.7, 1.5), trop=(-0.34, 0.0, 0.50), droop=0.0, gap=0.30, skirt=210, bare=0.0, leaf=("poplar", 0.70), per=28),
+                        nb=17, lb=0.15, nw=7, lw=(0.7, 1.5), trop=(-0.62, 0.0, 0.20), droop=0.0, gap=0.25, skirt=210, bare=0.0, leaf=("poplar", 0.47), per=44),
     "ShrubRight": dict(base=("front", 962, 4.5), line=[(898, 392), (906, 372), (930, 364), (948, 372), (962, 368), (976, 378), (992, 358), (1008, 356), (1016, 372), (1010, 400), (1004, 475), (915, 475), (900, 410)],
                        photo=((0.26, 0.28, 0.08), (0.58, 0.55, 0.22)), july=((0.10, 0.18, 0.05), (0.20, 0.28, 0.09)), bark=(0.45, 0.36, 0.28), stems=[(26, (-1.1, 1.3), 0.5, (0.0, 0.0, 1.0), 0.28, (0.7, 1.15))],
                        nb=8, lb=0.32, nw=5, lw=(0.3, 0.6), trop=(0.0, 0.0, 0.25), droop=0.10, gap=0.15, skirt=0, bare=0.2, leaf=("willow", 0.7), per=12),
@@ -104,13 +104,14 @@ def twigs(br, sites, rng, path, r, order, maxo, L, boost=1.0):
         twigs(br, sites, rng, p, rr, order + 1, maxo, Lc, boost)
 
 
-def tubes(acc, br, bark_h, ring0=0.05, ring1=0.10, amp=0.05, tile=1.2, thin=0.11, twig_mi=0):
+def tubes(acc, br, bark_h, ring0=0.05, ring1=0.10, amp=0.05, tile=1.2, thin=0.11, twig_mi=0, full=0.3):
+    """full: radius (m) from which the bark relief has its full depth amp."""
     for (path, r, order) in br:
         r0 = float(r[0])
         seg = int(np.clip(round(2 * math.pi * r0 / ring0), 3 if r0 < 0.012 else 4, 72))
         ds = max(ring1 if r0 > 0.05 else 0.05 if r0 > 0.012 else thin, r0 * 0.8)          # twigs: 3 sides, 11 cm rings (< 1 px at 13 m)
         thick = r0 > 0.035
-        TG.tube(acc, path, r, ds, seg, tile=tile, height=bark_h if thick else None, amp=amp * min(1.0, r0 / 0.3) if thick else 0.0, shade=0.5, mi=twig_mi if r0 < 0.02 else 0)
+        TG.tube(acc, path, r, ds, seg, tile=tile, height=bark_h if thick else None, amp=amp * min(1.0, r0 / full) if thick else 0.0, shade=0.5, mi=twig_mi if r0 < 0.02 else 0)
 
 
 # ------------------------------------------------------------------ the old cottonwood
@@ -291,7 +292,7 @@ def old_tree_skeleton(season, seed=7):
     the ray follows growth rules (MAIN_PHI for the main limbs; twigs leave their parent at random angles out of the image plane, biased
     outward from the trunk axis, so the crown spreads toward and away from the camera). Radii from the traced widths. Procedural, and
     strictly outside the photo frame: the crown (crown_grow, space colonisation from the trunk top and a second leader) with its twig
-    sprays, and the continuations of twigs cut by the frame top. Inside the frame only 1-5 cm spurs are added (july: leafy sprays).
+    sprays, and the continuations of twigs cut by the frame top. Inside the frame nothing is invented (july: leafy sprays).
     -> branches [(path, radii, order)], twig sprays (pos, euler, scale), crown centres, ground z, traced 3D main limbs {name: (P, r)}."""
     import json
     rng = np.random.default_rng(seed)
@@ -343,7 +344,7 @@ def old_tree_skeleton(season, seed=7):
             z[:3] += np.array([0.9, 0.55, 0.2]) * float(tr[1 + k]); P = eye()[None] + z[:, None] * ray(pts[:, 0], pts[:, 1])
         P[0] = par[0][k] if b["name"] not in ("stub", "hero") else P[0]
         if b["kind"] == "twig":                                             # sub-pixel photo widths, kept as measured (veg_trace.ink_width)
-            r = 0.5 * np.maximum(w, 0.75) * z / f                          # a 0.75 px floor: thinner twigs dissolve into the sky
+            r = 0.5 * np.maximum(1.2 * w, 1.3) * z / f                     # a 1.3 px floor (3-sided tubes look ~17 % thinner): thinner twigs dissolve into the sky
             r = np.minimum(r, 1.1 * np.minimum.accumulate(r))
         else:
             r = np.minimum.accumulate(np.minimum(0.5 * w * z / f, pr))
@@ -352,15 +353,9 @@ def old_tree_skeleton(season, seed=7):
         traced.add(len(br)); br.append((P, r, order))
         if b["kind"] == "main":
             mains[b["name"]] = (P[npre:], r[npre:])
-        if b["kind"] == "twig" and season == "july":                         # july: leafy sprays on the traced twigs
-            for k_ in range(1 + i % 3, len(P), 7):
+        if b["kind"] == "twig" and season == "july" and i % 3 == 0:                         # july: leafy sprays on the traced twigs
+            for k_ in range(1 + i // 3 % 3, len(P), 7):
                 spray(sp, P[k_], unit(P[k_] - P[k_ - 1]) + rng.normal(0, 0.5, 3), rng.uniform(0.18, 0.34), rng); fixed.append(True)
-        if b["kind"] == "twig" and season == "photo":                         # spurs and buds, 1-4 px: finer than the photo resolves
-            for k_ in range(1, len(P)):
-                if rng.random() < 0.45:
-                    dd = unit(unit(P[k_] - P[k_ - 1]) + rng.normal(0, 0.9, 3))
-                    q = P[k_] + dd * np.array([0, 0.5, 1.0])[:, None] * rng.uniform(0.01, 0.05)
-                    br.append((q, np.array([0.0022, 0.0024, 0.0012]), 4)); traced.add(len(br) - 1)
         if pts[-1, 1] < 3:                                                    # cut by the frame top: grow on
             dd = unit(P[-1] - P[-2] + np.array([0, 0, 0.3]) * np.linalg.norm(P[-1] - P[-2]))
             q = path_grow(rng, P[-1], dd, rng.uniform(0.5, 1.2), 0.12, 0.02, 0.10)
@@ -452,17 +447,14 @@ def old_tree_acc(season, seed=7):
     trunk, tr, _ = br[0]
     trunk_tube(acc, trunk, tr, fh)
     stub, rs = br[1][0], br[1][1]
-    TG.tube(acc, stub, rs * 0.95, 0.025, 40, tile=0.5, height=fh, amp=0.07, shade=0.5, mi=2,
-            wob=lambda uu, vv: 0.018 * np.sin(5 * np.pi * uu + 9 * vv) + 0.014 * np.sin(11 * np.pi * uu - 14 * vv) + 0.010 * np.sin(23 * vv + 4 * np.pi * uu))    # cracked, lifting bark
-    tubes(acc, br[2:], fh, amp=0.06, twig_mi=1)
+    TG.tube(acc, stub, rs * 0.97, 0.02, 48, tile=0.6, height=fh, amp=0.10, shade=0.5, mi=2, wob=lambda uu, vv: 0.008 * np.sin(5 * np.pi * uu + 6 * vv))
+    near = [b for b in br[2:2 + len(mains)] if b[2] == 1]; tubes(acc, near, fh, ring0=0.012, ring1=0.018, amp=0.13, tile=0.45, thin=0.05, twig_mi=1, full=0.10)     # traced limbs: rough, furrowed
+    tubes(acc, [b for b in br[2:] if not any(b is q for q in near)], fh, amp=0.06, twig_mi=1)
     e = unit(stub[-1] - stub[-2])
-    for a_, r_ in ((-0.02, 0.105), (-0.10, 0.125), (0.0, 0.08), (-0.05, 0.09)):      # torn, rounded end: callus lumps
-        TG.blob(acc, rng, stub[-1] + e * a_ + rng.normal(0, 0.025, 3), r_, 10, 0.5, 0.45, 1.0, mi=2)
-    for _ in range(9):                                                      # broken splinters
-        d_ = unit(e + rng.normal(0, 0.55, 3)); p_ = stub[-1] + rng.normal(0, 0.05, 3); TG.tube(acc, np.array([p_, p_ + d_ * 0.07, p_ + d_ * rng.uniform(0.11, 0.17)]), np.array([0.018, 0.012, 0.003]), 0.03, 5, mi=2)
+    TG.blob(acc, rng, stub[-1] - e * 0.03, float(rs[-1]) * 0.98, 16, 0.12, 0.3, 1.0, mi=2)      # a weathered, rounded end
     kz = float(depth_of(stub[0])[0])                                         # the broken-off knob above the stub (columns 44-62, rows 255-278)
-    for (u_, v_, r_) in ((50, 264, 0.105), (44, 275, 0.12), (56, 260, 0.06), (52, 285, 0.09)):
-        TG.blob(acc, rng, eye() + kz * ray(u_, v_)[0], r_, 10, 0.5, 0.45, 0.9, mi=2)
+    for (u_, v_, r_) in ((50, 266, 0.10), (45, 277, 0.12)):
+        TG.blob(acc, rng, eye() + kz * ray(u_, v_)[0], r_, 16, 0.15, 0.3, 0.9, mi=2)
     return acc, sprays, ctr, mains
 
 
@@ -660,11 +652,11 @@ def build(season, coll, parent=None):
     """All trees into coll; returns {name: object} (bark meshes and their leaf instancers, parented to them)."""
     C.season_ok(season)
     july = season == "july"
-    bark_old = C.bark_mat("VegBarkCottonwood", "bark_brown_02", (0.125, 0.105, 0.088), 1.0, 1.6, sat=0.5)   # review: trunk L* ~9; brown, not blue-grey, in the photo's limb
+    bark_old = C.bark_mat("VegBarkCottonwood", "bark_brown_02", (0.075, 0.060, 0.049), 1.0, 2.2, sat=0.5)   # review: trunk L* ~9; brown, not blue-grey, in the photo's limb
     out = {}
     acc, sprays, ctr, mains = old_tree_acc(season)
     o = C.obj("VegOldCottonwood", C.acc_mesh("VegOldCottonwood", acc), coll, parent)
-    twig = C.bark_mat("VegBarkTwig", "bark_brown_02", (0.035, 0.028, 0.022), 1.0, 0.5, sat=0.3); twig.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.0      # no sky sheen
+    twig = C.bark_mat("VegBarkTwig", "bark_brown_02", (0.085, 0.050, 0.030), 1.0, 0.5, sat=0.6); twig.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.0      # no sky sheen
     for m_ in (bark_old, twig, C.bark_mat("VegBarkStub", "bark_brown_02", (0.055, 0.045, 0.036), 2.0, 2.0, sat=0.4)):
         o.data.materials.append(m_)
     o["main_limbs"] = {k: np.asarray(v[0]).ravel().tolist() for k, v in mains.items()}
