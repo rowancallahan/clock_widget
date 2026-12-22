@@ -18,7 +18,7 @@ FILES = ([f"sunlakes/{f}" for f in LOOK] + [f"sunlakes/{m}.py" for m in ("gpu_st
          + [f"sunlakes/data/{f}" for f in ("camera.json", "dem.npz", "cliffs_1m.npz", "cliffs_far_3m.npz", "sky_tod_cal.json", "skyline_ref.json", "cache/stars/bsc5.json")]
          + [f"sunlakes/data/cache/veg/bark_brown_02_{m}.jpg" for m in ("Diffuse_2k", "Rough_2k", "nor_gl_2k", "Displacement_1k")]
          + [f"sunlakes/data/cache/ph/{a}.json" for a in PH] + [f"sunlakes/data/cache/ph/{a}_{m}_2k.jpg" for a, ms in PH.items() for m in ms]
-         + ["gpurender/" + f for f in ("__init__.py", "gpu.py", "viewpost.py", "timeofday.py", "splitlib.py", "sun.py", "schedule.py")] + ["exterior/nightsky.py", "exterior/stars.py"])
+         + ["gpurender/" + f for f in ("__init__.py", "gpu.py", "viewpost.py", "timeofday.py", "splitlib.py", "sun.py", "schedule.py", "budget.py")] + ["exterior/nightsky.py", "exterior/stars.py", "exterior/sky.py", "exterior/treegen.py", "terrain/dem.py", "sunlakes/cliffs_lidar.py"])
 
 
 def check_inputs():
