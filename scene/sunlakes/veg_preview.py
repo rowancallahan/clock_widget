@@ -9,7 +9,7 @@ import numpy as np
 import bpy
 from mathutils import Vector, Euler
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+sys.path.insert(0, HERE); sys.path.append(os.path.dirname(HERE))     # scene/: gpurender
 import veg_common as C   # noqa: E402
 import veg, veg_reeds, veg_tree    # noqa: E402
 import resource    # noqa: E402
@@ -38,7 +38,7 @@ def scene_setup(res, spp):
     out = nt.nodes.get("World Output") or nt.nodes.new("ShaderNodeOutputWorld"); nt.links.new(bg.outputs[0], out.inputs[0])
     sun = bpy.data.lights.new("PreviewSun", "SUN"); sun.energy = 7.0; sun.angle = math.radians(0.53)
     so = bpy.data.objects.new("PreviewSun", sun); sc.collection.objects.link(so)
-    to_sun = Vector((-0.835, 0.147, 0.53)).normalized()          # SPEC: sun ~80 deg left of the view axis (slightly in front), elevation 32 deg
+    to_sun = Vector((-0.731, 0.196, 0.653)).normalized()         # handoff README: photo sun az 118.0 (75 deg left of the heading 193), el 40.8
     so.rotation_euler = (-to_sun).to_track_quat("-Z", "Y").to_euler()
     cam = bpy.data.cameras.new("PreviewCam"); cam.sensor_fit = "HORIZONTAL"; cam.sensor_width = 36.0; cam.clip_end = 5000.0; cam.clip_start = 0.02
     co = bpy.data.objects.new("PreviewCam", cam); sc.collection.objects.link(co); sc.camera = co
@@ -70,6 +70,41 @@ def scene_setup(res, spp):
     return co
 
 
+def real_sky(season, minute):
+    """The scene's own sky, sun and exposure (sky_tod.apply), turned from world axes into the camera ground frame."""
+    import sky_tod
+    sc = bpy.context.scene; st = sky_tod.apply(sc, minute, season); h = C.CAM["heading"]
+    bpy.data.objects["PreviewSun"].hide_render = True; bpy.data.objects["Sun"].name = "PreviewSunReal"
+    az, el = float(sc["sl_sun_az"]) - h, float(sc["sl_sun_el"])
+    bpy.data.objects["PreviewSunReal"].rotation_euler = Vector(sky_tod.sun_vec(el, az)).to_track_quat("Z", "Y").to_euler()
+    for nt in [sc.world.node_tree, sky_tod.aerial_group()]:
+        for n in nt.nodes:
+            if n.bl_idname == "ShaderNodeTexSky":
+                sky_tod.aim(n, el, az)
+    print("sky:", st, flush=True)
+
+
+def rss(stage):
+    """Current and peak resident memory (MB)."""
+    d = dict(l.split(":", 1) for l in open("/proc/self/status") if l.startswith(("VmRSS", "VmHWM")))
+    print(f"MEM {stage}: rss {int(d['VmRSS'].split()[0]) / 1024:.0f} MB, peak {int(d['VmHWM'].split()[0]) / 1024:.0f} MB", flush=True)
+
+
+def lin_render(path):
+    """Render to a linear EXR -> exposed scene-linear array (h, w, 3)."""
+    from gpurender import splitlib
+    sc = bpy.context.scene; f = sc.render.image_settings; f.file_format = "OPEN_EXR"; f.color_depth = "32"
+    render(path); rss("after render, before the eye post"); f.file_format = "PNG"; f.color_depth = "8"
+    a = splitlib.read_exr(path)[..., :3] * 2.0 ** sc.view_settings.exposure; os.remove(path)
+    return a
+
+
+def eye_png(a, png):
+    """The scene's eye post (eyepost.eye) on an exposed linear frame -> sRGB PNG."""
+    import eyepost
+    eyepost.write(eyepost.eye(a, float(bpy.context.scene["sl_sun_el"])), png[:-4] + "_p3.png", png); os.remove(png[:-4] + "_p3.png")
+
+
 def cam_photo(co):
     co.data.lens = C.CAM["f_px"] / C.CAM["W"] * 36.0
     co.location = (0, 0, C.CAM["h"]); co.rotation_euler = C.cam_euler()
@@ -84,7 +119,7 @@ def show(v, keep):
     """keep: set of object names that render (plus the preview helpers); instanced protos stay excluded."""
     for o in bpy.data.objects:
         if o.name.startswith("Preview"):
-            o.hide_render = False
+            o.hide_render = o.name == "PreviewSun"
             continue
         if o.users_collection and any(c.name.endswith("Protos") for c in o.users_collection):
             continue
@@ -96,6 +131,20 @@ def render(path):
     bpy.context.scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
     print(f"rendered {os.path.basename(path)} in {time.time() - t:.0f} s", flush=True)
+
+
+def render_crop(name, tag, season):
+    """Only the photo box of veg_sbs.CROPS[name] at 1280 px, pasted into the last full linear frame (main_<season>.npy) so the eye post adapts
+    to the whole picture; writes its side-by-side."""
+    import veg_sbs
+    from PIL import Image
+    r = bpy.context.scene.render; W, H = C.CAM["W"], C.CAM["H"]; x0, y0, x1, y1 = veg_sbs.CROPS[name][0]
+    r.resolution_x, r.resolution_y = W, H; r.use_border = True; r.use_crop_to_border = True
+    r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = x0 / W, x1 / W, 1 - y1 / H, 1 - y0 / H
+    a = lin_render(os.path.join(C.OUT, "_c.exr")); r.use_border = False; r.use_crop_to_border = False
+    p = os.path.join(C.OUT, f"main_{season}.npy"); full = np.load(p)
+    full[y0:y0 + a.shape[0], x0:x0 + a.shape[1]] = a; np.save(p, full); q = os.path.join(C.OUT, "_c.png"); eye_png(full, q)
+    veg_sbs.one(name, Image.open(q).crop((x0, y0, x1, y1)), os.path.join(C.OUT, "crops" + tag), season)
 
 
 def check_bake(v):
@@ -303,26 +352,34 @@ def main():
     ap.add_argument("--season", default="photo"); ap.add_argument("--views", default="main")
     ap.add_argument("--res", type=int, default=960); ap.add_argument("--spp", type=int, default=48); ap.add_argument("--quick", action="store_true")
     ap.add_argument("--parts", default="trees,reeds,lawn")
+    ap.add_argument("--tag", default=""); ap.add_argument("--minute", type=int, default=19 * 60)          # july; photo uses the photo sun
     a = ap.parse_args()
-    assert a.res <= 960 and a.spp <= 64
+    assert a.res <= 1280 and a.spp <= 64
     views = a.views.split(",")
     os.makedirs(C.OUT, exist_ok=True)
     if views == ["sbs"]:
         return sbs(a.season)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     t = time.time()
-    v = veg.build(a.season, parts=tuple(a.parts.split(",")), reed_density=8.0 if a.quick else 60.0, lawn_dens=(30.0, 10.0) if a.quick else (700.0, 140.0))
+    v = veg.build(a.season, parts=tuple(a.parts.split(",")), reed_density=8.0 if a.quick else 60.0, lawn_dens=(30.0, 10.0) if a.quick else (480.0, 75.0))
     print(f"built veg {a.season} in {time.time() - t:.0f} s", flush=True)
+    rss("built")
     co = scene_setup(a.res, a.spp)
     sc = bpy.context.scene
     sc.frame_set(1)
+    real_sky(a.season, a.minute)
     allv = {o.name for o in bpy.data.objects}
-    trees = set(v.get("trees", {})); lawn = {"VegLawnGround", "VegLawnBlades0", "VegLawnBlades1", "VegLawnFlora"}
+    trees = set(v.get("trees", {})); lawn = {"VegLawnGround", "VegLawnBlades0", "VegLawnBlades1", "VegLawnFlora", "VegLawnFringe"}
     for view in views:
         sc.render.resolution_x = a.res; sc.render.resolution_y = int(round(a.res / 1.5)); sc.cycles.samples = a.spp
         p = os.path.join(C.OUT, f"{view}_{a.season}.png")
-        if view == "main":
-            show(v, allv); cam_photo(co); render(p)
+        if view.startswith("crop:"):
+            show(v, allv); cam_photo(co); render_crop(view[5:], a.tag, a.season)
+        elif view == "main":
+            show(v, allv); cam_photo(co); sc.render.resolution_y = int(round(a.res * 853 / 1280)); f_ = lin_render(p[:-4] + ".exr")
+            eye_png(f_, p)
+            if a.res == 1280:
+                np.save(p[:-4] + ".npy", f_)
         elif view == "tree":
             tx, ty = veg_tree.OLD_TREE
             show(v, {"VegOldCottonwood", "VegLawnGround"}); cam_look(co, (tx + 9.0, ty - 17.0, 4.0), (tx + 1.5, ty, 5.2), 22); render(p)
