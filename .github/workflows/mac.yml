@@ -1,0 +1,20 @@
+# Builds, installs and runs the Mac app and screensaver on a real Mac: on each change with the tiny sample, after a release with the README's command.
+name: mac
+on:
+  push: {paths: ["mac/**", ".github/workflows/mac.yml"]}
+  release: {types: [published]}
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  install:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - if: github.event_name != 'release'
+        run: bash mac/install.sh mac/sample/study_render_tiny288.tgz
+      - if: github.event_name == 'release'
+        run: |
+          curl -fL https://github.com/${{ github.repository }}/releases/download/${{ github.event.release.tag_name }}/clock-app.tar | tar xf -
+          bash clock-app/install.sh
+      - run: bash mac/test/on_mac.sh
