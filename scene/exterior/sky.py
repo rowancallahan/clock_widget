@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.dirname(HERE)); import skyaim   # scene/
 UNIFIED = os.environ.get("SKY_UNIFIED", "0") == "1"  # 1: camera rays see the lighting sky itself (no sunward/saturation grades, no 0.03-0.10 camera scale; AgX takes the ratio)
 CLOUDS = os.environ.get("SKY_CLOUDS", "0") == "1"   # procedural world-shader clouds: off, the cloud agents own the clouds (blotchy noise otherwise)
 SKY = {}     # interface for other ext modules (clouds, alps), filled by build_sky: sun_dir, sun_color, horizon_rgb, sky_world, mode
+AFTERGLOW = float(os.environ.get("SKY_AFTERGLOW", 5.0))   # radiance of the twilight arch at the horizon, in the sky's own units
 WARM = float(os.environ.get("SKY_WARM", 0.0))   # hand-made sunset grade (sunward warm multiply, extra saturation at low sun), 0 = off: it faked a sunset on a sky that was stuck at 15 deg; the real one needs none, and Night Shift warms the screen in the evening anyway
 SUN_R = math.radians(0.2665)      # solar angular radius
 SIGMA0 = 1.25e-4                  # extinction at the valley floor (1/m): milky plain, V ~ 15-20 km at the floor
@@ -127,6 +128,11 @@ def _register_night_emitters(f, nts=None):
     return n_
 
 
+def _expo_sky(el):
+    """_expo for the sky itself: only cancels the exposure rise below 3 deg. The real sky dims by itself after sunset; _expo's extra -1.5 stops were for a sky that did not."""
+    return 2.0 ** -(nightsky.exposure(el) - 0.8 if el <= 3 else 0.0)
+
+
 def _expo(el, az=None):
     """Brightness factor for sky + sun lights that makes the *net* exposure fall smoothly after 20:30 (0 / -0.7 / -1.5 stops at
     el 5.7 / 1.2 / -1.2) and cancels build.py's +1 stop step at el = 3 (exposure 0.8 -> 1.8)."""
@@ -208,7 +214,7 @@ def _world(B, el, az):
     daz = N.math("ARCCOSINE", N.math("MINIMUM", N.math("MAXIMUM", dsun, -1.0), 1.0))
     side = N.math("ADD", 0.10, N.math("MULTIPLY", N.math("EXPONENT", N.math("MULTIPLY", N.math("POWER", N.math("DIVIDE", daz, math.radians(40.0)), 2.0), -1.0)), 0.90))   # warmth within ~+-40 deg of the sun
     band = N.math("MULTIPLY", N.ramp(z, 0.30, 0.0), side)           # 1 at the horizon, 0 by ~17 deg
-    band = N.math("MULTIPLY", band, 0.55 * low + 0.25 * (1 - low))
+    band = N.math("MULTIPLY", band, 0.55 * low * _ss((el + 1.0) / 6.0) + 0.25 * (1 - low))   # the painted warm band fades out as the sun sets: the real afterglow takes over
     warm_sun = _lerp((0.95, 0.62, 0.40), (0.78, 0.80, 0.86), 1 - low)   # sunset peach / daytime milky haze
     warm_away = _lerp((0.86, 0.62, 0.72), (0.78, 0.80, 0.86), 1 - low)  # away from the sun: cooler and pinker
     wmix = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MIX")
@@ -241,6 +247,13 @@ def _world(B, el, az):
     sw = N.math("MULTIPLY", N.math("MULTIPLY", anti, low), N.ramp(z, 0.075, 0.0, 0.0, 0.8))
     nt.links.new(sw, shadow.inputs[0]); nt.links.new(belt.outputs[2], shadow.inputs[6])
     sky = shadow.outputs[2]
+    ag = AFTERGLOW * _ss((2.0 - el) / 3.5)   # 0 above 2 deg, full below -1.5; night_fade dims it from -3 deg on
+    if ag > 0:   # twilight arch: Blender's sky model goes dark at the horizon once the sun is down, the real one is brightest there: orange low, pale yellow above, on the sun's side
+        z0 = N.math("MAXIMUM", z, 0.0)
+        az_w = N.math("ADD", 0.25, N.math("MULTIPLY", N.math("EXPONENT", N.math("MULTIPLY", N.math("POWER", N.math("DIVIDE", daz, math.radians(60.0)), 2.0), -1.0)), 0.75))
+        for col, h_, g_ in (((1.0, 0.36, 0.09), 0.07, 1.0), ((1.0, 0.66, 0.36), 0.17, 0.55)):
+            t_ = N.vmath("SCALE", col); nt.links.new(N.math("MULTIPLY", N.math("MULTIPLY", N.math("EXPONENT", N.math("DIVIDE", z0, -h_)), az_w), ag * g_), t_.inputs["Scale"])
+            sky = N.vmath("ADD", sky, t_.outputs[0]).outputs[0]
     hdri = SKY_MODE == "hdri" and el < 12   # the day HDRI (cloud_layers) was grey and dull here; 15:00 uses the Nishita sky
     if hdri:   # photographic sky for camera rays: clamp its own (clipped, pale) sun, our disc replaces it
         col, _ = _hdri_node(nt, "sunset" if el < 12 else "day", sv, dn)
@@ -334,10 +347,10 @@ def _world(B, el, az):
     # --- camera / window-transmission rays only: tone the sky down (the interior is far darker), as build_sky did
     lp = N.node("ShaderNodeLightPath")
     cm = N.math("MAXIMUM", lp.outputs["Is Camera Ray"], lp.outputs["Is Transmission Ray"])
-    tone = N.vmath("SCALE", cam_rgb); tone.inputs["Scale"].default_value = float(os.environ.get("HDRI_GAIN", 0.14)) if hdri else (0.03 + 0.07 * k) * _expo(el, az) * night_fade(el)   # below -3 deg the dusk-shaped sky (sun clamped at -3) is dimmed along the twilight curve; x 1.0 above
+    tone = N.vmath("SCALE", cam_rgb); tone.inputs["Scale"].default_value = float(os.environ.get("HDRI_GAIN", 0.14)) if hdri else (0.03 + 0.07 * k) * _expo_sky(el) * night_fade(el)   # below -3 deg the dusk-shaped sky (sun clamped at -3) is dimmed along the twilight curve; x 1.0 above
     tone.name = "CamTone"
     tone = N.vmath("ADD", tone.outputs[0], sun_vis.outputs[0])   # the sun is not toned down: it must stay far above the sky
-    lightsky = N.vmath("SCALE", _room_sky(B, N, nt, dn, sv, (sun_c, low) if UNIFIED else None)); lightsky.inputs["Scale"].default_value = (1.0 - (1.0 - FILL_LOW) * low * _ss((el + 1.0) / 4.0)) * _expo(el, az) * room_fade(el); lightsky = lightsky.outputs[0]   # full sky fill again once the sun is down: twilight must not be black
+    lightsky = N.vmath("SCALE", _room_sky(B, N, nt, dn, sv, (sun_c, low) if UNIFIED else None)); lightsky.inputs["Scale"].default_value = (1.0 - (1.0 - FILL_LOW) * low * _ss((el + 1.0) / 4.0)) * _expo_sky(el) * room_fade(el); lightsky = lightsky.outputs[0]   # full sky fill again once the sun is down: twilight must not be black
     fin = N.node("ShaderNodeMix", data_type="RGBA", blend_type="MIX")
     cam = N.vmath("ADD", lightsky, sun_vis.outputs[0]).outputs[0] if UNIFIED else tone.outputs[0]   # unified: only the sun disc is camera-only
     nt.links.new(cm, fin.inputs[0]); nt.links.new(lightsky, fin.inputs[6]); nt.links.new(cam, fin.inputs[7])
