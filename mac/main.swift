@@ -1,4 +1,4 @@
-// Clock: the pre-rendered study with the live grandfather clock as a desktop wallpaper (the web build of scene/gpurender/run.sh sprites,
+// Clock Scene: the pre-rendered study with the live grandfather clock as a desktop wallpaper (the web build of scene/gpurender/run.sh sprites,
 // bundled as Resources/web by build.sh). Menu-bar item: Desktop = one borderless window per screen at wallpaper level (desktop icons stay on top,
 // clicks go to the desktop); Full screen = a normal-level borderless window over the main screen, menu bar and Dock hidden, Esc back to Desktop.
 // Calendar (optional): put your secret iCal address in ~/Clock/ical.txt. No file, no calendar. The app downloads it every 5 min and hands the
@@ -27,13 +27,32 @@ final class ClockWindow: NSWindow {
     override func keyDown(with e: NSEvent) { if e.keyCode == 53 { onEscape?() } else { super.keyDown(with: e) } }
 }
 
-final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
+// ~/Library/Logs/Clock Scene.log: reloads, screen changes, failed downloads, load. Started afresh when it passes 1 MB.
+let logURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Clock Scene.log")
+func log(_ s: String) {
+    let line = Data("\(ISO8601DateFormatter().string(from: Date())) \(s)\n".utf8); print(s)
+    if let h = try? FileHandle(forWritingTo: logURL) { if h.seekToEndOfFile() > 1_000_000 { h.truncateFile(atOffset: 0) }; h.write(line); h.closeFile() } else { try? line.write(to: logURL) }
+}
+
+func usage(_ pid: pid_t) -> (cpu: Double, mb: Double)? {   // CPU seconds so far and memory of one of the clock's processes
+    var u = rusage_info_v4(), tb = mach_timebase_info_data_t(); mach_timebase_info(&tb)
+    let ok = withUnsafeMutablePointer(to: &u) { $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V4, $0) } }
+    return ok != 0 ? nil : (Double(u.ri_user_time + u.ri_system_time) * Double(tb.numer) / Double(tb.denom) / 1e9, Double(u.ri_phys_footprint) / 1e6)
+}
+
+final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessageHandler, NSMenuDelegate {
     var pomo: Pomodoro? = (UserDefaults.standard.data(forKey: "pomodoro")).flatMap { try? JSONDecoder().decode(Pomodoro.self, from: $0) }
     var pomoTimer: Timer?
     var mode = Mode(rawValue: UserDefaults.standard.string(forKey: "mode") ?? "") ?? .desktop
     var modeItems: [Mode: NSMenuItem] = [:]
     var windows: [NSWindow] = []
     var webs: [WKWebView] = []
+    var backs: [NSImageView] = []       // the last picture, behind each page: a reload never shows white
+    var ics: String?, icsSent = Date.distantPast, calendarNote = ""
+    var deaths = 0, swing = UserDefaults.standard.bool(forKey: "swing")   // the pendulum hangs still unless asked
+    var swingItem: NSMenuItem!, useItem: NSMenuItem!, calItem: NSMenuItem!
+    var lastUse: (at: Date, cpu: [pid_t: Double]) = (Date(), [:])
+    var pendingScreens: DispatchWorkItem?
     var item: NSStatusItem!
     let page = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "web")!
     let icalFile = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Clock/ical.txt")
@@ -54,9 +73,12 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         menu.addItem(.separator())
         let cal = NSMenuItem(title: "Calendar link…", action: #selector(editCalendar), keyEquivalent: ",")
         cal.target = self; menu.addItem(cal)
+        calItem = cal
+        swingItem = NSMenuItem(title: "Swinging pendulum", action: #selector(toggleSwing), keyEquivalent: ""); swingItem.target = self; swingItem.state = swing ? .on : .off; menu.addItem(swingItem)
+        useItem = NSMenuItem(title: "Measuring…", action: nil, keyEquivalent: ""); menu.addItem(useItem); menu.delegate = self
         let login = NSMenuItem(title: "Start at login", action: #selector(toggleLogin(_:)), keyEquivalent: "")
         login.target = self; login.state = SMAppService.mainApp.status == .enabled ? .on : .off; menu.addItem(login)
-        menu.addItem(NSMenuItem(title: "Quit Clock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: "Quit Clock Scene", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         item.menu = menu
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in   // full-screen keys (also when the web view is first responder)
             guard let self, self.mode == .fullscreen else { return e }
@@ -72,61 +94,128 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         if let p = pomo, p.paused == nil, p.end <= Pomodoro.now() { setPomo(nil) } else { schedulePomo() }   // expired while the app was not running
         build()
-        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.build() }
-        Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.calendar() }
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.screensChanged() }
+        Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.calendar(); self?.keepPicture(); self?.deaths = 0; log(self?.useText() ?? "") }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            log("woke"); self?.schedulePomo(); DispatchQueue.main.asyncAfter(deadline: .now() + 20) { self?.calendar() } }   // the network needs a moment
+        log("started"); calendar()
+    }
+
+    // One window with one page per screen, made once. A mode switch or a moved screen only changes the windows: the pages keep running.
+    // macOS also reports "screen changes" for the Dock, the lid and displays going to sleep, often in bursts.
+    func screensChanged() {
+        pendingScreens?.cancel()
+        let w = DispatchWorkItem { [weak self] in
+            guard let self, !NSScreen.screens.isEmpty else { return }
+            if NSScreen.screens.count != self.windows.count { log("screens: \(self.windows.count) -> \(NSScreen.screens.count), new windows"); self.build() } else { self.place() }
+        }
+        pendingScreens = w; DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: w)
+    }
+
+    func place() {   // every window to its screen, in the current mode (full screen: the screen in use; the others stay wallpaper)
+        for (m, it) in modeItems { it.state = m == mode ? .on : .off }
+        let main = NSScreen.screens.firstIndex { $0 == NSScreen.main } ?? 0
+        NSApp.presentationOptions = mode == .fullscreen ? [.hideDock, .hideMenuBar] : []
+        for (i, screen) in NSScreen.screens.enumerated() {
+            let w = windows[i], m = mode == .fullscreen && i == main ? Mode.fullscreen : .desktop, sp = spec(m, screen: screen.frame)
+            if w.level != sp.level { w.level = sp.level }
+            w.collectionBehavior = sp.behavior; w.ignoresMouseEvents = sp.ignoresMouse
+            if w.frame != sp.frame { log("window \(i): \(w.frame) -> \(sp.frame)"); w.setFrame(sp.frame, display: true) }
+            if m == .fullscreen { NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil) } else { w.orderBack(nil) }
+            precondition(w.level == sp.level && w.frame == sp.frame, "window level/frame differ from the \(m) spec")
+        }
     }
 
     func build() {
-        windows.forEach { $0.close() }; windows = []; webs = []
-        for (m, it) in modeItems { it.state = m == mode ? .on : .off }
-        NSApp.presentationOptions = mode == .fullscreen ? [.hideDock, .hideMenuBar] : []
-        let screens = mode == .fullscreen ? [NSScreen.main!] : NSScreen.screens   // full screen: the screen with the key window
-        for screen in screens {
-            let sp = spec(mode, screen: screen.frame)
-            let w = ClockWindow(contentRect: sp.frame, styleMask: .borderless, backing: .buffered, defer: false)
-            w.level = sp.level; w.collectionBehavior = sp.behavior; w.ignoresMouseEvents = sp.ignoresMouse
+        let old = windows, pictures = backs.map(\.image); windows = []; webs = []; backs = []
+        for (i, screen) in NSScreen.screens.enumerated() {
+            let w = ClockWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
             w.onEscape = { [weak self] in self?.setMode(.desktop) }
-            w.backgroundColor = NSColor(srgbRed: 0.75, green: 0.65, blue: 0.52, alpha: 1)
-            let cfg = WKWebViewConfiguration()
-            let web = WKWebView(frame: w.contentView!.bounds, configuration: cfg)
-            web.navigationDelegate = self
-            web.autoresizingMask = [.width, .height]
-            w.contentView!.addSubview(web)
-            w.setFrame(sp.frame, display: true)
-            if mode == .fullscreen { NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil) } else { w.orderBack(nil) }
-            precondition(w.level == sp.level && w.frame == sp.frame, "window level/frame differ from the \(mode) spec")
-            windows.append(w); webs.append(web)
+            w.backgroundColor = NSColor(srgbRed: 0.16, green: 0.12, blue: 0.09, alpha: 1)
+            let back = NSImageView(frame: w.contentView!.bounds), web = WKWebView(frame: w.contentView!.bounds, configuration: WKWebViewConfiguration())
+            back.imageScaling = .scaleAxesIndependently; back.image = i < pictures.count ? pictures[i] : pictures.first ?? nil
+            web.setValue(false, forKey: "drawsBackground")   // see-through until the page has drawn, so the last picture shows
+            web.navigationDelegate = self; web.configuration.userContentController.add(self, name: "fail")
+            for v in [back, web] { v.autoresizingMask = [.width, .height]; w.contentView!.addSubview(v) }
+            windows.append(w); webs.append(web); backs.append(back)
         }
-        load()
+        setScripts(); place(); old.forEach { $0.close() }; webs.forEach(load)
     }
 
-    func load() {
-        for web in webs { web.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent()) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.calendar() }
+    func load(_ web: WKWebView) { web.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent()) }
+
+    // Run by the page itself at every load, also when WebKit reloads it: see-through page, the saved calendar instead of the sample one.
+    func setScripts() {
+        var js = ["document.documentElement.appendChild(Object.assign(document.createElement('style'),{textContent:'html,body{background:transparent!important}'}))"]
+        if FileManager.default.fileExists(atPath: icalFile.path) {
+            js[0] += ";window.CALENDAR_OVERRIDE=[]"
+            ics = ics ?? (try? String(contentsOf: support[0].appendingPathComponent("calendar.ics"), encoding: .utf8))
+            if let ics { js.append("setCalendarICS(\(quoted(ics)))") }
+        }
+        for web in webs {
+            let c = web.configuration.userContentController; c.removeAllUserScripts()
+            for (i, s) in js.enumerated() { c.addUserScript(WKUserScript(source: s, injectionTime: i == 0 ? .atDocumentStart : .atDocumentEnd, forMainFrameOnly: true)) }
+        }
+    }
+    func quoted(_ s: String) -> String { String(String(data: try! JSONSerialization.data(withJSONObject: [s]), encoding: .utf8)!.dropFirst().dropLast()) }
+
+    // macOS ended the page's process (memory, a crash): the last picture stays, the page comes back after 1, 2, 4 … 64 s
+    func webViewWebContentProcessDidTerminate(_ web: WKWebView) {
+        again(web, "PAGE DIED")
+    }
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) { if let web = m.webView { again(web, "PAGE ERROR \(m.body)") } }
+    func again(_ web: WKWebView, _ why: String) {
+        deaths += 1; log("\(why) (\(deaths)): \(useText())")
+        DispatchQueue.main.asyncAfter(deadline: .now() + pow(2, Double(min(deaths, 7) - 1))) { [weak self] in self?.load(web) }
+    }
+
+    func keepPicture() {
+        let c = WKSnapshotConfiguration(); c.snapshotWidth = 1440
+        for (web, back) in zip(webs, backs) where web.window?.occlusionState.contains(.visible) == true {
+            web.evaluateJavaScript("document.documentElement.dataset.ready==='1'&&!document.hidden") { ok, _ in
+                if ok as? Bool == true { web.takeSnapshot(with: c) { im, _ in if let im { back.image = im } } } }
+        }
+    }
+
+    // ---- what it costs: the app, its page(s) and their graphics process. Percent of one processor core, since the last look
+    func useText() -> String {
+        var pids: Set<pid_t> = [getpid()], cpu: [pid_t: Double] = [:], mb = 0.0
+        for web in webs { for k in ["webProcessIdentifier", "gpuProcessIdentifier"] where web.responds(to: Selector("_" + k)) { if let p = web.value(forKey: k) as? pid_t, p > 0 { pids.insert(p) } } }
+        for p in pids { if let u = usage(p) { cpu[p] = u.cpu; mb += u.mb } }
+        let dt = Date().timeIntervalSince(lastUse.at), used = cpu.reduce(0) { $0 + max(0, $1.value - (lastUse.cpu[$1.key] ?? $1.value)) }
+        if dt > 1 { lastUse = (Date(), cpu) }
+        return String(format: "Uses %.1f %% of one core, %.0f MB", used / max(dt, 1) * 100, mb)
+    }
+    func menuWillOpen(_ menu: NSMenu) { useItem.title = useText(); calItem.title = "Calendar link…" + calendarNote }
+
+    @objc func toggleSwing() { swing.toggle(); UserDefaults.standard.set(swing, forKey: "swing"); swingItem.state = swing ? .on : .off; webs.forEach { $0.evaluateJavaScript("setSwing(\(swing))") } }
+
+    // The clock's own folder and the same path in the screensaver's sandbox, which it reads
+    let support = ["", "Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data/"].map {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent($0 + "Library/Application Support/Clock") }
+    func share(_ text: String, _ name: String) {
+        for d in support {
+            if d != support[0] && !FileManager.default.fileExists(atPath: d.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path) { continue }   // no screensaver has run yet
+            do { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); try text.write(to: d.appendingPathComponent(name), atomically: true, encoding: .utf8) }
+            catch { log("cannot write \(name) for \(d == support[0] ? "the app" : "the screensaver"): \(error.localizedDescription)") }   // macOS lets the user refuse the second one
+        }
     }
 
     // The app downloads the .ics itself and hands the text to the page.
     func calendar() {
         guard let s = try? String(contentsOf: icalFile, encoding: .utf8) else { return }   // no file: no calendar
-        let link = s.trimmingCharacters(in: .whitespacesAndNewlines)
-        precondition(!link.isEmpty, "~/Clock/ical.txt is empty")
-        let url = URL(string: link)!
+        guard let url = URL(string: s.trimmingCharacters(in: .whitespacesAndNewlines)), url.scheme == "https" else { calendarNote = " (not a valid link)"; log("ical.txt holds no https link"); return }
         URLSession.shared.dataTask(with: url) { data, resp, err in
-            precondition(err == nil, "iCal download failed: \(err!)")
-            precondition((resp as! HTTPURLResponse).statusCode == 200, "iCal link answered \((resp as! HTTPURLResponse).statusCode)")
-            let text = String(data: data!, encoding: .utf8)!
-            // the last good calendar for the screensaver (scene-mac's .saver reads it, also when this app is not running):
-            // ~/Library/Application Support/Clock/calendar.ics and the same path inside legacyScreenSaver's sandbox container
-            let home = FileManager.default.homeDirectoryForCurrentUser
-            for base in ["", "Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data/"] {
-                let d = home.appendingPathComponent(base + "Library/Application Support/Clock")
-                try! FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
-                try! text.write(to: d.appendingPathComponent("calendar.ics"), atomically: true, encoding: .utf8)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0, text = data.flatMap { String(data: $0, encoding: .utf8) }
+            DispatchQueue.main.async {
+                guard err == nil, code == 200, let text, text.contains("BEGIN:VCALENDAR") else {   // offline, or a wrong link: keep the last meetings and say so in the menu
+                    self.calendarNote = code == 0 ? " (offline)" : code == 200 ? " (not a calendar)" : " (error \(code))"; log("calendar: code \(code) \((err as NSError?)?.code ?? 0)"); return }
+                self.calendarNote = ""
+                if text == self.ics && Date().timeIntervalSince(self.icsSent) < 3600 { return }   // hourly anyway: the page keeps today and tomorrow
+                self.ics = text; self.icsSent = Date(); self.share(text, "calendar.ics"); self.setScripts()
+                self.webs.forEach { $0.evaluateJavaScript("setCalendarICS(\(self.quoted(text)))") }
             }
-            let js = try! JSONSerialization.data(withJSONObject: [text], options: [])
-            let arg = String(data: js, encoding: .utf8)!.dropFirst().dropLast()
-            DispatchQueue.main.async { self.webs.forEach { $0.evaluateJavaScript("setCalendarICS(\(arg))") } }
         }.resume()
     }
 
@@ -144,15 +233,14 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         a.window.initialFirstResponder = field
         guard a.runModal() == .alertFirstButtonReturn else { return }
         let link = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        if link.isEmpty { try? FileManager.default.removeItem(at: icalFile); load(); return }
-        precondition(link.hasPrefix("https://"), "Calendar link must start with https://")
+        if link.isEmpty { try? FileManager.default.removeItem(at: icalFile); ics = nil; share("BEGIN:VCALENDAR\nEND:VCALENDAR\n", "calendar.ics"); setScripts(); webs.forEach(load); return }
         try! FileManager.default.createDirectory(at: icalFile.deletingLastPathComponent(), withIntermediateDirectories: true)
         try! link.write(to: icalFile, atomically: true, encoding: .utf8)
-        load()
+        ics = nil; calendar()
     }
 
     // ---- Pomodoro
-    func webView(_ web: WKWebView, didFinish nav: WKNavigation!) { web.evaluateJavaScript("setPomodoro(\(pomo?.js ?? "null"))") }   // after every (re)load
+    func webView(_ web: WKWebView, didFinish nav: WKNavigation!) { web.evaluateJavaScript("setPomodoro(\(pomo?.js ?? "null"));setSwing(\(swing))"); DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in self?.keepPicture() } }   // after every (re)load
 
     @objc func pomoMenu(_ it: NSMenuItem) { setPomo(.new(it.representedObject as! String)) }
     @objc func pomoStop() { setPomo(nil) }
@@ -168,12 +256,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         pomo = p
         if let p { UserDefaults.standard.set(try! JSONEncoder().encode(p), forKey: "pomodoro") } else { UserDefaults.standard.removeObject(forKey: "pomodoro") }
         webs.forEach { $0.evaluateJavaScript("setPomodoro(\(p?.js ?? "null"))") }
-        let home = FileManager.default.homeDirectoryForCurrentUser   // for the screensaver, next to calendar.ics
-        for base in ["", "Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data/"] {
-            let d = home.appendingPathComponent(base + "Library/Application Support/Clock")
-            try! FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
-            try! (p.map { String(data: try! JSONEncoder().encode($0), encoding: .utf8)! } ?? "null").write(to: d.appendingPathComponent("pomodoro.json"), atomically: true, encoding: .utf8)
-        }
+        share(p.map { String(data: try! JSONEncoder().encode($0), encoding: .utf8)! } ?? "null", "pomodoro.json")
         schedulePomo()
     }
 
@@ -199,7 +282,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
 
     @objc func pickMode(_ it: NSMenuItem) { setMode(Mode(rawValue: it.representedObject as! String)!) }
 
-    func setMode(_ m: Mode) { mode = m; UserDefaults.standard.set(m.rawValue, forKey: "mode"); build() }
+    func setMode(_ m: Mode) { mode = m; UserDefaults.standard.set(m.rawValue, forKey: "mode"); place() }
 
     @objc func toggleLogin(_ m: NSMenuItem) {
         if SMAppService.mainApp.status == .enabled { try! SMAppService.mainApp.unregister(); m.state = .off }

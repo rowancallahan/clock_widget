@@ -1,6 +1,6 @@
-# Clock.app (macOS)
+# Clock Scene.app (macOS)
 
-`bash mac/build.sh` (needs Apple's `swiftc`, Command Line Tools) builds `~/Applications/Clock.app` from `main.swift` + `Mode.swift`, bundles the web build
+`bash mac/build.sh` (needs Apple's `swiftc`, Command Line Tools) builds `~/Applications/Clock Scene.app` from `main.swift` + `Mode.swift`, bundles the web build
 (`WEB=`, default `../scene/out/gpu/web` from `scene/gpurender/run.sh sprites`) as `Resources/web`, and starts it. It first compiles and runs
 `test_mode.swift`, which asserts the window level, frame, click-through and Spaces behaviour of each mode.
 
