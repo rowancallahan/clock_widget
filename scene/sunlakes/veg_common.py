@@ -388,6 +388,9 @@ def furrow_height(seed=3, n=512):
         h += np.abs(np.sin(np.pi * (f * u + ph + rng.random()))) ** 0.6 / 5
     det = bark_height("bark_brown_02")
     det = det[(np.arange(n) * det.shape[0] // n)[:, None], (np.arange(n) * det.shape[1] // n)[None, :]]
+    from scipy.ndimage import gaussian_filter
+    det = gaussian_filter(det, (26, 9), mode="wrap")                      # no finer than the trunk mesh (6 cm rings), else it aliases into ripples; the normal map has the rest
+    det = (det - det.min()) / np.ptp(det)
     h = 0.75 * h + 0.25 * det
     h = (h - h.min()) / (h.max() - h.min())
     return h.astype(np.float32)

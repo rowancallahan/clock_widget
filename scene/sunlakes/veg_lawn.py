@@ -299,12 +299,12 @@ def build(season, coll_, parent=None, dens0=220.0, dens1=42.0):
         if season == "photo":
             fl, pf = (1, 0) if i < 3 else (0, 0)            # most rosettes have no open flower
         else:
-            fl, pf = (1, 0) if i < 2 else (0, 1) if i < 4 else (0, 0)
+            fl, pf = (1, 0) if i < 1 else (0, 1) if i < 2 else (0, 0)
         V, F, A, Pp = dandelion(rng, fl, pf)
         me = C.mesh_from(f"VegDandelion{i}", V, F, {"bu": ("POINT", A), "part": ("POINT", Pp)}); me.materials.append(fm)
         o = C.obj(me.name, me, fc); o.location = (0, 0, -500); kinds.append(0)
     for i in range(6):
-        V, F, A, Pp = clover(rng, int(rng.integers(10, 20)), (0 if season == "photo" else int(rng.integers(1, 4))) if i < 4 else 0)
+        V, F, A, Pp = clover(rng, int(rng.integers(10, 20)), (0 if season == "photo" else int(rng.integers(1, 3))) if i < 2 else 0)
         me = C.mesh_from(f"VegClover{i}", V, F, {"bu": ("POINT", A), "part": ("POINT", Pp)}); me.materials.append(fm)
         o = C.obj(me.name, me, fc); o.location = (0, 0, -500); kinds.append(1)
     kinds = np.array(kinds)
