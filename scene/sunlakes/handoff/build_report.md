@@ -18,6 +18,12 @@ Sheets are in handoff/build/, made by sheets.py (twigs.jpg by a throwaway script
    12 % at 1280, 47 % at 2880; the photo has 20 % at 1280. So I left eyepost.py alone; a 2880 px final fixes most of it.
    The photo's half-covered pixels are also greyer (b* -11, render -22), so a faint blue tint stays on the thinnest twigs at any size.
 5. **Close-ups** at 256 spp: details.jpg, made by `details.py i1 det 256`.
+   Each window is 130-250 photo pixels wide, so the photo side is blurred by enlargement. Best: mesa and reeds. What looks wrong, worst first:
+   - bark: the broken branch stub looks like a lump of rock, with deep hard-edged folds, and joins the trunk badly. The trunk's bark itself is good. (plants)
+   - lawn: blades are long and stiff, like young wheat, not mown turf. The soil pit is a smooth smear with green on it and no crumbled rim. (plants)
+   - willow: round, evenly scattered leaves; the photo has narrow leaves in rows along swept wands. (plants)
+   - lake: the smooth dark streaks have edges that are too clean, and the ripples form an even pattern. (mine; left alone, as the look is settled)
+   - left wall behind the stub: thin crack lines form a net. (cliffs)
 6. **Fresh machine:** build.py downloads all four bark textures; tested from an empty cache.
 
 ## What I see
@@ -56,4 +62,5 @@ The photo passes all five gates with these detectors.
 4. **Cabin shadow, second edge:** the photo's edges are not square on the lawn, the cabin is, so the diagonal is up to 18 px off.
 5. **resort.py** (other cabins, trees, road) is plausible, not surveyed.
 6. **20:15 in July is in shade:** the west rim stands 17 deg above the lawn and the sun is at 4.1 deg. That is the real horizon.
-7. **Not checked:** texture checks (C), a full-resolution final frame, July orbit views, night after 21:40.
+7. **gpu_stills.py** (four 2880x1864 stills): only its file list and its two refusals (no GPU, wrong plants) were tested here; the lead rehearses it on the CPU. Memory at full size is unmeasured.
+8. **Not checked:** texture checks (C), a full-resolution final frame, July orbit views, night after 21:40.
