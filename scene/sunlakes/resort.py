@@ -58,7 +58,9 @@ def visible(u, v, margin=1.0):
 
 
 # ---------------------------------------------------------------- lawn mats
-def lawn(S, cam, zf, season, blocks):
+def lawn(S, cam, zf, season, blocks, foots):
+    """blocks: (u, v, radius) kept free (tree bases); foots: ground-plan points (world) of the cabins, whose hulls are kept free."""
+    from scipy.spatial import Delaunay
     import ground, veg_common as C
     m = bpy.data.materials["VegBlade_" + season]; coll = C.coll("ResortLawn"); pc = C.proto_coll("ResortTurf", coll); rng = np.random.default_rng(5)
     for i in range(6):
@@ -73,6 +75,8 @@ def lawn(S, cam, zf, season, blocks):
     ok &= C.front_dist(u, v) < -0.4                                                              # not in the reeds
     for bu, bv, rad in blocks:
         ok &= np.hypot(u - bu, v - bv) > rad
+    for q in foots:
+        ok &= Delaunay(q[:, :2]).find_simplex(np.stack([x, y], 1)) < 0
     import cabin
     k = ok; n = int(k.sum()); go = cabin.ground_objs(S); down = Vector((0, 0, -1))             # on the meshes as built (their cells are up to 0.7 m here), highest of 5 points: no mat is buried
     H = np.array([[cabin._hit(go, Vector((a + p, b + q, 60.0)), down).z for p, q in ((0, 0), (0.25, 0), (-0.25, 0), (0, 0.25), (0, -0.25))] for a, b in zip(x[k], y[k])])
@@ -130,13 +134,13 @@ def reeds(S, cam, zf, season):
 def apply(S, c, cam, zf, season, cab, sun):
     import cabin
     a, e = (math.radians(t) for t in sun); sv = np.array([math.sin(a) * math.cos(e), math.cos(a) * math.cos(e), math.sin(e)])
-    bpy.context.view_layer.update(); blocks = [(*cam.world_to_cgf(*_points(cab["Cabinskirt"]).mean(0)[:2]), 4.6)]
+    bpy.context.view_layer.update(); blocks, foots = [], [_points(cab["Cabinskirt"])]
     O = next(iter(cab.values())).matrix_world.translation.copy(); go = cabin.ground_objs(S); foot = _points(cab["Cabinskirt"])
     for i, (u, v, turn) in enumerate(CABINS):
         x, y = to_world(cam, u, v); R = Matrix.Rotation(math.radians(turn), 4, "Z"); A = np.array(R)[:3, :3]
         q = (foot - np.array(O)) @ A.T + (x, y, 0); z = float(zf(q[:, 0], q[:, 1]).min()); M = Matrix.Translation((x, y, z)) @ R @ Matrix.Translation(-O)
         parts = [o for k, o in cab.items() if not k.startswith("CabinTable") or i % 2 == 0]; new = _copy(S, parts, M, f"cabin{i}"); bpy.context.view_layer.update(); clear_of_frame(c, cam, sv, new, f"cabin{i}")
-        blocks.append((*cam.world_to_cgf(*q.mean(0)[:2]), 4.6))
+        foots.append(q)
     for i, (src, u, v, sxy, sz, turn) in enumerate(TREES):
         o = S.objects[src]; kids = [k for k in S.objects if k.parent == o]; assert kids, src
         P = _points(o); low = P[P[:, 2] < P[:, 2].min() + 0.4].mean(0); x, y = to_world(cam, u, v); z = float(zf(np.array([x]), np.array([y]))[0])
@@ -145,5 +149,5 @@ def apply(S, c, cam, zf, season, cab, sun):
         for k in new:
             if k.name.endswith("Leaves"): k.data = thin_leaves(k)
         bpy.context.view_layer.update(); clear_of_frame(c, cam, sv, new, f"tree{i} {src}"); blocks.append((u, v, 0.8))
-    nl, nr = lawn(S, cam, zf, season, blocks), reeds(S, cam, zf, season)
+    nl, nr = lawn(S, cam, zf, season, blocks, foots), reeds(S, cam, zf, season)
     print(f"resort: {len(CABINS)} cabins, {len(TREES)} trees, {nl} turf mats, {nr} reed clumps, all outside the photo frame", flush=True)
