@@ -1,59 +1,56 @@
 # Build, ground, cabin, lake and look: report
 
-Renders: 960x640, 24 spp, CPU. Final photo-season run: tag f107 (sun 107 / 31, plants and cliffs merged as of 22 December).
-Sheets are in handoff/build/, made by sheets.py. No GPU or cloud render was used.
+State: final photo sun 97.8 / 26.1, haze AIRLIGHT_K 0.3, round 2 of plants and cliffs merged. Photo-season run i1: 1280x853, 48 spp, CPU. July run ij: 960x640, 24 spp.
+Sheets are in handoff/build/, made by sheets.py (twigs.jpg by a throwaway script). No GPU or cloud render was used.
+
+## The lead's list
+1. **Final sun, cabin, haze:** done. The shadow corner of the roof as built is on (485, 669); the cabin floor went down from 0.95 to 0.55 m because the lower sun allows a lower eave.
+   Azimuth 97.8 is 95.2 deg left of the view axis, 0.2 deg outside SPEC A13's 65-95. I left SPEC alone.
+2. **Dusk:** the violet was the sky model held at -3 deg and only dimmed. sky_tod.py now moves the hue to blue, with a yellow-orange band low on the sunset side
+   (hue changes, brightness does not), plus a faint added glow there. K_DARK 0.62 sets how fast it dims. Checked sky-only at 20:15, 20:45, 21:00, 21:15 and 21:40: each darker than the last.
+   Full frames: 21:15 is clearly darker than 20:15 and blue. The colours are set by eye; there is no dusk photo to compare with.
+3. **Soft lawn at the feet:** both causes are real.
+   Finest-detail contrast (L* std, at 960 px, before plants' round 2): photo 7.5, 300 spp scaled down 5.0, 24 spp full frame 3.0. So final frames need more samples or more pixels.
+   The rest is geometry: blades longer and coarser than mown turf, and smooth bald patches. Plants' round 2 has finer blades; I did not repeat the measurement.
+4. **Blue twigs: not the eye post; it is partial pixel coverage.** Same window as plain linear, AgX and eye post (twigs.jpg). At equal lightness, linear and eye post are equally blue
+   (b* within 0.3 at 1280 and 2880), and AgX is no better below L* 45. A twig that covers half a pixel shows half the sky. Twig pixels that are near-black (L* < 30):
+   12 % at 1280, 47 % at 2880; the photo has 20 % at 1280. So I left eyepost.py alone; a 2880 px final fixes most of it.
+   The photo's half-covered pixels are also greyer (b* -11, render -22), so a faint blue tint stays on the thinnest twigs at any size.
+5. **Close-ups** at 256 spp: details.jpg, made by `details.py i1 det 256`.
+6. **Fresh machine:** build.py downloads all four bark textures; tested from an empty cache.
 
 ## What I see
-- photo_side.jpg: composition, skyline, cabin shadow, lake band and reeds line up with the photo. The first thing that gives the render away is the
-  lawn shadow: the photo has a broad dark band from the tree, the render a thin one. The right willow is rounder and denser than in the photo.
-- crop_cliffs.jpg: with the new sun the left wall's shadow crosses the saddle and the mesa's shadow line sits on the bench, as in the photo.
-- crop_lake.jpg: the dark streaks and the dark strip under the far bank come from smooth water mirroring the wall. The lake is still a little too blue.
-- orbit.jpg: no holes or bare placeholder ground, and no one-angle objects found by the check. The lawn-patch edge is gone.
-  The big tree's crown looks like a dark, dense ball from the side (plants).
-- july.jpg: 10:10 and 13:00 read as a hot, dry day. 20:15 is in shade: the west rim stands 17 deg above the lawn and 6.5-7 deg above the cliff tops, and the
-  sun is at 4.1 deg, so this is the real horizon. 21:15 is dusk with a violet sky.
+- photo_side.jpg: composition, skyline, cabin shadow, tree shadow band, lake band and reeds line up with the photo.
+- What gives the render away first is the lawn: it is yellower than the photo and lumpy, like tufted carpet, where the photo is flat mown turf with small leafy weeds. The soil pit lacks its dark rim.
+- Second is the right willow: a dense mass of leaf clumps with a hole in the middle, where the photo has fine wands sweeping up and to the left. The reeds stand like a crop; the photo's are bent and matted.
+- crop_cliffs.jpg: shadow lines on the saddle, mesa and bench fall where the photo has them. crop_lake.jpg: streaks and the dark strip under the far bank are there; the water is a little too blue.
+- orbit.jpg: no holes, bare placeholder ground or lawn-patch edges, and the check finds no one-angle objects. The big tree is a dark, dense blob from the side and
+  from the cabin; at 8 spp the denoiser smears it, so look at plants/tree_orbit.jpg too. From 150 m up the far water shows streaky ripples.
 
 ## Measured (photo season)
-| | start (b0) | old sun (fin) | final, 107 / 31 (f107) |
-|---|---|---|---|
-| mean dE, 8 headline regions | 8.6 | 4.9 | 5.0 |
-| B colour checks | 44/60 | 57/60 | 55/60 |
-| clipped pixels (B8, limit 1 %) | 0.70 % | 0.69 % | 0.71 % |
-| A1 skyline RMS / max px | detector broken | 2.0 / 8.4 | 2.0 / 8.4 ok |
-| A2 skyline y at 300 / 640 / 900 | 220/265/336 | 220/266/335 | 220/266/335 ok |
-| A4 far waterline y at 300 / 880 | 388.5/381.5 | 388.8/381.9 | 388.8/381.9 ok |
-| A11 cabin shadow IoU | 0.87 | 0.97 | 0.96 ok |
-| A12 dapple / sunlit strip | 0.09 / 0.01 | 0.77 / 0.01 | **0.30** / 0.04 FAIL |
+| | start (b0) | first sun 118 / 40.8 (fin) | final sun, before round 2 (h1) | now (i1) |
+|---|---|---|---|---|
+| mean dE, 8 headline regions | 8.6 | 4.9 | 5.6 | 3.9 |
+| B colour checks | 44/60 | 57/60 | 49/60 | 56/60 |
+| clipped pixels (B8, limit 1 %) | 0.70 % | 0.69 % | 0.64 % | 0.00 % |
+| A1 skyline RMS / max px | detector broken | 2.0 / 8.4 | 2.0 / 8.4 | 2.0 / 8.4 ok |
+| A2 skyline y at 300 / 640 / 900 | 220/265/336 | 220/266/335 | 220/266/335 | 220/266/335 ok |
+| A4 far waterline y at 300 / 880 | 388.5/381.5 | 388.8/381.9 | 388.8/381.9 | 388.8/381.7 ok |
+| A11 cabin shadow IoU | 0.87 | 0.97 | 0.96 | 0.96 ok |
+| A12 dapple / sunlit strip | 0.09 / 0.01 | 0.77 / 0.01 | 0.08 / 0.05 FAIL | 0.82 / 0.10 ok |
 
-b0's A4 and A11 were re-measured with the first version of the corrected detectors. b0's A12 used a stricter threshold, so it is not comparable.
-Much of the colour gain came with the merged plants and cliffs work, not from my files alone.
-Peak memory: 7.2 GB (photo), 7.9 GB (July); an earlier orbit run reached 9.1 GB. Gate: 10 GB.
+b0, fin and h1 are 960x640 at a lower sample count, so small differences from i1 may be resolution. Most of the last step comes from plants' and cliffs' round 2.
+b0's A4, A11 and A12 used earlier detectors. Peak memory: 7.2 GB (photo frame), 8.4 GB (orbit), July pending. Gate: 10 GB.
 
-## Checks I changed (please review)
-- **A1, A2, A4** use lines ray-cast from the meshes (preview.geo_lines); pixel detectors are printed beside them. The old A1 detector failed the photo itself
-  (37 px: it took twigs for land). The pixel A1 on f107 still has one 50 px outlier; the ray-cast line does not, so it is not terrain. I did not trace it.
-- **A4 target at x 300: 390 instead of SPEC's 393.** In the photo the bank's foot is at about 390; 393 is where its dark reflection ends. Against 393 the render
-  (388.8) would miss the +-4 gate by 0.2 px.
-- **A11, A12 thresholds** follow the frame's own sunlit and shaded lawn, not L* < 30 / 50, because the shade is lighter on purpose. With the fixed L* < 30, A11 failed in b0.
-  The photo passes all five gates with these detectors.
-
-## Sun: 107 / 31 (camera.json, agreed with the lead)
-sunfit.py ray-casts the lidar and compares lit / shaded points with the photo: saddle 70 % agreement (118 / 40.8: 54 %), mesa 93 % (85 %).
-The saddle alone would prefer a still lower sun (about 26, the edge of the search grid). The nearest real sun on 27 April 2017 is 105.5 / 32.4 at 09:07, 1.9 deg away;
-the photo's true date is unknown. handoff/README.md still says 118 / 40.8.
-
-## What changed
-- build.py fetches the missing bark scans; preview.py renders every frame in a fresh process; new options --views, --minutes, --sun.
-- cabin.py: new model after ref/Cabins_5148.jpg, placed so that the shadow of the roof as built has its corner on (485, 669). Raised floor (0.95 m) because a lower eave enters the frame.
-- resort.py (new): lawn, five more cabins, trees (copies of veg's), reeds and a road, all outside the frame. The layout is plausible, not surveyed.
-- ground.py: talus and rim rock by slope, steppe plants, crisp lawn and road edges.
-- water.py: far water as wave facets leaning to the viewer; smooth patches placed where the photo shows them.
-- eyepost.py: shadow compression 0.92 (was 0.85). The old value flattened the rendered sun : shade ratio on the lawn from 8.6 to 6.4 (photo 14.9).
+## Checks I changed (approved by the lead)
+A1, A2 and A4 use lines ray-cast from the meshes; the A4 target at x 300 is 390 instead of SPEC's 393; A11 and A12 thresholds follow the frame's own sunlit and shaded lawn.
+The photo passes all five gates with these detectors.
 
 ## Still does not match
-1. **Tree shadow (A12), plants:** tuned for the old sun; it needs refitting to 107 / 31. lawn_dapple is 17 L* too light.
-2. **Colour checks still failing:** willow_left (two: 7 L* too dark and hue off), tree_branch (+10.1), dry_patch_b (-13), lawn_dapple hue. All are plants' regions.
-3. **Shade:** the left wall is 5-8 L* and the cabin shadow 10 L* lighter than in the photo. Inside the gates, but the cabin shadow is at the limit.
-4. **Cabin shadow, second edge:** the photo's two edges are 3.4 deg off a right angle on the lawn; the cabin is square, so the diagonal is up to 15 px off.
-5. **Dusk sky (21:15):** looks too violet to me. sky_tod holds the sky model at -3 deg and dims it below that. Not compared with a real dusk photo.
-6. **Not checked:** texture checks (C) and a full-resolution final frame; night after 21:15; July orbit views. SPEC's dark speck on the lake (303, 409) is not modelled.
+1. **Failing colour checks (4):** lawn_sun_far (-12.9 L*), dry_patch_a (-7.2), dry_patch_b (-12.7): plants. cliffL_rimband (-4.3): cliffs.
+2. **Cabin shadow** is 9.7 L* lighter and greener than the photo, just inside the +10 limit. Left wall 2-5 L* lighter. Both on purpose (physical shade).
+3. **Lake** is 3.5 L* too dark and slightly too blue. The dark speck at (303, 409) is not modelled.
+4. **Cabin shadow, second edge:** the photo's edges are not square on the lawn, the cabin is, so the diagonal is up to 18 px off.
+5. **resort.py** (other cabins, trees, road) is plausible, not surveyed.
+6. **20:15 in July is in shade:** the west rim stands 17 deg above the lawn and the sun is at 4.1 deg. That is the real horizon.
+7. **Not checked:** texture checks (C), a full-resolution final frame, July orbit views, night after 21:40.
