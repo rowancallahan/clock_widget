@@ -15,7 +15,7 @@ system_profiler SPDisplaysDataType | grep -E "Chipset|Metal" || true
 for p in $(pgrep -f com.apple.WebKit.GPU); do echo "graphics process $p"; vmmap -summary $p 2>/dev/null | grep -iE "IOSurface|IOAccel|Metal|CoreAnimation|CG raster" || true; lsof -p $p 2>/dev/null | grep -iE "Metal.*(bundle|framework)" | awk '{print $NF}' | sort -u | head -5 || true; done
 # the notes are files: made on the first start, then written by another program
 head -3 ~/Clock/note-1.md ~/Clock/note-2.md; printf '# Today\n- [x] email Sam\n- [ ] draft the report\n' > ~/Clock/note-1.md; echo "- [ ] water the plants" >> ~/Clock/note-2.md; sleep 6
-grep -c "notes: read" "$LOG" | grep -qx 2 || { echo "ASSERT: the notes were not read again"; grep notes "$LOG"; exit 1; }
+grep "notes: read, 47 and 32 characters" "$LOG" || { echo "ASSERT: the notes were not read again"; grep notes "$LOG"; exit 1; }
 screencapture -x shots/notes.png; printf 'call\nthe vet\n' > ~/Clock/note-1.md; printf 'pay\nrent\n' > ~/Clock/note-2.md
 # a Pomodoro halfway through its day
 pkill -x ClockScene; sleep 2; N=$(($(date +%s) * 1000)); defaults write local.clockscene.wallpaper pomodoro -data $(printf '{"kind":"work","start":%s,"end":%s}' $((N - 750000)) $((N + 750000)) | xxd -p | tr -d '\n'); open ~/Applications/"Clock Scene.app"; sleep 86
