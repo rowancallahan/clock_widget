@@ -1,7 +1,7 @@
 #!/bin/bash
 # After an install, on a Mac: Clock Scene.app keeps running, the saver loads and draws; screenshots go to shots/ (used by .github/workflows/mac.yml).
 set -euo pipefail
-trap 'echo "ASSERT: line $LINENO failed: $BASH_COMMAND"; tail -8 ~/Library/Logs/"Clock Scene.log"; pgrep -lx ClockScene; ls ~/Library/Logs/DiagnosticReports; cat ~/Library/Logs/DiagnosticReports/ClockScene*.ips 2>/dev/null | head -c 9000' ERR
+trap 'set +e; echo "ASSERT: line $LINENO failed: $BASH_COMMAND"; tail -8 ~/Library/Logs/"Clock Scene.log"; sleep 10; cat ~/Library/Logs/DiagnosticReports/ClockScene*.ips 2>/dev/null | head -c 9000' ERR
 cd "$(dirname "$0")"; mkdir -p shots; sleep 30
 pgrep -x ClockScene || { echo "ASSERT: Clock Scene.app is not running"; cat ~/Library/Logs/DiagnosticReports/ClockScene*.ips 2>/dev/null | head -c 6000; exit 1; }
 screencapture -x shots/desktop.png
@@ -17,7 +17,7 @@ for p in $(pgrep -f com.apple.WebKit.GPU); do echo "graphics process $p"; vmmap 
 pkill -x ClockScene; sleep 2; N=$(($(date +%s) * 1000)); defaults write local.clockscene.wallpaper pomodoro -data $(printf '{"kind":"work","start":%s,"end":%s}' $((N - 750000)) $((N + 750000)) | xxd -p | tr -d '\n'); open ~/Applications/"Clock Scene.app"; sleep 86
 echo "COST pomodoro: $(grep "first minute" "$LOG" | tail -1)"; screencapture -x shots/pomodoro.png; pkill -x ClockScene; defaults delete local.clockscene.wallpaper pomodoro
 # a real download: four short meetings a day, one Outlook zone, one event that cannot be read
-echo "https://raw.githubusercontent.com/${GITHUB_REPOSITORY:-rowancallahan/clock_widget}/${GITHUB_SHA:-main}/mac/test/test.ics" > ~/Clock/ical.txt; pkill -x ClockScene; sleep 2; open ~/Applications/"Clock Scene.app"; sleep 25
+echo "https://raw.githubusercontent.com/${GITHUB_REPOSITORY:-rowancallahan/clock_widget}/${GITHUB_SHA:-main}/mac/test/test.ics" > ~/Clock/ical.txt; sleep 2; open ~/Applications/"Clock Scene.app"; sleep 25
 grep -E "calendar: [234] meetings in the next 12 hours, 1 not readable" "$LOG" || { echo "ASSERT: the test calendar was not read"; tail -20 "$LOG"; exit 1; }
 for c in no yes; do pkill -x ClockScene; sleep 2; defaults write local.clockscene.wallpaper rich -bool $c; open ~/Applications/"Clock Scene.app"; sleep 86; echo "COST rich=$c: $(grep "first minute" "$LOG" | tail -1)"; done
 A=$(ps -axo time=,command= | grep -E "[C]lockScene" | head -1); echo "app cpu: $A"
