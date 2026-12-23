@@ -51,6 +51,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
     var webs: [WKWebView] = []
     var backs: [NSImageView] = []       // the last picture, behind each page: a reload never shows white
     var ics: String?, icsSent = Date.distantPast, calendarNote = ""
+    var ready = Set<ObjectIdentifier>()   // pages that have loaded; the others get the calendar when they have (didFinish)
     var deaths = 0, rich = UserDefaults.standard.object(forKey: "rich") as? Bool ?? true   // Light: only the hands and the light of day. Rich: also the swinging pendulum and the quiet movement (alive.js)
     var icsAt: Date?, icsInfo = "", icsLogged = "", icsTask: URLSessionDataTask?
     var richItems: [NSMenuItem] = [], useItem: NSMenuItem!, calItem: NSMenuItem!
@@ -152,7 +153,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
         setScripts(); place(); old.forEach { $0.close() }; webs.forEach(load)
     }
 
-    func load(_ web: WKWebView) { web.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent()) }
+    func load(_ web: WKWebView) { ready.remove(ObjectIdentifier(web)); web.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent()) }
 
     // Run by the page itself at every load, also when WebKit reloads it: see-through page, the saved calendar instead of the sample one.
     func setScripts() {
@@ -243,7 +244,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
         icsTask = task; task.resume()
     }
     func show(_ text: String) {
-        webs.forEach { $0.evaluateJavaScript("setCalendarICS(\(quoted(text)))") { _, e in if let e { self.calendarNote = " (could not be read)"; log("calendar: \(e)"); self.calTitle() } else { self.calInfo() } } }
+        webs.filter { ready.contains(ObjectIdentifier($0)) }.forEach { $0.evaluateJavaScript("setCalendarICS(\(quoted(text)))") { _, e in if let e { self.calendarNote = " (could not be read)"; log("calendar: \(e)"); self.calTitle() } else { self.calInfo() } } }
     }
 
     // A small window to paste the secret iCal address; saved to ~/Clock/ical.txt. Empty clears it.
@@ -269,7 +270,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
     }
 
     // ---- Pomodoro
-    func webView(_ web: WKWebView, didFinish nav: WKNavigation!) { web.evaluateJavaScript("setPomodoro(\(pomo?.js ?? "null"));" + motion); DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in self?.keepPicture() } }   // after every (re)load
+    func webView(_ web: WKWebView, didFinish nav: WKNavigation!) { ready.insert(ObjectIdentifier(web)); if let ics { show(ics) }; web.evaluateJavaScript("setPomodoro(\(pomo?.js ?? "null"));" + motion); DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in self?.keepPicture() } }   // after every (re)load
 
     @objc func pomoMenu(_ it: NSMenuItem) { setPomo(.new(it.representedObject as! String)) }
     @objc func pomoStop() { setPomo(nil) }
