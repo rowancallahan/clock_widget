@@ -99,14 +99,14 @@ function events(ms) {   // the next 12 hours of the calendar as dial arcs (deg) 
   }
   return out;
 }
-// A 25-minute Pomodoro runs through the day: from the first light to dusk in the light only (the hands keep the real time), an equal time for
-// each picture, so sunrise and sunset, which have one per minute, go slowly. From what is left, so a pause holds the light.
-const RUN_MS = 25 * 60e3, RUN = window.MOVIE ? window.MOVIE.frames.filter(f => f.t >= 340 && f.t <= 1285) : [];   // 05:40 to 21:25
-function dayRun(ms) {   // -> {a, b, w, t}: two neighbouring pictures, the blend and the minute of the day, or null
+// A 25-minute Pomodoro is one whole day: light and hour and minute hands run evenly from the first light (05:40) to dusk (21:25), about 38 times
+// as fast as real time; the meetings are away, and a full ring on the dial shrinks to nothing as the day ends. From what is left, so a pause holds it.
+const RUN_MS = 25 * 60e3, RUN = window.MOVIE ? window.MOVIE.frames.filter(f => f.t >= 340 && f.t <= 1285) : [];
+function dayRun(ms) {   // -> {a, b, next, w: two neighbouring pictures, the one after, the blend; t: minute of that day; left: 1 to 0} or null
   if (!POMO || POMO.kind !== "work" || RUN.length < 2 || Q.get("light")) return null;
-  const left = POMO.paused || POMO.end - ms; if (left <= 0) return null;
-  const x = Math.min(Math.max(1 - left / RUN_MS, 0), 1) * (RUN.length - 1), i = Math.min(Math.floor(x), RUN.length - 2), w = x - i;
-  return {a: RUN[i].name, b: RUN[i + 1].name, next: RUN[Math.min(i + 2, RUN.length - 1)].name, w, t: RUN[i].t * (1 - w) + RUN[i + 1].t * w};
+  const rest = POMO.paused || POMO.end - ms; if (rest <= 0) return null;
+  const left = Math.min(rest / RUN_MS, 1), n = RUN.length, t = RUN[0].t + (1 - left) * (RUN[n - 1].t - RUN[0].t); let i = 0; while (i < n - 2 && RUN[i + 1].t <= t) i++;
+  return {a: RUN[i].name, b: RUN[i + 1].name, next: RUN[Math.min(i + 2, n - 1)].name, w: (t - RUN[i].t) / (RUN[i + 1].t - RUN[i].t), t, left};
 }
 function lightMin(ms) {   // minute of day that sets the light (dial relight, clock sprites, movie); ?light=HH:MM pins it (tests)
   const lt = Q.get("light"), d = new Date(ms); const r = dayRun(ms); return lt ? +lt.slice(0, 2) * 60 + +lt.slice(3) : r ? r.t : d.getHours() * 60 + d.getMinutes();
@@ -125,12 +125,13 @@ const POMO_COL = {work: "#e0245e", break: "#8bd450", long: "#f2c14e"}, POMO_R = 
 const minDeg = t => { const d = new Date(t); return (d.getMinutes() + (d.getSeconds() + d.getMilliseconds() / 1000) / 60) * 6; };
 function pomoArc(ms) {   // -> {a0, span, c} or null. a0 = the minute hand (whole seconds, it ticks); running: to the end; paused: now + remaining
   if (!POMO) return null;
+  const run = dayRun(ms); if (run) return {a0: 360 * (1 - run.left), span: 360 * run.left, c: hexLin(POMO_COL.work)};   // what is left of the day: the ring ends at XII
   const s = Math.floor(ms / 1000) * 1000, e = POMO.paused ? s + POMO.paused : POMO.end;
   return e > s ? {a0: minDeg(s), span: (e - s) / 60e3 * 6, c: hexLin(POMO_COL[POMO.kind])} : null;
 }
 window.setPomodoro = p => {   // {start, end, kind: "work"|"break"|"long"} in epoch ms, or {kind, paused: remaining ms}, or null (stop). One revolution: <= 60 min
   assert(p === null || (POMO_COL[p.kind] && (p.paused > 0 ? p.paused <= 3600e3 : Number.isFinite(p.start) && p.end > p.start && p.end - p.start <= 3600e3)), "setPomodoro (<= 60 min) " + JSON.stringify(p));
-  POMO = p; if (ready() && SEC && !building) { pomoTick(Date.now()); update(["hour", "minute", "second"], clockState(Date.now())); }   // while building: the next tick draws it
+  POMO = p; if (ready() && SEC && !building) { pomoTick(Date.now()); update(["hour", "minute", "second"], state(Date.now())); }   // while building: the next tick draws it
 };
 // The room's gain at this minute (M.lift: gpurender/daylift.py, per movie frame), the same curve as there: y' = 1 - (1 - y)^g on linear luminance
 const liftK = (LIFT, r, g, b) => { if (LIFT <= 1) return 1; const y = Math.min(Math.max(0.2126 * r + 0.7152 * g + 0.0722 * b, 1e-6), 0.9995); return (1 - (1 - y) ** LIFT) / y; };
@@ -175,7 +176,7 @@ function pomoInfo(ms) { live.pomo = SEC.pa && {a0: SEC.pa.a0, span: SEC.pa.span,
 async function buildSectors(ms, lift) {   // L = none + m (d0 + c d1), keys blended in linear light, then the LUT and the vignette
   const {w, h} = geo(), [a, b, wt] = keyPair(D.keys.map(k => k.t), lightMin(ms)), c = document.createElement("canvas"); c.width = w; c.height = h;
   const g = c.getContext("2d"), im = g.createImageData(w, h), A = keyData(a);
-  const S = {ev: Q.get("sectors") === "0" ? [] : events(ms), pa: pomoArc(ms), A, B: wt > 0 ? keyData(b) : A, wt, im, px: im.data, pm: new Float32Array(w * h), c, lift};
+  const S = {ev: Q.get("sectors") === "0" || dayRun(ms) ? [] : events(ms), pa: pomoArc(ms), A, B: wt > 0 ? keyData(b) : A, wt, im, px: im.data, pm: new Float32Array(w * h), c, lift};
   for (let i = 0; i < w * h; i++) { if (i % 256 === 0) await breathe(); shade(i, S); }
   g.putImageData(im, 0, 0); return S;
 }
@@ -342,7 +343,8 @@ const PEND_MS = +(Q.get("pend") || 1000 / 30);   // pendulum frame time (tests: 
 let swing = Q.get("swing") !== "0";
 window.setSwing = on => { swing = !!on; lastPend = -1e9; if (ready()) { if (!swing) update(["pendulum"], {pendulum: 0}); if (!document.hidden) { clearTimeout(timer); frame(); } } };   // still: it hangs straight and costs nothing
 let lastSec = -1, lastMin = -1, lastPend = -1e9, timer = 0, building = false;
-const state = ms => { const st = clockState(ms); if (!swing) st.pendulum = 0; return st; };
+const state = ms => { const st = clockState(ms), r = dayRun(ms); if (!swing) st.pendulum = 0; if (r) { st.hour = r.t / 2 % 360; st.minute = r.t * 6 % 360; } return live.state = st; };   // the second hand keeps ticking real seconds
+const RUN_TICK = 125; let lastRun = 0;   // the fast hands: 8 steps a second
 function rebuild(ms) {
   lastMin = Math.floor(ms / 60000); building = live.building = true; const t0 = performance.now();
   return buildBg(ms).then(() => { building = live.building = false; live.sectorBuilds++; live.buildMs = performance.now() - t0; update(ORDER, state(Date.now())); });
@@ -351,10 +353,10 @@ function frame() {
   timer = 0; if (document.hidden) return;
   const ms = Date.now(), st = state(ms), sec = Math.floor(ms / 1000), late = ms - due; if (due && late > live.lateMs) live.lateMs = late;
   if (!building && (Math.floor(ms / 60000) !== lastMin || (dayRun(ms)?.a || "") !== runA)) rebuild(ms);   // new minute, or the next picture of the day run: new light, while the hands go on
-  runStep(ms);
+  const run = dayRun(ms); if (run) { runStep(ms); if (ms - lastRun >= RUN_TICK - 5) { lastRun = ms; update(["hour", "minute", "second"], st); } }
   if (sec !== lastSec) { lastSec = sec; if (SEC && !building && (POMO || SEC.pa)) pomoTick(ms); update(["hour", "minute", "second"], st); }   // the Pomodoro edge follows the minute hand
   if (swing && show("pendulum") && ms - lastPend >= PEND_MS - 5) { lastPend = ms; update(["pendulum"], st); }
-  const next = Math.ceil(Math.max(5, swing && show("pendulum") ? PEND_MS - ms % PEND_MS : 1000 - ms % 1000));
+  const next = Math.ceil(Math.max(5, swing && show("pendulum") ? PEND_MS - ms % PEND_MS : run ? RUN_TICK - ms % RUN_TICK : 1000 - ms % 1000));
   due = Date.now() + next; timer = setTimeout(frame, next);
 }
 let due = 0; live.lateMs = 0;   // the worst delay of a tick (the app logs and resets it)
