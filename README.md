@@ -27,7 +27,7 @@ Everything is in the 🕰 menu:
 | Menu | What it does |
 |---|---|
 | Desktop / Full screen | Wallpaper behind your icons, or the whole screen (Esc goes back) |
-| Start 25 min: one day of work | The light in the room runs from sunrise to dusk while you work, with a coloured band on the clock. The hands keep the real time |
+| Start 25 min: one day of work | A whole day in 25 minutes: the light and the clock hands run from 5:40 am to 9:25 pm. Your meetings step aside, and a red ring around the dial shrinks to nothing as the day ends. Afterwards the real time comes back |
 | Break 5 min, Long break 15 min, Stop | A Pomodoro: a coloured band on the clock that shrinks to nothing |
 | Calendar link… | Shows your meetings as coloured slices on the clock |
 | Light: clock hands only | The picture follows the time of day and the hands turn; nothing else moves. Uses almost nothing |
