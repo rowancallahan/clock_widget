@@ -1,5 +1,6 @@
 index.html
 app.js
+alive.js
 ics.js
 calendar.js
 todos.js
@@ -9,6 +10,7 @@ sprites/dial.js
 sprites/movie.js
 sprites/font.js
 sprites/base.jpg
+sprites/light.js
 sprites/pendulum.png
 sprites/hour.png
 sprites/minute.png

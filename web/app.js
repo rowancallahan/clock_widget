@@ -282,6 +282,7 @@ async function buildBg(ms) {   // prepare everything (async, sliced), then paint
   { const [x0, y0] = D.box, w = dialRoom.width, h = dialRoom.height; dialRoom.getContext("2d").drawImage(C, x0, y0, w, h, 0, 0, w, h); } X.drawImage(S.c, D.box[0], D.box[1]);
   if (notesOn) { const [ik, key] = inkAt(ms); if (key !== notesKey) { notesC = buildNotes(ik); notesKey = live.notesKey = key; } }   // the ink follows the light (movie frames)
   if (notesC) { X.globalCompositeOperation = "multiply"; X.drawImage(notesC.c, notesC.x, notesC.y); X.globalCompositeOperation = "source-over"; }
+  if (window.Alive) window.Alive.room(lightMin(ms));   // the quiet movement over the picture (alive.js)
 }
 
 // ---- painting. The big canvas holds the background (repainted once a minute); the moving parts live on two small overlay canvases
