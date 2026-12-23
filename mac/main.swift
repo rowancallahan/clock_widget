@@ -54,6 +54,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
     var ready = Set<ObjectIdentifier>()   // pages that have loaded; the others get the calendar when they have (didFinish)
     var deaths = 0, rich = UserDefaults.standard.object(forKey: "rich") as? Bool ?? true   // Light: only the hands and the light of day. Rich: also the swinging pendulum and the quiet movement (alive.js)
     var icsAt: Date?, icsInfo = "", icsLogged = "", icsTask: URLSessionDataTask?
+    var strength = UserDefaults.standard.object(forKey: "strength") as? Double ?? 1, slider: NSSlider!, sliderText: NSTextField!   // of the quiet movement: 0 off, 1 normal, 8 exaggerated
     var richItems: [NSMenuItem] = [], useItem: NSMenuItem!, calItem: NSMenuItem!
     var lastUse: (at: Date, cpu: [pid_t: Double]) = (Date(), [:])
     var pendingScreens: DispatchWorkItem?
@@ -81,6 +82,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
         for (n, title) in ["Light: clock hands only", "Rich: pendulum and quiet movement"].enumerated() {
             let it = NSMenuItem(title: title, action: #selector(pickRich(_:)), keyEquivalent: ""); it.tag = n; it.target = self; it.state = (n == 1) == rich ? .on : .off; menu.addItem(it); richItems.append(it)
         }
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 290, height: 46)), it = NSMenuItem(); it.view = box; menu.addItem(it)
+        sliderText = NSTextField(labelWithString: "Quiet movement"); sliderText.frame = NSRect(x: 22, y: 25, width: 260, height: 17); sliderText.font = .menuFont(ofSize: 0); box.addSubview(sliderText)
+        slider = NSSlider(value: strength, minValue: 0, maxValue: 8, target: self, action: #selector(slide)); slider.frame = NSRect(x: 22, y: 3, width: 246, height: 22); slider.isContinuous = true; box.addSubview(slider)
         NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in self?.webs.forEach { $0.evaluateJavaScript(self!.motion) } }
         useItem = NSMenuItem(title: "Measuring…", action: nil, keyEquivalent: ""); menu.addItem(useItem); menu.delegate = self
         let login = NSMenuItem(title: "Start at login", action: #selector(toggleLogin(_:)), keyEquivalent: "")
@@ -106,7 +110,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
         RunLoop.main.add(five, forMode: .common)   // also while an alert waits for an answer
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             log("woke"); self?.schedulePomo(); DispatchQueue.main.asyncAfter(deadline: .now() + 20) { self?.calendar() } }   // the network needs a moment
-        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in _ = self?.useText(); DispatchQueue.main.asyncAfter(deadline: .now() + 60) { log("first minute: " + (self?.useText() ?? "")) } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in _ = self?.useText(); DispatchQueue.main.asyncAfter(deadline: .now() + 60) { log("first minute: " + (self?.useText() ?? "")); self?.movementText() } }
         share("\(rich)", "rich"); log("started"); calendar()
     }
 
@@ -197,7 +201,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
         if dt > 1 { lastUse = (Date(), cpu) }
         return String(format: "Uses %.1f %% of one core, %.0f MB", used / max(dt, 1) * 100, mb)
     }
-    func menuWillOpen(_ menu: NSMenu) { useItem.title = useText(); calTitle(); calendar() }   // also look for changes now
+    func menuWillOpen(_ menu: NSMenu) { useItem.title = useText(); calTitle(); calendar(); movementText() }   // also look for changes now
     func calTitle() {   // after a check: what the dial shows, or what went wrong
         let t = icsAt.map { DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) }
         calItem.title = "Calendar link…" + (calendarNote.isEmpty && t != nil ? " (checked \(t!)\(icsInfo))" : calendarNote)
@@ -210,7 +214,17 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
         }
     }
 
-    var motion: String { let on = rich && !ProcessInfo.processInfo.isLowPowerModeEnabled; return "setSwing(\(on));setAlive(\(on))" }   // Low Power Mode: Light
+    var motion: String { let on = rich && !ProcessInfo.processInfo.isLowPowerModeEnabled; return "setSwing(\(on));setAlive(\(on ? strength : 0))" }   // Low Power Mode: Light
+    @objc func slide() { strength = slider.doubleValue; UserDefaults.standard.set(strength, forKey: "strength"); webs.forEach { $0.evaluateJavaScript(motion) }; DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.movementText() } }
+    func movementText() {   // is it really being drawn? Two counts of the page's frames, a second apart
+        slider.isEnabled = rich; guard let web = webs.first else { return }; let js = "aliveInfo()"
+        web.evaluateJavaScript(js) { a, _ in DispatchQueue.main.async {
+            let t = Timer(timeInterval: 1, repeats: false) { [weak self] _ in web.evaluateJavaScript(js) { b, e in
+                guard let self else { return }; let a = a as? [String: Any], b = b as? [String: Any], n = (b?["frames"] as? Int ?? 0) - (a?["frames"] as? Int ?? 0)
+                self.sliderText.stringValue = "Quiet movement: " + (!self.rich ? "off in Light" : ProcessInfo.processInfo.isLowPowerModeEnabled ? "off in Low Power Mode" : b?["webgl"] as? Bool == false ? "no graphics chip" : self.strength == 0 ? "off" : n > 0 ? String(format: "strength %.1f, drawing", self.strength) : "NOT DRAWING")
+                log("movement: \(self.sliderText.stringValue), \(n) frames a second \(e.map { "\($0)" } ?? "")") } }
+            RunLoop.main.add(t, forMode: .common) } }   // also while the menu is open
+    }
     @objc func pickRich(_ it: NSMenuItem) { rich = it.tag == 1; UserDefaults.standard.set(rich, forKey: "rich"); share("\(rich)", "rich"); richItems.forEach { $0.state = ($0.tag == 1) == rich ? .on : .off }; webs.forEach { $0.evaluateJavaScript(motion) } }
 
     // The clock's own folder and the same path in the screensaver's sandbox, which it reads

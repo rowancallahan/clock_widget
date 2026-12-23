@@ -8,8 +8,8 @@
 // Output is premultiplied: rgb is light added, alpha is light taken away. ?alive=0 (tests) or setAlive(false) turns it off; ?alive=4 exaggerates it.
 "use strict";
 (() => {
-  const FPS = 8, GAIN = +(Q.get("alive") ?? 1), w = Math.round(W / 2), h = Math.round(H / 2);
-  let on = GAIN > 0, gl = null, cv = null, P, D2, t0 = 0, timer = 0, tmin = 720, pic = null, dirty = false;
+  const FPS = 8, TEST = +(Q.get("alive") ?? 1), w = Math.round(W / 2), h = Math.round(H / 2);
+  let GAIN = TEST, on = GAIN > 0, gl = null, cv = null, P, D2, t0 = 0, timer = 0, tmin = 720, pic = null, dirty = false;
   const small = document.createElement("canvas"); small.width = w; small.height = h; const sg = small.getContext("2d");
   const VS = "attribute vec2 p; varying vec2 v; void main(){ v = p * .5 + .5; gl_Position = vec4(p, 0., 1.); }";
   const FS = `precision highp float; varying vec2 v; uniform sampler2D room, noise, maps; uniform vec2 off; uniform float t, gain, day, left, front, lamp, gust;
@@ -56,7 +56,7 @@
     dust.forEach((m, i) => {
       if (m.age >= m.life) { const [x, y, a, b] = day > .5 ? [.38, .42, .26, .42] : [.59, .5, .13, .14]; Object.assign(m, {x: x + Math.random() * a, y: y + Math.random() * b, age: m.life ? 0 : Math.random() * 14, life: 14 + Math.random() * 14, r: 2.2 + Math.random() * 2.4, b: .06 + .12 * Math.random() ** 2, s: Math.random() * 9}); }
       m.age += dt; m.x += dt * (.0014 * Math.sin(t * .21 + m.s) + .0006); m.y += dt * (.0011 * Math.sin(t * .17 + 2 * m.s) + .0009);
-      o.set([m.x, m.y, m.r, m.b * Math.sin(Math.PI * Math.min(m.age / m.life, 1)) * (.6 + .4 * Math.sin(t * .8 + m.s)) * Math.min(GAIN, 2)], i * 4);
+      o.set([m.x, m.y, m.r, m.b * Math.sin(Math.PI * Math.min(m.age / m.life, 1)) * (.6 + .4 * Math.sin(t * .8 + m.s)) * Math.min(GAIN, 4)], i * 4);
     });
     return o;
   }
@@ -73,6 +73,8 @@
     live.alive++; timer = setTimeout(draw, 1000 / FPS);
   }
   window.Alive = {room(minute) { tmin = minute; pic = true; sg.drawImage(C, 0, 0, w, h); dirty = true; if (on && !cv) start(); else if (on && !timer) draw(); }};
-  window.setAlive = v => { on = !!v && GAIN > 0; if (!on) stop(); else if (pic && !cv) start(); };
+  window.setAlive = v => { GAIN = TEST * v; on = GAIN > 0;   // the strength: false or 0 off, true or 1 normal, up to 8 plainly exaggerated
+    if (!on) stop(); else if (pic && !cv) start(); };
+  window.aliveInfo = () => ({frames: live.alive || 0, webgl: !live.noWebGL, on});
   document.addEventListener("visibilitychange", () => { if (document.hidden) { clearTimeout(timer); timer = 0; t0 = 0; } else if (on && gl && !timer) draw(); });
 })();
