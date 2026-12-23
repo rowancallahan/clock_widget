@@ -158,8 +158,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
     // Run by the page itself at every load, also when WebKit reloads it: see-through page, the saved calendar instead of the sample one.
     func setScripts() {
         var js = ["document.documentElement.appendChild(Object.assign(document.createElement('style'),{textContent:'html,body{background:transparent!important}'}))"]
-        if FileManager.default.fileExists(atPath: icalFile.path) || UserDefaults.standard.bool(forKey: "noCalendar") {   // the sample meetings only until a calendar was set, or cleared
-            js[0] += ";window.CALENDAR_OVERRIDE=[]"
+        js[0] += ";window.CALENDAR_OVERRIDE=[]"   // never the page's sample meetings
+        if FileManager.default.fileExists(atPath: icalFile.path) {
             ics = ics ?? (try? String(contentsOf: support[0].appendingPathComponent("calendar.ics"), encoding: .utf8))
             if let ics { js.append("try{setCalendarICS(\(quoted(ics)))}catch(e){console.error(e)}") }
         }
@@ -262,7 +262,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
         guard a.runModal() == .alertFirstButtonReturn else { return }
         let link = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let none = "BEGIN:VCALENDAR\nEND:VCALENDAR\n"; icsTask?.cancel(); icsTask = nil; icsAt = nil; icsInfo = ""; calendarNote = ""
-        ics = none; icsSent = .distantPast; UserDefaults.standard.set(true, forKey: "noCalendar"); share(none, "calendar.ics"); show(none)   // the old meetings go at once
+        ics = none; icsSent = .distantPast; share(none, "calendar.ics"); show(none)   // the old meetings go at once
         if link.isEmpty { try? FileManager.default.removeItem(at: icalFile); setScripts(); return }
         try! FileManager.default.createDirectory(at: icalFile.deletingLastPathComponent(), withIntermediateDirectories: true)
         try! link.write(to: icalFile, atomically: true, encoding: .utf8)
