@@ -27,7 +27,8 @@ Everything is in the 🕰 menu:
 | Menu | What it does |
 |---|---|
 | Desktop / Full screen | Wallpaper behind your icons, or the whole screen (Esc goes back) |
-| Start 25 min, Break 5 min, Long break 15 min, Stop | A Pomodoro: a coloured band on the clock that shrinks to nothing |
+| Start 25 min: one day of work | The light in the room runs from sunrise to dusk while you work, with a coloured band on the clock. The hands keep the real time |
+| Break 5 min, Long break 15 min, Stop | A Pomodoro: a coloured band on the clock that shrinks to nothing |
 | Calendar link… | Shows your meetings as coloured slices on the clock |
 | Light: clock hands only | The picture follows the time of day and the hands turn; nothing else moves. Uses almost nothing |
 | Rich: pendulum and quiet movement | The default. The pendulum swings, the light drifts, leaves stir, glass and brass gleam, all barely visible. Low Power Mode switches to Light |

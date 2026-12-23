@@ -70,7 +70,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
             it.representedObject = m.rawValue; it.target = self; menu.addItem(it); modeItems[m] = it
         }
         menu.addItem(.separator())
-        for (title, kind) in [("Start 25 min", "work"), ("Break 5 min", "break"), ("Long break 15 min", "long")] {
+        for (title, kind) in [("Start 25 min: one day of work", "work"), ("Break 5 min", "break"), ("Long break 15 min", "long")] {
             let it = NSMenuItem(title: title, action: #selector(pomoMenu(_:)), keyEquivalent: ""); it.representedObject = kind; it.target = self; menu.addItem(it)
         }
         let stop = NSMenuItem(title: "Stop", action: #selector(pomoStop), keyEquivalent: ""); stop.target = self; menu.addItem(stop)

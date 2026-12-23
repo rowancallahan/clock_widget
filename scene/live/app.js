@@ -99,8 +99,17 @@ function events(ms) {   // the next 12 hours of the calendar as dial arcs (deg) 
   }
   return out;
 }
+// A 25-minute Pomodoro runs through the day: from the first light to dusk in the light only (the hands keep the real time), an equal time for
+// each picture, so sunrise and sunset, which have one per minute, go slowly. From what is left, so a pause holds the light.
+const RUN_MS = 25 * 60e3, RUN = window.MOVIE ? window.MOVIE.frames.filter(f => f.t >= 340 && f.t <= 1285) : [];   // 05:40 to 21:25
+function dayRun(ms) {   // -> {a, b, w, t}: two neighbouring pictures, the blend and the minute of the day, or null
+  if (!POMO || POMO.kind !== "work" || RUN.length < 2 || Q.get("light")) return null;
+  const left = POMO.paused || POMO.end - ms; if (left <= 0) return null;
+  const x = Math.min(Math.max(1 - left / RUN_MS, 0), 1) * (RUN.length - 1), i = Math.min(Math.floor(x), RUN.length - 2), w = x - i;
+  return {a: RUN[i].name, b: RUN[i + 1].name, next: RUN[Math.min(i + 2, RUN.length - 1)].name, w, t: RUN[i].t * (1 - w) + RUN[i + 1].t * w};
+}
 function lightMin(ms) {   // minute of day that sets the light (dial relight, clock sprites, movie); ?light=HH:MM pins it (tests)
-  const lt = Q.get("light"), d = new Date(ms); return lt ? +lt.slice(0, 2) * 60 + +lt.slice(3) : d.getHours() * 60 + d.getMinutes();
+  const lt = Q.get("light"), d = new Date(ms); const r = dayRun(ms); return lt ? +lt.slice(0, 2) * 60 + +lt.slice(3) : r ? r.t : d.getHours() * 60 + d.getMinutes();
 }
 function keyPair(ts, tm) {   // sorted key minutes -> [a, b, w]: the keys around tm (wrapping midnight), linear in time; the dial, sprites and movie share it
   assert(ts.length && ts.every((t, i) => !i || ts[i - 1] < t), "keys must be sorted");
@@ -187,7 +196,7 @@ function pomoTick(ms) {   // re-shade the band pixels whose Pomodoro coverage ch
 }
 function inkAt(ms) {   // -> [note -> display-space ink multiplier, key]: per movie frame (notes_ref), blended like the movie frames (movieBlend); no movie: the base frame's
   const N = M.notes; if (!MV) return [N.inkmul, "base"];
-  const [a, b, w] = movieBlend(lightMin(ms)), A = N.inkkeys[a], B = N.inkkeys[b]; assert(A && B, `no ink multiplier for movie frame ${a}/${b}`);
+  const [a, b, w] = lightBlend(ms), A = N.inkkeys[a], B = N.inkkeys[b]; assert(A && B, `no ink multiplier for movie frame ${a}/${b}`);
   return [Object.fromEntries(Object.keys(N.quads).map(nm => [nm, A[nm].map((v, i) => v * (1 - w) + B[nm][i] * w)])), `${a}|${b}|${w.toFixed(3)}`];
 }
 function buildNotes(inks) {   // the to-dos in Caveat on the paper texture (build.add_note_text layout), warped onto each Note_* mesh, ink multiplied
@@ -231,6 +240,7 @@ async function movieFrame(name) {   // -> decoded Image of frame HHMM (keeps 2)
   }
   return frameData.get(name);
 }
+function lightBlend(ms) { const r = dayRun(ms); return r ? [r.a, r.b, r.w] : movieBlend(lightMin(ms)); }
 function movieBlend(tm) {   // minute of day -> [frame a, frame b, w]
   const hm = m => String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(Math.floor(m % 60)).padStart(2, "0");
   if (MV.blend) { const e = MV.blend[hm(tm)]; assert(e, "blend table has no " + hm(tm)); return [e[0].replace(":", ""), e[1].replace(":", ""), e[2]]; }
@@ -239,8 +249,9 @@ function movieBlend(tm) {   // minute of day -> [frame a, frame b, w]
 const dialRoom = document.createElement("canvas"); dialRoom.width = D.box[2] - D.box[0]; dialRoom.height = D.box[3] - D.box[1];   // the room behind the dial, for the Pomodoro
 async function room(ms) {
   if (!MV) return {A: base, B: base, w: 0, key: "base"};
-  const [a, b, w] = movieBlend(lightMin(ms)), A = await movieFrame(a), B = w > 0 ? await movieFrame(b) : A;
+  const [a, b, w] = lightBlend(ms), run = dayRun(ms), A = await movieFrame(a), B = w > 0 || run ? await movieFrame(b) : A;
   for (const n of frameData.keys()) if (n !== a && n !== b) frameData.delete(n);
+  if (run) movieFrame(run.next);   // ready before it is needed
   return {A, B, w, key: `${a}|${b}|${w.toFixed(4)}`};
 }
 function drawRoom({A, B, w}) { X.drawImage(A, 0, 0); if (w > 0) { X.globalAlpha = w; X.drawImage(B, 0, 0); X.globalAlpha = 1; } }
@@ -277,13 +288,27 @@ function sprite(k, i, S = SP) {   // -> [image, x of the crop]: crop i of layer 
   let c = null; if (k !== "pendulum" && got.size) { c = got.values().next().value; got.clear(); }
   c = c || document.createElement("canvas"); c.width = fw; c.height = h; c.getContext("2d").putImageData(out, 0, 0); got.set(i, c); return [c, 0];
 }
+let runA = "", runTick = 0, shown = null;   // the day run: the picture the last build was for, the last blend step; the minute of light on screen
+function fade(tm) {   // a jump in the light (a Pomodoro starts, ends or stops): the old picture stays on top and melts away
+  const jump = shown !== null && Math.abs((tm - shown + 2160) % 1440 - 720) > 30; shown = tm; if (!jump) return;
+  const old = document.createElement("canvas"); old.width = W; old.height = H; old.getContext("2d").drawImage(C, 0, 0);
+  Object.assign(old.style, {position: "absolute", left: 0, top: 0, transition: "opacity 4s ease-in-out"}); C.after(old); old.getBoundingClientRect(); old.style.opacity = 0; live.fades = (live.fades || 0) + 1;
+  setTimeout(() => { old.remove(); old.width = 0; }, 4200);
+}
 async function buildBg(ms) {   // prepare everything (async, sliced), then paint it in one go
   sliceT = performance.now(); const lift = liftAt(ms), R = await room(ms), sp = await sprites(ms, lift), S = await buildSectors(ms, lift);
-  SP = sp; SEC = S; live.lift = lift; live.movie = R.key; live.pomoMask = S.pm; pomoInfo(ms); drawRoom(R);
-  { const [x0, y0] = D.box, w = dialRoom.width, h = dialRoom.height; dialRoom.getContext("2d").drawImage(C, x0, y0, w, h, 0, 0, w, h); } X.drawImage(S.c, D.box[0], D.box[1]);
+  fade(lightMin(ms)); SP = sp; SEC = S; runA = dayRun(ms)?.a || ""; live.lift = lift; live.movie = R.key; live.pomoMask = S.pm; pomoInfo(ms);
   if (notesOn) { const [ik, key] = inkAt(ms); if (key !== notesKey) { notesC = buildNotes(ik); notesKey = live.notesKey = key; } }   // the ink follows the light (movie frames)
+  paintRoom(R); if (window.Alive) window.Alive.room(lightMin(ms));   // the quiet movement over the picture (alive.js)
+}
+function paintRoom(R) {   // the room, the dial over it, the notes
+  drawRoom(R);
+  const [x0, y0] = D.box, w = dialRoom.width, h = dialRoom.height; dialRoom.getContext("2d").drawImage(C, x0, y0, w, h, 0, 0, w, h); X.drawImage(SEC.c, x0, y0);
   if (notesC) { X.globalCompositeOperation = "multiply"; X.drawImage(notesC.c, notesC.x, notesC.y); X.globalCompositeOperation = "source-over"; }
-  if (window.Alive) window.Alive.room(lightMin(ms));   // the quiet movement over the picture (alive.js)
+}
+function runStep(ms) {   // between two builds of the day run: only the blend of the two pictures, three times a second
+  const r = dayRun(ms); if (!r || building || r.a !== runA || ms - runTick < 330 || !frameData.has(r.a) || !frameData.has(r.b)) return;
+  runTick = ms; paintRoom({A: frameData.get(r.a), B: frameData.get(r.b), w: r.w}); shown = r.t; live.run = r.t;
 }
 
 // ---- painting. The big canvas holds the background (repainted once a minute); the moving parts live on two small overlay canvases
@@ -325,7 +350,8 @@ function rebuild(ms) {
 function frame() {
   timer = 0; if (document.hidden) return;
   const ms = Date.now(), st = state(ms), sec = Math.floor(ms / 1000), late = ms - due; if (due && late > live.lateMs) live.lateMs = late;
-  if (Math.floor(ms / 60000) !== lastMin && !building) rebuild(ms);   // new minute: new light, while the hands go on
+  if (!building && (Math.floor(ms / 60000) !== lastMin || (dayRun(ms)?.a || "") !== runA)) rebuild(ms);   // new minute, or the next picture of the day run: new light, while the hands go on
+  runStep(ms);
   if (sec !== lastSec) { lastSec = sec; if (SEC && !building && (POMO || SEC.pa)) pomoTick(ms); update(["hour", "minute", "second"], st); }   // the Pomodoro edge follows the minute hand
   if (swing && show("pendulum") && ms - lastPend >= PEND_MS - 5) { lastPend = ms; update(["pendulum"], st); }
   const next = Math.ceil(Math.max(5, swing && show("pendulum") ? PEND_MS - ms % PEND_MS : 1000 - ms % 1000));

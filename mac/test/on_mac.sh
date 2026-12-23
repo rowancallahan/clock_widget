@@ -12,6 +12,9 @@ mkdir -p ~/Clock; echo https://calendar.invalid/x.ics > ~/Clock/ical.txt; pkill 
 # drawn by the graphics chip? the page's graphics process must hold Metal (IOAccelerator / AGX) and shared surface (IOSurface) memory
 system_profiler SPDisplaysDataType | grep -E "Chipset|Metal" || true
 for p in $(pgrep -f com.apple.WebKit.GPU); do echo "graphics process $p"; vmmap -summary $p 2>/dev/null | grep -iE "IOSurface|IOAccel|Metal|CoreAnimation|CG raster" || true; lsof -p $p 2>/dev/null | grep -iE "Metal.*(bundle|framework)" | awk '{print $NF}' | sort -u | head -5 || true; done
+# a Pomodoro halfway through its day
+pkill -x ClockScene; sleep 2; N=$(($(date +%s) * 1000)); defaults write local.clockscene.wallpaper pomodoro -data $(printf '{"kind":"work","start":%s,"end":%s}' $((N - 750000)) $((N + 750000)) | xxd -p | tr -d '\n'); open ~/Applications/"Clock Scene.app"; sleep 86
+echo "COST pomodoro: $(grep "first minute" "$LOG" | tail -1)"; screencapture -x shots/pomodoro.png; pkill -x ClockScene; defaults delete local.clockscene.wallpaper pomodoro
 # a real download: four short meetings a day, one Outlook zone, one event that cannot be read
 echo "https://raw.githubusercontent.com/${GITHUB_REPOSITORY:-rowancallahan/clock_widget}/${GITHUB_SHA:-main}/mac/test/test.ics" > ~/Clock/ical.txt; pkill -x ClockScene; sleep 2; open ~/Applications/"Clock Scene.app"; sleep 25
 grep -E "calendar: [234] meetings in the next 12 hours, 1 not readable" "$LOG" || { echo "ASSERT: the test calendar was not read"; tail -20 "$LOG"; exit 1; }
@@ -22,5 +25,5 @@ T=$(mktemp -d); cp ../Mode.swift "$T"; cp paste.swift "$T/main.swift"; swiftc "$
 swiftc ../saver/try_saver.swift -o /tmp/try_saver -framework ScreenSaver -framework WebKit
 /tmp/try_saver shots/saver.png
 pgrep -x ClockScene > /dev/null || { echo "ASSERT: Clock Scene.app stopped"; exit 1; }
-for f in desktop died back saver; do sips -Z 900 -s format jpeg -s formatOptions 60 shots/$f.png --out shots/$f.jpg > /dev/null; echo "PIC $f $(base64 -i shots/$f.jpg | tr -d '\n')"; done
+for f in desktop died back saver pomodoro; do sips -Z 900 -s format jpeg -s formatOptions 60 shots/$f.png --out shots/$f.jpg > /dev/null; echo "PIC $f $(base64 -i shots/$f.jpg | tr -d '\n')"; done
 echo ON_MAC_OK
