@@ -1,6 +1,7 @@
 #!/bin/bash
 # After an install, on a Mac: Clock Scene.app keeps running, the saver loads and draws; screenshots go to shots/ (used by .github/workflows/mac.yml).
 set -euo pipefail
+trap 'echo "ASSERT: line $LINENO failed: $BASH_COMMAND"; tail -8 ~/Library/Logs/"Clock Scene.log"; pgrep -lx ClockScene; ls ~/Library/Logs/DiagnosticReports; cat ~/Library/Logs/DiagnosticReports/ClockScene*.ips 2>/dev/null | head -c 9000' ERR
 cd "$(dirname "$0")"; mkdir -p shots; sleep 30
 pgrep -x ClockScene || { echo "ASSERT: Clock Scene.app is not running"; cat ~/Library/Logs/DiagnosticReports/ClockScene*.ips 2>/dev/null | head -c 6000; exit 1; }
 screencapture -x shots/desktop.png
