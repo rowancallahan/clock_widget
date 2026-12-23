@@ -19,7 +19,8 @@ echo "COST pomodoro: $(grep "first minute" "$LOG" | tail -1)"; screencapture -x 
 # a real download: four short meetings a day, one Outlook zone, one event that cannot be read
 echo "https://raw.githubusercontent.com/${GITHUB_REPOSITORY:-rowancallahan/clock_widget}/${GITHUB_SHA:-main}/mac/test/test.ics" > ~/Clock/ical.txt; sleep 2; open ~/Applications/"Clock Scene.app"; sleep 25
 grep -E "calendar: [234] meetings in the next 12 hours, 1 not readable" "$LOG" || { echo "ASSERT: the test calendar was not read"; tail -20 "$LOG"; exit 1; }
-for c in no yes; do pkill -x ClockScene; sleep 2; defaults write local.clockscene.wallpaper rich -bool $c; open ~/Applications/"Clock Scene.app"; sleep 86; echo "COST rich=$c: $(grep "first minute" "$LOG" | tail -1)"; done
+sudo systemsetup -settimezone Asia/Tokyo > /dev/null 2>&1 || true; date   # daylight in the room
+for c in no yes; do pkill -x ClockScene; sleep 2; defaults write local.clockscene.wallpaper rich -bool $c; open ~/Applications/"Clock Scene.app"; sleep 86; echo "COST rich=$c: $(grep "first minute" "$LOG" | tail -1)"; for i in 1 2 3 4 5; do screencapture -x shots/m$i.png; sips -s format bmp shots/m$i.png --out shots/m$i.bmp > /dev/null; sleep 1; done; python3 moves.py rich=$c shots/m?.bmp; done
 A=$(ps -axo time=,command= | grep -E "[C]lockScene" | head -1); echo "app cpu: $A"
 T=$(mktemp -d); cp ../Mode.swift "$T"; cp paste.swift "$T/main.swift"; swiftc "$T/Mode.swift" "$T/main.swift" -o "$T/paste" -framework Cocoa
 "$T/paste"; if "$T/paste" nomenu; then echo "ASSERT: the paste test passes without the menu too: it tests nothing"; exit 1; fi
