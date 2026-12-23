@@ -60,7 +60,7 @@ open(f"{o}/sprites/movie.js", "w").write("window.MOVIE=" + json.dumps(MOVIE) + "
 json.dump(M, open(f"{o}/sprites/meta.json", "w"), indent=1)   # after the movie: notes.inkkeys
 open(f"{o}/sprites/meta.js", "w").write("window.META=" + json.dumps(M) + ";\n")
 src = open(os.path.join(os.path.dirname(os.path.dirname(HERE)), "web", "src", "ical.js")).read()   # the existing .ics parser: pure functions only (no fetch)
-ics = src[src.index("function icsParse"):src.index("let icalTimer")]; assert "fetch" not in ics and "localStorage" not in ics
+ics = src[src.index("let ICS_SKIPPED"):src.index("let icalTimer")]; assert "fetch" not in ics and "localStorage" not in ics
 PAL = ["#c8553d", "#3c8dad", "#6a994e", "#7b3f8c", "#d4a03a", "#5b6abf"]   # sector colours for .ics events (in order of start); #7b3f8c replaced mauve #b07aa1 (0.137 from the v2 silvered dial vs 0.275, test_measure palette >= 0.12)
 open(f"{o}/ics.js", "w").write("// .ics parser from web/src/ical.js (icsParse); used by app.js setCalendarICS(text). Nothing here downloads anything.\n"
                                f"const PAL={json.dumps(PAL)};\n" + ics)

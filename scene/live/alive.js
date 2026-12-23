@@ -38,8 +38,9 @@
   async function start() {
     if (!maps) { if (busy) return; busy = true; await loadScript("sprites/light.js"); maps = await load(window.LIGHT); delete window.LIGHT; busy = false; if (!on || cv) return; }
     cv = document.createElement("canvas"); cv.width = w; cv.height = h; Object.assign(cv.style, {position: "absolute", left: 0, top: 0, width: W + "px", height: H + "px", pointerEvents: "none"}); stage.appendChild(cv);
-    gl = cv.getContext("webgl", {alpha: true, premultipliedAlpha: true, antialias: false, depth: false, powerPreference: "low-power"}); assert(gl, "no WebGL");
-    cv.addEventListener("webglcontextlost", () => { stop(); setTimeout(() => { if (on && !cv) start(); }, 5000); });   // the GPU was reset or the Mac slept: begin again
+    gl = cv.getContext("webgl", {alpha: true, premultipliedAlpha: true, antialias: false, depth: false, powerPreference: "low-power"}); if (!gl) { stop(); on = false; live.noWebGL = true; return; }   // no graphics chip: the still picture
+    const me = cv;
+    cv.addEventListener("webglcontextlost", () => { if (cv !== me) return; stop(); setTimeout(() => { if (on && !cv) start(); }, 5000); });   // the GPU was reset or the Mac slept: begin again
     P = prog(VS, FS); D2 = prog(VD, FD); for (const n of ["room", "noise", "maps", "off", "t", "gain", "day", "left", "front", "lamp", "gust"]) U[n] = gl.getUniformLocation(P, n);
     quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); pts = gl.createBuffer(); gl.enableVertexAttribArray(0);
     tex(1, gl.NEAREST, gl.REPEAT); const n = new Uint8Array(65536); for (let i = 0; i < n.length; i++) n[i] = Math.round((Math.random() + Math.random() + Math.random()) / 3 * 255);
@@ -47,7 +48,7 @@
     tex(2, gl.LINEAR, gl.CLAMP_TO_EDGE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, maps);
     tex(0, gl.LINEAR, gl.CLAMP_TO_EDGE); dirty = true; live.alive = 0; draw();
   }
-  function stop() { clearTimeout(timer); timer = 0; if (cv) cv.remove(); cv = gl = null; }
+  function stop() { clearTimeout(timer); timer = 0; const c = cv, g = gl; cv = gl = null; if (c) c.remove(); if (g) g.getExtension("WEBGL_lose_context")?.loseContext(); }   // give the memory back now
   const slow = (t, s) => (Math.sin(t * .11 + s) + .6 * Math.sin(t * .27 + 2.1 * s) + .3 * Math.sin(t * .63 + 3.7 * s) + .12 * Math.sin(t * 1.7 + s)) / 1.5;   // steep 1/f: the slow waves are the big ones
   const N = 8, dust = Array.from({length: N}, () => ({age: 1, life: 0}));
   function specks(t, dt, day) {

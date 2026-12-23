@@ -12,6 +12,9 @@ mkdir -p ~/Clock; echo https://calendar.invalid/x.ics > ~/Clock/ical.txt; pkill 
 # drawn by the graphics chip? the page's graphics process must hold Metal (IOAccelerator / AGX) and shared surface (IOSurface) memory
 system_profiler SPDisplaysDataType | grep -E "Chipset|Metal" || true
 for p in $(pgrep -f com.apple.WebKit.GPU); do echo "graphics process $p"; vmmap -summary $p 2>/dev/null | grep -iE "IOSurface|IOAccel|Metal|CoreAnimation|CG raster" || true; lsof -p $p 2>/dev/null | grep -iE "Metal.*(bundle|framework)" | awk '{print $NF}' | sort -u | head -5 || true; done
+# a real download: four short meetings a day, one Outlook zone, one event that cannot be read
+echo "https://raw.githubusercontent.com/${GITHUB_REPOSITORY:-rowancallahan/clock_widget}/${GITHUB_SHA:-main}/mac/test/test.ics" > ~/Clock/ical.txt; pkill -x ClockScene; sleep 2; open ~/Applications/"Clock Scene.app"; sleep 25
+grep -E "calendar: [234] meetings in the next 12 hours, 1 not readable" "$LOG" || { echo "ASSERT: the test calendar was not read"; tail -20 "$LOG"; exit 1; }
 for c in no yes; do pkill -x ClockScene; sleep 2; defaults write local.clockscene.wallpaper rich -bool $c; open ~/Applications/"Clock Scene.app"; sleep 86; echo "COST rich=$c: $(grep "first minute" "$LOG" | tail -1)"; done
 A=$(ps -axo time=,command= | grep -E "[C]lockScene" | head -1); echo "app cpu: $A"
 T=$(mktemp -d); cp ../Mode.swift "$T"; cp paste.swift "$T/main.swift"; swiftc "$T/Mode.swift" "$T/main.swift" -o "$T/paste" -framework Cocoa

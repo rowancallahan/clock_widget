@@ -3,11 +3,8 @@
 # WEB=<web build> (default ../scene/out/gpu/web: run.sh sprites, copied from the GPU box) is bundled as Resources/web.
 set -euo pipefail
 cd "$(dirname "$0")"
-APP="$HOME/Applications/Clock Scene.app"
-pkill -f "$HOME/Applications/Clock( Scene)?.app/Contents/MacOS/" || true   # ours only: Apple's own Clock is in /System/Applications
-rm -rf "$APP"
-old() { [ "$(defaults read "$1/Contents/Info" CFBundleIdentifier 2>/dev/null)" = "$2" ] && rm -rf "$1" && echo "removed the old $1" || true; }   # before the rename
-old "$HOME/Applications/Clock.app" local.clock.wallpaper; old "$HOME/Library/Screen Savers/Clock.saver" local.clock.saver
+xcrun --find swiftc > /dev/null 2>&1 || { echo "ASSERT: Apple's command line tools are missing. Run: xcode-select --install   then run this again. Nothing was changed."; exit 1; }
+DEST="$HOME/Applications/Clock Scene.app"; STAGE=$(mktemp -d); APP="$STAGE/Clock Scene.app"   # built aside: a failure leaves the installed app alone
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 echo "macOS $(sw_vers -productVersion), $(uname -m)"
 # build for macOS 13 explicitly, so the binary's minimum system matches LSMinimumSystemVersion below (launch error -10825 otherwise)
@@ -33,5 +30,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 PLIST
 plutil -lint "$APP/Contents/Info.plist"
 codesign --force --deep -s - "$APP"
+pkill -f "$HOME/Applications/Clock( Scene)?.app/Contents/MacOS/" || true   # ours only: Apple's own Clock is in /System/Applications
+old() { [ "$(defaults read "$1/Contents/Info" CFBundleIdentifier 2>/dev/null)" = "$2" ] && rm -rf "$1" && echo "removed the old $1" || true; }   # before the rename
+old "$HOME/Applications/Clock.app" local.clock.wallpaper; old "$HOME/Library/Screen Savers/Clock.saver" local.clock.saver
+mkdir -p "$HOME/Applications"; rm -rf "$DEST"; mv "$APP" "$DEST"; rmdir "$STAGE"; APP="$DEST"
 open "$APP"
 echo "Built and started $APP"

@@ -1,7 +1,7 @@
 # Builds, installs and runs the Mac app and screensaver on a real Mac: with the tiny sample, and with the exact command in the README.
 name: mac
 on:
-  push: {branches-ignore: [download], paths: ["mac/**", "README.md", ".github/workflows/mac.yml"]}
+  push: {branches-ignore: [download], paths: ["mac/**", "README.md", "scene/live/**", "web/src/ical.js", ".github/workflows/mac.yml"]}
   workflow_dispatch:
 permissions: {contents: read}
 jobs:
@@ -17,4 +17,5 @@ jobs:
         run: |
           set -o pipefail; mkdir -p ~/Downloads
           grep -m1 '^cd ~/Downloads && curl' README.md > /tmp/cmd.sh; cat /tmp/cmd.sh; bash -eo pipefail /tmp/cmd.sh
+      - run: node web/tools/ics_test.js
       - run: bash mac/test/on_mac.sh

@@ -23,6 +23,7 @@ window.setCalendarICS = text => {   // the macOS app downloads the .ics and hand
   lastMin = -1; if (ready() && !building && !document.hidden) { clearTimeout(timer); frame(); }   // rebuild the sectors now (before load: the first build uses it)
   return CAL.length;
 };
+window.calendarInfo = () => ({next: events(Date.now()).length, skipped: ICS_SKIPPED});   // for the app's menu: meetings on the dial (the next 12 hours), events it could not read
 assert(TODOS && Object.keys(M.notes.quads).every(k => typeof TODOS[k] === "string"), "todos.js must give a text for every note");
 const W = M.W, H = M.H, C = document.getElementById("c"), X = C.getContext("2d"); C.width = W; C.height = H;
 const ORDER = ["pendulum", "hour", "minute", "second"];

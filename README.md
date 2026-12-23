@@ -38,7 +38,7 @@ In full screen, **P** starts or pauses the Pomodoro, **B** starts a break and **
 
 ### Calendar
 
-Until you add your calendar, the wallpaper shows made-up meetings. In Google Calendar, open Settings > your calendar > Integrate calendar, copy the **secret address in iCal format**, and paste it into **Calendar link…**. It is saved only on your Mac, in `~/Clock/ical.txt`, and checked every 5 minutes and when you open the menu, though Google itself can take a while to pass changes on. Anyone with that address can read your calendar, so don't share it.
+The clock shows timed meetings in the next 12 hours; all-day events are left out. Until you add your calendar, the wallpaper shows made-up meetings. In Google Calendar, open Settings > your calendar > Integrate calendar, copy the **secret address in iCal format**, and paste it into **Calendar link…**. It is saved only on your Mac, in `~/Clock/ical.txt`, and checked every 5 minutes and when you open the menu, though Google itself can take a while to pass changes on. Anyone with that address can read your calendar, so don't share it.
 
 ### If something looks wrong
 
@@ -49,7 +49,7 @@ The app writes what happened (page reloads, screen changes, failed calendar down
 Quit Clock Scene from the 🕰 menu, then:
 
 ```
-rm -rf ~/Applications/"Clock Scene.app" ~/Library/"Screen Savers/Clock Scene.saver" ~/Library/"Application Support"/Clock
+rm -rf ~/Applications/"Clock Scene.app" ~/Library/"Screen Savers/Clock Scene.saver" ~/Library/"Application Support"/Clock ~/Library/Logs/"Clock Scene.log" ~/Clock/ical.txt ~/Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data/Library/"Application Support"/Clock
 ```
 
 ## How it works
