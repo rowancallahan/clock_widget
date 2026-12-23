@@ -1,9 +1,9 @@
 // The room is a still picture; this makes it feel lived in. One WebGL canvas at half size over the stage, 8 frames a second, stops while hidden.
 //   grain   film grain, under 1/255: people prefer clean video to visible grain (Electronic Imaging 2024), so it sits near the threshold
-//   breath  the light of each window and of the lamp wanders on its own by up to 2 % over many seconds, spread over the room as the 3D scene says
+//   breath  the light of each window and of the lamp wanders on its own by up to 5 % over many seconds, spread over the room as the 3D scene says
 //           (light.js from lightmaps.py: the share of the left window and the lamp in every pixel; masks of leaves, glass and brass) (steep 1/f: the slow end is what people like best; 10-20 Hz is what they notice most)
 //   sway    vines, trees and the pot plant stir by about a pixel, added as light and dark only ("Deformation Lamps", Kawabe et al. 2016)
-//   gleam   highlights on the glass, brass and water jug on the desk shift by a few percent, each at its own time
+//   gleam   highlights on the glass, brass and water jug on the desk shift by up to 8 percent, each at its own time
 //   dust    a few specks in the light from the window by day, under the lamp in the evening
 // Output is premultiplied: rgb is light added, alpha is light taken away. ?alive=0 (tests) or setAlive(false) turns it off; ?alive=4 exaggerates it.
 "use strict";
@@ -21,11 +21,11 @@
       float pot = mask.r;
       vec2 a = vec2(sin(p.x * .045 + t * 1.1) + .6 * sin(p.x * .11 - p.y * .05 + t * 1.9), .35 * sin(p.x * .07 + t * 1.4)) * gust;
       vec2 b = vec2(sin(p.y * .03 + p.x * .02 + t * .55), .6 * sin(p.x * .05 + t * .43));
-      vec3 d = texture2D(room, uv + (a * .9 * out_ + b * .5 * pot) * gain / vec2(${W}., ${H}.)).rgb - c;
-      d += c * (.022 * mix(front, left, share.r) * day * (1. - .8 * out_) + .016 * lamp * share.g * (1. - day)) * gain;
+      vec3 d = texture2D(room, uv + (a * 1.7 * out_ + b * 1.1 * pot) * gain / vec2(${W}., ${H}.)).rgb - c;
+      d += c * (.05 * mix(front, left, share.r) * day * (1. - .8 * out_) + .035 * lamp * share.g * (1. - day)) * gain;
       float hi = mask.g * smoothstep(.25, .6, y);
-      d += c * .035 * hi * sin(t * .37 + p.x * .021 + 2. * sin(t * .13 + p.y * .017)) * gain;
-      d += c / max(y, .04) * (texture2D(noise, gl_FragCoord.xy / 256. + off).r - .5) * .022 * gain * smoothstep(0., .08, y) * (1. - .6 * smoothstep(.4, .9, y));
+      d += c * .08 * hi * sin(t * .37 + p.x * .021 + 2. * sin(t * .13 + p.y * .017)) * gain;
+      d += c / max(y, .04) * (texture2D(noise, gl_FragCoord.xy / 256. + off).r - .5) * .026 * gain * smoothstep(0., .08, y) * (1. - .6 * smoothstep(.4, .9, y));
       vec3 neg = max(-d, 0.) / max(c, .02);
       gl_FragColor = vec4(max(d, 0.), min(max(neg.r, max(neg.g, neg.b)), 1.)); }`;
   const VD = "attribute vec4 q; varying float a; void main(){ gl_Position = vec4(q.x * 2. - 1., 1. - q.y * 2., 0., 1.); gl_PointSize = q.z; a = q.w; }";
@@ -50,11 +50,11 @@
   }
   function stop() { clearTimeout(timer); timer = 0; const c = cv, g = gl; cv = gl = null; if (c) c.remove(); if (g) g.getExtension("WEBGL_lose_context")?.loseContext(); }   // give the memory back now
   const slow = (t, s) => (Math.sin(t * .11 + s) + .6 * Math.sin(t * .27 + 2.1 * s) + .3 * Math.sin(t * .63 + 3.7 * s) + .12 * Math.sin(t * 1.7 + s)) / 1.5;   // steep 1/f: the slow waves are the big ones
-  const N = 8, dust = Array.from({length: N}, () => ({age: 1, life: 0}));
+  const N = 12, dust = Array.from({length: N}, () => ({age: 1, life: 0}));
   function specks(t, dt, day) {
     const o = new Float32Array(N * 4);
     dust.forEach((m, i) => {
-      if (m.age >= m.life) { const [x, y, a, b] = day > .5 ? [.38, .42, .26, .42] : [.59, .5, .13, .14]; Object.assign(m, {x: x + Math.random() * a, y: y + Math.random() * b, age: m.life ? 0 : Math.random() * 14, life: 14 + Math.random() * 14, r: 2.2 + Math.random() * 2.4, b: .03 + .07 * Math.random() ** 2, s: Math.random() * 9}); }
+      if (m.age >= m.life) { const [x, y, a, b] = day > .5 ? [.38, .42, .26, .42] : [.59, .5, .13, .14]; Object.assign(m, {x: x + Math.random() * a, y: y + Math.random() * b, age: m.life ? 0 : Math.random() * 14, life: 14 + Math.random() * 14, r: 2.2 + Math.random() * 2.4, b: .06 + .12 * Math.random() ** 2, s: Math.random() * 9}); }
       m.age += dt; m.x += dt * (.0014 * Math.sin(t * .21 + m.s) + .0006); m.y += dt * (.0011 * Math.sin(t * .17 + 2 * m.s) + .0009);
       o.set([m.x, m.y, m.r, m.b * Math.sin(Math.PI * Math.min(m.age / m.life, 1)) * (.6 + .4 * Math.sin(t * .8 + m.s)) * Math.min(GAIN, 2)], i * 4);
     });
