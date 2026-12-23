@@ -31,8 +31,10 @@ final class ClockWindow: NSWindow {
 let logURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Clock Scene.log")
 func log(_ s: String) {
     let line = Data("\(ISO8601DateFormatter().string(from: Date())) \(s)\n".utf8); print(s)
-    if let h = try? FileHandle(forWritingTo: logURL) { if h.seekToEndOfFile() > 1_000_000 { h.truncateFile(atOffset: 0) }; h.write(line); h.closeFile() } else { try? line.write(to: logURL) }
+    if let h = try? FileHandle(forWritingTo: logURL) { if h.seekToEndOfFile() > 1_000_000 { h.truncateFile(atOffset: 0) }; try? h.write(contentsOf: line); h.closeFile() } else { try? line.write(to: logURL) }
 }
+
+func bare(_ s: String) -> String { s.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("DTSTAMP") }.joined(separator: "\n") }   // Google stamps every download anew
 
 func usage(_ pid: pid_t) -> (cpu: Double, mb: Double)? {   // CPU seconds so far and memory of one of the clock's processes
     var u = rusage_info_v4(), tb = mach_timebase_info_data_t(); mach_timebase_info(&tb)
@@ -49,8 +51,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
     var webs: [WKWebView] = []
     var backs: [NSImageView] = []       // the last picture, behind each page: a reload never shows white
     var ics: String?, icsSent = Date.distantPast, calendarNote = ""
+    var ready = Set<ObjectIdentifier>()   // pages that have loaded; the others get the calendar when they have (didFinish)
     var deaths = 0, rich = UserDefaults.standard.object(forKey: "rich") as? Bool ?? true   // Light: only the hands and the light of day. Rich: also the swinging pendulum and the quiet movement (alive.js)
-    var icsAt: Date?, icsCount = 0, icsBusy = false
+    var icsAt: Date?, icsInfo = "", icsLogged = "", icsTask: URLSessionDataTask?
     var richItems: [NSMenuItem] = [], useItem: NSMenuItem!, calItem: NSMenuItem!
     var lastUse: (at: Date, cpu: [pid_t: Double]) = (Date(), [:])
     var pendingScreens: DispatchWorkItem?
@@ -99,11 +102,12 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
         if let p = pomo, p.paused == nil, p.end <= Pomodoro.now() { setPomo(nil) } else { schedulePomo() }   // expired while the app was not running
         build()
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.screensChanged() }
-        Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.calendar(); self?.keepPicture(); self?.deaths = 0; log(self?.useText() ?? "") }
+        let five = Timer(timeInterval: 300, repeats: true) { [weak self] _ in self?.calendar(); self?.keepPicture(); self?.deaths = 0; log(self?.useText() ?? "") }
+        RunLoop.main.add(five, forMode: .common)   // also while an alert waits for an answer
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             log("woke"); self?.schedulePomo(); DispatchQueue.main.asyncAfter(deadline: .now() + 20) { self?.calendar() } }   // the network needs a moment
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in _ = self?.useText(); DispatchQueue.main.asyncAfter(deadline: .now() + 60) { log("first minute: " + (self?.useText() ?? "")) } }
-        log("started"); calendar()
+        share("\(rich)", "rich"); log("started"); calendar()
     }
 
     // One window with one page per screen, made once. A mode switch or a moved screen only changes the windows: the pages keep running.
@@ -117,7 +121,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
         pendingScreens = w; DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: w)
     }
 
-    func place() {   // every window to its screen, in the current mode (full screen: the screen in use; the others stay wallpaper)
+    func place() {
+        if NSScreen.screens.count != windows.count { if !NSScreen.screens.isEmpty { build() }; return }   // a screen came or went a moment ago   // every window to its screen, in the current mode (full screen: the screen in use; the others stay wallpaper)
         for (m, it) in modeItems { it.state = m == mode ? .on : .off }
         let main = NSScreen.screens.firstIndex { $0 == NSScreen.main } ?? 0
         NSApp.presentationOptions = mode == .fullscreen ? [.hideDock, .hideMenuBar] : []
@@ -127,7 +132,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
             w.collectionBehavior = sp.behavior; w.ignoresMouseEvents = sp.ignoresMouse
             if w.frame != sp.frame { log("window \(i): \(w.frame) -> \(sp.frame)"); w.setFrame(sp.frame, display: true) }
             if m == .fullscreen { NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil) } else { w.orderBack(nil) }
-            precondition(w.level == sp.level && w.frame == sp.frame, "window level/frame differ from the \(m) spec")
+            if w.level != sp.level || w.frame != sp.frame { log("WINDOW \(i) is at \(w.frame) level \(w.level.rawValue), wanted \(sp.frame) level \(sp.level.rawValue)") }
         }
     }
 
@@ -148,15 +153,15 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
         setScripts(); place(); old.forEach { $0.close() }; webs.forEach(load)
     }
 
-    func load(_ web: WKWebView) { web.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent()) }
+    func load(_ web: WKWebView) { ready.remove(ObjectIdentifier(web)); web.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent()) }
 
     // Run by the page itself at every load, also when WebKit reloads it: see-through page, the saved calendar instead of the sample one.
     func setScripts() {
         var js = ["document.documentElement.appendChild(Object.assign(document.createElement('style'),{textContent:'html,body{background:transparent!important}'}))"]
-        if FileManager.default.fileExists(atPath: icalFile.path) {
+        if FileManager.default.fileExists(atPath: icalFile.path) || UserDefaults.standard.bool(forKey: "noCalendar") {   // the sample meetings only until a calendar was set, or cleared
             js[0] += ";window.CALENDAR_OVERRIDE=[]"
             ics = ics ?? (try? String(contentsOf: support[0].appendingPathComponent("calendar.ics"), encoding: .utf8))
-            if let ics { js.append("setCalendarICS(\(quoted(ics)))") }
+            if let ics { js.append("try{setCalendarICS(\(quoted(ics)))}catch(e){console.error(e)}") }
         }
         for web in webs {
             let c = web.configuration.userContentController; c.removeAllUserScripts()
@@ -192,12 +197,21 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
         if dt > 1 { lastUse = (Date(), cpu) }
         return String(format: "Uses %.1f %% of one core, %.0f MB", used / max(dt, 1) * 100, mb)
     }
-    func menuWillOpen(_ menu: NSMenu) { useItem.title = useText(); calendar()   // also look for changes now
+    func menuWillOpen(_ menu: NSMenu) { useItem.title = useText(); calTitle(); calendar() }   // also look for changes now
+    func calTitle() {   // after a check: what the dial shows, or what went wrong
         let t = icsAt.map { DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) }
-        calItem.title = "Calendar link…" + (calendarNote.isEmpty && t != nil ? " (checked \(t!), \(icsCount) meeting\(icsCount == 1 ? "" : "s") today and tomorrow)" : calendarNote) }
+        calItem.title = "Calendar link…" + (calendarNote.isEmpty && t != nil ? " (checked \(t!)\(icsInfo))" : calendarNote)
+    }
+    func calInfo() {
+        webs.first?.evaluateJavaScript("calendarInfo()") { d, _ in
+            guard let d = d as? [String: Any], let n = d["next"] as? Int, let bad = d["skipped"] as? [String] else { return }
+            self.icsInfo = ": \(n) meeting\(n == 1 ? "" : "s") in the next 12 hours" + (bad.isEmpty ? "" : ", \(bad.count) not readable"); self.calTitle(); if self.icsInfo != self.icsLogged { self.icsLogged = self.icsInfo; log("calendar" + self.icsInfo) }
+            if !bad.isEmpty { log("calendar: \(bad.count) events not readable, first: \(bad[0].components(separatedBy: ": ").dropFirst().joined(separator: ": "))") }   // no titles in the log
+        }
+    }
 
     var motion: String { let on = rich && !ProcessInfo.processInfo.isLowPowerModeEnabled; return "setSwing(\(on));setAlive(\(on))" }   // Low Power Mode: Light
-    @objc func pickRich(_ it: NSMenuItem) { rich = it.tag == 1; UserDefaults.standard.set(rich, forKey: "rich"); richItems.forEach { $0.state = ($0.tag == 1) == rich ? .on : .off }; webs.forEach { $0.evaluateJavaScript(motion) } }
+    @objc func pickRich(_ it: NSMenuItem) { rich = it.tag == 1; UserDefaults.standard.set(rich, forKey: "rich"); share("\(rich)", "rich"); richItems.forEach { $0.state = ($0.tag == 1) == rich ? .on : .off }; webs.forEach { $0.evaluateJavaScript(motion) } }
 
     // The clock's own folder and the same path in the screensaver's sandbox, which it reads
     let support = ["", "Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data/"].map {
@@ -214,21 +228,23 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
     func calendar() {
         guard let s = try? String(contentsOf: icalFile, encoding: .utf8) else { return }   // no file: no calendar
         guard let url = URL(string: s.trimmingCharacters(in: .whitespacesAndNewlines)), url.scheme == "https" else { calendarNote = " (not a valid link)"; log("ical.txt holds no https link"); return }
-        if icsBusy { return }; icsBusy = true
-        URLSession.shared.dataTask(with: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 30)) { data, resp, err in   // never a stored copy
+        if icsTask != nil { return }   // one at a time; a new link cancels the old download
+        var task: URLSessionDataTask!
+        task = URLSession.shared.dataTask(with: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 30)) { data, resp, err in   // never a stored copy
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0, text = data.flatMap { String(data: $0, encoding: .utf8) }
             DispatchQueue.main.async {
-                self.icsBusy = false
+                guard self.icsTask === task else { return }; self.icsTask = nil; defer { self.calTitle() }
                 guard err == nil, code == 200, let text, text.contains("BEGIN:VCALENDAR") else {   // offline, or a wrong link: keep the last meetings and say so in the menu
                     self.calendarNote = code == 0 ? " (offline)" : code == 200 ? " (not a calendar)" : " (error \(code))"; log("calendar: code \(code) \((err as NSError?)?.code ?? 0)"); return }
                 self.calendarNote = ""; self.icsAt = Date()
-                let bare = { (s: String) in s.split(separator: "\n").filter { !$0.hasPrefix("DTSTAMP") }.joined(separator: "\n") }   // Google stamps every download anew
-                if let old = self.ics, bare(text) == bare(old), Date().timeIntervalSince(self.icsSent) < 3600 { return }   // hourly anyway: the page keeps today and tomorrow
-                self.ics = text; self.icsSent = Date(); self.share(text, "calendar.ics"); self.setScripts()
-                log("calendar: new text")
-                self.webs.forEach { $0.evaluateJavaScript("setCalendarICS(\(self.quoted(text)))") { n, _ in self.icsCount = n as? Int ?? 0 } }
+                if let old = self.ics, bare(text) == bare(old), Date().timeIntervalSince(self.icsSent) < 3600 { self.calInfo(); return }   // hourly anyway: the page keeps today and tomorrow
+                self.ics = text; self.icsSent = Date(); self.share(text, "calendar.ics"); self.setScripts(); log("calendar: new text"); self.show(text)
             }
-        }.resume()
+        }
+        icsTask = task; task.resume()
+    }
+    func show(_ text: String) {
+        webs.filter { ready.contains(ObjectIdentifier($0)) }.forEach { $0.evaluateJavaScript("setCalendarICS(\(quoted(text)))") { _, e in if let e { self.calendarNote = " (could not be read)"; log("calendar: \(e)"); self.calTitle() } else { self.calInfo() } } }
     }
 
     // A small window to paste the secret iCal address; saved to ~/Clock/ical.txt. Empty clears it.
@@ -245,14 +261,16 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
         a.window.initialFirstResponder = field
         guard a.runModal() == .alertFirstButtonReturn else { return }
         let link = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        if link.isEmpty { try? FileManager.default.removeItem(at: icalFile); ics = nil; share("BEGIN:VCALENDAR\nEND:VCALENDAR\n", "calendar.ics"); setScripts(); webs.forEach(load); return }
+        let none = "BEGIN:VCALENDAR\nEND:VCALENDAR\n"; icsTask?.cancel(); icsTask = nil; icsAt = nil; icsInfo = ""; calendarNote = ""
+        ics = none; icsSent = .distantPast; UserDefaults.standard.set(true, forKey: "noCalendar"); share(none, "calendar.ics"); show(none)   // the old meetings go at once
+        if link.isEmpty { try? FileManager.default.removeItem(at: icalFile); setScripts(); return }
         try! FileManager.default.createDirectory(at: icalFile.deletingLastPathComponent(), withIntermediateDirectories: true)
         try! link.write(to: icalFile, atomically: true, encoding: .utf8)
-        ics = nil; calendar()
+        setScripts(); calendar()
     }
 
     // ---- Pomodoro
-    func webView(_ web: WKWebView, didFinish nav: WKNavigation!) { web.evaluateJavaScript("setPomodoro(\(pomo?.js ?? "null"));" + motion); DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in self?.keepPicture() } }   // after every (re)load
+    func webView(_ web: WKWebView, didFinish nav: WKNavigation!) { ready.insert(ObjectIdentifier(web)); if let ics { show(ics) }; web.evaluateJavaScript("setPomodoro(\(pomo?.js ?? "null"));" + motion); DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in self?.keepPicture() } }   // after every (re)load
 
     @objc func pomoMenu(_ it: NSMenuItem) { setPomo(.new(it.representedObject as! String)) }
     @objc func pomoStop() { setPomo(nil) }
@@ -297,8 +315,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
     func setMode(_ m: Mode) { mode = m; UserDefaults.standard.set(m.rawValue, forKey: "mode"); place() }
 
     @objc func toggleLogin(_ m: NSMenuItem) {
-        if SMAppService.mainApp.status == .enabled { try! SMAppService.mainApp.unregister(); m.state = .off }
-        else { try! SMAppService.mainApp.register(); m.state = .on }
+        do { if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() } }
+        catch { log("login item: \(error.localizedDescription)"); SMAppService.openSystemSettingsLoginItems() }   // e.g. switched off there: only the user can switch it on again
+        m.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
 }
 

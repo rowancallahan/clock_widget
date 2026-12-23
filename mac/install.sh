@@ -16,8 +16,7 @@ echo "web build ok: $(du -sh "$WEB" | cut -f1), $(find "$WEB/sprites" -path '*/m
 
 WEB="$WEB" bash build.sh
 
-SAVER="$HOME/Library/Screen Savers/Clock Scene.saver"
-rm -rf "$SAVER"
+SDEST="$HOME/Library/Screen Savers/Clock Scene.saver"; SAVER="$T/Clock Scene.saver"
 mkdir -p "$SAVER/Contents/MacOS" "$SAVER/Contents/Resources"
 swiftc -O -target "$(uname -m)-apple-macos13.0" -module-name ClockSceneSaver -emit-library saver/ClockSaver.swift \
   -o "$SAVER/Contents/MacOS/ClockSceneSaver" -framework ScreenSaver -framework WebKit
@@ -37,6 +36,7 @@ cat > "$SAVER/Contents/Info.plist" <<'PLIST'
 PLIST
 plutil -lint "$SAVER/Contents/Info.plist"
 codesign --force --deep -s - "$SAVER"
+mkdir -p "$(dirname "$SDEST")"; rm -rf "$SDEST"; mv "$SAVER" "$SDEST"; SAVER="$SDEST"
 pkill -x legacyScreenSaver || true   # it keeps an old copy of the saver loaded; not running is fine
 
 cat <<EOF
