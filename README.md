@@ -32,6 +32,7 @@ Everything is in the 🕰 menu:
 | Calendar link… | Shows your meetings as coloured slices on the clock |
 | Light: clock hands only | The picture follows the time of day and the hands turn; nothing else moves. Uses almost nothing |
 | Rich: pendulum and quiet movement | The default. The pendulum swings, the light drifts, leaves stir, glass and brass gleam, all barely visible. Low Power Mode switches to Light |
+| Quiet movement (slider) | How strong the movement in Rich is: left is off, 1 is the barely visible default, far right is exaggerated so you can check that it works. The line above says whether it is being drawn |
 | Uses … % of one core | What the clock costs your Mac right now |
 | Start at login | Starts the clock when you log in |
 
