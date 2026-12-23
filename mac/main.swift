@@ -49,10 +49,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
     var webs: [WKWebView] = []
     var backs: [NSImageView] = []       // the last picture, behind each page: a reload never shows white
     var ics: String?, icsSent = Date.distantPast, calendarNote = ""
-    var deaths = 0, swing = UserDefaults.standard.bool(forKey: "swing")   // the pendulum hangs still unless asked
-    var alive = UserDefaults.standard.object(forKey: "alive") as? Bool ?? true, aliveItem: NSMenuItem!   // the quiet movement in the room (alive.js)
+    var deaths = 0, rich = UserDefaults.standard.object(forKey: "rich") as? Bool ?? true   // Light: only the hands and the light of day. Rich: also the swinging pendulum and the quiet movement (alive.js)
     var icsAt: Date?, icsCount = 0, icsBusy = false
-    var swingItem: NSMenuItem!, useItem: NSMenuItem!, calItem: NSMenuItem!
+    var richItems: [NSMenuItem] = [], useItem: NSMenuItem!, calItem: NSMenuItem!
     var lastUse: (at: Date, cpu: [pid_t: Double]) = (Date(), [:])
     var pendingScreens: DispatchWorkItem?
     var item: NSStatusItem!
@@ -76,8 +75,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
         let cal = NSMenuItem(title: "Calendar link…", action: #selector(editCalendar), keyEquivalent: ",")
         cal.target = self; menu.addItem(cal)
         calItem = cal
-        swingItem = NSMenuItem(title: "Swinging pendulum", action: #selector(toggleSwing), keyEquivalent: ""); swingItem.target = self; swingItem.state = swing ? .on : .off; menu.addItem(swingItem)
-        aliveItem = NSMenuItem(title: "Quiet movement in the room", action: #selector(toggleAlive), keyEquivalent: ""); aliveItem.target = self; aliveItem.state = alive ? .on : .off; menu.addItem(aliveItem)
+        for (n, title) in ["Light: clock hands only", "Rich: pendulum and quiet movement"].enumerated() {
+            let it = NSMenuItem(title: title, action: #selector(pickRich(_:)), keyEquivalent: ""); it.tag = n; it.target = self; it.state = (n == 1) == rich ? .on : .off; menu.addItem(it); richItems.append(it)
+        }
         NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in self?.webs.forEach { $0.evaluateJavaScript(self!.motion) } }
         useItem = NSMenuItem(title: "Measuring…", action: nil, keyEquivalent: ""); menu.addItem(useItem); menu.delegate = self
         let login = NSMenuItem(title: "Start at login", action: #selector(toggleLogin(_:)), keyEquivalent: "")
@@ -196,9 +196,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
         let t = icsAt.map { DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) }
         calItem.title = "Calendar link…" + (calendarNote.isEmpty && t != nil ? " (checked \(t!), \(icsCount) meeting\(icsCount == 1 ? "" : "s") today and tomorrow)" : calendarNote) }
 
-    var motion: String { "setSwing(\(swing));setAlive(\(alive && !ProcessInfo.processInfo.isLowPowerModeEnabled))" }   // Low Power Mode: no quiet movement
-    @objc func toggleAlive() { alive.toggle(); UserDefaults.standard.set(alive, forKey: "alive"); aliveItem.state = alive ? .on : .off; webs.forEach { $0.evaluateJavaScript(motion) } }
-    @objc func toggleSwing() { swing.toggle(); UserDefaults.standard.set(swing, forKey: "swing"); swingItem.state = swing ? .on : .off; webs.forEach { $0.evaluateJavaScript("setSwing(\(swing))") } }
+    var motion: String { let on = rich && !ProcessInfo.processInfo.isLowPowerModeEnabled; return "setSwing(\(on));setAlive(\(on))" }   // Low Power Mode: Light
+    @objc func pickRich(_ it: NSMenuItem) { rich = it.tag == 1; UserDefaults.standard.set(rich, forKey: "rich"); richItems.forEach { $0.state = ($0.tag == 1) == rich ? .on : .off }; webs.forEach { $0.evaluateJavaScript(motion) } }
 
     // The clock's own folder and the same path in the screensaver's sandbox, which it reads
     let support = ["", "Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data/"].map {

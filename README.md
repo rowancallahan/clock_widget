@@ -29,8 +29,8 @@ Everything is in the 🕰 menu:
 | Desktop / Full screen | Wallpaper behind your icons, or the whole screen (Esc goes back) |
 | Start 25 min, Break 5 min, Long break 15 min, Stop | A Pomodoro: a coloured band on the clock that shrinks to nothing |
 | Calendar link… | Shows your meetings as coloured slices on the clock |
-| Quiet movement in the room | On by default: faint grain, drifting light, leaves and dust. Pauses in Low Power Mode |
-| Swinging pendulum | Off by default: the pendulum hangs still, which uses far less power |
+| Light: clock hands only | The picture follows the time of day and the hands turn; nothing else moves. Uses almost nothing |
+| Rich: pendulum and quiet movement | The default. The pendulum swings, the light drifts, leaves stir, glass and brass gleam, all barely visible. Low Power Mode switches to Light |
 | Uses … % of one core | What the clock costs your Mac right now |
 | Start at login | Starts the clock when you log in |
 

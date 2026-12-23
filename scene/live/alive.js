@@ -1,6 +1,7 @@
 // The room is a still picture; this makes it feel lived in. One WebGL canvas at half size over the stage, 8 frames a second, stops while hidden.
 //   grain   film grain, under 1/255: people prefer clean video to visible grain (Electronic Imaging 2024), so it sits near the threshold
-//   breath  the light wanders by up to 2 % over many seconds (steep 1/f: the slow end is what people like best; 10-20 Hz is what they notice most)
+//   breath  the light of each window and of the lamp wanders on its own by up to 2 % over many seconds, spread over the room as the 3D scene says
+//           (light.js from lightmaps.py: the share of the left window and the lamp in every pixel; masks of leaves, glass and brass) (steep 1/f: the slow end is what people like best; 10-20 Hz is what they notice most)
 //   sway    vines, trees and the pot plant stir by about a pixel, added as light and dark only ("Deformation Lamps", Kawabe et al. 2016)
 //   gleam   highlights on the glass, brass and water jug on the desk shift by a few percent, each at its own time
 //   dust    a few specks in the light from the window by day, under the lamp in the evening
@@ -11,19 +12,18 @@
   let on = GAIN > 0, gl = null, cv = null, P, D2, t0 = 0, timer = 0, tmin = 720, pic = null, dirty = false;
   const small = document.createElement("canvas"); small.width = w; small.height = h; const sg = small.getContext("2d");
   const VS = "attribute vec2 p; varying vec2 v; void main(){ v = p * .5 + .5; gl_Position = vec4(p, 0., 1.); }";
-  const FS = `precision highp float; varying vec2 v; uniform sampler2D room, noise; uniform vec2 size, off; uniform float t, gain, day, breath, lamp, gust;
+  const FS = `precision highp float; varying vec2 v; uniform sampler2D room, noise, maps; uniform vec2 off; uniform float t, gain, day, left, front, lamp, gust;
     float box(vec2 p, vec4 b, float f) { vec2 a = smoothstep(b.xy, b.xy + f, p) * (1. - smoothstep(b.zw - f, b.zw, p)); return a.x * a.y; }   // p in full-size pixels, y down
     void main() {
       vec2 uv = vec2(v.x, 1. - v.y), p = uv * vec2(${W}., ${H}.); vec3 c = texture2D(room, uv).rgb; float y = dot(c, vec3(.2126, .7152, .0722));
+      vec3 share = texture2D(maps, vec2(min(uv.x * .5, .499), uv.y)).rgb, mask = texture2D(maps, vec2(max(.5 + uv.x * .5, .501), uv.y)).rgb;   // left window, lamp | leaves, glass and brass
       float green = smoothstep(.0, .06, c.g - max(c.r * .92, c.b)), out_ = max(box(p, vec4(1120., 1050., 1302., 1160.), 10.), box(p, vec4(1370., 1000., 1548., 1160.), 10.)) * (.25 + .75 * green);   // not the village
-      float pot = box(p, vec4(2240., 1030., 2480., 1190.), 30.) * green;
+      float pot = mask.r;
       vec2 a = vec2(sin(p.x * .045 + t * 1.1) + .6 * sin(p.x * .11 - p.y * .05 + t * 1.9), .35 * sin(p.x * .07 + t * 1.4)) * gust;
       vec2 b = vec2(sin(p.y * .03 + p.x * .02 + t * .55), .6 * sin(p.x * .05 + t * .43));
       vec3 d = texture2D(room, uv + (a * .9 * out_ + b * .5 * pot) * gain / vec2(${W}., ${H}.)).rgb - c;
-      float win = exp(-dot((p - vec2(1335., 1000.)) / vec2(1500., 1100.), (p - vec2(1335., 1000.)) / vec2(1500., 1100.)));
-      float lp = exp(-dot((p - vec2(1815., 1080.)) / vec2(700., 480.), (p - vec2(1815., 1080.)) / vec2(700., 480.)));
-      d += c * (.02 * breath * win * day * (1. - .8 * out_) + .014 * lamp * lp * (1. - day)) * gain;
-      float hi = box(p, vec4(1770., 1010., 2130., 1290.), 30.) * smoothstep(.3, .7, y) * (1. - smoothstep(.02, .1, abs(d.r) * 9.)) * (1. - box(p, vec4(1980., 1235., 2130., 1290.), 8.));   // not the papers
+      d += c * (.022 * mix(front, left, share.r) * day * (1. - .8 * out_) + .016 * lamp * share.g * (1. - day)) * gain;
+      float hi = mask.g * smoothstep(.25, .6, y);
       d += c * .035 * hi * sin(t * .37 + p.x * .021 + 2. * sin(t * .13 + p.y * .017)) * gain;
       d += c / max(y, .04) * (texture2D(noise, gl_FragCoord.xy / 256. + off).r - .5) * .022 * gain * smoothstep(0., .08, y) * (1. - .6 * smoothstep(.4, .9, y));
       vec3 neg = max(-d, 0.) / max(c, .02);
@@ -34,14 +34,17 @@
     gl.bindAttribLocation(p, 0, a === VS ? "p" : "q"); gl.linkProgram(p); return p; };
   const tex = (unit, filter, wrap) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); for (const k of ["MIN", "MAG"]) gl.texParameteri(gl.TEXTURE_2D, gl[`TEXTURE_${k}_FILTER`], filter); for (const k of "ST") gl.texParameteri(gl.TEXTURE_2D, gl["TEXTURE_WRAP_" + k], wrap); };
   let quad, pts, U = {};
-  function start() {
+  let maps = null, busy = false;
+  async function start() {
+    if (!maps) { if (busy) return; busy = true; await loadScript("sprites/light.js"); maps = await load(window.LIGHT); delete window.LIGHT; busy = false; if (!on || cv) return; }
     cv = document.createElement("canvas"); cv.width = w; cv.height = h; Object.assign(cv.style, {position: "absolute", left: 0, top: 0, width: W + "px", height: H + "px", pointerEvents: "none"}); stage.appendChild(cv);
     gl = cv.getContext("webgl", {alpha: true, premultipliedAlpha: true, antialias: false, depth: false, powerPreference: "low-power"}); assert(gl, "no WebGL");
     cv.addEventListener("webglcontextlost", () => { stop(); setTimeout(() => { if (on && !cv) start(); }, 5000); });   // the GPU was reset or the Mac slept: begin again
-    P = prog(VS, FS); D2 = prog(VD, FD); for (const n of ["room", "noise", "size", "off", "t", "gain", "day", "breath", "lamp", "gust"]) U[n] = gl.getUniformLocation(P, n);
+    P = prog(VS, FS); D2 = prog(VD, FD); for (const n of ["room", "noise", "maps", "off", "t", "gain", "day", "left", "front", "lamp", "gust"]) U[n] = gl.getUniformLocation(P, n);
     quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); pts = gl.createBuffer(); gl.enableVertexAttribArray(0);
     tex(1, gl.NEAREST, gl.REPEAT); const n = new Uint8Array(65536); for (let i = 0; i < n.length; i++) n[i] = Math.round((Math.random() + Math.random() + Math.random()) / 3 * 255);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, 256, 256, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, n);
+    tex(2, gl.LINEAR, gl.CLAMP_TO_EDGE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, maps);
     tex(0, gl.LINEAR, gl.CLAMP_TO_EDGE); dirty = true; live.alive = 0; draw();
   }
   function stop() { clearTimeout(timer); timer = 0; if (cv) cv.remove(); cv = gl = null; }
@@ -62,8 +65,8 @@
     const day = Math.min(1, Math.max(0, Math.min((tmin - 414) / 6, (1220 - tmin) / 10)));   // the lamp goes off about 06:57 and on about 20:15
     if (dirty) { gl.activeTexture(gl.TEXTURE0); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, small); dirty = false; }
     gl.viewport(0, 0, w, h); gl.disable(gl.BLEND); gl.useProgram(P); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.uniform1i(U.room, 0); gl.uniform1i(U.noise, 1); gl.uniform2f(U.off, Math.floor(Math.random() * 256) / 256, Math.floor(Math.random() * 256) / 256);
-    for (const [k, v] of Object.entries({t, gain: GAIN, day, breath: slow(t, 1), lamp: slow(t * 2.2, 4), gust: .55 + .45 * slow(t * 1.3, 7)})) gl.uniform1f(U[k], v);
+    gl.uniform1i(U.room, 0); gl.uniform1i(U.noise, 1); gl.uniform1i(U.maps, 2); gl.uniform2f(U.off, Math.floor(Math.random() * 256) / 256, Math.floor(Math.random() * 256) / 256);
+    for (const [k, v] of Object.entries({t, gain: GAIN, day, left: .5 * slow(t, 1) + .5 * slow(t * 1.3, 9), front: .5 * slow(t, 1) + .5 * slow(t * 1.2, 5), lamp: slow(t * 2.2, 4), gust: .55 + .45 * slow(t * 1.3, 7)})) gl.uniform1f(U[k], v);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.useProgram(D2); gl.bindBuffer(gl.ARRAY_BUFFER, pts); gl.bufferData(gl.ARRAY_BUFFER, specks(t, dt, day), gl.DYNAMIC_DRAW); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.POINTS, 0, N);
     live.alive++; timer = setTimeout(draw, 1000 / FPS);
