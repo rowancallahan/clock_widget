@@ -29,6 +29,7 @@ Everything is in the 🕰 menu:
 | Desktop / Full screen | Wallpaper behind your icons, or the whole screen (Esc goes back) |
 | Start 25 min: one day of work | A whole day in 25 minutes: the light and the clock hands run from 5:40 am to 9:25 pm. Your meetings step aside, and a red ring around the dial shrinks to nothing as the day ends. Afterwards the real time comes back |
 | Break 5 min, Long break 15 min, Stop | A Pomodoro: a coloured band on the clock that shrinks to nothing |
+| Edit notes… | Opens the two notes on the board |
 | Calendar link… | Shows your meetings as coloured slices on the clock |
 | Light: clock hands only | The picture follows the time of day and the hands turn; nothing else moves. Uses almost nothing |
 | Rich: pendulum and quiet movement | The default. The pendulum swings, the light drifts, leaves stir, glass and brass gleam, all barely visible. Low Power Mode switches to Light |
@@ -42,6 +43,17 @@ In full screen, **P** starts or pauses the Pomodoro, **B** starts a break and **
 
 The clock shows timed meetings in the next 12 hours; all-day events are left out. To add yours: in Google Calendar, open Settings > your calendar > Integrate calendar, copy the **secret address in iCal format**, and paste it into **Calendar link…**. It is saved only on your Mac, in `~/Clock/ical.txt`, and checked every 5 minutes and when you open the menu, though Google itself can take a while to pass changes on. Anyone with that address can read your calendar, so don't share it.
 
+### Notes
+
+The two notes on the board are two text files on your Mac:
+
+- `~/Clock/note-1.md`: the left note
+- `~/Clock/note-2.md`: the right note
+
+Edit them with **Edit notes…** in the menu or any editor; the board follows within a few seconds. Long text wraps and gets smaller. Simple markdown works: headings, lists and **bold** lose their marks, and `- [x] done` is crossed out. An empty file is a blank note.
+
+Any program or agent that can write files on your Mac can use them. For example, tell your agent: "Keep my top three tasks in `~/Clock/note-1.md`, one per line as `- [ ] task`, and tick them off when they are done." Or from Terminal: `echo "- [ ] water the plants" >> ~/Clock/note-2.md`
+
 ### If something looks wrong
 
 The app writes what happened (page reloads, screen changes, failed calendar downloads) to `~/Library/Logs/Clock Scene.log`.
@@ -51,7 +63,7 @@ The app writes what happened (page reloads, screen changes, failed calendar down
 Quit Clock Scene from the 🕰 menu, then:
 
 ```
-rm -rf ~/Applications/"Clock Scene.app" ~/Library/"Screen Savers/Clock Scene.saver" ~/Library/"Application Support"/Clock ~/Library/Logs/"Clock Scene.log" ~/Clock/ical.txt ~/Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data/Library/"Application Support"/Clock
+rm -rf ~/Applications/"Clock Scene.app" ~/Library/"Screen Savers/Clock Scene.saver" ~/Library/"Application Support"/Clock ~/Library/Logs/"Clock Scene.log" ~/Clock/ical.txt ~/Clock/note-[12].md ~/Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data/Library/"Application Support"/Clock
 ```
 
 ## How it works

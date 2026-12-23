@@ -35,6 +35,7 @@ final class ClockSceneSaverView: ScreenSaverView, WKNavigationDelegate {
         if let t = try? String(contentsOf: shared.appendingPathComponent("calendar.ics"), encoding: .utf8) {
             web.evaluateJavaScript("setCalendarICS(\(String(data: try! JSONSerialization.data(withJSONObject: [t]), encoding: .utf8)!.dropFirst().dropLast()))") { _, e in if let e { NSLog("Clock Scene: calendar: %@", "\(e)") } } }
         if let p = try? String(contentsOf: shared.appendingPathComponent("pomodoro.json"), encoding: .utf8) { web.evaluateJavaScript("setPomodoro(\(p))") }
+        if let n = try? String(contentsOf: shared.appendingPathComponent("notes.js"), encoding: .utf8) { web.evaluateJavaScript(n) }
         if let r = try? String(contentsOf: shared.appendingPathComponent("rich"), encoding: .utf8), r == "false" { web.evaluateJavaScript("setSwing(false);setAlive(false)") }   // Light, as chosen in the app
     }
 

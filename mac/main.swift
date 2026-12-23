@@ -51,6 +51,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
     var webs: [WKWebView] = []
     var backs: [NSImageView] = []       // the last picture, behind each page: a reload never shows white
     var ics: String?, icsSent = Date.distantPast, calendarNote = ""
+    var noteStamp = "", notesJS = ""
     var ready = Set<ObjectIdentifier>()   // pages that have loaded; the others get the calendar when they have (didFinish)
     var deaths = 0, rich = UserDefaults.standard.object(forKey: "rich") as? Bool ?? true   // Light: only the hands and the light of day. Rich: also the swinging pendulum and the quiet movement (alive.js)
     var icsAt: Date?, icsInfo = "", icsLogged = "", icsTask: URLSessionDataTask?
@@ -79,6 +80,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
         let cal = NSMenuItem(title: "Calendar link…", action: #selector(editCalendar), keyEquivalent: ",")
         cal.target = self; menu.addItem(cal)
         calItem = cal
+        let edit = NSMenuItem(title: "Edit notes…", action: #selector(editNotes), keyEquivalent: ""); edit.target = self; menu.addItem(edit)
+        let look = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.readNotes() }; look.tolerance = 1; RunLoop.main.add(look, forMode: .common)
         for (n, title) in ["Light: clock hands only", "Rich: pendulum and quiet movement"].enumerated() {
             let it = NSMenuItem(title: title, action: #selector(pickRich(_:)), keyEquivalent: ""); it.tag = n; it.target = self; it.state = (n == 1) == rich ? .on : .off; menu.addItem(it); richItems.append(it)
         }
@@ -111,7 +114,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             log("woke"); self?.schedulePomo(); DispatchQueue.main.asyncAfter(deadline: .now() + 20) { self?.calendar() } }   // the network needs a moment
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in _ = self?.useText(); DispatchQueue.main.asyncAfter(deadline: .now() + 60) { log("first minute: " + (self?.useText() ?? "")); self?.movementText() } }
-        share("\(rich)", "rich"); log("started"); calendar()
+        share("\(rich)", "rich"); log("started"); readNotes(); calendar()
     }
 
     // One window with one page per screen, made once. A mode switch or a moved screen only changes the windows: the pages keep running.
@@ -167,6 +170,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
             ics = ics ?? (try? String(contentsOf: support[0].appendingPathComponent("calendar.ics"), encoding: .utf8))
             if let ics { js.append("try{setCalendarICS(\(quoted(ics)))}catch(e){console.error(e)}") }
         }
+        if !notesJS.isEmpty { js.append("try{\(notesJS)}catch(e){console.error(e)}") }
         for web in webs {
             let c = web.configuration.userContentController; c.removeAllUserScripts()
             for (i, s) in js.enumerated() { c.addUserScript(WKUserScript(source: s, injectionTime: i == 0 ? .atDocumentStart : .atDocumentEnd, forMainFrameOnly: true)) }
@@ -257,6 +261,30 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
         }
         icsTask = task; task.resume()
     }
+    // ---- the two notes on the board: ~/Clock/note-1.md and note-2.md. You or any program on this Mac may write them; looked at every 2 s
+    var noteFiles: [URL] { [1, 2].map { icalFile.deletingLastPathComponent().appendingPathComponent("note-\($0).md") } }
+    func readNotes(force: Bool = false) {
+        guard UserDefaults.standard.bool(forKey: "notesMade") else { return }
+        let stamp = noteFiles.map { f in ((try? FileManager.default.attributesOfItem(atPath: f.path)) ?? [:]).filter { [.modificationDate, .size, .systemFileNumber].contains($0.key) }.map { "\($0.key.rawValue)=\($0.value)" }.sorted().joined() }.joined(separator: "|")
+        if stamp == noteStamp && !force { return }
+        noteStamp = stamp
+        let t = noteFiles.map { f -> String in guard let h = try? FileHandle(forReadingFrom: f) else { return "" }; defer { try? h.close() }; return String(decoding: (try? h.read(upToCount: 8000)) ?? Data(), as: UTF8.self) }   // no file: a blank note
+        let js = "setNotes({Note_0:\(quoted(t[0])),Note_1:\(quoted(t[1]))})"
+        if js != notesJS { notesJS = js; log("notes: read, \(t[0].count) and \(t[1].count) characters"); share(js, "notes.js"); setScripts(); webs.filter { ready.contains(ObjectIdentifier($0)) }.forEach { $0.evaluateJavaScript(js) { _, e in if let e { log("notes: \(e)") } } } }
+    }
+    func makeNotes(_ web: WKWebView) {   // the first time: the files, with what is on the board now
+        web.evaluateJavaScript("[TODOS.Note_0, TODOS.Note_1]") { t, _ in
+            guard let t = t as? [String], t.count == 2, !UserDefaults.standard.bool(forKey: "notesMade") else { return }
+            do { try FileManager.default.createDirectory(at: self.noteFiles[0].deletingLastPathComponent(), withIntermediateDirectories: true)
+                for (f, s) in zip(self.noteFiles, t) where !FileManager.default.fileExists(atPath: f.path) { try (s + "\n").write(to: f, atomically: true, encoding: .utf8) }
+                UserDefaults.standard.set(true, forKey: "notesMade"); self.readNotes() } catch { log("notes: \(error.localizedDescription)") }
+        }
+    }
+    @objc func editNotes() {
+        let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.TextEdit")!
+        NSWorkspace.shared.open(noteFiles.filter { FileManager.default.fileExists(atPath: $0.path) }, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+
     func show(_ text: String) {
         webs.filter { ready.contains(ObjectIdentifier($0)) }.forEach { $0.evaluateJavaScript("setCalendarICS(\(quoted(text)))") { _, e in if let e { self.calendarNote = " (could not be read)"; log("calendar: \(e)"); self.calTitle() } else { self.calInfo() } } }
     }
@@ -284,7 +312,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScript
     }
 
     // ---- Pomodoro
-    func webView(_ web: WKWebView, didFinish nav: WKNavigation!) { ready.insert(ObjectIdentifier(web)); if let ics { show(ics) }; web.evaluateJavaScript("setPomodoro(\(pomo?.js ?? "null"));" + motion); DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in self?.keepPicture() } }   // after every (re)load
+    func webView(_ web: WKWebView, didFinish nav: WKNavigation!) { ready.insert(ObjectIdentifier(web)); if let ics { show(ics) }; if UserDefaults.standard.bool(forKey: "notesMade") { if !notesJS.isEmpty { web.evaluateJavaScript(notesJS) } } else { makeNotes(web) }; web.evaluateJavaScript("setPomodoro(\(pomo?.js ?? "null"));" + motion); DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in self?.keepPicture() } }   // after every (re)load
 
     @objc func pomoMenu(_ it: NSMenuItem) { setPomo(.new(it.representedObject as! String)) }
     @objc func pomoStop() { setPomo(nil) }

@@ -13,6 +13,10 @@ mkdir -p ~/Clock; echo https://calendar.invalid/x.ics > ~/Clock/ical.txt; pkill 
 # drawn by the graphics chip? the page's graphics process must hold Metal (IOAccelerator / AGX) and shared surface (IOSurface) memory
 system_profiler SPDisplaysDataType | grep -E "Chipset|Metal" || true
 for p in $(pgrep -f com.apple.WebKit.GPU); do echo "graphics process $p"; vmmap -summary $p 2>/dev/null | grep -iE "IOSurface|IOAccel|Metal|CoreAnimation|CG raster" || true; lsof -p $p 2>/dev/null | grep -iE "Metal.*(bundle|framework)" | awk '{print $NF}' | sort -u | head -5 || true; done
+# the notes are files: made on the first start, then written by another program
+head -3 ~/Clock/note-1.md ~/Clock/note-2.md; printf '# Today\n- [x] email Sam\n- [ ] draft the report\n' > ~/Clock/note-1.md; echo "- [ ] water the plants" >> ~/Clock/note-2.md; sleep 6
+grep -c "notes: read" "$LOG" | grep -qx 2 || { echo "ASSERT: the notes were not read again"; grep notes "$LOG"; exit 1; }
+screencapture -x shots/notes.png; printf 'call\nthe vet\n' > ~/Clock/note-1.md; printf 'pay\nrent\n' > ~/Clock/note-2.md
 # a Pomodoro halfway through its day
 pkill -x ClockScene; sleep 2; N=$(($(date +%s) * 1000)); defaults write local.clockscene.wallpaper pomodoro -data $(printf '{"kind":"work","start":%s,"end":%s}' $((N - 750000)) $((N + 750000)) | xxd -p | tr -d '\n'); open ~/Applications/"Clock Scene.app"; sleep 86
 echo "COST pomodoro: $(grep "first minute" "$LOG" | tail -1)"; screencapture -x shots/pomodoro.png; pkill -x ClockScene; defaults delete local.clockscene.wallpaper pomodoro
@@ -27,5 +31,5 @@ T=$(mktemp -d); cp ../Mode.swift "$T"; cp paste.swift "$T/main.swift"; swiftc "$
 swiftc ../saver/try_saver.swift -o /tmp/try_saver -framework ScreenSaver -framework WebKit
 /tmp/try_saver shots/saver.png
 pgrep -x ClockScene > /dev/null || { echo "ASSERT: Clock Scene.app stopped"; exit 1; }
-for f in desktop died back saver pomodoro; do sips -Z 900 -s format jpeg -s formatOptions 60 shots/$f.png --out shots/$f.jpg > /dev/null; echo "PIC $f $(base64 -i shots/$f.jpg | tr -d '\n')"; done
+for f in desktop died back saver pomodoro notes; do sips -Z 900 -s format jpeg -s formatOptions 60 shots/$f.png --out shots/$f.jpg > /dev/null; echo "PIC $f $(base64 -i shots/$f.jpg | tr -d '\n')"; done
 echo ON_MAC_OK

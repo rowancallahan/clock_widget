@@ -23,6 +23,20 @@ window.setCalendarICS = text => {   // the macOS app downloads the .ics and hand
   lastMin = -1; if (ready() && !building && !document.hidden) { clearTimeout(timer); frame(); }   // rebuild the sectors now (before load: the first build uses it)
   return CAL.length;
 };
+window.setNotes = o => {   // {Note_0: text, Note_1: text}, plain text or simple markdown (the app reads ~/Clock/note-1.md and note-2.md)
+  for (const k of Object.keys(M.notes.quads)) { assert(typeof o[k] === "string", "setNotes " + k); TODOS[k] = o[k]; }
+  notesKey = ""; lastMin = -1; if (ready() && !building && !document.hidden) { clearTimeout(timer); frame(); }
+};
+function noteLines(tg, text) {   // -> {lines: [{t, done}], k}: headings, bullets, check boxes and **bold** lose their marks; wrapped, then written smaller until it fits
+  const N = M.notes, [tw, th] = N.tex, src = text.slice(0, 2000).replace(/\s+$/, "").split(/\r?\n/).map(l => ({done: /^\s*[-*+]\s+\[[xX]\]/.test(l),
+    t: l.replace(/^\s*#{1,6}\s+/, "").replace(/^\s*[-*+]\s+\[[ xX]\]\s*/, "").replace(/^\s*[-*+]\s+/, "").replace(/(\*\*|__|`)(.+?)\1/g, "$2").trim()}));
+  for (let k = 1; ; k *= .92) {
+    tg.font = `${N.size * k}px Caveat`; const fits = t => tg.measureText(t).width <= tw * .9, lines = []; let wide = false;
+    for (const {t, done} of src) { let cur = ""; for (const w of t.split(/\s+/)) { const n = cur ? cur + " " + w : w; if (cur && !fits(n)) { lines.push({t: cur, done}); cur = w; } else cur = n; wide = wide || !fits(cur); } lines.push({t: cur, done}); }
+    const room = Math.floor(th * .94 / (N.line * k)); if (!wide && lines.length <= room) return {lines, k};
+    if (k < .3) return {lines: [...lines.slice(0, room - 1), {t: "…", done: false}], k};
+  }
+}
 window.calendarInfo = () => ({next: events(Date.now()).length, skipped: ICS_SKIPPED});   // for the app's menu: meetings on the dial (the next 12 hours), events it could not read
 assert(TODOS && Object.keys(M.notes.quads).every(k => typeof TODOS[k] === "string"), "todos.js must give a text for every note");
 const W = M.W, H = M.H, C = document.getElementById("c"), X = C.getContext("2d"); C.width = W; C.height = H;
@@ -47,10 +61,11 @@ for (const k of ORDER) {
   const l = M.layers[k]; assert(l.H && l.pivot && l.angles.length, "layer geometry " + k);
   L[k] = {...l, Hi: inv(l.H), img: null, fw: 0};
 }
-function pose(k, deg) {   // nearest sprite + affine canvas transform for the residual rotation about the pivot
+function pose(k, deg, only) {   // `only`: this sprite, turned all the way (the racing second hand). Else the nearest sprite + affine canvas transform for the residual rotation about the pivot
   const l = L[k], a = l.angles; let i = 0, bd = 1e9;
   for (let j = 0; j < a.length; j++) { const dd = ((deg - a[j]) % 360 + 540) % 360 - 180; if (Math.abs(dd) < Math.abs(bd)) { bd = dd; i = j; } }
-  const step = k === "pendulum" ? a[1] - a[0] : 360 / a.length; assert(Math.abs(bd) <= step / 2 + 1e-6, `residual ${bd} > step/2 (${k})`);
+  if (only !== undefined) { i = only; bd = ((deg - a[i]) % 360 + 540) % 360 - 180; }
+  const step = k === "pendulum" ? a[1] - a[0] : 360 / a.length; assert(only !== undefined || Math.abs(bd) <= step / 2 + 1e-6, `residual ${bd} > step/2 (${k})`);
   const c = Math.cos(bd * RAD), s = Math.sin(bd * RAD), P = mul(mul(l.H, [[c, s, 0], [-s, c, 0], [0, 0, 1]]), l.Hi);
   const [px, py] = l.pivot, w = P[2][0] * px + P[2][1] * py + P[2][2], fx = (P[0][0] * px + P[0][1] * py + P[0][2]) / w, fy = (P[1][0] * px + P[1][1] * py + P[1][2]) / w;
   const A = (P[0][0] - fx * P[2][0]) / w, B = (P[1][0] - fy * P[2][0]) / w, Cc = (P[0][1] - fx * P[2][1]) / w, Dd = (P[1][1] - fy * P[2][1]) / w;
@@ -206,9 +221,11 @@ function buildNotes(inks) {   // the to-dos in Caveat on the paper texture (buil
   for (const [nm, q] of Object.entries(N.quads)) {
     const t = document.createElement("canvas"); t.width = tw; t.height = th; const tg = t.getContext("2d");
     const k = inks[nm]; assert(k && k.length === 3, "ink multiplier " + nm);
-    tg.fillStyle = `rgb(${k.map(v => Math.round(v * 255)).join(",")})`; tg.font = `${N.size}px Caveat`; tg.textAlign = "center"; tg.textBaseline = "alphabetic";
-    const lines = TODOS[nm].split("\n"), y0 = Math.floor((th - N.line * lines.length) / 2) - N.lift;
-    lines.forEach((ln, i) => tg.fillText(ln, tw / 2, y0 + i * N.line + tg.measureText(ln).actualBoundingBoxAscent));   // PIL anchor "mt": y = top of the line's ink
+    const {lines, k: z} = noteLines(tg, TODOS[nm]), lh = N.line * z;
+    tg.fillStyle = `rgb(${k.map(v => Math.round(v * 255)).join(",")})`; tg.font = `${N.size * z}px Caveat`; tg.textAlign = "center"; tg.textBaseline = "alphabetic";
+    const y0 = Math.floor((th - lh * lines.length) / 2) - N.lift * z;
+    lines.forEach(({t: ln, done}, i) => { const m = tg.measureText(ln), y = y0 + i * lh + m.actualBoundingBoxAscent; tg.fillText(ln, tw / 2, y);   // PIL anchor "mt": y = top of the line's ink
+      if (done) tg.fillRect(tw / 2 - m.width / 2 - 8 * z, y - N.size * z * .24, m.width + 16 * z, 7 * z); });
     let src = t, sw = tw, sh = th;   // pre-minify by halving (smoothed) to ~2x the note's screen width: one bilinear step would drop thin strokes
     const scr = Math.hypot(q.px[1][0] - q.px[0][0], q.px[1][1] - q.px[0][1]);
     while (sw / 2 >= 2 * scr) { const h2 = document.createElement("canvas"); h2.width = Math.round(sw / 2); h2.height = Math.round(sh / 2);
@@ -332,19 +349,25 @@ if (hit(OV[0].r, OV[1].r)) { for (const o of OV) o.g.canvas.remove(); OV = [over
 function paintOverlay(o) {   // the overlay's parts, in the frame's coordinates shifted by the overlay origin
   const g = o.g, [x0, y0, x1, y1] = o.r; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, x1 - x0, y1 - y0);
   for (const k of ORDER) {
+    if (k === "second" && race && show(k) && o.keys.includes(k)) {   // smeared over the last frame's turn, as the eye or a camera would see it
+      const l = L[k], [bx0, by0, bx1, by1] = l.box, N = 6, [im, sx] = sprite(k, 0);
+      for (let n = 0; n < N; n++) { const T = pose(k, race.deg - n * 7.6 / N, 0).T; g.globalAlpha = .34; g.setTransform(T[0], T[1], T[2], T[3], T[4] - x0, T[5] - y0); g.drawImage(im, sx, 0, l.fw, by1 - by0, bx0, by0, bx1 - bx0, by1 - by0); }
+      g.globalAlpha = 1; continue;
+    }
     const p = cur[k]; if (!p || !show(k) || !o.keys.includes(k)) continue;
     const l = L[k], [bx0, by0, bx1, by1] = l.box, T = p.T; g.setTransform(T[0], T[1], T[2], T[3], T[4] - x0, T[5] - y0);
     const [im, sx] = sprite(k, p.i); g.drawImage(im, sx, 0, l.fw, by1 - by0, bx0, by0, bx1 - bx0, by1 - by0);
   }
   live.paints++; live.pixels += (x1 - x0) * (y1 - y0);
 }
-function update(keys, st) { for (const k of keys) cur[k] = pose(k, st[k]); for (const o of OV) if (o.keys.some(k => keys.includes(k))) paintOverlay(o); }
+let race = null;
+function update(keys, st) { if (keys.includes("second")) race = st.race ? {deg: st.second} : null; for (const k of keys) cur[k] = pose(k, st[k]); for (const o of OV) if (o.keys.some(k => keys.includes(k))) paintOverlay(o); }
 const PEND_MS = +(Q.get("pend") || 1000 / 30);   // pendulum frame time (tests: pend=125)
 let swing = Q.get("swing") !== "0";
 window.setSwing = on => { swing = !!on; lastPend = -1e9; if (ready()) { if (!swing) update(["pendulum"], {pendulum: 0}); if (!document.hidden) { clearTimeout(timer); frame(); } } };   // still: it hangs straight and costs nothing
 let lastSec = -1, lastMin = -1, lastPend = -1e9, timer = 0, building = false;
-const state = ms => { const st = clockState(ms), r = dayRun(ms); if (!swing) st.pendulum = 0; if (r) { st.hour = r.t / 2 % 360; st.minute = r.t * 6 % 360; } return live.state = st; };   // the second hand keeps ticking real seconds
-const RUN_TICK = 125; let lastRun = 0;   // the fast hands: 8 steps a second
+const state = ms => { const st = clockState(ms), r = dayRun(ms); if (!swing) st.pendulum = 0; if (r) { st.hour = r.t / 2 % 360; st.minute = r.t * 6 % 360; st.second = r.t * 360 % 360; st.race = !POMO.paused; } return live.state = st; };
+const RUN_TICK = 1000 / 30; let lastRun = 0;   // the fast hands: 30 frames a second, the second hand goes round in 1.6 s
 function rebuild(ms) {
   lastMin = Math.floor(ms / 60000); building = live.building = true; const t0 = performance.now();
   return buildBg(ms).then(() => { building = live.building = false; live.sectorBuilds++; live.buildMs = performance.now() - t0; update(ORDER, state(Date.now())); });
@@ -353,10 +376,10 @@ function frame() {
   timer = 0; if (document.hidden) return;
   const ms = Date.now(), st = state(ms), sec = Math.floor(ms / 1000), late = ms - due; if (due && late > live.lateMs) live.lateMs = late;
   if (!building && (Math.floor(ms / 60000) !== lastMin || (dayRun(ms)?.a || "") !== runA)) rebuild(ms);   // new minute, or the next picture of the day run: new light, while the hands go on
-  const run = dayRun(ms); if (run) { runStep(ms); if (ms - lastRun >= RUN_TICK - 5) { lastRun = ms; update(["hour", "minute", "second"], st); } }
+  const run = dayRun(ms); if (run) { runStep(ms); if (!POMO.paused && ms - lastRun >= RUN_TICK - 5) { lastRun = ms; update(["hour", "minute", "second"], st); } }
   if (sec !== lastSec) { lastSec = sec; if (SEC && !building && (POMO || SEC.pa)) pomoTick(ms); update(["hour", "minute", "second"], st); }   // the Pomodoro edge follows the minute hand
   if (swing && show("pendulum") && ms - lastPend >= PEND_MS - 5) { lastPend = ms; update(["pendulum"], st); }
-  const next = Math.ceil(Math.max(5, swing && show("pendulum") ? PEND_MS - ms % PEND_MS : run ? RUN_TICK - ms % RUN_TICK : 1000 - ms % 1000));
+  const next = Math.ceil(Math.max(5, swing && show("pendulum") ? PEND_MS - ms % PEND_MS : run && !POMO.paused ? RUN_TICK - ms % RUN_TICK : 1000 - ms % 1000));
   due = Date.now() + next; timer = setTimeout(frame, next);
 }
 let due = 0; live.lateMs = 0;   // the worst delay of a tick (the app logs and resets it)
